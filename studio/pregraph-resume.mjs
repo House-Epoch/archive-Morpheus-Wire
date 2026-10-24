@@ -14,9 +14,14 @@ export function resumeBlock({ busy, active, project }) {
   return { error: 'pregraph_already_running' };
 }
 
-/** The refusal for a project with nothing to resume (no time points yet: a first build goes through build_graph), or { ok: true }. */
-export function resumeDecision({ timePoints }) {
-  return Number(timePoints) > 0 ? { ok: true } : { error: 'no_graph' };
+/**
+ * The refusal for a project with nothing to resume (no time points yet: a first build goes through build_graph), or
+ * { ok: true }. Held to the same cost cap as an existing project in startPregraph: about 25 words per time point, at most maxWords.
+ */
+export function resumeDecision({ timePoints, maxWords }) {
+  if (!(Number(timePoints) > 0)) return { error: 'no_graph' };
+  if (Number(timePoints) * 25 > maxWords) return { error: 'source_too_long' };
+  return { ok: true };
 }
 
 /**

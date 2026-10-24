@@ -7,10 +7,16 @@ const P = 'project_julie_opening';
 const live = { run_id: 'pg_live', project: P, status: 'running' };
 
 test('no_graph: a project with no time points is refused (a first build goes through build_graph)', () => {
-  assert.deepEqual(resumeDecision({ timePoints: 0 }), { error: 'no_graph' });
-  assert.deepEqual(resumeDecision({ timePoints: undefined }), { error: 'no_graph' });
-  assert.deepEqual(resumeDecision({ timePoints: null }), { error: 'no_graph' });
-  assert.deepEqual(resumeDecision({ timePoints: 12 }), { ok: true });
+  assert.deepEqual(resumeDecision({ timePoints: 0, maxWords: 60000 }), { error: 'no_graph' });
+  assert.deepEqual(resumeDecision({ timePoints: undefined, maxWords: 60000 }), { error: 'no_graph' });
+  assert.deepEqual(resumeDecision({ timePoints: null, maxWords: 60000 }), { error: 'no_graph' });
+  assert.deepEqual(resumeDecision({ timePoints: 12, maxWords: 60000 }), { ok: true });
+});
+
+test('source_too_long: a project over the word cap is refused, as an existing project is in startPregraph', () => {
+  assert.deepEqual(resumeDecision({ timePoints: 2400, maxWords: 60000 }), { ok: true });
+  assert.deepEqual(resumeDecision({ timePoints: 2401, maxWords: 60000 }), { error: 'source_too_long' });
+  assert.deepEqual(resumeDecision({ timePoints: 3, maxWords: 60 }), { error: 'source_too_long' });
 });
 
 test('already running, same project: the answer carries the existing run id', () => {

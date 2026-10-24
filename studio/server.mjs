@@ -444,8 +444,8 @@ app.post('/studio-api/pregraph/resume', route(async (req, res) => {
   try {
     const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!overview.project_id) throw fail(404, 'not_found');
-    const decision = resumeDecision({ timePoints: overview.time_points });
-    if (decision.error) throw fail(409, decision.error);
+    const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
+    if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
     const id = 'pg_' + randomUUID();
     const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points });
     pregraphs.set(id, state);
