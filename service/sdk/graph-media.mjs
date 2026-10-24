@@ -109,13 +109,13 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
    tp.media=items;tp.thumbnail_url=frame?.thumbnail_url;
    tp.thumbnail_ratio=frame?.width&&frame?.height?frame.width/frame.height:null;
  }
- decorateCastIdentities(graph,nodeRows);
  return graph;
 }
 
 // CAST LISTS + DOT ICONS (A12, C1): a state link never becomes a node's dot image. A state with no own non-state image
 // falls back to its base's reference/sheet only. Each base cast node carries identities[] (age variants with states[])
-// in its navigator props. Runs after decorateGraphMedia's pass, so it replaces the thumbnail that pass may have chosen.
+// in its navigator props. The bridge calls it once after the media try, so it runs whether or not media was available
+// and replaces any thumbnail the media pass chose (decorateGraphMedia no longer calls it).
 export function decorateCastIdentities(graph,nodeRows=[]){
  const nodeById=new Map(graph.nodes.map(n=>[n.id,n]));
  const rowById=new Map(nodeRows.map(r=>[r.id,r]));

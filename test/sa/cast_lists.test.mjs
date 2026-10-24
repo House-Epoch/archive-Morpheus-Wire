@@ -7,7 +7,7 @@ import { submitForm } from '../../service/sa/forms.mjs';
 import { submitStateForm } from '../../service/sa/states.mjs';
 import { linkMedia } from '../../service/sa/media.mjs';
 import { readNode } from '../../service/sa/reads.mjs';
-import { decorateGraphMedia } from '../../service/sdk/graph-media.mjs';
+import { decorateGraphMedia, decorateCastIdentities } from '../../service/sdk/graph-media.mjs';
 
 const at = ['time_point_0001', 'time_point_0002'];
 const media = n => 'media_' + String(n).padStart(32, '0');
@@ -72,6 +72,7 @@ test('navigator graph: cast node props carry identities[] with states[]; dot ico
     mk(6, 'state_character_ren_2', 'state'),
   ];
   decorateGraphMedia(graph, { media: media_rows, links, previews }, [], rows, []);
+  decorateCastIdentities(graph, rows);   // the bridge's single call (after the media try)
   const node = id => graph.nodes.find(n => n.id === id);
 
   const ren = node('character_ren').props.identities;

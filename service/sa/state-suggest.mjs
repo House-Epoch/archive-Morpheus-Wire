@@ -150,18 +150,20 @@ function applyDecision(s, got, looks, ctx) {
 }
 
 // DECIDE for one cast: one model call (none when the cached answers match this evidence), then the answers are applied.
+// Returns true when DECIDE was skipped because there is no model client and no cached answer: the deterministic read stands.
 async function decideCast(store, project_id, cast, ctx, looks, cand, callModel) {
-  if (!cand.segments.length) return;
+  if (!cand.segments.length) return false;
   const input = { cast: { id: cast.id, name: cast.name }, evidence: evidenceFor(cast, ctx, looks),
     trigger_points: cand.segments.map(s => triggerOf(s, ctx)) };
   const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
   let answers = cast.fields?.state_decide?.hash === hash ? cast.fields.state_decide.answers : null;
   if (!answers) {
-    if (typeof callModel !== 'function') throw new Error('NO_MODEL_CALL');
+    if (typeof callModel !== 'function') return true;
     answers = parseAnswers(await callModel({ task: 'decide_states', system: DECIDE_PROMPT, input }), input.trigger_points);
     await store.update('sa_nodes', { project_id, id: cast.id }, { fields: { ...cast.fields, state_decide: { hash, answers } } });
   }
   for (const s of cand.segments) applyDecision(s, answers[s.trigger], looks, ctx);
+  return false;
 }
 
 // one suggestion from the points and hints that make it
@@ -207,7 +209,8 @@ function suggestionsForCast(cast, ctx, cand) {
   return [...open, ...identities];
 }
 
-export async function readSuggestions(store, project_id, { cast = null, decide = false, callModel = null } = {}) {
+// report (optional) receives skipped_no_model: true when DECIDE could not run for some cast and the read is deterministic
+export async function readSuggestions(store, project_id, { cast = null, decide = false, callModel = null, report = {} } = {}) {
   const ctx = await readContext(store, project_id);
   const only = cast === null || cast === undefined ? null : new Set([cast].flat());
   const out = [];
@@ -215,7 +218,7 @@ export async function readSuggestions(store, project_id, { cast = null, decide =
     if (only && !only.has(c.id)) continue;
     const looks = await statedLooks(store, project_id, c.id);
     const cand = candidatesForCast(c, ctx, looks);
-    if (decide) await decideCast(store, project_id, c, ctx, looks, cand, callModel);
+    if (decide && await decideCast(store, project_id, c, ctx, looks, cand, callModel)) report.skipped_no_model = true;
     out.push(...suggestionsForCast(c, ctx, cand));
   }
   const order = s => ctx.tps.get(s.from_time_point)?.order ?? 0;
@@ -229,11 +232,13 @@ export const listStateSuggestions = (store, project_id) => readSuggestions(store
 /**
  * Computes the suggestions and raises the state_evidence flag once per cast that has a state at or above the threshold.
  * A cast with an open flag and nothing left at the threshold has its flag resolved (the loop closes after accept or decline).
- * decide: true runs DECIDE (callModel required unless its answers are cached). returns {suggestions, flags}; a flag action is
+ * decide: true runs DECIDE (without a callModel, cached answers still apply; otherwise the read stays deterministic and
+ * decide: 'skipped_no_model' is returned). returns {suggestions, flags, decide?}; a flag action is
  * raised | updated | unchanged | dismissed | resolved.
  */
 export async function suggestStates(store, project_id, { cast = null, decide = false, callModel = null } = {}) {
-  const suggestions = await readSuggestions(store, project_id, { cast, decide, callModel });
+  const report = {};
+  const suggestions = await readSuggestions(store, project_id, { cast, decide, callModel, report });
   const flags = [];
   const byCast = new Map();
   for (const s of suggestions) if (s.flagged) byCast.set(s.cast, [...(byCast.get(s.cast) || []), s]);
@@ -251,7 +256,7 @@ export async function suggestStates(store, project_id, { cast = null, decide = f
     await answerFlag(store, project_id, f.id, 'yes');
     flags.push({ cast: f.node, action: 'resolved', flag: f.id });
   }
-  return { suggestions, flags };
+  return { suggestions, flags, ...(report.skipped_no_model ? { decide: 'skipped_no_model' } : {}) };
 }
 
 /** The chat gate: suggestions and the states they lead to are only read once the pre-graph is complete (the living stage). */

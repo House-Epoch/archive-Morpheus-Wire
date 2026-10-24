@@ -178,10 +178,56 @@ test('decide: false is the deterministic path: no model call, no decisions appli
   assert.ok(r.suggestions.every(s => s.decision === null));
 });
 
-test('DECIDE needs a model client when a cast has triggers; a malformed answer is refused and nothing is cached', async () => {
+test('DECIDE without a model client is skipped, not refused: the deterministic first pass is returned and says so', async () => {
   const { store, user, project_id } = await fixture(STORY);
   await evanStory(store, project_id);
-  await assert.rejects(suggest(store, project_id, user), /NO_MODEL_CALL/);
+  const plain = await suggest(store, project_id, user, { decide: false });
+  const r = await suggest(store, project_id, user);
+  assert.equal(r.decide, 'skipped_no_model');
+  assert.match(r.suggest_how, /first pass/);
+  assert.deepEqual(r.suggestions, plain.suggestions, 'no model: the suggestions are exactly the deterministic read');
+  assert.equal((await store.get('sa_nodes', { project_id, id: EVAN })).fields.state_decide, undefined, 'nothing decided, nothing cached');
+});
+
+test('accept and decline without a model client take the first-pass suggestions and report the skip', async () => {
+  const { store, user, project_id } = await fixture(STORY);
+  await evanStory(store, project_id);
+  const r = await suggest(store, project_id, user);
+  const first = r.suggestions.find(s => s.kind === 'state');
+  const acc = await act(store, project_id, user, { action: 'accept', suggestions: [first.key] });
+  assert.equal(acc.changed.length, 1);
+  assert.equal(acc.decide, 'skipped_no_model');
+  assert.match(acc.suggest_how, /first pass/);
+  const left = acc.suggestions.find(s => s.kind === 'state');
+  const dec = await act(store, project_id, user, { action: 'decline', suggestions: [left.key] });
+  assert.equal(dec.changed.length, 1);
+  assert.equal(dec.decide, 'skipped_no_model');
+});
+
+test('with a model client the reply has no skip marker and the normal suggest text', async () => {
+  const { store, user, project_id } = await fixture(STORY);
+  await evanStory(store, project_id);
+  const { callModel } = stub([{ time_point: tp(2), answer: 'NEW', look: 'wet shirt' }, { time_point: tp(4), answer: 'NEW', look: 'bloody shirt' },
+    { time_point: tp(5), answer: 'SAME' }]);
+  const r = await suggest(store, project_id, user, { callModel });
+  assert.equal(r.decide, undefined);
+  assert.doesNotMatch(r.suggest_how, /first pass/);
+});
+
+test('DECIDE cached answers still apply without a model client (no skip, same suggestions as the model run)', async () => {
+  const { store, user, project_id } = await fixture(STORY);
+  await evanStory(store, project_id);
+  const { callModel } = stub([{ time_point: tp(2), answer: 'NEW', look: 'wet shirt' }, { time_point: tp(4), answer: 'NEW', look: 'bloody shirt' },
+    { time_point: tp(5), answer: 'SAME' }]);
+  const modelRun = await suggest(store, project_id, user, { callModel });
+  const cached = await suggest(store, project_id, user);
+  assert.equal(cached.decide, undefined);
+  assert.deepEqual(cached.suggestions, modelRun.suggestions);
+});
+
+test('a malformed DECIDE answer is refused and nothing is cached', async () => {
+  const { store, user, project_id } = await fixture(STORY);
+  await evanStory(store, project_id);
 
   const bad = stub([{ time_point: tp(2), answer: 'MAYBE' }]);
   await assert.rejects(suggest(store, project_id, user, { callModel: bad.callModel }), /DECIDE_BAD_OUTPUT/);

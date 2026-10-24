@@ -144,6 +144,8 @@ async function chooseAfterForm(store, project_id, written_by, entry, status = 'c
 const SUGGEST_HOW = 'Read these out in plain words, one cast member at a time: the summary, and whether each change is stated or inferred. ' +
   'Say "I\'m noticing these changes, I recommend these states." The person accepts (generated), declines (kept as dropped) or adds. ' +
   'Pick by index or key; never read the index or the key aloud.';
+const SUGGEST_FIRST_PASS = 'These suggestions are a first pass: DECIDE did not run (no model client), so they rest on the deterministic read alone. ' +
+  'Say that they are a first pass before reading them out. ' + SUGGEST_HOW;
 const INFERRED_DIFFERENCES = 'a change the setting suggests (inferred)';
 
 // accept / decline: every pick is checked before any write, then each chosen suggestion becomes a state through the STATE FORM,
@@ -162,14 +164,15 @@ async function takeSuggestions(store, { project_id, user, picks, decide, callMod
  * state as history, never generated); add creates a state from the person's words through the STATE FORM; swap replaces
  * one state's differences through the STATE FORM. suggest reads the flagged possible states (after the pre-graph is complete);
  * accept / decline take suggestion indexes or keys. Every write returns the current list for the chat to read back.
+ * With decide on and no callModel, DECIDE is skipped (decide: 'skipped_no_model') and the deterministic suggestions are a first pass.
  */
 export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null,
   suggestions = [], decide = true, callModel = null }) {
   const ids = Array.isArray(states) ? states : [states];
-  let changed = [], view = null, flags = null;
+  let changed = [], view = null, flags = null, skipped = false;
   const suggestAgain = async () => {
     const r = await suggestStates(store, project_id, { decide, callModel });
-    view = suggestionView(r.suggestions); flags = r.flags;
+    view = suggestionView(r.suggestions); flags = r.flags; skipped = r.decide === 'skipped_no_model';
   };
   switch (action) {
     case 'list': break;
@@ -214,5 +217,6 @@ export async function statesAction(store, { project_id, user, action, states = [
   }
   const current = await listStates(store, project_id);
   return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how,
-    ...(view ? { suggestions: view, flags, suggest_how: SUGGEST_HOW } : {}) };
+    ...(view ? { suggestions: view, flags, suggest_how: skipped ? SUGGEST_FIRST_PASS : SUGGEST_HOW } : {}),
+    ...(view && skipped ? { decide: 'skipped_no_model' } : {}) };
 }
