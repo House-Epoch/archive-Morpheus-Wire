@@ -189,3 +189,55 @@ test('the project defaults to the open project and an explicit project_id wins',
 test('an unknown action is refused', async () => {
   await assert.rejects(tool.handler(fakeCtx(), { action: 'build' }), /unknown_action/);
 });
+
+/** A route refusal as the ctx rethrows it: the code is the message, the HTTP status rides along. */
+const refusal = code => Object.assign(new Error(code), { status: 409 });
+
+test('confirm while story notes are still being applied answers busy with retry, and submits nothing more', async () => {
+  const ctx = fakeCtx();
+  ctx.addSource.submit = async (project, args) => { ctx.calls.push(['submit', project, args]); throw refusal('graph_note_running'); };
+  const out = await tool.handler(ctx, { action: 'confirm', after: TP });
+  assert.equal(out.status, 'busy');
+  assert.equal(out.retry, true);
+  assert.equal(out.error, 'graph_note_running');
+  assert.equal(out.tell, "I'm still updating the story from your last note. I'll put the scene in as soon as that's done.");
+  assert.deepEqual(ctx.calls, [['submit', P, { after: TP }]], 'one submit, no retry inside the tool');
+});
+
+test('confirm while another build runs answers busy with the pregraph wording', async () => {
+  const ctx = fakeCtx();
+  ctx.addSource.submit = async () => { throw refusal('pregraph_already_running'); };
+  const out = await tool.handler(ctx, { action: 'confirm', after: TP });
+  assert.equal(out.status, 'busy');
+  assert.equal(out.retry, true);
+  assert.equal(out.tell, "Something else is still being built. I'll try again in a moment.");
+});
+
+test('suggest while another build runs answers busy and never polls', async () => {
+  const ctx = fakeCtx({ views: [suggestedView] });
+  ctx.addSource.suggest = async () => { throw refusal('pregraph_already_running'); };
+  const out = await tool.handler(ctx, { action: 'suggest', text: 'More pages.' });
+  assert.equal(out.status, 'busy');
+  assert.equal(out.retry, true);
+  assert.equal(ctx.calls.some(c => c[0] === 'view'), false);
+});
+
+test('other route refusals propagate unchanged', async () => {
+  const ctx = fakeCtx();
+  ctx.addSource.submit = async () => { throw refusal('unknown_time_point'); };
+  await assert.rejects(tool.handler(ctx, { action: 'confirm', after: TP }), /unknown_time_point/);
+  const other = fakeCtx();
+  other.addSource.suggest = async () => { throw refusal('pregraph_not_allowed'); };
+  await assert.rejects(tool.handler(other, { action: 'suggest', text: 'More pages.' }), /pregraph_not_allowed/);
+});
+
+test('confirm again with the same after, once the busy work is done, goes in', async () => {
+  const ctx = fakeCtx({ submitReply: { id: 'as_1', status: 'running' } });
+  let first = true;
+  ctx.addSource.submit = async (project, args) => { ctx.calls.push(['submit', project, args]); if (first) { first = false; throw refusal('graph_note_running'); } return { id: 'as_1', status: 'running' }; };
+  assert.equal((await tool.handler(ctx, { action: 'confirm', after: TP })).status, 'busy');
+  const again = await tool.handler(ctx, { action: 'confirm', after: TP });
+  assert.equal(again.status, 'running');
+  assert.equal(again.tell, 'Putting the new scene in now.');
+  assert.deepEqual(ctx.calls.filter(c => c[0] === 'submit').map(c => c[2]), [{ after: TP }, { after: TP }]);
+});

@@ -43,12 +43,30 @@ async function suggested(ctx, project_id, result) {
   };
 }
 
+// Busy answers from the add-source routes (studio/server.mjs): the route refuses with the code as its message (HTTP 409).
+// They are not failures: the person is told, and the same call is made again once the other work is done.
+const BUSY = {
+  graph_note_running: { status: 'busy', retry: true, tell: "I'm still updating the story from your last note. I'll put the scene in as soon as that's done." },
+  pregraph_already_running: { status: 'busy', retry: true, tell: 'Something else is still being built. I\'ll try again in a moment.' },
+};
+/** Runs a route call; a busy refusal becomes a busy answer, any other error propagates unchanged. */
+async function whileNotBusy(call) {
+  try {
+    return { done: await call() };
+  } catch (error) {
+    const busy = BUSY[error?.message];
+    if (!busy) throw error;
+    return { busy: { ...busy, error: error.message } };
+  }
+}
+
 async function suggest(ctx, a) {
   const project_id = needProject(ctx, a);
   const source = a.attached ? await attachedSource(ctx) : null;
   const text = source ? source.text : a.text;
   if (!text) throw new Error('text_or_attached_required');
-  await ctx.addSource.suggest(project_id, clean({ text, name: a.name ?? source?.name }));
+  const started = await whileNotBusy(() => ctx.addSource.suggest(project_id, clean({ text, name: a.name ?? source?.name })));
+  if (started.busy) return started.busy;
   const deadline = Date.now() + POLL.timeoutMs;
   for (;;) {
     const state = await ctx.addSource.view(project_id);
@@ -62,8 +80,9 @@ async function suggest(ctx, a) {
 async function confirm(ctx, a) {
   const project_id = needProject(ctx, a);
   if (typeof a.after !== 'string' || !a.after) throw new Error('after_required: confirm only with the time point the person agreed to');
-  const r = await ctx.addSource.submit(project_id, { after: a.after });
-  return { status: r?.status ?? 'running', tell: 'Putting the new scene in now.' };
+  const submitted = await whileNotBusy(() => ctx.addSource.submit(project_id, { after: a.after }));
+  if (submitted.busy) return submitted.busy;
+  return { status: submitted.done?.status ?? 'running', tell: 'Putting the new scene in now.' };
 }
 
 async function status(ctx, a) {
@@ -91,6 +110,7 @@ export const TOOLS = [{
     + 'Not for a first script (use pre-graph) and not for a correction or a fact about existing text (use graph note). '
     + 'action suggest: reads where the new pages fit and returns the placement with its reason; it writes NOTHING. Pass text, or attached: true for the attached script. Then tell the person the placement and wait for their answer. '
     + 'action confirm: pass after, the time point the person agreed to (the suggested one, or the spot they named). Call confirm ONLY after the person explicitly agreed in the chat. '
+    + 'If suggest or confirm answers busy (retry: true), tell the person its tell line, wait a moment, and call the same action again with the same arguments. '
     + 'action status: check progress until it is done. action cancel: stop an add that is running.',
   params: obj({
     action: { type: 'string', enum: ['suggest', 'confirm', 'status', 'cancel'], description: 'suggest, confirm, status or cancel.' },
