@@ -199,7 +199,7 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe the internal frame sheets\./);
+  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show or describe the internal frame sheets\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
   assert.match(s, /Offer options; write back only the pick\./);
@@ -215,7 +215,7 @@ test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-j
   const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
   assert.equal(phaseLines.length, 7);
   for (const l of phaseLines) assert.match(l, /Exit: /, l);
-  assert.match(s, /You may swing back to an earlier phase to gather details\./);
+  assert.match(s, /You may swing back to an earlier phase for details\./);
 });
 
 test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips it', () => {
@@ -263,9 +263,9 @@ test('PROMPT_VERSION is chat-5 and every model cost record carries it', async ()
 
 test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /You drive and gatekeep the operation: lead, never wait to be led\./);
+  assert.match(s, /You drive and gatekeep: lead, never wait to be led\./);
   assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase briefly, say where we are, move on\./);
-  assert.match(s, /Do not move on while the phase Exit is missing; ask for that item\./);
+  assert.match(s, /Do not move on while its Exit is missing; ask for that item\./);
   assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are in plain words\./);
   assert.doesNotMatch(s, /Never name phases, skills or tools/);
@@ -277,8 +277,9 @@ test('persona (chat-5): passive replies get one concrete default and one questio
 });
 
 test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars', async () => {
-  const { modelTools } = await import('./tools.mjs');
-  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  const { modelTools, SKILLS } = await import('./tools.mjs');
+  // The production call passes every skill name (a longer catalog line than the two-name list used elsewhere in this file).
+  const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 12500, 'tool JSON length ' + JSON.stringify(modelTools()).length);
   assert.equal(s.split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
@@ -355,9 +356,9 @@ test('SYSTEM states the direct-call rule: the skill tool is called at once, no r
 
 test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(during a build, a cover question\)\. Status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(during a build, a cover question\)\. Status or receipt once per turn, when asked\./);
   assert.doesNotMatch(s, /END THE TURN/);
-  assert.match(s, /Status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status or receipt once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
@@ -437,7 +438,7 @@ test('truthful rule: a change is claimed only from a tool result in this turn; s
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Changes: say a change is made, sent or saved only from a tool result this turn\./);
   assert.match(s, /Rename, merge, nest, link, unlink, retire, move, or "X is not a character \/ is really Y": graph-edit, run once, no graph_note or cover\./);
-  assert.match(s, /Looks, ages, other story details: graph_note \(kind correction if wrong\)\./);
+  assert.match(s, /Looks, ages, other details: graph_note \(kind correction if wrong\)\./);
   assert.match(s, /If no tool can make it, say so\./);
 });
 
@@ -732,7 +733,7 @@ test('question guard: the fallback keeps the reply\'s own facts and drops its st
 });
 
 test('NOW line: an unfinished graph says it was cut off and names build_graph; a build for the project still wins', () => {
-  const NOW = 'the story was cut off before it was finished; first call build_graph with no arguments (it resumes), no reads before it';
+  const NOW = 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first';
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true }), NOW);
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
@@ -740,11 +741,11 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
-  assert.match(s, /Now: the story was cut off before it was finished; first call build_graph with no arguments/);
+  assert.match(s, /Now: the story was cut off unfinished; first call build_graph with no arguments/);
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; first ask what we are making (a comic, a storyboard or a video), then record it (projects, action making)';
+  const ASK = 'the story is finished; first ask what we are making (comic, storyboard or video), then record it (projects, action making)';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
@@ -790,7 +791,7 @@ test('unfinished project: the first model call is build_graph, and no read runs 
     return { text: 'Picking your story up where it stopped. Which scene do you want to talk about first?', calls: [], usage: {} };
   };
   await runChatTurn({ person, project: P, text: "Let's continue my story.", store, ctx, callModel, model: 'm', record: async r => recorded.push(r) });
-  assert.match(system, /^Now: the story was cut off before it was finished; first call build_graph with no arguments/m);
+  assert.match(system, /^Now: the story was cut off unfinished; first call build_graph with no arguments/m);
   assert.deepEqual(recorded.filter(r => r.kind === 'tool').map(r => r.tool), ['build_graph'], 'build_graph is the only tool before the reply');
   const entries = await store.readChat('u1', P);
   assert.equal(entries.find(e => e.role === 'tool').ok, true);
