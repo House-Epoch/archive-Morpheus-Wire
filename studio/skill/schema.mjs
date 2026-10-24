@@ -328,8 +328,8 @@ export function tier1Text({ schema, prompt, format }) {
 }
 
 // ---------------------------------------------------------------- identity rule (a persona is never born from a differently named persona)
-// Guidance, not a drop: when two differently named personas were grouped, no identity link is written and BOTH nodes get a
-// text line in notes (identityNote) so the grouping is not lost.
+// No code gate (directive 69): a grouping of two differently named personas is written as the model gave it. The rule against
+// it is a prompt rule (binding_characters.md); code only records the grouping in the audit (identity: [...], written: true).
 export const IDENTITY_REASON = 'identity link between differently named personas';
 /** The notes line for a grouping that was kept distinct: `<label> grouped with <name> (<id>); kept distinct: differently named persona`. */
 export const identityNote = (label, name, id) => `${label} grouped with ${name}${id ? ` (${id})` : ''}; kept distinct: differently named persona`;
@@ -365,9 +365,10 @@ export function identityConflict(nameA, nameB) {
 }
 
 // ---------------------------------------------------------------- repair in code, before prevalidate
-// Repairs CONVERT shape (a name into an id, a string into a list, a number into range); they never delete content. Whatever
-// does not fit a field (unknown field, value outside an enum, a reference that resolves to nothing, an unsupported relation,
-// an unknown time point, a differently named persona) is sent as plain text in the node's `notes` field, one line each.
+// Repairs CONVERT shape only (a name into an id, a string into a list, a value into its declared type, a value into the one
+// option it spells). No code gate (directive 69): nothing the model wrote is refused, held, dropped, clamped or cut. A value with
+// NO target at all (an unknown reference, an unknown time point, a relation whose target is no node) lands as labelled text in the
+// node's `notes`; every other value is written as the structure it asked for. Story Atom keeps its own misfits as text itself.
 export const NOTES = 'notes';
 const normEnum = v => String(v).trim().toLowerCase().replace(/[\s-]+/g, '_');
 const asText = v => Array.isArray(v) ? v.map(x => typeof x === 'object' && x ? asText(x) : String(x)).join('; ')
@@ -377,8 +378,8 @@ const joinNotes = (a, b) => [a, b].filter(x => typeof x === 'string' && x).join(
 
 /**
  * Repairs in code what can be repaired before prevalidate; never mutates the input and never drops content. read =
- * story_atom_graph structuredContent. opts.label names the stage in identity lines ('Binding', 'Graph Note').
- * Returns {forms, repairs: {reason: count}, identity: [{kind, node?, name?, parent, parent_name, reason}], deferred: [{node, line}],
+ * story_atom_graph structuredContent. opts.label is kept for callers (no identity line is written any more, directive 69).
+ * Returns {forms, repairs: {reason: count}, identity: [{kind, node?, name?, parent, parent_name, reason, written: true}], deferred: [{node, line}],
  * unattached: [{kind, ...}], notes_written}. `deferred` = notes for nodes that have no entry in these forms (send them after, in
  * their own change, with a fresh version: sendDeferredNotes). `unattached` = text that has no node to ride on (a time point has
  * no notes field); it is returned for the record, never lost silently.
@@ -401,16 +402,30 @@ export function repairForms(defs, read, forms, { label = 'Write' } = {}) {
     if (node.entry) node.entry.notes = joinNotes(node.entry.notes, line);
     else deferred.push({ node: node.id, line });
   };
-  // the node a value refers to, of the given kinds: an existing id, a unique existing name, or a node created earlier in these forms
-  const refNode = (kinds, v) => {
-    if (typeof v !== 'string' || !v.trim()) return null;
-    const n = graph.nodes.get(v);
-    if (n) return kinds.includes(n.kind) ? { id: n.id, kind: n.kind, name: n.name } : null;
-    const hits = [...existing.filter(x => kinds.includes(x.kind)).map(x => ({ id: x.id, kind: x.kind, name: x.name })), ...created.filter(c => kinds.includes(c.kind))].filter(x => nameKey(x.name) === nameKey(v));
-    return hits.length === 1 ? hits[0] : null;
+  // What a reference value points at. Nothing is refused: a value is written as given unless it has no target at all.
+  //   'id'         an exact id, or the one node of the allowed kinds with that name (existing, or created earlier in these forms)
+  //   'wrong_kind' a node exists but is of another kind: written as given (Story Atom keeps a misfit as text itself)
+  //   'ambiguous'  several name matches and no exact id: lands as text, labelled
+  //   'none'       no node at all: lands as text, labelled
+  const resolveRef = (kinds, v) => {
+    if (typeof v !== 'string' || !v.trim()) return { status: 'none', hits: [] };
+    const exact = graph.nodes.get(v);
+    if (exact) return kinds.includes(exact.kind) ? { status: 'id', node: exact, hits: [] } : { status: 'wrong_kind', node: exact, hits: [] };
+    const named = list => list.filter(x => nameKey(x.name) === nameKey(v));
+    const hits = named([...existing.filter(x => kinds.includes(x.kind)), ...created.filter(c => kinds.includes(c.kind))]);
+    if (hits.length === 1) return { status: 'id', node: hits[0], hits: [] };
+    if (hits.length > 1) return { status: 'ambiguous', hits };
+    if (named([...existing, ...created]).length) return { status: 'wrong_kind', hits: [] };
+    return { status: 'none', hits: [] };
   };
-  const charNode = v => refNode(['characters'], v);
-  const keys = Object.keys(forms ?? {}), order = [...keys.filter(k => k !== 'time_point'), ...keys.filter(k => k === 'time_point')];   // time points last: they point at nodes written in the same forms
+  const isLanding = r => r.status === 'none' || r.status === 'ambiguous';
+  const landBump = r => bump(r.status === 'ambiguous' ? 'reference kept as text landing (ambiguous target)' : 'reference kept as text landing (no target)');
+  // the text of a value that has no target (or an ambiguous one), labelled so it is never mistaken for a written reference
+  const landing = (x, r) => `${asText(x)} (kept: text landing, ${r.status === 'ambiguous' ? `ambiguous target, ${r.hits.length} matches` : 'no target'})`;
+  const keys = Object.keys(forms ?? {});
+  // time points last and relations after the nodes: they point at nodes written in the same forms
+  const order = [...keys.filter(k => k !== 'time_point' && k !== 'semantic_relation'), ...keys.filter(k => k === 'semantic_relation'), ...keys.filter(k => k === 'time_point')];
+  const newTimePoints = new Set(arr(forms?.time_point).map(t => t && t.time_point).filter(Boolean));   // time points written in these forms
   const done = {};
   for (const kind of order) {
     const list = forms[kind];
@@ -422,31 +437,22 @@ export function repairForms(defs, read, forms, { label = 'Write' } = {}) {
         if (!src || (e0.operation !== undefined && e0.operation !== 'add')) { done[kind].push(e0); continue; }
         const rule = defs.rules[e0.relation];
         const targetText = typeof e0.target === 'string' ? e0.target : e0.target == null ? '' : asText(e0.target);
-        let tgt = graph.nodes.get(e0.target);
-        if (!tgt && typeof e0.target === 'string') {
-          const hit = sameName(existing.filter(n => !rule || rule.to.includes(n.kind)), e0.target);
-          if (hit.length === 1) { tgt = hit[0]; bump('target resolved by name'); }
-        }
-        const asNote = why => { noteTo({ id: src.id }, `${e0.relation}: ${tgt ? tgt.name : targetText}`); bump(`relation sent as notes (${why})`); };
-        if (!rule || !rule.from.includes(src.kind)) { asNote('relation not supported for this source kind'); continue; }
-        if (!tgt) { asNote('target not found'); continue; }
-        if (!rule.to.includes(tgt.kind)) { asNote('relation not supported for this target kind'); continue; }
-        if (e0.relation === 'same_as' && src.kind === 'characters' && tgt.kind === 'characters' && identityConflict(src.name, tgt.name)) {
-          identity.push({ kind: 'semantic_relation', node: src.id, name: String(src.name), parent: tgt.id, parent_name: tgt.name, reason: IDENTITY_REASON });
-          bump(IDENTITY_REASON);
-          noteTo({ id: src.id }, identityNote(label, tgt.name, tgt.id));
-          noteTo({ id: tgt.id }, identityNote(label, src.name, src.id));
+        const r = resolveRef(rule ? rule.to : Object.keys(defs.kinds), e0.target);
+        if (isLanding(r)) {
+          // no node (or several, with no exact id) is the target: the relation has no node to point at, so its text lands on the source node
+          noteTo({ id: src.id }, `${e0.relation}: ${targetText} (kept: text landing, ${r.status === 'ambiguous' ? `ambiguous target, ${r.hits.length} matches` : 'no target'})`);
+          bump(r.status === 'ambiguous' ? 'relation kept as text landing (ambiguous target)' : 'relation kept as text landing (no target)');
           continue;
         }
-        const e = { ...e0, target: tgt.id };
-        if (Array.isArray(e.time_points)) {
-          const own = e.time_points.filter(t => src.time_points.includes(t));
-          const lost = e.time_points.filter(t => !src.time_points.includes(t));
-          let tps = own;
-          if (!tps.length) tps = [...src.time_points];
-          if (lost.length) { noteTo({ id: src.id }, `${e0.relation}: ${tgt.name} (time points not on this node: ${lost.join(', ')})`); bump('time_points not on source node sent as notes'); }
-          if (tps.length !== e.time_points.length || tps.some((t, i) => t !== e.time_points[i])) { e.time_points = tps; bump('time_points fitted to source node'); }
+        // the relation is written as the model gave it (Story Atom's own rules decide what it accepts)
+        const e = { ...e0 };
+        if (r.node && r.node.id !== undefined) e.target = r.node.id;   // an id or the one name match; a node created in these forms keeps its name
+        if (!rule || !rule.from.includes(src.kind) || (r.node && rule && !rule.to.includes(r.node.kind))) bump('relation written as given (kinds outside the relation rules; Story Atom decides)');
+        if (e0.relation === 'same_as' && src.kind === 'characters' && r.node?.kind === 'characters' && identityConflict(src.name, r.node.name)) {
+          identity.push({ kind: 'semantic_relation', node: src.id, name: String(src.name), parent: r.node.id ?? e0.target, parent_name: r.node.name, reason: IDENTITY_REASON, written: true });
+          bump(IDENTITY_REASON);
         }
+        if (Array.isArray(e.time_points) && e.time_points.some(t => !src.time_points.includes(t))) bump('time_points not on source node written as given');
         if (!Number.isInteger(e.expected_version)) { e.expected_version = src.version; bump('expected_version filled'); }
         done[kind].push(e);
       }
@@ -475,67 +481,58 @@ export function repairForms(defs, read, forms, { label = 'Write' } = {}) {
     for (const e0 of list) {
       if (!e0 || typeof e0 !== 'object') { done[kind].push(e0); continue; }
       const e = { ...e0 }, current = e.node !== undefined ? graph.nodes.get(e.node) : null;
-      const lines = [];   // notes lines of this entry
+      const lines = [];   // text landings of this entry: a value that has no target, kept as labelled text in notes
       const entryName = e.name ?? current?.name;
-      const had = current ? graph.parents.get(current.id) ?? [] : [];
-      // identity: a differently named persona is never linked; both nodes get a notes line
-      const conflict = v => {
-        if (had.includes(v)) return false;   // append-only: a parent already in the graph stays, only new links are held back
-        const pn = charNode(v);
-        if (!pn || !entryName || !identityConflict(entryName, pn.name)) return false;
-        identity.push({ kind, ...(e.node ? { node: e.node } : {}), name: String(entryName), parent: pn.id ?? v, parent_name: pn.name, reason: IDENTITY_REASON });
+      // identity: a differently named persona is written as the model gave it (no hold, no notes line); recorded for the audit only
+      const auditPersona = v => {
+        const r = resolveRef(['characters'], v);
+        if (r.status !== 'id' || !entryName || !identityConflict(entryName, r.node.name)) return;
+        identity.push({ kind, ...(e.node ? { node: e.node } : {}), name: String(entryName), parent: r.node.id ?? v, parent_name: r.node.name, reason: IDENTITY_REASON, written: true });
         bump(IDENTITY_REASON);
-        lines.push(identityNote(label, pn.name, pn.id));
-        noteTo(pn.entry ? pn : { id: pn.id }, identityNote(label, entryName, current?.id));
-        return true;
       };
       for (const [k, v] of Object.entries(e0)) {
         if (k === 'node' || k === 'expected_version') continue;
         if (k === NOTES) { if (hasValue(v)) e[k] = typeof v === 'string' ? v : asText(v); else delete e[k]; continue; }
-        if (isChar && k === 'identity_of' && typeof v === 'string' && v && conflict(v)) { delete e[k]; continue; }
+        if (isChar && k === 'identity_of' && typeof v === 'string' && v) auditPersona(v);
         const f = fields[k];
-        if (!f) { delete e[k]; if (hasValue(v)) lines.push(`${k}: ${asText(v)}`); bump('unknown field sent as notes'); continue; }
+        if (!f) { bump('unknown field written as given (Story Atom keeps it as text)'); continue; }   // e[k] stays as written
         if (k === 'born_from' || k === 'time_points') continue;
         if (f.type === 'text[]' && typeof v === 'string') { e[k] = [v]; bump('field coerced to declared type'); }
         else if (f.type === 'text[]' && Array.isArray(v) && v.some(x => typeof x !== 'string')) { e[k] = v.map(x => typeof x === 'string' ? x : asText(x)); bump('field coerced to declared type'); }
         else if (f.type === 'text' && v && typeof v === 'object') { e[k] = asText(v); bump('field coerced to declared type'); }
         else if (f.type === 'text' && typeof v === 'number') { e[k] = String(v); bump('field coerced to declared type'); }
         else if (f.type === 'number') {
-          let n = typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v;
-          if (typeof n === 'number') { if (f.min !== undefined) n = Math.max(f.min, n); if (f.max !== undefined) n = Math.min(f.max, n); }
-          if (typeof n !== 'number' && hasValue(n)) { delete e[k]; lines.push(`${k}: ${asText(v)}`); bump('field value sent as notes'); }
-          else if (n !== v) { e[k] = n; bump('field coerced to declared type'); }
+          const n = typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v;   // a value that is not a number stays as written (Story Atom keeps it as text)
+          if (n !== v) { e[k] = n; bump('field coerced to declared type'); }
         } else if (f.type === 'enum') {
-          const r = enumFix(f, v);
-          if (!r.ok) { delete e[k]; if (hasValue(v)) lines.push(`${k}: ${asText(v)}`); bump('enum value not allowed sent as notes'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+          const r = enumFix(f, v);   // an exact option or the same option in another case/separator; anything else stays as written
+          if (r.ok && r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
         } else if ((f.type === 'ref' || f.type === 'ref[]') && Array.isArray(f.kinds) && hasValue(v)) {
-          const one = x => refNode(f.kinds, x);
-          if (f.type === 'ref' && !one(v)) { delete e[k]; lines.push(`${k}: ${asText(v)}`); bump('unresolved reference sent as notes'); }
-          else if (f.type === 'ref[]' && Array.isArray(v) && v.some(x => !one(x))) {
-            e[k] = v.filter(one); lines.push(`${k}: ${v.filter(x => !one(x)).map(asText).join(', ')}`); bump('unresolved reference sent as notes');
+          if (f.type === 'ref') {
+            const r = resolveRef(f.kinds, v);
+            if (isLanding(r)) { delete e[k]; lines.push(`${k}: ${landing(v, r)}`); landBump(r); }
+          } else if (Array.isArray(v)) {
+            const pairs = v.map(x => ({ x, r: resolveRef(f.kinds, x) })), kept = pairs.filter(p => !isLanding(p.r)), lost = pairs.filter(p => isLanding(p.r));
+            if (lost.length) { e[k] = kept.map(p => p.x); lines.push(`${k}: ${lost.map(p => landing(p.x, p.r)).join(', ')}`); lost.forEach(p => landBump(p.r)); }
           }
         }
       }
       if (e.node !== undefined && current && !Number.isInteger(e.expected_version)) { e.expected_version = current.version; bump('expected_version filled'); }
       if (Array.isArray(e.time_points)) {
-        const keep = e.time_points.filter(t => graph.timePoints.has(t)), lost = e.time_points.filter(t => !graph.timePoints.has(t));
-        if (lost.length) { lines.push(`time_points: ${lost.join(', ')}`); bump('unknown time_points sent as notes'); }
-        e.time_points = keep;
+        // a time point that is neither in the graph nor written in these forms has no target: it lands as text; the rest are written
+        const known = t => typeof t === 'string' && (graph.timePoints.has(t) || newTimePoints.has(t));
+        const lost = e.time_points.filter(t => !known(t));
+        if (lost.length) { lines.push(`time_points: ${lost.map(asText).join(', ')} (kept: text landing, no target)`); bump('unknown time_points kept as text landing (no target)'); }
+        e.time_points = e.time_points.filter(known);
       }
       if (Array.isArray(e.born_from)) {
         const keep = [];
         for (const v of e.born_from) {
-          let val = v;
-          const n = typeof v === 'string' ? graph.nodes.get(v) : null;
-          if (n) { if (!allowed.includes(n.kind)) { lines.push(`born_from: ${n.name} (${n.id})`); bump('parent of disallowed kind sent as notes'); continue; } }
-          else {
-            const hits = [...existing.filter(x => allowed.includes(x.kind)), ...created.filter(c => allowed.includes(c.kind))].filter(x => nameKey(x.name) === nameKey(v));
-            if (hits.length !== 1) { lines.push(`born_from: ${asText(v)}`); bump('unresolvable parent sent as notes'); continue; }
-            if (hits[0].id) val = hits[0].id;
-            bump('parent resolved by name');
-          }
-          if (isChar && conflict(val)) continue;
-          keep.push(val);
+          const r = resolveRef(allowed, v);
+          if (isLanding(r)) { lines.push(`born_from: ${landing(v, r)}`); landBump(r); continue; }
+          if (r.status === 'id' && r.node.id !== v) bump('parent resolved by name');
+          if (isChar) auditPersona(v);
+          keep.push(r.node?.id ?? v);   // an exact id, or the one name match (a node created in these forms keeps its name); a parent of another kind is written as given
         }
         e.born_from = [...new Set(keep)];
       }
@@ -585,7 +582,7 @@ export async function sendDeferredNotes(client, project, deferred) {
 
 /**
  * repairForms, then prevalidate (advisory). Nothing is skipped: forms holds every entry the model wrote (shape-converted, with
- * what did not fit as text in notes). skipped is always []; reasons counts identity groupings kept distinct (information).
+ * what did not fit as text in notes). skipped is always []; reasons counts identity links written across a difference (information).
  * Returns {forms, skipped: [], reasons, repairs, identity, deferred, unattached, notes_written, advisory, advisory_reasons}.
  */
 export function prepareWrite(defs, read, forms, opts = {}) {
