@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SYSTEM, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SYSTEM, buildModelHistory, loadSkillNotes, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -131,13 +135,63 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  assert.ok(s.length < 2500, 'length ' + s.length);
+  assert.ok(s.length < 4500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
   assert.match(SYSTEM(null, []), /No project is open/);
+});
+
+test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'notes-crlf-'));
+  try {
+    await writeFile(path.join(dir, 'a.md'), '---\r\ntitle: x\r\n---\r\nLine one   \r\nLine two\r\n', 'utf8');
+    await writeFile(path.join(dir, 'b.md'), 'Old mac\rline\r', 'utf8');
+    const notes = loadSkillNotes(dir);
+    assert.ok(!notes.includes('\r'), 'notes must not contain \\r');
+    assert.equal(notes, 'Line one\nLine two\n\nOld mac\nline');
+    const s = SYSTEM(P, ['story-atom'], notes);
+    assert.ok(!s.includes('\r'), 'SYSTEM must not contain \\r');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('SYSTEM states the direct-call rule: the skill tool comes first, no read_skill or graph reads before it', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
+  assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
+  assert.match(s, /New scene or pages: add_source suggest\./);
+  assert.match(s, /New script: build_graph\./);
+  assert.match(s, /read_skill only explains how things work\./);
+  assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
+});
+
+test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Status rule: after confirm, build_graph or graph_note note, say its "tell" line ONCE and END THE TURN\./);
+  assert.match(s, /Call status or receipt at most once per turn, only when asked how it is going/);
+  assert.match(s, /never again because the answer was "still running"/);
+  const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
+  assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
+  assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
+  assert.match(notes, /receipt and status: at most once per turn, only when the person asks/);
+  assert.doesNotMatch(notes, /status until it reports done/);
+});
+
+test('story skill notes: read in name order from the folder; a missing folder adds nothing; SYSTEM appends them', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-skills-'));
+  try {
+    await writeFile(path.join(dir, 'b-graph-note.md'), '# Graph note\n');
+    await writeFile(path.join(dir, 'a-pre-graph.md'), '# Pre-graph\n');
+    await writeFile(path.join(dir, 'skip.txt'), 'not a note');
+    assert.equal(loadSkillNotes(dir), '# Pre-graph\n\n# Graph note');
+    assert.equal(loadSkillNotes(path.join(dir, 'missing')), '');
+    assert.match(SYSTEM(P, [], '# Pre-graph'), /\n\nHow to run the story skills\n# Pre-graph$/);
+    assert.doesNotMatch(SYSTEM(P, [], ''), /How to run the story skills/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('attached script: a long one is referenced only; the model never sees its text; the transcript shows the message and a chip', async () => {

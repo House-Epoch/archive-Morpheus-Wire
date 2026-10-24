@@ -1,13 +1,14 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
 // to fixed Story Atom / Morpheus calls built here. Nothing that approves, executes or deletes is reachable: the person
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
-// pregraph waits for their Approve button.
+// pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+//          readSkill(name, offset, length), idempotencyKey(), requestImage(args), graphNote, addSource }
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 
 // ---------------------------------------------------------------- skills
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
@@ -101,27 +102,9 @@ export function validateArgs(schema, args) {
 }
 
 // ---------------------------------------------------------------- helpers
-export function unwrap(result) {
-  if (result?.isError) throw new Error((result.content || []).map(c => c.text).filter(Boolean).join(' ') || 'tool_error');
-  if (result?.structuredContent !== undefined && result.structuredContent !== null) return result.structuredContent;
-  const text = (result?.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-  try { return JSON.parse(text); } catch { return text ? { text } : {}; }
-}
-const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
-const needProject = (ctx, args) => {
-  const id = args.project_id ?? ctx.project;
-  if (!id) throw new Error('project_id_required: open a project or pass project_id');
-  return id;
-};
-const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
+import { unwrap, clean, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
+export { unwrap };
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
-/** A project takes its first script only while it has no time points; the rest arrive by add_source. */
-async function hasStory(ctx, project_id) {
-  const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
-  const points = Number(opened?.time_points);
-  if (!Number.isFinite(points)) throw new Error('project_state_unknown');
-  return points > 0;
-}
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
@@ -140,15 +123,6 @@ export async function listMerged(ctx) {
   return mergeProjects(list.projects, await ctx.store.getProjects(ctx.person.id));
 }
 
-const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
-const PID_NOTE = { ...PID, description: 'Defaults to the open project.' };
-const ATTACHED = { type: 'boolean', description: 'Use the script the person attached in this chat, exactly as attached.' };
-/** The person's attached script for the open project; the model never copies it. */
-async function attachedSource(ctx) {
-  const source = ctx.project ? await ctx.store.getSource(ctx.person.id, ctx.project) : null;
-  if (!source?.text) throw new Error('no_attached_script');
-  return source;
-}
 /**
  * A wave as the chat sees it: compact (so it is stored with the message and the card survives a reload) with the
  * binding the approval card needs. The ticket that approves it never exists here: the server mints it on the card.
@@ -165,15 +139,14 @@ export function waveCard(out) {
     note: a ? 'The person approves on the card shown in the chat. You cannot approve, and a chat reply is not approval.' : undefined,
   });
 }
-const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
 // Roles and id shapes match the live Morpheus Wire schema of link_node_media. The help text is what the chat agent reads.
 export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point, or a node that is the time point). '
-  + 'state = a look that differs from the base. reference, sheet, board, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point, or a time point node). '
+  + 'state = a look that differs from the base. Others as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -207,7 +180,7 @@ async function linkMedia(ctx, a) {
 }
 
 // ---------------------------------------------------------------- tools
-export const TOOLS = [
+const BASE_TOOLS = [
   {
     name: 'projects',
     description: 'List, open, create, rename, archive or unarchive the person\'s projects. Rename sets the Studio display name only.',
@@ -232,18 +205,6 @@ export const TOOLS = [
       }
       await ctx.store.setProject(ctx.person.id, project_id, { archived: a.action === 'archive' });
       return { project_id, archived: a.action === 'archive' };
-    },
-  },
-  {
-    name: 'add_source',
-    description: 'Add source text to a project. For a script the person attached, pass attached: true instead of text.',
-    params: obj({ project_id: PID_NOTE, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED }),
-    async handler(ctx, a) {
-      const project_id = needProject(ctx, a);
-      const text = a.attached ? (await attachedSource(ctx)).text : a.text;
-      if (!text) throw new Error('text_or_attached_required');
-      const out = await sa(ctx, 'story_atom_add_source', { project_id, text });
-      return { ...(out && typeof out === 'object' ? out : { result: out }), note: 'To graph it, call build_graph with project_id; the person must approve.' };
     },
   },
   {
@@ -272,36 +233,6 @@ export const TOOLS = [
     handler: (ctx, a) => sa(ctx, 'story_atom_flags', { project_id: needProject(ctx, a) }),
   },
   {
-    name: 'build_graph',
-    description: 'Build the story graph. With a project open and no story yet, text (or attached: true) builds into it; otherwise use add_source. No project open: name and text make a new one. project_id: an existing one. Waits for Approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID }),
-    async handler(ctx, a) {
-      const open = a.project_id ?? ctx.project;
-      let args;
-      if (a.attached || a.text !== undefined || a.name !== undefined) {
-        const script = a.attached ? await attachedSource(ctx) : { name: a.name, text: a.text };
-        if (!script.text || (!open && !script.name)) throw new Error('name_and_text_required');
-        if (open) {
-          // The script goes into the project the person has open, never a new one beside it.
-          if (await hasStory(ctx, open)) throw new Error('project_has_story: this project already has a story; use add_source for new pages');
-          args = clean({ project_id: open, text: script.text, name: a.name });
-        } else args = { name: script.name, text: script.text };
-      } else args = { project_id: needProject(ctx, a) };
-      const r = await ctx.startPregraph(args);
-      return { run_id: r.run_id, project_id: r.project_id, status: 'awaiting_approval', note: 'Waiting for the person to press Approve. It does not start until they do.' };
-    },
-  },
-  {
-    name: 'build_graph_status',
-    description: 'Status of a build_graph run.',
-    params: obj({ run_id: { type: 'string', minLength: 1, maxLength: 80 } }, ['run_id']),
-    async handler(ctx, a) {
-      const v = await ctx.pregraphView(a.run_id);
-      const events = v.events || v.latest || [];
-      return { run_id: v.run_id ?? v.id, project_id: v.project_id ?? v.project, status: v.status, result: v.result, started: v.started, finished: v.finished, latest: events.slice(-3) };
-    },
-  },
-  {
     name: 'workspace',
     description: 'List, create or select a workspace (an output plan over time points).',
     params: obj({ action: { type: 'string', enum: ['list', 'create', 'select'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
@@ -313,11 +244,11 @@ export const TOOLS = [
     name: 'media',
     description: 'List a project\'s media, get a delivery link for one media_id, or link a media_id to a story node in a role. Say what you linked in plain words (the node\'s name, "its picture"), never ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
-      node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Story Atom node id to attach the media to (link only).' },
+      node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Node id to attach to (link only).' },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
       // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
-      time_point: { type: 'string', maxLength: 60, description: 'Time point id, like time_point_0012. Required for role frame unless node is the time point.' },
-      label: { type: 'string', minLength: 1, maxLength: 100, description: 'Short name for the link (link only).' },
+      time_point: { type: 'string', maxLength: 60, description: 'Like time_point_0012. Needed for frame unless node is one.' },
+      label: { type: 'string', minLength: 1, maxLength: 100, description: 'Short name (link only).' },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       rebase: { type: 'boolean', description: 'true when this picture replaces the base look; pictures made from the old one are marked stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
@@ -351,7 +282,7 @@ export const TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media. It shows a card with the cost; nothing is made or spent until the person presses Approve on it.',
+    description: 'Ask to make one image from a prompt, optionally from reference media. A card shows the cost; nothing is made or spent until the person presses Approve.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
@@ -365,6 +296,12 @@ export const TOOLS = [
   // TODO(editor/comic): studio/editor.mjs only exposes HTTP routes and askOpus, and studio/comic.mjs only HTTP routes;
   // no chat-callable functions exist yet. Add editor/comic tools here once they export them.
 ];
+/** Base tools plus the skill modules' tools; a skill module's tool replaces a base tool of the same name. */
+export function mergeToolLists(base, skill) {
+  const names = new Set(skill.map(t => t.name));
+  return [...base.filter(t => !names.has(t.name)), ...skill];
+}
+export const TOOLS = mergeToolLists(BASE_TOOLS, CHAT_SKILL_TOOLS);
 function SKILL_NAME_SCHEMA() {
   const names = Object.keys(SKILLS);
   return names.length ? { type: 'string', enum: names } : { type: 'string', maxLength: 80 };

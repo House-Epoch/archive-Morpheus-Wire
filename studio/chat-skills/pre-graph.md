@@ -1,0 +1,10 @@
+# Build the graph (pre-graph)
+
+- New script: call build_graph at once, with no read_skill first. Then say its "tell" text ONCE and end the turn; it asks the person to press Approve on the card.
+- build_graph_status: at most once per turn, only when the person asks; never call it again because the answer was "still running".
+- Waiting: do nothing until the person says they approved, then call build_graph_status with the run_id.
+- Progress: only when asked; call build_graph_status and say its "tell" text.
+- Done: say the "tell" text, then offer to look up characters or places.
+- Stopped, failed or blocked: say the "tell" text. On a yes, call build_graph again with the same project_id; it needs a new Approve.
+- Expired or declined: say the "tell" text and ask before calling again.
+- Quote the script exactly. No run ids, project ids, file names, stages or steps.
