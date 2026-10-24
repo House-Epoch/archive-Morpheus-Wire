@@ -135,7 +135,7 @@
 /* The build ticker on the Approve card: four steps, one active (pulsing), done steps checked, upcoming dimmed, failed red. */
 .st-approve .st-ticker { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .st-approve .st-ticker li { display: flex; align-items: center; gap: 8px; font: 500 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; color: rgba(214, 226, 255, 0.9); }
-.st-approve .st-ticker li[data-state='upcoming'] { opacity: 0.4; }
+.st-approve .st-ticker li[data-state='upcoming'] { color: #9aa6c6; }
 .st-approve .st-ticker li[data-state='failed'] { color: #ff9f9f; }
 .st-approve .st-tick-mark { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font: 700 11px/1 system-ui, sans-serif; }
 .st-approve .st-ticker li[data-state='done'] .st-tick-mark { background: rgba(141, 240, 255, 0.16); color: #8df0ff; }
