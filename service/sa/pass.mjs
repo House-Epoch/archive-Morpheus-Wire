@@ -199,7 +199,12 @@ async function stageWindow(store, { project_id, cur, job, forms, written_by }) {
   const row = { id: stageId(project_id, job), project_id, kind: STAGE_KIND, status: 'done', job: 0, jobs: 1, error: null,
     result: { job, time_points: w.map(t => t.id), forms, written_by, staged_at: new Date().toISOString() }, finished_at: null };
   try { await store.insert('sa_runs', row); }
-  catch (e) { if (e.message !== 'CONFLICT') throw e; await store.update('sa_runs', { id: row.id }, { job: 0, result: row.result }); }
+  catch (e) {
+    if (e.message !== 'CONFLICT') throw e;
+    // the id is built from project and job; never touch a row that belongs to another project
+    if ((await store.get('sa_runs', { id: row.id }))?.project_id !== project_id) throw new Error('WRITE_CONFLICT');
+    await store.update('sa_runs', { id: row.id }, { job: 0, result: row.result });
+  }
   cur.staged.set(job, row);
   progress(project_id, { job, state: 'staged', staged: cur.staged.size, of: cur.extract_windows.length });
   return { staged: true };
@@ -319,8 +324,9 @@ async function submitLocked(store, { project_id, job, forms = {}, written_by = '
   if (job !== cur.job) {
     // A resubmit after a lost reply: the job was applied once; hand back its receipt instead of a bare refusal.
     const last = passOf(await getProject(store, project_id)).last_submit;
-    const merged = typeof job === 'string' && job.startsWith('extract_') ? await store.get('sa_runs', { id: stageId(project_id, job) }) : null;
-    const receipt = last && last.job === job ? last : merged?.kind === STAGE_KIND && merged.job === 1 ? merged.result?.receipt : null;
+    const merged = typeof job === 'string' && /^extract_time_point_\d+(_\d+)*$/.test(job) ? await store.get('sa_runs', { id: stageId(project_id, job) }) : null;
+    const receipt = last && last.job === job ? last
+      : merged?.project_id === project_id && merged.kind === STAGE_KIND && merged.job === 1 ? merged.result?.receipt : null;
     if (receipt) return { accepted: false, already_applied: true,
       problem: `${job} was already applied at ${receipt.at}; its receipt is in last_submit. Do not resubmit it. Repair any rejected entries with story_atom_change, then continue with ${cur.job || 'the current state'}.`,
       last_submit: receipt, next: await issueJob(store, project_id, { includeLast: false }) };
