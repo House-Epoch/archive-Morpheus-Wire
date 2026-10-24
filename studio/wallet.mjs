@@ -4,7 +4,8 @@
 //   settle(user, hold_id, actual) -> { debited, returned }, release(user, hold_id) -> { returned } (409 hold_not_open),
 //   hasSeed(user, ref) -> boolean.
 //   File wallet only: requestCredits(user) -> { at } (appends {at, user} to wallet/_requests.jsonl), lastRequest(user) -> at | null.
-// All amounts in the API are credits. Two tiny backends (readRows/appendRows) share one core so Supabase can replace the file later.
+// All amounts in the API are credits. Two tiny backends (readRows/appendRows) share one core. The Supabase wallet (db/money.mjs)
+// has the same return shapes, and its holds, settles and releases run as studio_wallet_* functions in one transaction each.
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -14,17 +15,17 @@ export const LABELS = { seed: 'Test credits added', hold: 'Held for an image', d
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_C = 1e6 * 100;
 const fail = (message, status) => Object.assign(new Error(message), { status });
-const okUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw fail('invalid_user', 400); return user; };
-const credits = c => Math.round(c) / 100;
+export const okUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw fail('invalid_user', 400); return user; };
+export const credits = c => Math.round(c) / 100;
 
 /** Credits (finite number) -> hundredths; `min` is the smallest accepted value in hundredths. */
-function toCents(amount, min) {
+export function toCents(amount, min) {
   if (typeof amount !== 'number' || !Number.isFinite(amount)) throw fail('invalid_amount', 400);
   const c = Math.round(amount * 100);
   if (c < min || c > MAX_C) throw fail('invalid_amount', 400);
   return c;
 }
-function okRef(ref) {
+export function okRef(ref) {
   if (ref === undefined || ref === null) return undefined;
   if (typeof ref !== 'string' || ref.length > 200) throw fail('invalid_ref', 400);
   return ref;
@@ -59,7 +60,7 @@ function derive(rows) {
   return { balance, held, available: balance - held, open, seq };
 }
 
-const entryOf = r => {
+export const entryOf = r => {
   const e = { seq: r.seq, at: r.at, type: r.type, label: LABELS[r.type], amount: credits(r.amount_c) };
   if (r.hold_id) e.hold_id = r.hold_id;
   if (r.ref) e.ref = r.ref;

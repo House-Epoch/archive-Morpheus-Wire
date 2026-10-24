@@ -1,8 +1,9 @@
 // Studio image generation (GPT Image 2.5 Flare via the Studio key, billed to the dev wallet).
 //   request(user, opts) -> view          creates an 'awaiting_approval' record; holds and submits nothing
 //   get(user, id) -> view, decline(user, id) -> view, approve(user, id, { person }) -> view (job runs in the background)
-//   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType }
-//   sendImageFile(res, file) -> Promise  streams a filePath() result; dotfiles allowed because storage lives under <repo>/.data
+//   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType } | { bytes, contentType }
+//   sendImageFile(res, file) -> Promise  streams a filePath() result (path or bytes); dotfiles allowed because file storage lives under <repo>/.data
+// Records and bytes go through a store: createFileImageStore(dir) here, the Supabase one in db/money.mjs.
 // Views never include hold ids, provider request ids or file paths.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -11,6 +12,7 @@ import { FLARE_ENDPOINT } from './higgsfield.mjs';
 
 export function sendImageFile(res, file) {
   res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+  if (file.bytes) { res.send(file.bytes); return Promise.resolve(); }
   return new Promise((resolve, reject) => {
     res.sendFile(file.path, { dotfiles: 'allow' }, err => {
       if (!err) return resolve();
@@ -53,10 +55,38 @@ const MSG = {
   unsaved: 'The image was made but could not be saved.',
 };
 
+/** File backend: <dir>/images/<user>/<id>.json holds the record and <id><ext> the bytes. */
+export function createFileImageStore(dir) {
+  const userDir = user => path.join(dir, 'images', okUser(user));
+  const recFile = (user, id) => path.join(userDir(user), id + '.json');
+  return {
+    async saveRecord(rec) {
+      const file = recFile(rec.user, rec.id);
+      await mkdir(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      await writeFile(tmp, JSON.stringify(rec));
+      await rename(tmp, file);
+    },
+    async loadRecord(user, id) {
+      try { return JSON.parse(await readFile(recFile(user, id), 'utf8')); }
+      catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+    },
+    async saveFile(user, id, ext, bytes) {
+      const file = path.join(userDir(user), id + ext);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file + '.tmp', bytes);
+      await rename(file + '.tmp', file);
+    },
+    async fileOf(user, rec) {
+      return { path: path.join(userDir(user), rec.file), contentType: rec.content_type };
+    },
+  };
+}
+
 export function createImages({
   dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {}, upload = null,
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
-  sleep = ms => new Promise(r => setTimeout(r, ms)),
+  sleep = ms => new Promise(r => setTimeout(r, ms)), store = createFileImageStore(dir),
 }) {
   const cache = new Map(); // `${user}/${id}` -> record
   const jobs = new Map(); // id -> promise
@@ -68,19 +98,9 @@ export function createImages({
     run.finally(() => { if (chains.get(key) === run) chains.delete(key); }).catch(() => undefined);
     return run;
   };
-  const userDir = user => path.join(dir, 'images', okUser(user));
-  const recFile = (user, id) => path.join(userDir(user), id + '.json');
   const note = async entry => { try { await record(entry); } catch { /* telemetry never breaks a job */ } };
 
-  const persist = rec => {
-    const file = recFile(rec.user, rec.id);
-    return serial(file, async () => {
-      await mkdir(path.dirname(file), { recursive: true });
-      const tmp = file + '.tmp';
-      await writeFile(tmp, JSON.stringify(rec));
-      await rename(tmp, file);
-    });
-  };
+  const persist = rec => serial('rec/' + rec.user + '/' + rec.id, () => store.saveRecord(rec));
 
   const view = r => ({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
@@ -95,9 +115,7 @@ export function createImages({
     if (typeof id !== 'string' || !IMAGE_ID.test(id)) throw fail(404, 'not_found');
     const key = user + '/' + id;
     if (cache.has(key)) return cache.get(key);
-    let rec;
-    try { rec = JSON.parse(await readFile(recFile(user, id), 'utf8')); }
-    catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) throw fail(404, 'not_found'); throw error; }
+    const rec = await store.loadRecord(user, id);
     if (!rec || rec.id !== id || rec.user !== user) throw fail(404, 'not_found');
     if (cache.has(key)) return cache.get(key); // another caller loaded it while we were reading
     if (rec.status === 'running' && !jobs.has(id)) {
@@ -190,10 +208,7 @@ export function createImages({
     let saved = null;
     try {
       const got = await download(result.images?.[0]?.url);
-      const file = path.join(userDir(rec.user), rec.id + got.ext);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file + '.tmp', got.bytes);
-      await rename(file + '.tmp', file);
+      await store.saveFile(rec.user, rec.id, got.ext, got.bytes, got.type);
       saved = got;
     } catch { saved = null; }
     await wallet.settle(rec.user, rec.hold_id, price);
@@ -262,7 +277,9 @@ export function createImages({
     async filePath(user, id) {
       const rec = await load(user, id);
       if (rec.status !== 'done' || !rec.file) throw fail(404, 'not_found');
-      return { path: path.join(userDir(user), rec.file), contentType: rec.content_type };
+      const file = await store.fileOf(user, rec);
+      if (!file) throw fail(404, 'not_found');
+      return file;
     },
   };
 }

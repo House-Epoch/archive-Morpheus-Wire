@@ -14,7 +14,7 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
-import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +31,12 @@ import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
-import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createMoney } from './money.mjs';
+import { createRest } from './db/rest.mjs';
+import { studioBackend } from './db/select.mjs';
+import { higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
-import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
+import { exploreFile, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -71,18 +73,22 @@ if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUP
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
+// SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
+const STORE = studioBackend(env);
+const money = createMoney({
+  backend: STORE, dir: path.dirname(COSTS),
+  rest: STORE === 'supabase' ? createRest({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY }) : null,
+});
+
 /** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
 async function recordCost(entry) {
-  await mkdir(path.dirname(COSTS), { recursive: true });
-  await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  await money.costs.record(entry);
 }
 
 // Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
-const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
 CONFIG.onAnswer = entry => {
-  mkdir(path.dirname(ANSWERS), { recursive: true })
-    .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
-    .catch(() => {});
+  money.answers.record(entry).catch(() => {});
 };
 
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
@@ -561,7 +567,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
-    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
   };
 }
 
@@ -714,8 +720,8 @@ registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: pat
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
 const DATA = path.dirname(COSTS);
-const wallet = createFileWallet(DATA);
-const prefs = createPrefs(DATA);
+const wallet = money.wallet;
+const prefs = money.prefs;
 app.get('/studio-api/wallet', route(async (req, res) => {
   const person = await personFor(req);
   const s = await wallet.summary(person.id);
@@ -826,7 +832,7 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
   return url;
 }));
 const images = createImages({
-  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
+  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
 });
@@ -846,9 +852,9 @@ app.get('/studio-api/images/:id/file', route(async (req, res) => {
   await sendImageFile(res, file);
 }));
 app.get('/studio-api/explore/:id', route(async (req, res) => {
-  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  const file = await exploreFile({ person: (await personFor(req)).id, id: req.params.id, store: money.explore });
   if (!file) throw fail(404, 'not_found');
-  await sendImageFile(res, { path: file, contentType: 'image/png' });
+  await sendImageFile(res, file);
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
