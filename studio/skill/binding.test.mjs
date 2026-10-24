@@ -680,7 +680,7 @@ test('identity: differently named members get no link, a notes line on BOTH node
   await r.go();
   assert.equal(sa.st.parents.julie, undefined);
   assert.deepEqual(sa.st.parents.june, ['june_bell']);
-  assert.deepEqual(sa.st.parents.older_woman, ['june_bell']);
+  assert.equal(sa.st.parents.older_woman, undefined);   // Nik (pronouns vs names): a vague mention is never grouped; the mention calls resolve it
   const row = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
   assert.equal(row.identity, 1);
   assert.equal(row.reasons[IDENTITY_REASON], 1);

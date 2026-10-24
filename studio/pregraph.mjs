@@ -16,7 +16,7 @@
 import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
-import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S } from './skill/schema.mjs';
+import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S, castMention } from './skill/schema.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -60,8 +60,8 @@ export function providerReady(config = CONFIG) {
 
 /** Stage 1's system prompt: one Story Atom time point in, one JSON form out. */
 export const STAGE1_PROMPT = `Go through this text extraction: one Story Atom time point. Use the exact source words, verbatim as stated. Identify these aspects only if seen, and fill the form as one JSON object (leave out empty keys):
-{"characters":[{"name":"","appearance":""}],"wardrobe":[{"name":"","appearance":""}],"locations":[{"name":"","interior_exterior":"interior|exterior"}],"props":[{"name":""}],"dialogue":["exact words spoken"],"action":"what happens","time_of_day":"dawn|morning|midday|afternoon|late_afternoon|dusk|evening|night","owners":[{"of":"the exact dialogue line, action, prop or outfit","rel":"spoken_by|done_by|held_by|worn_by","who":"character name as written"}]}
-characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated. owners: who speaks each line, who does the action, who holds a prop, who wears an outfit, only when the text shows who.
+{"characters":[{"name":"","appearance":""}],"wardrobe":[{"name":"","appearance":""}],"locations":[{"name":"","interior_exterior":"interior|exterior"}],"props":[{"name":""}],"dialogue":["exact words spoken"],"action":"what happens","time_of_day":"dawn|morning|midday|afternoon|late_afternoon|dusk|evening|night","owners":[{"of":"the exact dialogue line, action, prop or outfit","rel":"spoken_by|done_by|held_by|worn_by","who":"character name as written"}],"mentions":["he"]}
+characters: the cast present or speaking, each by full name as written, titles attached; pronouns and vague mentions (he, the man) go in mentions, never in characters. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated. owners: who speaks each line, who does the action, who holds a prop, who wears an outfit, only when the text shows who.
 Naming: names in plain words; code builds each id as full-word lowercase snake_case with its kind prefix (character_evan_mercer, time_point_0001); never write ids or short names.`;
 /**
  * The Stage 1 prompt for a call of `n` time points: STAGE1_PROMPT as is for one; for more, only the two phrases batching
@@ -90,6 +90,7 @@ export function timeGraphFormat(defs) {
     action: S.nstr(),
     time_of_day: S.enum(defs.timeOfDay, undefined, true),
     owners: S.arr(S.obj({ of: S.str(), rel: S.enum(['spoken_by', 'done_by', 'held_by', 'worn_by']), who: S.str() })),
+    mentions: S.arr(S.str()),
   })) });
 }
 /** Time Graph Tier 1: identical for every call (no ids, no counts, no graph data). */
@@ -417,12 +418,17 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
   const forms = {};
   const create = (kind, entry) => { if (has(kind)) (forms[kind] ||= []).push(fieldsOf?.[kind] ? notesForMisfits(entry, fieldsOf[kind]) : entry); };
   const names = { characters: [], locations: [], props: [] };
+  // Nik (pronouns vs names): a pronoun or vague mention is never cast; it is a MENTION on the time point (Binding absorbs it into the named character).
+  const mentions = [], mentionKeys = new Set();
+  const mention = m => { const t = text1(m), k = normName(t); if (k && !mentionKeys.has(k)) { mentionKeys.add(k); mentions.push(t); } };
+  for (const raw of listOf(a.mentions)) mention(typeof raw === 'string' ? raw : itemOf(raw)[0]);
   for (const kind of NAMED) {
     const seen = new Set(), have = knownKeys(kind);
     for (const raw of listOf(a[kind])) {
       const [name, rest] = itemOf(raw), key = normName(name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
+      if (kind === 'characters' && castMention(name)) { mention(name); continue; }
       if (names[kind]) names[kind].push(name);
       if (!have.has(key)) create(kind, { name, ...rest, time_points: [tp] });
     }
@@ -449,6 +455,7 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
     if (names.props.length) entry.props = names.props;
     if (action) entry.action = action;
     if (lines.length) entry.dialogue = lines;
+    if (mentions.length) entry.mentions = mentions;
     const entries = [];
     if (Object.keys(entry).length > 1) entries.push(entry);
     // A separate entry, so a value Story Atom's enum refuses never costs the rest of the time point (transport only).
@@ -773,7 +780,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       const forms = {};
       for (const row of answered) {
         if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
-        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name)) presenceSeen.push({ time_point: row.time_point, kind, name }); }
+        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name) && !(kind === 'characters' && castMention(name))) presenceSeen.push({ time_point: row.time_point, kind, name }); }
         const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf);
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
