@@ -13,9 +13,16 @@ export const providerById = id => PROVIDERS.find(p => p.id === id) || null;
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 const TIMEOUT = 10000;
-const getJson = async url => {
+// Event logging is optional: callers without a logger get a silent one. Provider bodies are kept to their first 300 characters.
+const QUIET = { warn() {} };
+const excerpt = text => String(text ?? '').slice(0, 300);
+const getJson = (obs = QUIET) => async url => {
   const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT), redirect: 'error' });
-  if (!r.ok) throw fail('provider_discovery_failed', 502);
+  if (!r.ok) {
+    const u = new URL(url);
+    obs.warn('provider.call', { step: 'discovery', host: u.host, path: u.pathname, status: r.status, body: excerpt(await r.text().catch(() => '')) });
+    throw fail('provider_discovery_failed', 502);
+  }
   return r.json();
 };
 
@@ -42,7 +49,7 @@ export function sealer(keyText) {
 }
 
 // Discovery, cached for ten minutes: the provider's protected-resource metadata names its authorization server.
-export function discovery({ fetchJson = getJson, ttl = 10 * 60_000 } = {}) {
+export function discovery({ obs = QUIET, fetchJson = getJson(obs), ttl = 10 * 60_000 } = {}) {
   const cache = new Map();
   return async provider => {
     const hit = cache.get(provider.id);
@@ -62,28 +69,37 @@ export function discovery({ fetchJson = getJson, ttl = 10 * 60_000 } = {}) {
   };
 }
 
-const form = async (url, body, headers = {}) => {
+const postForm = async (url, body, headers = {}, obs = QUIET) => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', ...headers }, body: new URLSearchParams(body), signal: AbortSignal.timeout(TIMEOUT), redirect: 'error' });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(fail(data.error === 'invalid_grant' ? 'provider_grant_invalid' : 'provider_token_failed', 502), { detail: data.error });
+  const text = await r.text().catch(() => '');
+  let data = {};
+  try { data = JSON.parse(text) || {}; } catch { data = {}; }
+  if (!r.ok) {
+    obs.warn('provider.call', { step: 'token', host: new URL(url).host, status: r.status, body: excerpt(text) });
+    throw Object.assign(fail(data.error === 'invalid_grant' ? 'provider_grant_invalid' : 'provider_token_failed', 502), { detail: data.error });
+  }
   return data;
 };
 
 // Calls a provider MCP endpoint with JSON-RPC; accepts plain JSON or a one-message SSE response.
-async function rpc(url, token, method, params, session) {
+async function rpc(url, token, method, params, session, obs = QUIET) {
   const r = await fetch(url, {
     method: 'POST', signal: AbortSignal.timeout(TIMEOUT),
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token, 'mcp-protocol-version': '2025-06-18', ...(session ? { 'mcp-session-id': session } : {}) },
     body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
   });
-  if (r.status === 401) throw fail('provider_unauthorized', 401);
-  if (!r.ok) throw fail('provider_unavailable', 502);
+  const host = new URL(url).host;
+  if (r.status === 401) { obs.warn('provider.call', { step: 'rpc', method, host, status: 401 }); throw fail('provider_unauthorized', 401); }
+  if (!r.ok) { obs.warn('provider.call', { step: 'rpc', method, host, status: r.status, body: excerpt(await r.text().catch(() => '')) }); throw fail('provider_unavailable', 502); }
   const text = await r.text();
   const payload = r.headers.get('content-type')?.includes('text/event-stream')
     ? text.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).filter(Boolean).pop()
     : text;
   const message = JSON.parse(payload || '{}');
-  if (message.error) throw fail('provider_rpc_error', 502);
+  if (message.error) {
+    obs.warn('provider.call', { step: 'rpc', method, host, status: r.status, rpc_code: message.error.code, error: excerpt(message.error.message) });
+    throw fail('provider_rpc_error', 502);
+  }
   return { result: message.result, session: r.headers.get('mcp-session-id') || session };
 }
 
@@ -94,8 +110,9 @@ const notify = (url, token, method, session) => fetch(url, {
 }).then(r => r.body?.cancel(), () => undefined);
 
 // The OAuth client flows. store = repository.provider (the mwcp_provider SQL function).
-export function providerClient({ config, store, sealed, discover = discovery() }) {
+export function providerClient({ config, store, sealed, obs = QUIET, discover = discovery({ obs }) }) {
   const redirectFor = provider => config.issuer + '/providers/' + provider.id + '/callback';
+  const form = (url, body) => postForm(url, body, {}, obs);
 
   async function client(provider, d) {
     const redirect_uri = redirectFor(provider);
@@ -107,7 +124,12 @@ export function providerClient({ config, store, sealed, discover = discovery() }
         response_types: ['code'], token_endpoint_auth_method: 'none', scope: provider.scopes.join(' ') }),
     });
     const reg = await r.json().catch(() => ({}));
-    if (!r.ok || !reg.client_id) throw fail('provider_registration_failed', 502);
+    if (!r.ok || !reg.client_id) {
+      // Only the OAuth error fields are kept: a registration response may carry a client secret.
+      obs.warn('provider.call', { step: 'register', host: new URL(d.as.registration_endpoint).host, status: r.status,
+        body: excerpt(JSON.stringify({ error: reg.error, error_description: reg.error_description })) });
+      throw fail('provider_registration_failed', 502);
+    }
     await store('client_put', { provider: provider.id, authorization_server: d.issuer, redirect_uri, client_id: reg.client_id, client_secret_enc: reg.client_secret ? sealed.seal(reg.client_secret) : null });
     return { client_id: reg.client_id, client_secret: reg.client_secret || null, redirect_uri };
   }
@@ -156,9 +178,9 @@ export function providerClient({ config, store, sealed, discover = discovery() }
     async check(provider, owner) {
       const token = await this.token(provider, owner);
       const url = (await discover(provider)).resource;
-      const init = await rpc(url, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheus-wire', version: config.version } });
+      const init = await rpc(url, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheus-wire', version: config.version } }, undefined, obs);
       await notify(url, token, 'notifications/initialized', init.session);
-      const tools = await rpc(url, token, 'tools/list', {}, init.session);
+      const tools = await rpc(url, token, 'tools/list', {}, init.session, obs);
       return { provider: provider.id, server: init.result?.serverInfo?.name || null, tools: (tools.result?.tools || []).map(t => t.name) };
     },
     // Execution uses the SDK transport, not the legacy connection-check parser.

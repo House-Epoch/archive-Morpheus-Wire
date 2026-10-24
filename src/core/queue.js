@@ -9,8 +9,12 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob } from './exe
 // flags are delivered and the queue resumes.
 const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
 
+// Event logging is optional: callers without a logger get a silent one.
+const QUIET = { warn() {}, error: () => null };
+
 export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;
+  const obs = deps.obs ?? QUIET;
   const ctxFor = owner => ({ ...deps, owner, identity: { owner, scopes: [] } });
   let timer = null, busy = false;
 
@@ -25,7 +29,10 @@ export function queueRunner(deps) {
       let collected = 0, started = 0;
       for (const r of scan.running) {
         try { await collectProviderJob(ctxFor(r.owner_user_id), { project_id: r.project_id, job_id: r.job_id, wait_seconds: 0 }); collected++; }
-        catch (error) { log({ event: 'queue_collect_failed', job_id: r.job_id, code: error.message }); }
+        catch (error) {
+          log({ event: 'queue_collect_failed', job_id: r.job_id, code: error.message });
+          obs.error('media.job_failed', error, { job_id: r.job_id, step: 'queue_collect' });
+        }
       }
       if (storyAtom.isDown()) {
         for (const q of scan.queued) await storyAtom.noteOutage(q.owner_user_id, q.project_id).catch(() => {});
@@ -36,9 +43,11 @@ export function queueRunner(deps) {
         try { await executeProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }); started++; }
         catch (error) {
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
-          if (TRANSIENT.has(error.message)) continue;
+          if (TRANSIENT.has(error.message)) { obs.warn('media.job', { job_id: q.job_id, step: 'queue_dispatch', reason: String(error.message).slice(0, 300) }); continue; }
+          obs.error('media.job_failed', error, { job_id: q.job_id, step: 'queue_dispatch' });
           // Never submitted, so nothing was spent: cancel it and flag it (01 rule 3). The item can be requested again.
-          await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }).catch(() => {});
+          await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version })
+            .catch(cancelError => obs.error('media.job_failed', cancelError, { job_id: q.job_id, step: 'queue_cancel' }));
           await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,
             message: 'An approved media job (' + q.job_id + ') could not be submitted (' + error.message + '). Nothing was spent.' }).catch(() => {});
         }

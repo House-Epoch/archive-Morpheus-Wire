@@ -10,6 +10,10 @@ import { isIP } from 'node:net';
 // computed here. A URL or a provider "completed" flag alone is never ingestion.
 const fail = (message, status = 502) => Object.assign(Error(message), { status });
 
+// Event logging is optional: callers without a logger get a silent one. Only status and cause are logged, never the URL (it may be signed).
+const QUIET = { warn() {} };
+const cause = error => String(error?.message ?? error).slice(0, 300);
+
 export const MAX_OUTPUT_BYTES = 52428800; // the mwcp-media bucket and mwcp_media.size limit
 // Higgsfield result CDNs. A leading dot allows any subdomain. Deployments can extend this with PROVIDER_OUTPUT_HOSTS_JSON;
 // the live list must be confirmed in the first paid acceptance run.
@@ -55,26 +59,27 @@ export function isPublicAddress(address) {
   return true;
 }
 
-export async function vetOutputUrl(text, { hosts, lookup = dnsLookup }) {
+export async function vetOutputUrl(text, { hosts, lookup = dnsLookup, obs = QUIET }) {
   let url;
   try { url = new URL(text); } catch { throw fail('output_origin_not_allowed'); }
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || isIP(url.hostname.replace(/^\[|\]$/g, ''))
     || !hostAllowed(url.hostname.toLowerCase(), hosts)) throw fail('output_origin_not_allowed');
   let addresses;
-  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }); } catch { throw fail('output_address_unsafe'); }
+  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }); }
+  catch (error) { obs.warn('provider.output', { step: 'resolve', host: url.hostname, cause: cause(error) }); throw fail('output_address_unsafe'); }
   // Every answer must be public: a mixed answer could steer the connection inward.
   if (!addresses?.length || addresses.some(a => !isPublicAddress(a.address))) throw fail('output_address_unsafe');
   return { url, address: addresses[0].address, family: addresses[0].family };
 }
 
 // One GET to the vetted address with the URL's own host for TLS verification. No redirects, bounded size and time.
-export function download({ url, address, family }, { request = https.request, maxBytes = MAX_OUTPUT_BYTES, timeoutMs = 60000 } = {}) {
+export function download({ url, address, family }, { request = https.request, maxBytes = MAX_OUTPUT_BYTES, timeoutMs = 60000, obs = QUIET } = {}) {
   const pinned = (_host, options, callback) => (options?.all ? callback(null, [{ address, family }]) : callback(null, address, family));
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); error ? reject(error) : resolve(value); };
     const req = request(url, { method: 'GET', lookup: pinned, headers: { accept: 'image/*, video/*, audio/*' }, agent: false }, res => {
-      if (res.statusCode !== 200) { res.resume(); return done(fail('output_download_failed')); }
+      if (res.statusCode !== 200) { obs.warn('provider.output', { step: 'download', host: url.hostname, status: res.statusCode }); res.resume(); return done(fail('output_download_failed')); }
       const declared = Number(res.headers['content-length']);
       if (Number.isFinite(declared) && declared > maxBytes) { res.destroy(); return done(fail('output_too_large')); }
       const chunks = []; let size = 0;
@@ -84,10 +89,10 @@ export function download({ url, address, family }, { request = https.request, ma
         chunks.push(chunk);
       });
       res.on('end', () => done(null, { bytes: Buffer.concat(chunks), contentType: res.headers['content-type'] || null }));
-      res.on('error', () => done(fail('output_download_failed')));
+      res.on('error', error => { obs.warn('provider.output', { step: 'download', host: url.hostname, cause: cause(error) }); done(fail('output_download_failed')); });
     });
     const timer = setTimeout(() => { req.destroy(); done(fail('output_download_failed')); }, timeoutMs);
-    req.on('error', () => done(fail('output_download_failed')));
+    req.on('error', error => { obs.warn('provider.output', { step: 'request', host: url.hostname, cause: cause(error) }); done(fail('output_download_failed')); });
     req.end();
   });
 }
@@ -123,8 +128,8 @@ export function verifyOutput(bytes, contentType, expectedKind = null, maxBytes =
     ...(png ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) } : {}) };
 }
 
-export async function fetchProviderOutput(text, { hosts, expectedKind = null, lookup, request } = {}) {
-  const vetted = await vetOutputUrl(text, { hosts, lookup });
-  const { bytes, contentType } = await download(vetted, { request });
+export async function fetchProviderOutput(text, { hosts, expectedKind = null, lookup, request, obs = QUIET } = {}) {
+  const vetted = await vetOutputUrl(text, { hosts, lookup, obs });
+  const { bytes, contentType } = await download(vetted, { request, obs });
   return { bytes, ...verifyOutput(bytes, contentType, expectedKind), source_host: vetted.url.hostname };
 }

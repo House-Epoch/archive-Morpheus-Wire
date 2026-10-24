@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { SCOPES } from './config.js';
 import { isUserId } from './ids.js';
+import { traceHeaders } from './obs.js';
 
 // Story Atom ⇄ Morpheus Wire handoffs (docs/samo 01 §3, 07, 12 DEPLOYMENT v0.2). Both directions authenticate with the one
 // shared SERVICE_TOKEN (Railway env, never in code) plus the acting person's user id, over *.railway.internal.
@@ -20,6 +21,11 @@ export const DOWN_FLAG_AFTER_MS = 60_000;
 const TOKEN_CACHE_MS = 60_000;
 const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
 const sha = s => createHash('sha256').update(String(s)).digest();
+// Event logging is optional: callers without a logger get a silent one.
+const QUIET = { info() {}, warn() {}, error: () => null };
+// Bodies of these calls carry tokens or user text, so only their status is logged.
+const QUIET_BODY = new Set(['/internal/verify_token', '/internal/verify_press', '/internal/verify_approval_confirmation']);
+const excerpt = text => String(text ?? '').slice(0, 300);
 
 // Constant-time check of a presented service token against the configured one.
 export function serviceTokenMatches(presented, expected) {
@@ -28,20 +34,26 @@ export function serviceTokenMatches(presented, expected) {
 }
 
 // Express middleware for SA → MW calls: Authorization: Bearer <SERVICE_TOKEN> and X-User-Id: <user id>.
-export function serviceAuth(config, { user: needsUser = true } = {}) {
+export function serviceAuth(config, { user: needsUser = true, obs = QUIET } = {}) {
   return (req, res, next) => {
     if (!config.serviceToken) return res.status(404).json({ error: 'not_found' });
     const presented = /^Bearer (\S{1,4096})$/.exec(req.get('authorization') || '')?.[1];
-    if (!serviceTokenMatches(presented, config.serviceToken)) return res.status(401).json({ error: 'unauthorized' });
+    if (!serviceTokenMatches(presented, config.serviceToken)) {
+      obs.warn('auth.refused', { why: presented ? 'bad_service_token' : 'no_service_token', path: req.path });
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     if (!needsUser) return next();
     const user = req.get(USER_HEADER) || '';
-    if (!isUserId(user)) return res.status(400).json({ error: 'invalid_request' });
+    if (!isUserId(user)) {
+      obs.warn('auth.refused', { why: 'invalid_user', path: req.path });
+      return res.status(400).json({ error: 'invalid_request' });
+    }
     res.locals.owner = user;
     next();
   };
 }
 
-export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = 5000, log = () => {} } = {}) {
+export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = 5000, log = () => {}, obs = QUIET } = {}) {
   const enabled = Boolean(url && serviceToken);
   let downSince = null;
   const flagged = new Set();
@@ -63,13 +75,19 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     try {
       response = await fetchImpl(url + path, {
         method: 'POST', signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, ...(user ? { [USER_HEADER]: user } : {}) },
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, ...(user ? { [USER_HEADER]: user } : {}), ...traceHeaders() },
         body: JSON.stringify(body ?? {}),
       });
-    } catch { markDown(); throw fail('story_atom_unavailable', 503); }
-    if (response.status >= 500) { markDown(); throw fail('story_atom_unavailable', 503); }
+    } catch (error) { obs.warn('sa.call', { path, error: excerpt(error?.message || error) }); markDown(); throw fail('story_atom_unavailable', 503); }
+    if (response.status >= 500) {
+      obs.warn('sa.call', { path, status: response.status, ...(QUIET_BODY.has(path) ? {} : { body: excerpt(await response.text().catch(() => '')) }) });
+      markDown(); throw fail('story_atom_unavailable', 503);
+    }
     markUp();
-    const data = await response.json().catch(() => null);
+    const text = await response.text().catch(() => '');
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    if (!response.ok) obs.warn('sa.call', { path, status: response.status, ...(QUIET_BODY.has(path) ? {} : { body: excerpt(text) }) });
     if (!response.ok) throw fail(typeof data?.error === 'string' && /^[a-z_]{1,64}$/.test(data.error) ? data.error : 'story_atom_rejected', response.status === 404 ? 404 : 409);
     return data ?? {};
   }
@@ -118,12 +136,12 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     async probe() {
       if (!enabled) return false;
       try {
-        const r = await fetchImpl(url + '/internal/health', { headers: { authorization: 'Bearer ' + serviceToken }, signal: AbortSignal.timeout(timeoutMs) });
+        const r = await fetchImpl(url + '/internal/health', { headers: { authorization: 'Bearer ' + serviceToken, ...traceHeaders() }, signal: AbortSignal.timeout(timeoutMs) });
         // Only an authenticated ok answer is Story Atom being back; a 401/404 (wrong token, wrong service) keeps the outage.
-        if (!r.ok) { markDown(); return false; }
+        if (!r.ok) { obs.warn('sa.call', { path: '/internal/health', status: r.status }); markDown(); return false; }
         markUp();
         return true;
-      } catch { markDown(); return false; }
+      } catch (error) { obs.warn('sa.call', { path: '/internal/health', error: excerpt(error?.message || error) }); markDown(); return false; }
     },
     // The one shared token: issued by Story Atom, verified there; cached for a minute so a blip does not sign anyone out.
     async verifyToken(token) {
@@ -132,8 +150,8 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       if (hit && hit.until > now()) return hit.identity;
       let data;
       try { data = await call('/internal/verify_token', { token }); }
-      catch (error) { if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error; throw fail('unauthorized', 401); }
-      if (!data?.active || !isUserId(data.user_id)) throw fail('unauthorized', 401);
+      catch (error) { if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error; obs.warn('auth.refused', { why: 'invalid_token', source: 'story_atom' }); throw fail('unauthorized', 401); }
+      if (!data?.active || !isUserId(data.user_id)) { obs.warn('auth.refused', { why: 'invalid_token', source: 'story_atom' }); throw fail('unauthorized', 401); }
       const scopes = Array.isArray(data.scopes) ? data.scopes.filter(s => SCOPES.includes(s)) : [...SCOPES];
       const identity = { owner: data.user_id, client_id: 'story_atom', client_name: 'Story Atom', scopes };
       if (tokens.size > 5000) tokens.clear();

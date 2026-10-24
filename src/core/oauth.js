@@ -13,7 +13,7 @@ const tokenBody = z.object({
 
 // OAuth 2.1 authorization server for this MCP resource. Sign-in and consent happen on the homepage;
 // the homepage asks /oauth/requests first and skips the consent screen when the person already approved this client.
-export function oauthRoutes(app, repo, config) {
+export function oauthRoutes(app, repo, config, obs = { warn() {} }) {
   const { issuer, resource } = config;
   const open = config.redirectPolicy === 'open';
   const allowlist = new Set([...hostCallbacks(), ...config.extraRedirects].map(x => callback(x, { loopback: true })));
@@ -127,7 +127,7 @@ export function oauthRoutes(app, repo, config) {
       hash: hash(p.code || p.refresh_token), client_id: p.client_id, redirect_uri: p.redirect_uri, resource,
       ...(p.scope === undefined ? {} : { scope: p.scope }), challenge: p.code_verifier ? challenge(p.code_verifier) : undefined,
       access_hash: hash(access), refresh_hash: hash(refresh),
-    }).catch(error => { if (error.message === 'invalid_grant') return { error: 'invalid_grant' }; throw error; });
+    }).catch(error => { if (error.message === 'invalid_grant') { obs.warn('auth.refused', { why: 'invalid_grant', grant: p.grant_type }); return { error: 'invalid_grant' }; } throw error; });
     if (result.error) return res.status(400).json({ error: result.error });
     res.set('Cache-Control', 'no-store').json({ access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 900, scope: result.scope });
   });

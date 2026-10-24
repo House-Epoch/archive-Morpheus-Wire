@@ -1,7 +1,11 @@
 import { executionApprovalRoutes } from './execution/approval.js';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { context, createObs, errorFields, newRef } from './obs.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -41,6 +45,11 @@ export function safeError(error) {
 // The bare workspace address and every content-hashed build address.
 const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 
+// The default event log: <repo>/logs/events.jsonl (OBS_LOG_DIR overrides it).
+const REPO_LOGS = fileURLToPath(new URL('../../logs', import.meta.url));
+// A tool error reply carries its ref in structuredContent (renderError always sets it).
+const withRef = (reply, ref) => { if (reply.structuredContent) reply.structuredContent.ref = ref; return reply; };
+
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
@@ -58,11 +67,14 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
+// obs: optional logger (tests pass one writing to a temp dir). Without it, tests log to a temp dir and the server to <repo>/logs.
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, obs: injected } = {}) {
   const config = loadConfig(env, service);
+  const obs = injected ?? createObs({ service: 'mw', stdout: env.OBS_STDOUT === '1',
+    dir: env.OBS_LOG_DIR || (config.test ? mkdtempSync(path.join(tmpdir(), 'mw-obs-')) : REPO_LOGS) });
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
-  storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
+  storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log, obs });
   transcribe ??= whisperTranscriber(env);
   trimTail ??= ffmpegTail(env);
   runFfmpeg ??= ffmpegRunner(env);
@@ -73,7 +85,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   if (sharedToken) repo = { ...repo, identity: async token => (await storyAtom.verifyToken(token)).owner };
   const sealed = sealer(env.PROVIDER_TOKEN_KEY);
   config.providersReady = sealed.ready;
-  const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
+  const providers = providerClient({ config, store: repo.provider, sealed, obs, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
   const icon = config.role === 'sdk'
     ? { src: config.issuer + '/brand/morpheus-mark.svg', mimeType: 'image/svg+xml', sizes: ['any'] }
@@ -93,8 +105,11 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     counters.set(key, c);
     return c.n > max;
   };
+  // First: takes or makes the trace id (x-morpheus-trace), echoes it, and logs one 'http' event per request.
+  app.use(obs.http());
   app.use((req, res, next) => {
     const id = randomUUID();
+    const trace = context().trace;
     res.locals.id = id;
     res.set({ 'X-Request-Id': id, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
     const start = Date.now();
@@ -102,7 +117,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
       if (config.test) return;
       // For /mcp: the JSON-RPC methods and the client's protocol version, so a host's rejected call is identifiable.
       const rpc = req.path === '/mcp' ? { rpc: [req.body].flat().map(m => m?.method || (m?.result ? 'response' : '?')).join(',').slice(0, 120), pv: (req.get('mcp-protocol-version') || '').slice(0, 20) } : {};
-      console.log(JSON.stringify({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start, ...rpc }));
+      console.log(JSON.stringify({ event: 'request', id, trace, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start, ...rpc }));
     });
     // No proxy-header trust: the ingress must keep req.ip meaningful.
     const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
@@ -112,10 +127,10 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
-  oauthRoutes(app, repo, config);
+  oauthRoutes(app, repo, config, obs);
   executionApprovalRoutes(app, repo, config);
-  const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log };
+  const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [], obs }));
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log, obs };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;
@@ -201,9 +216,15 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
       // App-only tools (uploads, selections, previews) are refused, not only hidden, outside the inline workspace.
-      if (!tool || (APP_ONLY.has(tool.name) && profile.surface !== 'inline_app')) return renderError({ message: 'unknown_tool', profile });
+      if (!tool || (APP_ONLY.has(tool.name) && profile.surface !== 'inline_app')) {
+        obs.warn('tool.refused', { tool: String(request.params.name).slice(0, 80), why: tool ? 'app_only' : 'unknown_tool' });
+        return renderError({ message: 'unknown_tool', profile });
+      }
       const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
-      if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
+      if (missing.length) {
+        obs.warn('tool.refused', { tool: tool.name, why: 'insufficient_scope', missing });
+        return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
+      }
       try {
         const input = tool.input.parse(request.params.arguments || {});
         const result = await tool.run(ctx, input);
@@ -211,8 +232,12 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
         return render({ tool, result, profile, config });
       } catch (error) {
         if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
-        if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
-        return renderError({ tool, profile, message: safeError(error), error });
+        if (error.status === 401 || error.code === '28000') {
+          obs.warn('auth.refused', { why: 'invalid_token', tool: tool.name });
+          return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
+        }
+        const ref = obs.error('tool.error', error, { tool: tool.name, category: error.category || 'internal', code: error.code });
+        return withRef(renderError({ tool, profile, message: safeError(error), error }), ref);
       }
     });
     if (config.ui) {
@@ -239,14 +264,25 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   app.all('/mcp', async (req, res) => {
     const header = req.get('authorization');
     const token = (sharedToken ? /^Bearer ([A-Za-z0-9._~+/-]{20,4096}=*)$/ : /^Bearer ([A-Za-z0-9_-]{43})$/).exec(header || '')?.[1];
-    if (!token) return res.status(401).set('WWW-Authenticate', challengeHeader(header ? 'invalid_token' : 'invalid_request')).json({ error: 'authorization_required' });
+    if (!token) {
+      obs.warn('auth.refused', { why: header ? 'bad_format' : 'no_token' });
+      return res.status(401).set('WWW-Authenticate', challengeHeader(header ? 'invalid_token' : 'invalid_request')).json({ error: 'authorization_required' });
+    }
     let identity;
     try { identity = sharedToken ? await storyAtom.verifyToken(token) : await repo.context(token, config.resource); }
     catch (error) {
-      if (error.status === 401) return res.status(401).set('WWW-Authenticate', challengeHeader('invalid_token')).json({ error: 'invalid_token' });
-      return res.status(503).json({ error: 'unavailable' });
+      if (error.status === 401) {
+        obs.warn('auth.refused', { why: 'invalid_token' });
+        return res.status(401).set('WWW-Authenticate', challengeHeader('invalid_token')).json({ error: 'invalid_token' });
+      }
+      const ref = obs.error('auth.refused', error, { why: 'verify_unavailable' });
+      res.locals.ref = ref;
+      return res.status(503).json({ error: 'unavailable', ref });
     }
-    if (limited('user:' + hash(token), 90)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    if (limited('user:' + hash(token), 90)) {
+      obs.warn('auth.refused', { why: 'rate_limited' });
+      return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    }
 
     // The v1 transport only speaks legacy MCP. A modern client probes server/discover first;
     // explicitly offer a tested legacy revision so it can negotiate fallback without
@@ -276,15 +312,21 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
-    } catch {
-      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: req.body?.id ?? null });
+    } catch (error) {
+      const ref = obs.error('mcp.error', error, { method: String(req.body?.method ?? '').slice(0, 60) });
+      res.locals.ref = ref;
+      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error', data: { ref } }, id: req.body?.id ?? null });
       close();
     }
   });
 
-  app.use((error, _q, res, _next) => {
+  app.use((error, req, res, _next) => {
     const status = error.name === 'ZodError' ? 400 : error.status || 500;
-    if (!res.headersSent) res.status(status).json({ error: status === 500 ? 'server_error' : safeError(error) });
+    // Server faults are errors; client faults are warnings. Either way the person gets a ref to find the record with.
+    const ref = status >= 500 ? obs.error('http.error', error, { path: req.path, status }) : newRef();
+    if (status < 500) obs.warn('http.error', { ref, path: req.path, status, ...errorFields(error) });
+    res.locals.ref = ref;
+    if (!res.headersSent) res.status(status).json({ error: status === 500 ? 'server_error' : safeError(error), ref });
   });
   return app;
 }

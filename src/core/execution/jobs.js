@@ -1,6 +1,6 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, routeOf } from './routes.js';
+import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, routeOf, tablePrice } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
@@ -13,6 +13,9 @@ export const TURNAROUND_ROUTES = new Set(['cast_turnaround', 'identity_variant',
 const dissectFor = p => p.dissect ?? (TURNAROUND_ROUTES.has(p.route) ? { kind: 'turnaround' } : null);
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
+// Structured events go through ctx.obs (set by createApp); callers without it get a silent logger.
+const QUIET = { info() {}, error: () => null };
+const obsOf = ctx => ctx.obs ?? QUIET;
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
 const providerFor = id => providerById(id) || (() => { throw fail('invalid_request'); })();
 const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_dispatch_disabled', 503); };
@@ -103,6 +106,8 @@ export async function prepareProviderJob(ctx, p) {
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
       ...(dissect ? { dissect } : {}),
     } });
+  const credits = tablePrice(args.params || {});
+  obsOf(ctx).info('media.job', { step: 'prepare', job_id: job.job_id, provider: p.provider, route: p.route, state: job.state, ...(credits == null ? {} : { credits }) });
   return jobResult(job);
 }
 
@@ -127,12 +132,15 @@ export async function executeProviderJob(ctx, p) {
     const claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
     try {
       const response = await session.call(claimed.spec.tool, args);
+      obsOf(ctx).info('media.job', { step: 'submit', job_id: p.job_id, provider: existing.spec.provider, provider_job_id: receiptJobIds(response).slice(0, 8) });
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response }));
-    } catch {
+    } catch (error) {
+      obsOf(ctx).error('media.job_failed', error, { job_id: p.job_id, step: 'submit', provider: existing.spec.provider });
       // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
       try {
         return jobResult(await execute(ctx, 'uncertain', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id }));
-      } catch {
+      } catch (recordError) {
+        obsOf(ctx).error('media.job_failed', recordError, { job_id: p.job_id, step: 'record_uncertain', provider: existing.spec.provider });
         return { data: { ...jobView(claimed), reconciliation_required: true, receipt_persistence: 'unconfirmed' },
           summary: 'Submission outcome could not be recorded. Do not resubmit; read this job and reconcile it after the lease expires.' };
       }
@@ -140,8 +148,13 @@ export async function executeProviderJob(ctx, p) {
   });
 }
 
-const flagFailure = (ctx, job, code) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'provider_failure', node: job.spec.association?.node ?? null,
-  message: 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.' });
+// A job state change seen by collect (from -> to), as one info event.
+const moved = (ctx, job, from) => { if (job.state !== from) obsOf(ctx).info('media.job', { job_id: job.job_id, step: 'collect', from, to: job.state, provider: job.spec.provider }); return job; };
+const flagFailure = (ctx, job, code) => {
+  obsOf(ctx).error('media.job_failed', new Error(code), { job_id: job.job_id, step: 'collect', provider: job.spec.provider, route: job.spec.route });
+  return ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'provider_failure', node: job.spec.association?.node ?? null,
+    message: 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.' });
+};
 
 // After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
 // then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
@@ -155,7 +168,7 @@ export async function collectProviderJob(ctx, p) {
   const io = ioFor(job.spec.provider);
   const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
-    if (job.response?.isError) { job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_reported_error' }); await flagFailure(ctx, job, 'provider_reported_error'); return jobResult(job); }
+    if (job.response?.isError) { job = moved(ctx, await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_reported_error' }), 'response_received'); await flagFailure(ctx, job, 'provider_reported_error'); return jobResult(job); }
     throw fail('provider_receipt_unrecognized', 502);
   }
   const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
@@ -173,7 +186,7 @@ export async function collectProviderJob(ctx, p) {
   const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: n ? s.job_id + ':' + n : s.job_id, url })) : []));
   if (!outputs.length) {
     const code = statuses.some(s => s.state === 'done') ? 'provider_output_missing' : 'provider_job_failed';
-    job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+    job = moved(ctx, await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code }), 'response_received');
     await flagFailure(ctx, job, code);
     return jobResult(job);
   }
@@ -193,8 +206,9 @@ export async function collectProviderJob(ctx, p) {
     media.push(slot.media_id);
     files.push({ media_id: slot.media_id, ...file });
   }
-  job = media.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.job_id, media_ids: media }) : await execute(ctx, 'read', p);
+  job = moved(ctx, media.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.job_id, media_ids: media }) : await execute(ctx, 'read', p), 'response_received');
   const after = links.length ? await afterLink(ctx, p.project_id, links, { label: job.spec.association?.label }) : { held: false, tagged: [] };
+  if (associationError) obsOf(ctx).error('media.job_failed', new Error(associationError), { job_id: job.job_id, step: 'link', provider: job.spec.provider });
   if (associationError) await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'link_failed', node: job.spec.association?.node ?? null,
     message: 'The result of job ' + job.job_id + ' was stored but could not be linked (' + associationError + ').' });
   let dissected = null;
@@ -202,6 +216,7 @@ export async function collectProviderJob(ctx, p) {
   if (job.spec.dissect && link && files[0] && job.state === 'ingested') {
     try { dissected = await dissectAfterIngest(ctx, job, files[0]); }
     catch (error) {
+      obsOf(ctx).error('media.job_failed', error, { job_id: job.job_id, step: 'dissect', provider: job.spec.provider });
       await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'dissect_failed', node: job.spec.association?.node ?? null,
         message: 'The result of job ' + job.job_id + ' was stored but could not be cut at its known lines (' + error.message + ').' });
       dissected = { error: error.message };

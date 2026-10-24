@@ -4,7 +4,7 @@ import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './nativ
 import { jobView } from './execution/jobs.js';
 import { jobId, projectId, waveId, workspaceId } from './ids.js';
 import { withPress } from './press.js';
-import { serviceAuth } from './story-atom.js';
+import { serviceAuth as serviceAuthBase } from './story-atom.js';
 import { frameDecisions, frameFlag, rebaseChoices, rebasePress } from './tools/flags.js';
 
 // SA → MW over *.railway.internal (docs/samo 01 §3, 08 note): Story Atom's widgets call Story Atom only, and Story Atom hands
@@ -24,6 +24,8 @@ const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
 
 export function internalRoutes(app, deps) {
   const { repo, config } = deps;
+  // Refused service calls are logged (auth.refused) through the app's logger.
+  const serviceAuth = (cfg, options) => serviceAuthBase(cfg, { ...options, obs: deps.obs });
   const ctxFor = res => ({ ...deps, owner: res.locals.owner, identity: { owner: res.locals.owner, scopes: [] } });
   const run = handler => async (req, res, next) => { try { res.json(await handler(req, res)); } catch (error) { next(error); } };
   app.get('/internal/health', serviceAuth(config, { user: false }), run(async (_q, res) => {
