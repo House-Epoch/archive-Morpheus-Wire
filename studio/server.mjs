@@ -163,6 +163,8 @@ async function rpc(service, token, method, params, sessionId) {
       ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
       : JSON.parse(text);
   } catch { note({ ok: false, status: r.status, why: 'unparsable_answer', body: text.slice(0, 200) }, 'warn'); throw broke(502, service + ': unparsable answer'); }
+  // The services answer 'method not found' to notifications/initialized (sent as a request): expected, so info, not an error.
+  if (json?.error && method.startsWith('notifications/')) { note({ ok: false, status: r.status, rpc_error: json.error.message, expected: true }, 'info'); throw broke(502, service + ': ' + (json.error.message || 'tool_error')); }
   if (json?.error) { note({ ok: false, status: r.status, rpc_error: json.error.message, service_ref: json.error.data?.ref }, 'warn'); throw broke(502, service + ': ' + (json.error.message || 'tool_error')); }
   const sc = json?.result?.structuredContent;
   if (json?.result?.isError) note({ ok: false, status: r.status, code: sc?.code, service_ref: sc?.ref, detail: (json.result.content || []).map(c => c.text).filter(Boolean).join(' ').slice(0, 300) }, 'warn');
