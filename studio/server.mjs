@@ -413,6 +413,8 @@ async function graphNoteFor(person, project) {
     store: fileStateStore(path.join(path.dirname(COSTS), 'graph-note'), project) });
   graphNotes.set(project, { user: person.id, loop });
   graphNoteEvents.set(project, events);
+  // A loop the approved pipeline started before a restart carries on where it stopped (start() is idempotent).
+  loop.ready.then(() => { if (loop.state.started) return loop.start(); }).catch(e => report({ type: 'graph_note_resume_failed', error: String(e?.message ?? e).slice(0, 300) }));
   return loop;
 }
 /**

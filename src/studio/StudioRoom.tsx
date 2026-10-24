@@ -9,6 +9,7 @@ import { readEvents, studio, type ChatMessage, type StudioProject } from './api'
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
 import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
+import { NoteCard, RunDock, useRun, type RunState } from './RunCard';
 
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
@@ -27,7 +28,7 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
 }
 
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
-function GraphPanel({ token, project }: { token: string; project: string }) {
+function GraphPanel({ token, project, onGraph, openRef }: { token: string; project: string; onGraph?: (g: Graph | null) => void; openRef?: { current: ((id: string) => void) | null } }) {
   const box = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<'loading' | 'error' | 'live' | 'reconnecting'>('loading');
   const [nodes, setNodes] = useState(-1);
@@ -42,6 +43,8 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const [range, setRange] = useState<[number, number] | null>(null);
   const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
+  const onGraphRef = useRef(onGraph);
+  onGraphRef.current = onGraph;
   useEffect(() => {
     setSlow(false);
     if (phase !== 'loading') return;
@@ -60,6 +63,13 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     };
     const nav = built = new GraphNavigator(box.current, { onWindow: readWindow, onViewChange: readWindow });
     navRef.current = nav;
+    onGraphRef.current?.(null);
+    // The chat's name buttons open a node here: its identity's node, selected, with its details.
+    if (openRef) openRef.current = (id: string) => {
+      const canon = shapedRef.current?.canonicalOf.get(id) ?? id;
+      if (!shapedRef.current?.graph.nodes.some(n => n.id === canon)) return;
+      nav.selectById(canon); setDetail(canon);
+    };
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
     if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
@@ -77,6 +87,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const show = (g: Graph, keepView: boolean) => {
       const shaped = shapeIdentities(g);
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
+      onGraphRef.current?.(shaped.graph);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
       void nav.load(shaped.graph, keepView ? nav.captureView() : undefined).then(readWindow);
@@ -153,8 +164,13 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
 }
 
 /** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
-function ApproveRun({ token, run }: { token: string; run: string }) {
+function ApproveRun({ token, run, known }: { token: string; run: string; known: string | null }) {
   const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
+  // After a reload the operator's word wins: an approved, declined or ended request never shows live buttons again.
+  useEffect(() => {
+    if (!known || known === 'awaiting_approval') return;
+    setState(s => s === 'busy' ? s : known === 'declined' ? 'declined' : known === 'closed' ? 'closed' : 'approved');
+  }, [known]);
   const act = (approve: boolean) => {
     setState('busy');
     fetch('/studio-api/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE', headers: { Authorization: 'Bearer ' + token } })
@@ -168,6 +184,7 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
           : state === 'busy' ? <StateBadge tone="cyan" label="Making…" />
           : state === 'approved' ? <StateBadge tone="mint" label="Approved" />
           : state === 'declined' ? <StateBadge tone="muted" label="Not approved" />
+          : state === 'closed' ? <StateBadge tone="muted" label="Ended" />
           : <StateBadge tone="red" label="Didn't finish" />}</div>
       <p>Reads your script and builds the story graph. Uses credits.</p>
       {state === 'waiting' || state === 'busy' ? (
@@ -175,7 +192,7 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
           <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
         </div>
-      ) : <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>{state === 'approved' ? 'Approved. The graph is building.' : state === 'declined' ? 'Not started.' : state}</p>}
+      ) : <p role="status" className={state === 'approved' || state === 'declined' || state === 'closed' ? 'st-approve-done' + (state === 'approved' ? '' : ' is-neutral') : 'splash-error'}>{state === 'approved' ? 'Approved. Follow the build below.' : state === 'declined' ? 'Not started.' : state === 'closed' ? 'This request has ended.' : state}</p>}
     </div>
   );
 }
@@ -249,6 +266,16 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [scrolled, setScrolled] = useState(false);
   const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
+  // The live build: the newest graph build this chat asked for, its Graph Note loop, and the graph as it streams in.
+  const [graph, setGraph] = useState<Graph | null>(null);
+  const openNode = useRef<((id: string) => void) | null>(null);
+  const runIds = messages.flatMap(m => m.tools.filter(t => (t.name === 'build_graph' || t.name === 'build_graph_status') && typeof t.structured?.run_id === 'string').map(t => t.structured!.run_id as string));
+  const runId = runIds.length ? runIds[runIds.length - 1] : null;
+  const noteCount = messages.reduce((n, m) => n + m.tools.filter(t => t.name === 'graph_note' && t.structured?.inbox_id).length, 0);
+  const run: RunState = useRun(token, project, runId, noteCount);
+  const known = (id: string) => id !== runId ? 'closed' : run.pg?.id === id ? run.pg.status : run.pgGone ? 'closed' : null;
+  const showGraph = () => { setTab('graph'); if (mobile) setMview('graph'); };
+  const openInGraph = (id: string) => { showGraph(); setTimeout(() => openNode.current?.(id), 60); };
   const toEnd = () => { const s = scroller.current; if (s) s.scrollTop = s.scrollHeight; };
   // Follow new messages only while the reader is near the bottom; a new project or a finished load opens at the newest.
   useEffect(() => { if (stick.current) toEnd(); }, [messages, loading]);
@@ -404,7 +431,8 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
+              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} known={known(t.structured!.run_id as string)} />)}
+              {m.tools.map(t => t.name === 'graph_note' && typeof t.structured?.inbox_id === 'string' ? <NoteCard key={t.id} run={run} inboxId={t.structured.inbox_id} /> : null)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
@@ -433,6 +461,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           ) : null}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}
         </div>
+        <RunDock run={run} graph={graph} onOpen={openInGraph} onShowGraph={showGraph} onAsk={ask} />
         {attached ? (
           <div className="st-attach" data-testid="composer-attachment">
             <span>{attached.name} · {attached.words.toLocaleString()} words</span>
@@ -457,7 +486,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onGraph={setGraph} openRef={openNode} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />
