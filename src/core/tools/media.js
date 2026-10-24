@@ -36,6 +36,10 @@ const where = (p) => {
   return names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
 };
 const linkInput = ({ project_id, idempotency_key, label, ...link }) => link;
+// A person or an MCP caller may not link the internal board or a working sheet, whatever role it names (board_internal).
+const refuseInternal = async (ctx, project_id, media_ids) => {
+  for (const media_id of new Set(media_ids)) if (isInternalMedia(await gate(ctx, 'media_capability', { project_id, media_id }))) throw boardInternal();
+};
 
 export const mediaTools = [
   styleImportTool,
@@ -127,6 +131,7 @@ export const mediaTools = [
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
       if (p.role === 'board') throw boardInternal();
+      await refuseInternal(ctx, p.project_id, [p.media_id]);
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key, label: p.label });
       return {
         data: { project_id: p.project_id, media_id: p.media_id, role: p.role, links: data.links, tagged: data.tagged, held: data.held },
@@ -142,7 +147,9 @@ export const mediaTools = [
       // The board is never listed: asked for directly it is refused; otherwise its links and media are left out.
       if (p.role === 'board') throw boardInternal();
       const data = await gate(ctx, 'node_links', p);
-      const links = data.links.filter(l => !isBoardLink(l));
+      // Links to internal media are left out too, whatever role they carry.
+      const internal = new Set(data.media.filter(isInternalMedia).map(m => m.media_id));
+      const links = data.links.filter(l => !isBoardLink(l) && !internal.has(l.media_id));
       const { media, previews } = await signed(ctx, data.media.filter(m => links.some(l => l.media_id === m.media_id)));
       return { data: { ...data, links, media }, meta: { 'mw/previews': previews, previews }, summary: plural(links.length, 'media link') + ' on ' + p.node + '.' };
     },
@@ -158,6 +165,7 @@ export const mediaTools = [
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
       if (p.links.some(l => l.role === 'board')) throw boardInternal();
+      await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];
       for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i, label: l.label }));
       return { data: { project_id: p.project_id, links: results.flatMap(r => r.links), held: results.some(r => r.held) }, summary: 'Updated ' + plural(p.links.length, 'media link') + '.',

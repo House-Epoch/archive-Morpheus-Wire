@@ -74,6 +74,9 @@ test('asked for directly, the board is refused with board_internal: list, delive
   refusal(await call('refresh_media_preview', { project_id: PROJECT, media_ids: [boardId] }), 'board_internal');
   refusal(await call('link_node_media', { project_id: PROJECT, idempotency_key: 'link-board-0001', node: BOARD_NODE, media_id: boardId, role: 'board' }), 'board_internal');
   refusal(await call('run_link_media', { project_id: PROJECT, idempotency_key: 'batch-board-0001', links: [{ node: BOARD_NODE, media_id: boardId, role: 'board' }] }), 'board_internal');
+  // No other role carries the board either: the media itself is internal.
+  refusal(await call('link_node_media', { project_id: PROJECT, idempotency_key: 'link-board-0002', node: BOARD_NODE, media_id: boardId, role: 'reference' }), 'board_internal');
+  refusal(await call('run_link_media', { project_id: PROJECT, idempotency_key: 'batch-board-0002', links: [{ node: BOARD_NODE, media_id: boardId, role: 'reference' }] }), 'board_internal');
 });
 
 test('the storyboard frames stay visible: listed on their time points, previewed and deliverable', async t => {
