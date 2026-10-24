@@ -159,6 +159,8 @@ function fullRespond({ type, body }) {
       continuations: [],
     };
     case 'wardrobe': return { wardrobe: [{ node: 'w1', worn_by: ['c1'] }, { node: 'w2', worn_by: ['c5'] }], groups: [grp('HER RED COAT', ['w1', 'w2'])] };
+    // Round 1 loops (studio/skill/refine.mjs): nothing to resolve in this scenario, so every loop answers with no change
+    case 'refine_characters': case 'refine_locations': return { mentions: [], groups: [], parents: [] };
     default: throw new Error('unexpected call ' + type);
   }
 }
@@ -226,7 +228,10 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   const out = await r.go();
 
   // doubled: every binding call ran twice with identical input and no tie-break was needed
-  for (const t of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(t), 2, t);
+  // Round 1 loops call the refine prompts (typed refine_<kind>), so the Round 1 counts stay 2 each. Round 2 loop 1 binds all of
+  // dialogue / action / wardrobe (2 calls each); Round 2 loop 2 re-asks only the action node that loop 1 noted (a2, ghost doer): 2 more.
+  for (const t of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'wardrobe']) assert.equal(a.count(t), 2, t);
+  assert.equal(a.count('action'), 4);
   assert.equal([...a.log].filter(l => l.type.startsWith('tiebreak')).length, 0);
   const chars = a.log.filter(l => l.type === 'characters');
   assert.deepEqual(chars[0].body, chars[1].body);
@@ -285,7 +290,9 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   const model = r.records.filter(x => x.kind === 'model');
   assert.ok(model.every(m => m.stage.startsWith('binding_') && m.tokens !== null && m.attempts >= 1 && m.decision && typeof m.raw === 'string'));
   assert.ok(model.some(m => m.stage === 'binding_1_characters' && m.job === 'characters_a'));
-  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 6);   // characters, locations, props, time_of_day, levels, semantic
+  // Round 1 (characters, locations, props, time_of_day) 4 + Round 2 loop 1 (levels, semantic) 2 + Round 1 loop 1 (characters,
+  // locations; no change, so it stops) 2 + the unresolved mark 1 + Round 2 loop 2 (levels, semantic; action re-asked) 2 = 11
+  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 11);
   assert.ok(r.records.some(x => x.kind === 'mvg' && x.ms_total >= 0));
   assert.ok(r.reports.some(x => x.type === 'mvg'));
   assert.equal(typeof out.mvg_ms, 'number');
@@ -509,7 +516,9 @@ test('pickCanonical and canonicalMap', () => {
 
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
-  assert.equal(Object.keys(p).length, 18);
+  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 refinement passes (characters, locations)
+  assert.equal(Object.keys(p).length, 20);
+  assert.ok(p.binding_refine_characters && p.binding_refine_locations);
   assert.deepEqual(p, bindingTier1s(defs));
   for (const [name, text] of Object.entries(p)) {
     assert.ok(!text.includes('{{'), name);
@@ -722,4 +731,82 @@ test('prevalidate sends everything: one row per write, an entry the checks flag 
   const prow = rows.find(x => x.stage === 'binding_1_props');
   assert.deepEqual(prow.kept, { semantic_relation: 1 });
   assert.equal(prow.skipped, 0);
+});
+
+// ---- Round 1 loops (refine.mjs, directive 54) and Round 2 loops (directive 54 / AMEND 5b)
+test('Round 1 loops: a loop that adds no link ends the loops (early stop); R1.0 is the row before the loops', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask, { round2Loops: 1 });
+  const out = await r.go();
+  assert.equal(out.refine.loops, 1);
+  assert.equal(out.refine.stop, 'no_change');
+  const loops = r.reports.filter(x => x.type === 'binding_loop');
+  assert.deepEqual(loops.map(x => x.loop), ['R1.0', 'R1.1', 'R2.1']);
+  assert.equal(loops[1].changed, false);
+  assert.equal(loops[1].stop, 'no_change');
+  assert.equal(loops[1].merges_total, 0);
+  assert.equal(a.count('refine_characters'), 1);   // one identity chunk, one call: refinement calls are not doubled
+});
+
+test('Round 1 loops build on each other: loop 1 resolves "she" with evidence, loop 2 changes nothing and ends the loops', async () => {
+  const sa = fakeSA({
+    tps: ['She opens the door.', 'JULIE MERCER waits by the window.'],
+    nodes: [
+      { id: 'c3', kind: 'characters', name: 'JULIE MERCER', time_points: ['time_point_0002'] },
+      { id: 'cH', kind: 'characters', name: 'she', time_points: ['time_point_0001'] },
+    ],
+  });
+  // the pronoun is resolved by the model in the first loop that sees it; nothing else is asked afterwards
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'refine_characters' && body.mentions?.some(m => m.node === 'cH')) {
+      return { mentions: [{ node: 'cH', time_point: 'time_point_0001', refers_to: 'c3', evidence: 'She opens the door', status: 'resolved' }], groups: [], parents: [] };
+    }
+    return { mentions: [], groups: [], parents: [] };
+  });
+  const r = run(sa, a.ask, { round2Loops: 1 });
+  const out = await r.go();
+  assert.equal(out.refine.loops, 2);
+  assert.equal(out.refine.stop, 'no_change');
+  assert.ok(sa.st.semantic.some(s => s.node === 'cH' && s.relation === 'refers_to' && s.target === 'c3' && s.time_points.includes('time_point_0001')));
+  const loops = r.reports.filter(x => x.type === 'binding_loop' && String(x.loop).startsWith('R1'));
+  assert.deepEqual(loops.map(x => x.loop), ['R1.0', 'R1.1', 'R1.2']);
+  assert.equal(loops[0].links.refers_to, 0);
+  assert.equal(loops[1].changed, true);
+  assert.ok(loops[1].merges.refers_to >= 1);
+  assert.equal(loops[2].changed, false);
+  assert.equal(loops[2].pronoun_nodes_open, 0);
+  assert.equal(loops[0].pronoun_nodes_open, 1);
+  assert.ok(sa.st.nodes.has('cH') && sa.st.nodes.has('c3'));   // nothing deleted
+});
+
+test('Round 2 runs two loops: loop 2 re-asks only what loop 1 left without an owner or noted; each loop emits a binding_loop row', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask, { refinePasses: 0 });
+  const out = await r.go();
+  assert.equal(out.refine, null);
+  assert.equal(out.round2_loops.length, 2);
+  assert.equal(a.count('action'), 4);                 // loop 1: a1 + a2 (2 calls each for the doubled stretch); loop 2: a2 only
+  assert.equal(a.count('dialogue'), 2);               // every dialogue line had a speaker after loop 1: loop 2 has nothing to ask
+  const loops = r.records.filter(x => x.kind === 'binding_loop').map(x => x.loop);
+  assert.deepEqual(loops, ['R2.1', 'R2.2']);          // refinePasses 0: no Round 1 loops, so no R1.0 row
+  const done = r.records.find(x => x.kind === 'binding_loops_done');
+  assert.equal(done.r2_loops, 2);
+  assert.equal(done.r1_loops, 0);
+});
+
+test('binding_loop rows carry the loops-table fields and no cost fields', async () => {
+  const sa = scenario();
+  const r = run(sa, fakeAsk(fullRespond).ask, { round2Loops: 1 });
+  await r.go();
+  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1.1');
+  for (const k of ['project', 'loop', 'round', 'pass', 'label', 'character_nodes', 'location_nodes', 'character_identities', 'location_identities',
+    'pronoun_nodes_total', 'pronoun_nodes_open', 'vague_nodes_total', 'vague_nodes_open', 'links', 'merges', 'merges_total', 'changed', 'owners', 'unresolved_extras', 'unresolved_locations', 'wall_ms', 'at']) {
+    assert.ok(k in row, k);
+  }
+  assert.ok(!/cost|token|usd|price/i.test(JSON.stringify(Object.keys(row))));
+  assert.equal(row.round, 1);
+  assert.equal(row.pass, 1);
+  assert.equal(row.character_nodes, 5);
 });
