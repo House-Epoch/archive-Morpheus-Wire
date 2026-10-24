@@ -2,3 +2,9 @@ Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 165b087 (n
 Rebuild there and copy dist/ here to update. Do not edit by hand.
 
 MW patch (graph-behavior, 2026-10-23): drawLabels shows only the selected/hovered node title, on the node, with no leader lines. Re-apply after a rebuild.
+
+MW patch (viewer-latency, 2026-10-24): sync() applies a revision in place with no synchronous physics (existing points held
+still while it settles, new points seeded at their time point or beside their neighbours, merged names glide into their
+survivor, removed points fade); load() paints at once with one overlapping reveal and settles in time-sliced steps; the
+window settle runs in 8 ms slices; warmUp() primes the renderer; speech bubbles keep their own text objects. Each change
+is marked "MW patch (viewer-latency)" in graph-navigator.js. Re-apply after a rebuild (or upstream it to storyatom-cloud-mcp).
