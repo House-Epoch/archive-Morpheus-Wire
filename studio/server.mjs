@@ -35,6 +35,7 @@ import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
+import { errorBody, logLine, safeText } from './toollog.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -132,11 +133,12 @@ async function rpc(service, token, method, params, sessionId) {
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
   });
   const text = await r.text();
-  if (!r.ok) throw fail(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status));
+  // The upstream answer rides on the error as a short body, so a failed chat tool's log line shows it (never the token).
+  if (!r.ok) throw Object.assign(fail(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status)), { body: text.slice(0, 300) });
   const json = (r.headers.get('content-type') || '').includes('text/event-stream')
     ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
     : JSON.parse(text);
-  if (json?.error) throw fail(502, service + ': ' + (json.error.message || 'tool_error'));
+  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message });
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
@@ -290,8 +292,10 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
+  // The step a failure is logged under (see the catch below); project is set once Story Atom has one.
+  let step = 'overview', project = null;
   try {
-    let project = null, words = null, source = null;
+    let words = null, source = null;
     if (project_id !== undefined) {
       if (typeof project_id !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_project');
       // An existing project is held to the same cap, counted from Story Atom's overview (about 25 words per time point).
@@ -306,8 +310,10 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         if ((Number(overview.time_points) || 0) > 0) throw fail(409, 'project_has_story');
         if (name !== undefined && (typeof name !== 'string' || name.length > 160)) throw fail(400, 'invalid_name');
         source = typeof text === 'string' ? text : '';
+        step = 'validate';
         words = checkSource(source);
         const title = (typeof name === 'string' && name.trim()) || overview.name || 'Untitled project';
+        step = 'story_atom_start';
         const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
         project = started?.structuredContent?.project_id;
         if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
@@ -316,7 +322,9 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
       source = typeof text === 'string' ? text : '';
       if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
+      step = 'validate';
       words = checkSource(source);
+      step = 'story_atom_start';
       const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
       project = started?.structuredContent?.project_id;
       if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
@@ -329,7 +337,11 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     state.launch = () => launchPregraph(person, state);
     if (approved) state.launch();
     return { id, project, status: state.status };
-  } catch (error) { pregraphActive.delete(person.id); throw error; }
+  } catch (error) {
+    pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_start_failed', step, status: error.status, error: safeText(error.message), body: errorBody(error), project: project ?? project_id ?? null, user: person.id });
+    throw error;
+  }
 }
 /** The same limits for every script a run takes (new project or an empty one); returns its word count. */
 function checkSource(source) {

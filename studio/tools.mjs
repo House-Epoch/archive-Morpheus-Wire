@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
@@ -352,15 +353,23 @@ const byName = new Map(TOOLS.map(t => [t.name, t]));
 /** xAI / OpenAI function-tool format. */
 export const modelTools = (tools = TOOLS) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
 
+/** One stderr line for a failed call (argument text is never logged). ctx.logLine injects the sink; tests use it. */
+function logFailure(ctx, tool, step, error, extra = {}) {
+  logLine(chatToolFailure({ tool, step, error, project: ctx.project, user: ctx.person?.id, ...extra }), ctx.logLine);
+}
+
 /** Runs one model tool call: parse, validate, then the handler against a guarded ctx. Never throws. */
 export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
   const tool = tools === TOOLS ? byName.get(name) : tools.find(t => t.name === name);
-  if (!tool) return { ok: false, data: { error: 'unknown_tool' } };
+  if (!tool) { logFailure(ctx, name, 'lookup', 'unknown_tool'); return { ok: false, data: { error: 'unknown_tool' } }; }
   let args;
   try { args = typeof rawArgsJson === 'string' ? (rawArgsJson.trim() ? JSON.parse(rawArgsJson) : {}) : (rawArgsJson ?? {}); }
-  catch { return { ok: false, data: { error: 'invalid_json_arguments' } }; }
+  catch { logFailure(ctx, name, 'parse', 'invalid_json_arguments'); return { ok: false, data: { error: 'invalid_json_arguments' } }; }
   const v = validateArgs(tool.params, args);
-  if (!v.ok) return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } };
+  if (!v.ok) { logFailure(ctx, name, 'validate', 'invalid_arguments: ' + v.errors.slice(0, 3).join('; ')); return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } }; }
   try { return { ok: true, data: await tool.handler(guardCtx(ctx), args) }; }
-  catch (error) { return { ok: false, data: { error: error.message || 'tool_error' } }; }
+  catch (error) {
+    logFailure(ctx, name, 'handler', error.message || 'tool_error', { status: error.status, body: errorBody(error) });
+    return { ok: false, data: { error: error.message || 'tool_error' } };
+  }
 }
