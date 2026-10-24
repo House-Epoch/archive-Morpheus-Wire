@@ -136,3 +136,26 @@ test('cleanup and default mode snapshot: same system prompt, same roster; only t
   assert.equal(head(c.messages.at(-1).content), head(d.messages.at(-1).content), 'context and header identical');
   assert.notEqual(c.messages.at(-1).content, d.messages.at(-1).content);
 });
+
+// Locations: a same_as link (the form every non-character kind uses) folds the merged place into its canonical one.
+const placeScenario = () => fakeSA({
+  nodes: [
+    { id: 'l1', kind: 'locations', name: 'Abandoned Warehouse', time_points: [tp(0)] },
+    { id: 'l2', kind: 'locations', name: 'Old Mill', time_points: [tp(1)] },
+    { id: 'l3', kind: 'locations', name: 'Harbor Dock', time_points: [tp(2)] },
+  ],
+  semantic: [{ node: 'l2', relation: 'same_as', target: 'l1', time_points: [tp(1)] }],
+});
+
+test('cleanup: a location merged by same_as is listed once, under its canonical place; default mode lists every place', async () => {
+  const model = fakeAsk(() => ({}));
+  await runBinding({ client: placeScenario().client, project: 'p1', ask: model.ask, config: CONFIG });
+  const [dflt] = model.of('locations');
+  assert.deepEqual(listedNames(dflt.messages), ['Abandoned Warehouse', 'Old Mill', 'Harbor Dock']);
+
+  const clean = fakeAsk(() => ({}));
+  await runCleanup({ client: placeScenario().client, project: 'p1', ask: clean.ask, config: CONFIG });
+  const [cl] = clean.of('locations');
+  assert.deepEqual(listedNames(cl.messages), ['Abandoned Warehouse', 'Harbor Dock']);
+  assert.equal(listLines(cl.messages).filter(l => /^l2 \|/.test(l)).length, 0);
+});
