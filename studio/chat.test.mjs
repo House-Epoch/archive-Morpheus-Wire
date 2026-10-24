@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SYSTEM, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { SYSTEM, buildModelHistory, loadSkillNotes, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -138,6 +141,19 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
   assert.match(SYSTEM(null, []), /No project is open/);
+});
+
+test('story skill notes: read in name order from the folder; a missing folder adds nothing; SYSTEM appends them', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-skills-'));
+  try {
+    await writeFile(path.join(dir, 'b-graph-note.md'), '# Graph note\n');
+    await writeFile(path.join(dir, 'a-pre-graph.md'), '# Pre-graph\n');
+    await writeFile(path.join(dir, 'skip.txt'), 'not a note');
+    assert.equal(loadSkillNotes(dir), '# Pre-graph\n\n# Graph note');
+    assert.equal(loadSkillNotes(path.join(dir, 'missing')), '');
+    assert.match(SYSTEM(P, [], '# Pre-graph'), /\n\nHow to run the story skills\n# Pre-graph$/);
+    assert.doesNotMatch(SYSTEM(P, [], ''), /How to run the story skills/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('attached script: the model sees a note, never the text; the transcript shows the message and a chip', async () => {

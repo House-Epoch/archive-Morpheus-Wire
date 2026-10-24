@@ -1,12 +1,13 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
 // to fixed Story Atom / Morpheus calls built here. Nothing that approves, executes or deletes is reachable: the person
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
-// pregraph waits for their Approve button.
+// pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+//          readSkill(name, offset, length), idempotencyKey(), requestImage(args), graphNote, addSource }
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 
 // ---------------------------------------------------------------- skills
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
@@ -100,7 +101,7 @@ export function validateArgs(schema, args) {
 }
 
 // ---------------------------------------------------------------- helpers
-import { unwrap, clean, needProject, sa, obj, PID, PID_NOTE, ATTACHED, attachedSource } from './tool-helpers.mjs';
+import { unwrap, clean, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
 export { unwrap };
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -139,7 +140,7 @@ export function waveCard(out) {
 }
 
 // ---------------------------------------------------------------- tools
-export const TOOLS = [
+const BASE_TOOLS = [
   {
     name: 'projects',
     description: 'List, open, create, rename, archive or unarchive the person\'s projects. Rename sets the Studio display name only.',
@@ -167,18 +168,6 @@ export const TOOLS = [
     },
   },
   {
-    name: 'add_source',
-    description: 'Add source text to a project. For a script the person attached, pass attached: true instead of text.',
-    params: obj({ project_id: PID_NOTE, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED }),
-    async handler(ctx, a) {
-      const project_id = needProject(ctx, a);
-      const text = a.attached ? (await attachedSource(ctx)).text : a.text;
-      if (!text) throw new Error('text_or_attached_required');
-      const out = await sa(ctx, 'story_atom_add_source', { project_id, text });
-      return { ...(out && typeof out === 'object' ? out : { result: out }), note: 'To graph it, call build_graph with project_id; the person must approve.' };
-    },
-  },
-  {
     name: 'graph_find',
     description: 'Search the project graph.',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', maxLength: 60 }, level: { type: 'string', maxLength: 60 },
@@ -202,33 +191,6 @@ export const TOOLS = [
     description: 'Read the project\'s open flags.',
     params: obj({ project_id: PID_NOTE }),
     handler: (ctx, a) => sa(ctx, 'story_atom_flags', { project_id: needProject(ctx, a) }),
-  },
-  {
-    name: 'build_graph',
-    description: "Ask to build a graph: a new project from name and complete verbatim text (or attached: true for the person's attached script), or project_id of an existing one. It waits for the person to press Approve.",
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID }),
-    async handler(ctx, a) {
-      let args;
-      if (a.attached) {
-        const source = await attachedSource(ctx);
-        args = { name: a.name || source.name, text: source.text };
-      } else if (a.text !== undefined || a.name !== undefined) {
-        if (!a.name || !a.text) throw new Error('name_and_text_required');
-        args = { name: a.name, text: a.text };
-      } else args = { project_id: needProject(ctx, a) };
-      const r = await ctx.startPregraph(args);
-      return { run_id: r.run_id, project_id: r.project_id, status: 'awaiting_approval', note: 'Waiting for the person to press Approve. It does not start until they do.' };
-    },
-  },
-  {
-    name: 'build_graph_status',
-    description: 'Status of a build_graph run.',
-    params: obj({ run_id: { type: 'string', minLength: 1, maxLength: 80 } }, ['run_id']),
-    async handler(ctx, a) {
-      const v = await ctx.pregraphView(a.run_id);
-      const events = v.events || v.latest || [];
-      return { run_id: v.run_id ?? v.id, project_id: v.project_id ?? v.project, status: v.status, result: v.result, started: v.started, finished: v.finished, latest: events.slice(-3) };
-    },
   },
   {
     name: 'workspace',
@@ -286,6 +248,12 @@ export const TOOLS = [
   // TODO(editor/comic): studio/editor.mjs only exposes HTTP routes and askOpus, and studio/comic.mjs only HTTP routes;
   // no chat-callable functions exist yet. Add editor/comic tools here once they export them.
 ];
+/** Base tools plus the skill modules' tools; a skill module's tool replaces a base tool of the same name. */
+export function mergeToolLists(base, skill) {
+  const names = new Set(skill.map(t => t.name));
+  return [...base.filter(t => !names.has(t.name)), ...skill];
+}
+export const TOOLS = mergeToolLists(BASE_TOOLS, CHAT_SKILL_TOOLS);
 function SKILL_NAME_SCHEMA() {
   const names = Object.keys(SKILLS);
   return names.length ? { type: 'string', enum: names } : { type: 'string', maxLength: 80 };
