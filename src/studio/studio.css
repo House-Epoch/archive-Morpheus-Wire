@@ -101,7 +101,11 @@
 .st-chat-new { flex: none; height: 28px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
 .st-approve .st-approve-link { align-self: flex-start; display: inline-flex; align-items: center; height: 36px; text-decoration: none; }
 .st-approve small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
-.st-shelf-archived { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: rgba(214, 226, 255, 0.8); cursor: pointer; }
+.st-shelf-archived { display: inline-flex; align-items: center; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12.5px; color: rgba(170, 186, 230, 0.5); cursor: pointer; transition: color 120ms ease; }
+.st-shelf-archived:hover { color: rgba(214, 226, 255, 0.85); }
+.st-shelf-archived[aria-pressed="true"] { color: rgba(214, 226, 255, 0.85); font-weight: 600; }
+.st-shelf-archived:focus-visible { outline: none; box-shadow: 0 0 0 2px #7b5cff; }
+@media (prefers-reduced-motion: reduce) { .st-shelf-archived { transition: none; } }
 .st-item.is-archived .st-tape { opacity: 0.45; filter: grayscale(0.6); }
 .st-tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: rgba(11, 14, 20, 0.14); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .st-label.has-options { padding-right: 28px; }
@@ -248,7 +252,6 @@
 }
 
 /* Shelf: stacked head on phones, skeleton tapes. */
-.st-shelf-archived input { accent-color: #7b5cff; }
 .st-skel { cursor: default; pointer-events: none; background: linear-gradient(100deg, #10141f 30%, #1a2038 50%, #10141f 70%); background-size: 220% 100%; animation: st-shimmer 1.6s ease-in-out infinite; }
 @keyframes st-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @media (prefers-reduced-motion: reduce) { .st-skel { animation: none; } }

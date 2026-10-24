@@ -237,10 +237,9 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             <label className="st-search"><span className="cc-sr">Find a project</span>
               <input type="search" placeholder="Find a project" value={query} disabled={loading || loadFailed} onChange={e => setQuery(e.target.value)} /></label>
             {archivedCount > 0 ? (
-              <label className="st-shelf-archived">
-                <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} data-testid="shelf-show-archived" />
-                Show archived ({archivedCount})
-              </label>
+              <button type="button" className="st-shelf-archived" aria-pressed={showArchived} onClick={() => setShowArchived(v => !v)} data-testid="shelf-show-archived">
+                {showArchived ? 'Hide' : 'Show'} archived ({archivedCount})
+              </button>
             ) : null}
           </div>
         ) : null}
