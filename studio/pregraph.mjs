@@ -17,6 +17,7 @@ import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
 import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S, castMention } from './skill/schema.mjs';
+import { headingOnly } from './skill/places.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -429,6 +430,8 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
       if (!key || seen.has(key)) continue;
       seen.add(key);
       if (kind === 'characters' && castMention(name)) { mention(name); continue; }
+      // a scene heading word alone (EXT., INT./EXT.) names no place: never a location node (the place written after it is)
+      if (kind === 'locations' && headingOnly(name)) continue;
       if (names[kind]) names[kind].push(name);
       if (!have.has(key)) create(kind, { name, ...rest, time_points: [tp] });
     }

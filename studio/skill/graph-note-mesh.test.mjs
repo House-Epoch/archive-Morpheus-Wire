@@ -362,7 +362,7 @@ test('tier 1 is static per call type, schema first; tier 2 is the roster with le
   const a = meshTier1s(defs), b = meshTier1s(defs);
   assert.deepEqual(a, b);
   assert.deepEqual(Object.keys(a), ['graph_note_postman', 'graph_note_L1', 'graph_note_L2', 'graph_note_L3', 'graph_note_L4', 'graph_note_L5', 'graph_note_L6']);
-  for (const x of Object.values(a)) { assert.ok(x.startsWith('STORY ATOM SCHEMA')); assert.ok(x.includes('LEVELS: 1 Root Atoms: ')); assert.ok(x.includes('JULIE and JUNE BELL')); }
+  for (const x of Object.values(a)) { assert.ok(x.startsWith('STORY ATOM SCHEMA')); assert.ok(x.includes('LEVELS: 1 Root Atoms: ')); assert.ok(x.includes('BATMAN and BRUCE WAYNE')); }
   assert.ok(a.graph_note_postman.includes('POSTMAN'));
   assert.ok(a.graph_note_L4.includes('LEVEL 4 SPECIALIST') && a.graph_note_L4.includes('set_description') && a.graph_note_L4.includes('"inferred"'));
   const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }] });
