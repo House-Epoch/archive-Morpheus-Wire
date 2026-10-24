@@ -136,7 +136,8 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
   // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
-  assert.ok(s.length < 6500, 'length ' + s.length);
+  // Raised to 7000 in the w1-hp-merge merge: the media review rules (storyboard review, done means done) add about 560 chars; measured 6835.
+  assert.ok(s.length < 7000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
@@ -240,4 +241,35 @@ test('attached script: a short one is answered from the text on the next turn to
   await runChatTurn({ ...base, text: 'And now?' });
   const earlier = seen[1].find(m => m.role === 'user' && /Attached file/.test(m.content));
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
+});
+
+test('SYSTEM: says something is done only after its tool result is ok, and says plainly when it did not save', () => {
+  const s = SYSTEM(P, []);
+  assert.match(s, /only after its tool result is ok/);
+  assert.match(s, /did not save/);
+  assert.match(s, /Never say a change is in place before its result arrives/);
+  assert.match(s, /You can never approve, and a chat/);
+  assert.match(s, /You never approve a storyboard/);
+});
+
+test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {
+  const store = createMemoryStore();
+  const ctx = { ...mkCtx(store), sa: async name => (name === 'story_atom_workspace'
+    ? { isError: true, content: [{ type: 'text', text: 'WORKSPACE_SAVE_FAILED: store unavailable' }] } : ok({})) };
+  const seen = [];
+  const script = [
+    { text: '', calls: [toolCall('w1', 'workspace', { action: 'aspect', project_id: P, workspace_id: 'ws_1', aspect_ratio: '9:16' })], usage: {} },
+    { text: 'The 9:16 shape did not save: the store was unavailable. Try again in a moment.', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'Make it tall', store, ctx, callModel, model: 'm' });
+  const entries = await store.readChat('u1', P);
+  const toolEntry = entries.find(e => e.role === 'tool');
+  assert.equal(toolEntry.ok, false);
+  assert.match(toolEntry.content, /WORKSPACE_SAVE_FAILED/);
+  const fed = seen[1].find(m => m.role === 'tool');
+  assert.match(fed.content, /WORKSPACE_SAVE_FAILED/);
+  const shown = transcript(entries)[1].tools[0];
+  assert.equal(shown.state, 'failed');
+  assert.match(transcript(entries)[1].content, /did not save/);
 });

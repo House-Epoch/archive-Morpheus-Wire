@@ -54,7 +54,7 @@ export const FORBIDDEN = new Set([
   'story_atom_approval', 'story_atom_approve', 'story_atom_press', 'get_approval_state', 'story_atom_submit', 'story_atom_next', 'story_atom_start',
   'execute_provider_job', 'prepare_provider_job', 'morpheus_execute_provider_job', 'morpheus_prepare_provider_job',
   'save_graph', 'write_document', 'reopen_stage',
-  'approve_wave', 'morpheus_approve_wave', 'confirm_wave', 'morpheus_confirm_wave', 'execute_wave', 'morpheus_execute_wave',
+  'approve_wave', 'morpheus_approve_wave', 'approve_storyboard', 'morpheus_approve_storyboard', 'confirm_wave', 'morpheus_confirm_wave', 'execute_wave', 'morpheus_execute_wave',
 ]);
 const forbidden = () => Object.assign(new Error('forbidden_tool'), { status: 403 });
 /** ctx with sa/morpheus wrapped so a forbidden tool name throws before any service call. */
@@ -154,13 +154,15 @@ export function waveCard(out) {
   });
 }
 
-// Roles and id shapes match the live Morpheus Wire schema of link_node_media. The help text is what the chat agent reads.
-export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
+// Roles and id shapes match the live Morpheus Wire schema of link_node_media, less 'board': the composed director board is
+// internal only, so the chat never links, offers or names one. The chat works in storyboard frames (role 'frame').
+// The help text is what the chat agent reads.
+export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point, or a time point node). '
-  + 'state = a look that differs from the base. Others as named.';
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (needs time_point, or a node that is the time point). '
+  + 'state = a look that differs from the base. reference, sheet, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -287,6 +289,27 @@ const BASE_TOOLS = [
       if (action === 'estimate') return mw(ctx, 'estimate_wave', args);
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
+    },
+  },
+  {
+    name: 'review',
+    description: 'results: one wave as one list, one total. submit: keep or redo per item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. Speak of frames only.',
+    params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
+      wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$', description: 'The finished wave.' },
+      decisions: { type: 'array', maxItems: 500, description: 'For submit only: one decision per item of the results list, each item once.',
+        items: obj({ item: { type: 'string', minLength: 1, maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
+    async handler(ctx, a) {
+      const project_id = needProject(ctx, a);
+      if (!a.wave_id) throw new Error('wave_id_required');
+      if (a.action === 'results') {
+        if (a.decisions !== undefined) throw new Error('decisions_only_for_submit');
+        return mw(ctx, 'review_results', { project_id, wave_id: a.wave_id });
+      }
+      if (!a.decisions?.length) throw new Error('decisions_required');
+      if (new Set(a.decisions.map(d => d.item)).size !== a.decisions.length) throw new Error('duplicate_item');
+      const out = await mw(ctx, 'submit_review', { project_id, wave_id: a.wave_id, decisions: a.decisions });
+      // A redo wave carries its approval card, like every wave; nothing runs before the person presses Approve.
+      return out && typeof out === 'object' && out.approve ? { ...out, ...waveCard(out) } : out;
     },
   },
   {
