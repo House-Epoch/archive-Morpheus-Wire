@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
@@ -199,9 +200,9 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename, archive or unarchive the person\'s projects. Rename sets the Studio display name only.',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive'] }, project_id: PID_NOTE,
-      name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' } }, ['action']),
+    description: 'List, open, create, rename, archive, unarchive or set making. Rename: Studio display name only.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making'] }, project_id: PID_NOTE,
+      name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
         const all = await listMerged(ctx);
@@ -214,6 +215,11 @@ const BASE_TOOLS = [
       const project_id = needProject(ctx, a);
       if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
+      if (a.action === 'making') {
+        if (!MAKING.includes(a.making)) throw new Error('making_required: comic, storyboard or video');
+        await ctx.store.setProject(ctx.person.id, project_id, { making: a.making });
+        return { project_id, making: a.making };
+      }
       if (a.action === 'rename') {
         if (typeof a.name !== 'string') throw new Error('name_required');
         await ctx.store.setProject(ctx.person.id, project_id, { name: a.name });

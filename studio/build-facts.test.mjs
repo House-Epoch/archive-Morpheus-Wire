@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphUnfinished } from './build-facts.mjs';
+import { graphFinished, graphUnfinished } from './build-facts.mjs';
 
 // The overview shape Story Atom returned live for an unfinished project (story_atom_projects open, dev 3236, 2026-10-24).
 const LIVE_UNFINISHED = {
@@ -20,6 +20,15 @@ test('graphUnfinished: a finished graph (living_stage_complete true) is not unfi
 test('graphUnfinished: a missing living_stage_complete key is unknown, so not unfinished', () => {
   const { living_stage_complete, ...rest } = LIVE_UNFINISHED;
   assert.equal(graphUnfinished(rest), false);
+});
+
+test('graphFinished: only an explicit living_stage_complete true with time points is finished', () => {
+  assert.equal(graphFinished({ ...LIVE_UNFINISHED, living_stage_complete: true, job: null }), true);
+  assert.equal(graphFinished(LIVE_UNFINISHED), false);
+  const { living_stage_complete, ...rest } = LIVE_UNFINISHED;
+  assert.equal(graphFinished(rest), false, 'a missing key is unknown');
+  assert.equal(graphFinished({ ...LIVE_UNFINISHED, time_points: 0, living_stage_complete: true }), false);
+  assert.equal(graphFinished(undefined), false);
 });
 
 test('graphUnfinished: no time points is not unfinished, and a missing overview is not either', () => {

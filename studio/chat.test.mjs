@@ -743,6 +743,37 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.match(s, /Now: the story was cut off before it was finished; first call build_graph with no arguments/);
 });
 
+test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
+  const ASK = 'the story is finished; first ask what we are making (a comic, a storyboard or a video), then record it (projects, action making)';
+  const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
+  for (const making of ['comic', 'storyboard', 'video']) assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making }), COVER, making);
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: false }), COVER, 'not finished: no question');
+  const build = { run_id: 'pg_live', project: P, status: 'running' };
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
+  assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
+  assert.match(s, /^Now: the story is finished; first ask what we are making/m);
+});
+
+test('runChatTurn: a finished graph asks what we make; once the choice is stored, the NOW line moves on to the cover', async () => {
+  const store = createMemoryStore();
+  const systems = [];
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 834, living_stage_complete: true }) : ok({})),
+    activeBuild: async () => null,
+  };
+  const callModel = async ({ messages }) => { systems.push(messages[0].content); return { text: 'Which one is it?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm' });
+  assert.match(systems[0], /^Now: the story is finished; first ask what we are making/m);
+  await store.setProject('u1', P, { making: 'storyboard' });
+  await runChatTurn({ person, project: P, text: 'A storyboard.', store, ctx, callModel, model: 'm' });
+  assert.match(systems[1], /^Now: COVER or later/m);
+  assert.doesNotMatch(systems[1], /first ask what we are making/);
+});
+
 test('unfinished project: the first model call is build_graph, and no read runs before it', async () => {
   const store = createMemoryStore();
   const recorded = [];

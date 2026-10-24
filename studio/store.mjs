@@ -1,7 +1,7 @@
 // Studio chat and project store. The interface is small so Supabase can replace the dev file backend later:
 //   appendChat(user, project, entries[]), readChat(user, project), clearChat(user, project),
 //   getProjects(user) -> { [project_id]: { name?, archived?, created_at?, opened_at?, updated } },
-//   setProject(user, project_id, { name?, archived?, created_at?, opened_at? }) (created_at/opened_at are server-only ISO strings),
+//   setProject(user, project_id, { name?, archived?, created_at?, opened_at?, making? }) (created_at/opened_at are server-only ISO strings; making is comic, storyboard, video or null),
 //   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
 //   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script),
 //   putAttachment(user, project, { name, type, bytes }) -> { id, name, type, size, kind, words?, convert_error? }, getAttachment(user, project, id) -> { name, type, size, kind, bytes } | null (a chat file),
@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
 import { toPlainText } from './convert.mjs';
+import { MAKING } from './build-facts.mjs';
 
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 /** Converts one chat file: { text, words } when it can be read, null when not (the file is kept either way). */
@@ -66,6 +67,11 @@ function patchEntry(current, patch) {
       if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) throw bad('invalid_' + field);
       next[field] = v;
     }
+  }
+  if (patch && 'making' in patch) {
+    if (patch.making === null) delete next.making;
+    else if (MAKING.includes(patch.making)) next.making = patch.making;
+    else throw bad('invalid_making');
   }
   next.updated = new Date().toISOString();
   return next;

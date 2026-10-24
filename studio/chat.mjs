@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { graphUnfinished } from './build-facts.mjs';
+import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 
@@ -115,14 +115,16 @@ const CATALOG = [
 
 /**
  * The NOW line: the phase the project is in, from facts only. A build for this project wins; an unfinished graph (cut off, to resume)
- * comes next; no project or no time points is STORY; time points are COVER or later. Unknown facts give null (no NOW line).
+ * comes next; a finished graph with no making choice asks what we make first; no project or no time points is STORY; time points are
+ * COVER or later (a finished graph with a choice is COVER). Unknown facts give null (no NOW line).
  */
-export function phaseOf({ project = null, timePoints, build = null, unfinished = false } = {}) {
+export function phaseOf({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH (waiting for the person to press Approve)';
     if (build.status === 'running') return 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)';
   }
   if (project && unfinished) return 'the story was cut off before it was finished; first call build_graph with no arguments (it resumes), no reads before it';
+  if (project && finished && !MAKING.includes(making)) return 'the story is finished; first ask what we are making (a comic, a storyboard or a video), then record it (projects, action making)';
   if (!project || timePoints === 0) return 'STORY';
   if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   return null;
@@ -200,17 +202,20 @@ const cardTool = (name, data) => {
 };
 
 /** The NOW line for this turn: the person's active build (ctx.activeBuild) and the project's time points. Any error is an unknown fact. */
-async function nowLine(ctx, project) {
-  let build = null, timePoints, unfinished = false;
+async function nowLine(ctx, project, store, user) {
+  let build = null, timePoints, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
     try {
       const overview = await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }));
       timePoints = overview.time_points;
       unfinished = graphUnfinished(overview);
+      finished = graphFinished(overview);
     } catch { timePoints = undefined; }
   }
-  return phaseOf({ project, timePoints, build, unfinished });
+  // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
+  if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
+  return phaseOf({ project, timePoints, build, unfinished, finished, making });
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -259,7 +264,7 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
-  const now = await nowLine(ctx, project); // read once per user turn, not per model loop
+  const now = await nowLine(ctx, project, store, user); // read once per user turn, not per model loop
   let turns = 0;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.

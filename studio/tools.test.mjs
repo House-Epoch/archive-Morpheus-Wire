@@ -252,6 +252,17 @@ test('runTool: unknown tool, bad json, handler error, isError unwrap', async () 
   assert.equal(noProject.ok, false);
 });
 
+test('projects: making is recorded per project; a value outside comic, storyboard, video is refused', async () => {
+  const ctx = stubCtx();
+  const r = await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: P, making: 'storyboard' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data, { project_id: P, making: 'storyboard' });
+  assert.equal((await ctx.store.getProjects('u1'))[P].making, 'storyboard');
+  assert.equal((await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: P, making: 'podcast' }))).ok, false);
+  assert.equal((await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: 'project_not_mine', making: 'comic' }))).ok, false);
+  assert.equal((await ctx.store.getProjects('u1'))[P].making, 'storyboard');
+});
+
 test('projects: list merge, hide archived, rename and archive ownership', async () => {
   const ctx = stubCtx();
   let r = await runTool(ctx, 'projects', '{"action":"list"}');
