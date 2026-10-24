@@ -8,7 +8,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { Countdown, CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
+import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
@@ -44,11 +44,9 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
 function GraphPanel({ token, project }: { token: string; project: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const [phase, setPhase] = useState<'loading' | 'error' | 'live' | 'reconnecting'>('loading');
+  // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
+  const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
   const [nodes, setNodes] = useState(-1);
-  const [inflight, setInflight] = useState(false);
-  const [nextAt, setNextAt] = useState<number | null>(null);
-  const retry = useRef<() => void>(() => {});
   const navRef = useRef<GraphNavigator | null>(null);
   const rawRef = useRef<Graph | null>(null);
   const shapedRef = useRef<Shaped | null>(null);
@@ -65,7 +63,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   }, [phase, project]);
   useEffect(() => {
     if (!box.current) return;
-    setPhase('loading'); setNodes(-1); setInflight(false); setNextAt(null); setDetail(null);
+    setPhase('loading'); setNodes(-1); setDetail(null);
     shapedRef.current = null; rawRef.current = null; setRange(null);
     let built: GraphNavigator | null = null; // the navigator reports view changes while it is still being built
     const readWindow = () => {
@@ -87,7 +85,6 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     el.addEventListener('dblclick', onDouble);
     const stop = new AbortController();
     let graph: Graph | null = null, revision = '', wait = 1000;
-    let attempt: AbortController | null = null, wake: (() => void) | null = null, skip = false;
     // One node per identity: the navigator gets the shaped graph; the panel keeps the raw one for every name's evidence.
     const show = (g: Graph, keepView: boolean) => {
       const shaped = shapeIdentities(g);
@@ -96,11 +93,9 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
       void nav.load(shaped.graph, keepView ? nav.captureView() : undefined).then(readWindow);
     };
-    retry.current = () => { wait = 1000; skip = true; setInflight(true); setNextAt(null); attempt?.abort(); wake?.(); };
     const run = async () => {
       while (!stop.signal.aborted) {
-        attempt = new AbortController(); setInflight(true); setNextAt(null);
-        const cur = attempt;
+        const cur = new AbortController();
         const onStop = () => cur.abort();
         stop.signal.addEventListener('abort', onStop);
         try {
@@ -119,23 +114,19 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
               show(graph, true);
             }
           }, cur.signal);
-        } catch (e) {
+        } catch {
           if (stop.signal.aborted) return;
-          setInflight(false);
-          if (!skip) setPhase(graph ? 'reconnecting' : 'error');
+          // No snapshot ever loaded: the calm empty state, not an alert. The retry below keeps going quietly.
+          setPhase(graph ? 'reconnecting' : 'empty');
         } finally {
           stop.signal.removeEventListener('abort', onStop);
         }
-        if (skip) { skip = false; continue; }
-        setNextAt(Date.now() + wait);
-        await new Promise<void>(r => { const t = setTimeout(r, wait); wake = () => { clearTimeout(t); r(); }; });
-        wake = null; setNextAt(null);
-        if (skip) { skip = false; continue; }
+        await new Promise(r => setTimeout(r, wait));
         wait = Math.min(wait * 2, 30000);
       }
     };
     void run();
-    return () => { stop.abort(); retry.current = () => {}; el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
   return (
     <div className="st-graph">
@@ -146,19 +137,8 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       ) : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
-      ) : phase === 'error' ? (
-        <div className="st-fill st-graph-overlay">
-          <div className="st-empty" role="alert">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /><path d="M7.6 7.9A5 5 0 0 0 7 17.5h10.5a3.5 3.5 0 0 0 1.6-.4" /><path d="M10.2 5.5A5 5 0 0 1 16.9 9.6a3.5 3.5 0 0 1 3.1 3.1" /></svg>
-            <strong>Couldn't load your story graph</strong>
-            <p>Your work is safe.</p>
-            {inflight ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
-              : nextAt ? <Countdown at={nextAt} /> : null}
-            <button type="button" className="cc-btn-quiet" disabled={inflight} onClick={() => retry.current()}>Try again</button>
-          </div>
-        </div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
-      {phase === 'live' && nodes === 0 ? (
+      {phase === 'empty' || (phase === 'live' && nodes === 0) ? (
         <div className="st-fill st-graph-overlay" data-testid="graph-empty">
           <div className="st-empty"><strong>No story yet</strong><p>Send Morpheus a script in the chat and your graph appears here.</p></div>
         </div>
@@ -168,12 +148,19 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
 }
 
 /** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
-function ApproveRun({ token, run }: { token: string; run: string }) {
+function ApproveRun({ token, run, project, onOpen }: { token: string; run: string; project: string; onOpen: (id: string) => void }) {
   const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
+  // The project the build actually runs in, when it is not the one open here (the safety net for a build started elsewhere).
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const act = (approve: boolean) => {
     setState('busy');
     fetch('/studio-api/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE', headers: { Authorization: 'Bearer ' + token } })
-      .then(async r => { const b = await r.json().catch(() => ({})) as { error?: string }; if (!r.ok) throw Error(b.error || 'It did not go through.'); setState(approve ? 'approved' : 'declined'); })
+      .then(async r => {
+        const b = await r.json().catch(() => ({})) as { error?: string; project?: string };
+        if (!r.ok) throw Error(b.error || 'It did not go through.');
+        if (approve && typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
+        setState(approve ? 'approved' : 'declined');
+      })
       .catch(e => setState(e.message));
   };
   return (
@@ -190,7 +177,12 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
           <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
         </div>
-      ) : <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>{state === 'approved' ? 'Approved. The graph is building.' : state === 'declined' ? 'Not started.' : state}</p>}
+      ) : <>
+        <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>
+          {state === 'approved' ? (elsewhere ? `The graph is building in ${knownNames.get(elsewhere) || 'another project'}.` : 'Approved. The graph is building.') : state === 'declined' ? 'Not started.' : state}
+        </p>
+        {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
+      </>}
     </div>
   );
 }
@@ -233,7 +225,7 @@ function useMobile() {
 const knownNames = new Map<string, string>();
 
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
-export function StudioRoom({ token, project }: { token: string; project: string }) {
+export function StudioRoom({ token, project, onOpen }: { token: string; project: string; onOpen: (id: string) => void }) {
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
   const [mview, setMview] = useState<'chat' | 'graph' | 'video' | 'comic'>('chat');
   const mobile = useMobile();
@@ -474,7 +466,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
+              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} onOpen={onOpen} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
