@@ -1,5 +1,7 @@
 // Chat attachments: the upload allowlist, the stored metadata, and what each kind becomes in the chat model's turn.
 //   Images go to the model as image parts (data URLs), PDFs, Word documents and text files as extracted text, audio and video as a note.
+import { inflateRawSync } from 'node:zlib';
+
 export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
 const TEXT_CHARS = 200000;
@@ -50,20 +52,35 @@ export async function pdfText(bytes) {
 // A .docx is a zip; mammoth inflates all of it in memory. Refuse one whose declared unpacked size is out of proportion (a zip bomb).
 const DOCX_UNPACKED = 50 * 1024 * 1024;
 
-/** The total declared unpacked size of a zip, read from its central directory. Infinity when it cannot be read (zip64 included). */
+/**
+ * The total unpacked size of a zip, measured by inflating each entry under a shared budget: the declared sizes are not trusted.
+ * Infinity when the zip is unreadable, zip64, uses another compression method, or unpacks past the cap.
+ */
 export function zipUnpackedSize(bytes) {
-  const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), bytes.length - 22);
-  if (eocd < 0 || eocd + 22 > bytes.length) return Infinity;
-  const count = bytes.readUInt16LE(eocd + 10), offset = bytes.readUInt32LE(eocd + 16);
-  if (count === 0xffff || offset === 0xffffffff || offset >= bytes.length) return Infinity;
-  let total = 0, at = offset;
-  for (let n = 0; n < count; n++) {
-    if (at + 46 > bytes.length || bytes.readUInt32LE(at) !== 0x02014b50) return Infinity;
-    total += bytes.readUInt32LE(at + 24);
-    if (total > DOCX_UNPACKED) return total;
-    at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  try {
+    const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), bytes.length - 22);
+    if (eocd < 0 || eocd + 22 > bytes.length) return Infinity;
+    const count = bytes.readUInt16LE(eocd + 10), offset = bytes.readUInt32LE(eocd + 16);
+    if (count === 0xffff || offset === 0xffffffff || offset >= eocd) return Infinity;
+    let total = 0, at = offset;
+    for (let n = 0; n < count; n++) {
+      if (at + 46 > eocd || bytes.readUInt32LE(at) !== 0x02014b50) return Infinity;
+      const method = bytes.readUInt16LE(at + 10), packed = bytes.readUInt32LE(at + 20), local = bytes.readUInt32LE(at + 42);
+      if (local + 30 > bytes.length || bytes.readUInt32LE(local) !== 0x04034b50) return Infinity;
+      const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+      const data = bytes.subarray(start, start + packed);
+      if (data.length !== packed) return Infinity;
+      const budget = DOCX_UNPACKED - total;
+      if (budget <= 0) return Infinity;
+      if (method === 0) { if (data.length > budget) return Infinity; total += data.length; }
+      else if (method === 8) total += inflateRawSync(data, { maxOutputLength: budget }).length; // throws once the output would pass the budget
+      else return Infinity;
+      at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+    }
+    return total;
+  } catch {
+    return Infinity;
   }
-  return total;
 }
 
 /** Extracts the raw text of a .docx (mammoth). Throws when the file is not a readable Word document or is too large unpacked. */
