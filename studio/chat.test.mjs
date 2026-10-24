@@ -168,11 +168,11 @@ test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-j
   assert.match(s, /That is the whole job\. You may swing back to an earlier phase to gather details\./);
 });
 
-test('chat-skills notes carry version: 3 in frontmatter; loadSkillNotes strips it', () => {
+test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips it', () => {
   const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
   for (const name of ['story-first.md', 'pre-graph.md', 'graph-note.md', 'add-source.md']) {
     const raw = readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
-    assert.match(raw, /^---\n[\s\S]*?\nversion: 3\n[\s\S]*?---\n/, name + ' frontmatter version');
+    assert.match(raw, /^---\n[\s\S]*?\nversion: 4\n[\s\S]*?---\n/, name + ' frontmatter version');
   }
   assert.doesNotMatch(loadSkillNotes(dir), /version: [23]/);
 });
@@ -286,7 +286,7 @@ test('SYSTEM and the notes state the status rule: say the tell line once, the re
   assert.doesNotMatch(s, /END THE TURN/);
   assert.match(s, /status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
-  assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
+  assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
   assert.match(notes, /receipt and status: at most once per turn, only when the person asks/);
   assert.doesNotMatch(notes, /status until it reports done/);

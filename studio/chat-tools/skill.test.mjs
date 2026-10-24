@@ -59,7 +59,7 @@ test('load on the real folders: the chat-skills note for pre-graph, frontmatter 
 test('load on the real folders: story-first carries the thin-story questions and no phase list', async () => {
   const r = await TOOLS[0].handler({}, { action: 'load', name: 'story-first' });
   assert.match(r.steps, /When the story is thin \(an idea, a mood, a few sentences\), ask investigative questions before drafting/);
-  assert.match(r.steps, /At most two at a time/);
+  assert.match(r.steps, /One question per reply./);
   assert.doesNotMatch(r.steps, /Phases:/);
 });
 
