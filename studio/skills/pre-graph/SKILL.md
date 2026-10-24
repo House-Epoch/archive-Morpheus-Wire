@@ -68,7 +68,7 @@ For the chat agent. The person never sees the route, the run or the level names.
 - Progress: `build_graph_status` with that `run_id` returns `status`, `counts` (only what the run carries) and `tell`. Its `status` is the run status described under Outputs.
 
 **What to tell the user** (use the `tell` text the tool returns; plain words; no run ids, project ids, levels or file names)
-- Start (`awaiting_approval`): "Your script is ready. Press Approve on the card to build the graph for <name>."
+- Start (`awaiting_approval`): "Your story is ready. Press Approve on the card to build the graph for <name>."
 - Running: "The graph for <name> is being built. I'll tell you when it's ready." Then stay quiet until the status changes; do not narrate steps.
 - Done (`done`): "The graph for <name> is ready." When `counts` is present, add "It has N scenes, M characters, K places." Offer to look up characters or places with `graph_find`.
 - Decision needed (`stopped`, `blocked`, `needs_repair`, `stage1_done`, `failed`): "The build stopped before it finished. Do you want me to try again?" A retry is `build_graph` with `project_id`, and it needs a new Approve.

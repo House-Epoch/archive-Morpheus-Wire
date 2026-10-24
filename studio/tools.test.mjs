@@ -58,7 +58,7 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
-  // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
+  // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; fill_fields (fill-media-fields) = 12473; cap 12500, Debug Lead decision.
   assert.ok(json.length < 12500, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });

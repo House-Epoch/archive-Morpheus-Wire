@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -135,7 +136,8 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
+  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status).
+  // W24b measured 6440 with this P and both skill names (the notes count too: the phase list is part of SYSTEM), 60 under the cap.
   assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
@@ -143,6 +145,34 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
   assert.match(SYSTEM(null, []), /No project is open/);
+});
+
+test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Storyboard: the person sees frames as a "storyboard"; review is in the Studio, never in chat\. Never show, name or describe any director board\./);
+  assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
+  assert.match(s, /Fill-in, direct call: a question on how a character, place or prop looks or what they wear, an undecided look \("I haven't decided", "make her older"\), or details pictures need: fill_fields first at once; no graph_find\./);
+  assert.match(s, /Ask, offer options, write back only their pick\./);
+  assert.match(s, /Looks: for outfits, looks or injuries, or before character pictures, use states;/);
+});
+
+test('the notes list the phases in order, one exit each', () => {
+  const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
+  assert.match(notes, /^Phases: idea > treatment > approved > graph > looks > references > storyboard\.$/m);
+  const phases = ['- idea, treatment:', '- approved: build_graph.', '- graph: graph_note, add_source, graph reads.', '- looks: states, fill_fields.', '- references: wave (references).', '- storyboard: wave (storyboards).'];
+  const at = phases.map(p => notes.indexOf(p));
+  assert.ok(at.every(i => i >= 0), 'every phase present: ' + at);
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  assert.equal(notes.match(/Exit: /g).length, 6, 'one exit per phase');
+});
+
+test('chat-skills notes carry version: 2 in frontmatter; loadSkillNotes strips it', () => {
+  const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
+  for (const name of ['story-first.md', 'pre-graph.md', 'graph-note.md', 'add-source.md']) {
+    const raw = readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(raw, /^---\n[\s\S]*?\nversion: 2\n[\s\S]*?---\n/, name + ' frontmatter version');
+  }
+  assert.doesNotMatch(loadSkillNotes(dir), /version: 2/);
 });
 
 test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r', async () => {
@@ -166,16 +196,14 @@ test('SYSTEM states the direct-call rule: the skill tool comes first, no read_sk
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
   assert.match(s, /New full script or an approved treatment: build_graph\./);
-  assert.match(s, /Story first: with no story yet \(an idea, a song, a few sentences\), never build;/);
   assert.match(s, /read_skill only explains how things work\./);
-  assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
+  assert.match(s, /Fill-in, direct call:/);
 });
 
 test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, build_graph or graph_note note, say its "tell" line ONCE and END THE TURN\./);
-  assert.match(s, /Call status or receipt at most once per turn, only when asked how it is going/);
-  assert.match(s, /never again because the answer was "still running"/);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE and END THE TURN; status or receipt at most once per turn, when asked\./);
+  assert.match(s, /status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);

@@ -5,6 +5,7 @@ import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
+import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
@@ -182,7 +183,7 @@ function ApproveRun({ token, run, project, onOpen }: { token: string; run: strin
           : state === 'approved' ? <StateBadge tone="mint" label="Approved" />
           : state === 'declined' ? <StateBadge tone="muted" label="Not approved" />
           : <StateBadge tone="red" label="Didn't finish" />}</div>
-      <p>Reads your script and builds the story graph. Uses credits.</p>
+      <p>Your story is ready. Builds the story graph from it. Uses credits.</p>
       {state === 'waiting' || state === 'busy' ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
@@ -482,6 +483,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
               {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
+              {m.tools.map(t => t.name === 'fill_fields' && Array.isArray(t.structured?.explore) ? <ExploreCard key={t.id} token={token} images={t.structured.explore as ExploreImage[]} /> : null)}
               </MessageView>
               {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.some(t => t.state === 'running')
                 ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">{m.tools.length ? 'Working on it…' : 'Thinking…'}</span></span> : null}

@@ -9,3 +9,5 @@ The Story Atom skill set is exactly three skills. Each has a folder with `SKILL.
 How they connect: pre-graph -> graph note <- add source. Pre-graph hands its MVG to graph note (autostart after `mvg`, `server.mjs:337-338`). Add source runs pre-graph on the new part and sends the result to the graph note inbox. The Investigator is inside graph note.
 
 Conversation-driven operation: the chat agent runs these skills from what the person says; each SKILL.md has a "Conversation-driven operation" section (today only pre-graph is wired to chat, through `build_graph`).
+
+Supporting skill (not one of the three): **fill-media-fields** (`fill-media-fields/`, steps `FILL_STEPS` in `fill-media-fields/index.mjs`). The chat tool `fill_fields` (`studio/chat-tools/fill-fields.mjs`) checks a character, place or prop for the details its picture needs, shows example options, and writes only what the person picked, through graph note.

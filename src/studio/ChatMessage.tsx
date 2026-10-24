@@ -27,7 +27,7 @@ const LABELS: Record<string, [string, string]> = {
   graph_node: ['Looking through your story', 'Read part of your story'],
   graph_window: ['Looking through your story', 'Read part of your story'],
   graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Getting your script ready', 'Script ready for Approve'],
+  build_graph: ['Getting your story ready', 'Story ready for Approve'],
   build_graph_status: ['Checking the build', 'Checked the build'],
   workspace: ['Checking what you have made', 'Checked what you have made'],
   media: ['Checking your images and video', 'Checked your images and video'],
