@@ -31,6 +31,7 @@ const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_m
   'provider_medias_conflict', 'provider_medias_field_invalid', 'provider_receipt_unrecognized', 'provider_poll_failed', 'output_origin_not_allowed',
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
+  'input_node_required', 'input_node_not_linked',
   'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check']);
 
 export function safeError(error) {

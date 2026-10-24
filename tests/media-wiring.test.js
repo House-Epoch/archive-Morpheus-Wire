@@ -170,7 +170,7 @@ test('item 6: identity variant input is the parent\'s current base sheet; no par
   const h = harness({ links });
   await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { prompt })), err => err.message === 'parent_node_required');
   await prepareProviderJob(h.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie', node: 'character_julie_age' }));
-  assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: sheet }]);
+  assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: sheet, node: 'character_julie' }]);
   assert.equal(h.spec().arguments.params.model, 'nano_banana_2_1');
 
   const noSheet = harness({ links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('e'), is_stale: true }] } });

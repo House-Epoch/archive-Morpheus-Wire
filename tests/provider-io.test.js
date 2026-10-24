@@ -205,14 +205,12 @@ test('MCP route: inputs imported at dispatch, results polled without approval, s
   const out = collected.outputs[0];
   assert.deepEqual([out.status, out.mime_type, out.width, out.height, out.provider_job_id, out.variant], ['ready', 'image/png', 1280, 720, remote.state.jobs[0], 'clean']);
   assert.equal(out.metadata.manifest_hash, prep.manifest_hash); assert.equal(out.metadata.source_host, 'cdn.higgsfield.ai');
-  // Linked with the frozen association; a tagged copy (name burned in) sits beside it on the same node.
+  // Linked with the frozen association. No tagged copy is stored: the name-tagged copy is made at dispatch (spec:11).
   const links = await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true });
-  assert.deepEqual(links.links.filter(l => l.slot === 'cast_state').map(l => [l.variant, l.role, l.slot, l.workspace_id]).sort(), [['clean', 'reference', 'cast_state', 'workspace_trailer'], ['tagged', 'reference', 'cast_state', 'workspace_trailer']]);
-  // The state sheet is also cut at its known lines (04): eight crops on the same node, each with its tagged copy.
+  assert.deepEqual(links.links.filter(l => l.slot === 'cast_state').map(l => [l.variant, l.role, l.slot, l.workspace_id]), [['clean', 'reference', 'cast_state', 'workspace_trailer']]);
+  // The state sheet is also cut at its known lines (04): eight crops on the same node, clean copies only.
   assert.deepEqual(links.links.filter(l => l.variant === 'clean' && l.slot !== 'cast_state').map(l => l.slot).sort(), ['cast_state_back', 'cast_state_back_head', 'cast_state_eyes', 'cast_state_front',
     'cast_state_icon', 'cast_state_profile_left', 'cast_state_profile_right', 'cast_state_strip']);
-  const tagged = links.links.find(l => l.variant === 'tagged' && l.slot === 'cast_state');
-  assert.equal(links.media.find(m => m.media_id === tagged.media_id).clean_media_id, out.media_id);
   // The person sees the clean copy only.
   assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren' })).links.filter(l => l.slot === 'cast_state').map(l => l.media_id), [out.media_id]);
   // Story Atom is not configured here, so the link_media handoff is held (contract fields, clean copy only).
@@ -223,12 +221,15 @@ test('MCP route: inputs imported at dispatch, results polled without approval, s
   assert.equal(again.outputs.length, 1); assert.equal(remote.count('generate_image'), 1); assert.equal(fetched.length, 1);
 
   // As an input of the next job the reference is sent as its TAGGED copy (imported), never the clean one.
-  const next = jobOf(await s.call('prepare_provider_job', prepareArgs([{ role: 'image_references', media_id: out.media_id }, { role: 'image_references', media_id: plate }], key('second'))));
-  assert.deepEqual(next.spec.inputs.map(i => i.media_id), [tagged.media_id, plate]);
+  // A tag-role input names its node; the frozen input is the clean id.
+  const next = jobOf(await s.call('prepare_provider_job', prepareArgs([{ role: 'image_references', media_id: out.media_id, node: 'character_ren' }, { role: 'image_references', media_id: plate }], key('second'))));
+  assert.deepEqual(next.spec.inputs, [{ role: 'image_references', media_id: out.media_id, node: 'character_ren' }, { role: 'image_references', media_id: plate }]);
   const b = await approve(s.db, next);
   jobOf(await s.call('execute_provider_job', { project_id: PROJECT, job_id: next.job_id, expected_version: b.version }));
   assert.equal(remote.count('media_import_url'), 3);
-  assert.match(remote.state.calls.filter(c => c.name === 'media_import_url')[1].arguments.url, new RegExp(tagged.media_id + '/tagged\\.png$'));
+  // The copy imported for the reference is a fresh name-tagged copy for this job, never the provider's untagged one.
+  assert.match(remote.state.calls.filter(c => c.name === 'media_import_url')[1].arguments.url, new RegExp(out.media_id + '/gen-' + next.job_id + '-0\\.png$'));
+  assert.equal((await s.db.query("select name from storage.objects where bucket_id='mwcp-media' and name like '%/gen-%'")).rows.length, 0, 'the generation copy is removed after the import');
 });
 
 test('MCP route: a generated result never reuses its provider job when a tagged copy exists; uploads without one do', async t => {
@@ -286,7 +287,7 @@ test('MCP route: provider failure raises a flag; refused output origins and unre
   assert.equal((await held(s.db, 'raise_flag')).length, 2);
 });
 
-test('MCP route: link false stores the result; link_node_media links it later with its tagged copy', async t => {
+test('MCP route: link false stores the result; link_node_media links it later, with no tagged copy stored', async t => {
   const { s, remote } = await wired(t);
   const prep = jobOf(await s.call('prepare_provider_job', prepareArgs([], key('inspect'))));
   const a = await approve(s.db, prep);
@@ -297,9 +298,7 @@ test('MCP route: link false stores the result; link_node_media links it later wi
   assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren' })).links.length, 0);
   const linked = result(await s.call('link_node_media', { project_id: PROJECT, idempotency_key: key('link'), media_id: stored.outputs[0].media_id, node: 'character_ren', role: 'reference', label: 'Ren' }));
   assert.equal(linked.isError, undefined);
-  assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true })).links.length, 2);
-  // A tagged copy is never delivered or previewed to the person.
-  const taggedId = (await media(s.db, 'media_capability', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).tagged.media_id;
-  assert.equal((await s.call('get_media_delivery', { project_id: PROJECT, media_id: taggedId })).isError, true);
+  assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true })).links.length, 1);
+  assert.equal((await media(s.db, 'media_capability', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).tagged, null, 'no tagged copy is stored');
   assert.equal((await s.call('get_media_delivery', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).isError, undefined);
 });

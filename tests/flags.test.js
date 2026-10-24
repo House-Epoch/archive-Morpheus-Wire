@@ -94,13 +94,16 @@ test('frame_flag: decisions handed to Story Atom; only the FRAME REVIEW press ap
   assert.equal((await call('frame_flag', { project_id: PROJECT, workspace_id: WS, decisions: [{ time_point: 'tp_3', value: 'keep' }] })).isError, true);
 });
 
-test('a clean reference without its tagged copy is never fed to generation; a frame press is checked against the workspace', async t => {
+test('a clean reference is never fed to generation without the node it is named under; a frame press is checked against the workspace', async t => {
   const { s, internal } = await wired(t);
   const ref = await readyMedia(s.db);
-  // Linked straight in SQL: no tagged copy was made.
+  // Linked straight in SQL under a reference role: generation needs the node it is named under.
   await media(s.db, 'node_link', { project_id: PROJECT, media_id: ref.media_id, node: 'character_julie', role: 'reference', idempotency_key: 'link-untag-01' });
   const { generationInput } = await import('../src/core/execution/links.js');
-  await assert.rejects(generationInput({ repo: s.repo, owner: users[0] }, PROJECT, ref.media_id), /media_not_tagged/);
+  const ctx = { repo: s.repo, owner: users[0] };
+  await assert.rejects(generationInput(ctx, PROJECT, ref.media_id), /input_node_required/);
+  await assert.rejects(generationInput(ctx, PROJECT, ref.media_id, { node: 'character_other' }), /input_node_not_linked/);
+  assert.equal(await generationInput(ctx, PROJECT, ref.media_id, { node: 'character_julie' }), ref.media_id, 'the clean id; the name-tagged copy is made at dispatch');
   const plain = await readyMedia(s.db);
   assert.equal(await generationInput({ repo: s.repo, owner: users[0] }, PROJECT, plain.media_id), plain.media_id);
   const spec = { provider: 'higgsfield', route: 'frame_regenerate', tool: 'generate_image', arguments: { params: { model: 'nano_banana_2_1', prompt: 'x' } }, schema_hash: 'a'.repeat(64),

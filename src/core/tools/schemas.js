@@ -13,7 +13,7 @@ export const role = z.enum(['reference', 'icon', 'state', 'sheet', 'frame', 'boa
 const associationMeta = z.record(z.string().max(60), z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]));
 const target = z.object({ node: nodeId, time_point: timePoint.optional(), association_meta: associationMeta.optional() }).strict();
 // link_media {node, media_id, role, workspace_id, time_point, rebase} (01 §3); targets link one frame or clip to every time point
-// it covers (snap-back). label is the node's name for the tagged copy (else derived from the node id).
+// it covers (snap-back). label is accepted but not used: a generation copy is named from its node (nameOf) at dispatch.
 export const link = {
   node: nodeId.optional(), targets: z.array(target).min(1).max(30).optional(), media_id: mediaId, role, slot: slotId.optional(),
   workspace_id: workspaceId.optional(), time_point: timePoint.optional(), rebase: z.boolean().default(false),

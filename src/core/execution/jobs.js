@@ -93,7 +93,8 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 }
 
 // The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
-// prompt_field. Inputs are Morpheus media; an input with a tagged copy is replaced by it (generation gets tagged copies).
+// prompt_field. Inputs are Morpheus media. A tag-role input names the node it is linked under (node); its name-tagged copy is
+// stamped at dispatch (provider-io.js bridgeInputs), never stored, so the frozen input carries the clean id.
 // Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for
 // whatever is still unset. A Story Atom that cannot answer leaves the field missing; the route is refused, not guessed.
 async function presetFields(ctx, p) {
@@ -145,10 +146,10 @@ export async function prepareProviderJob(ctx, p) {
   if (p.route === 'identity_variant') {
     if (!p.parent_node) throw fail('parent_node_required');
     if (requested.length) throw fail('identity_variant_input_fixed');
-    requested = [{ role: 'image_references', media_id: await parentSheet(ctx, p) }];
+    requested = [{ role: 'image_references', media_id: await parentSheet(ctx, p), node: p.parent_node }];
   }
   const inputs = [];
-  for (const i of requested) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
+  for (const i of requested) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null }), ...(i.node ? { node: i.node } : {}) });
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {
     ioFor(p.provider);
@@ -319,7 +320,7 @@ async function failedChecks(ctx, p, job, problems) {
 // After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
 // then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
 // a slower older job lands in version history, never over a newer one). Then hand the links to Story Atom (held while it
-// is unreachable), keep a tagged copy of image references, and check a clip's dialogue.
+// is unreachable), and check a clip's dialogue.
 export async function collectProviderJob(ctx, p) {
   let job = await execute(ctx, 'read', p);
   const link = p.link !== false;
@@ -369,7 +370,7 @@ export async function collectProviderJob(ctx, p) {
     files.push({ media_id: slot.media_id, ...file });
   }
   job = media.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.job_id, media_ids: media }) : await execute(ctx, 'read', p);
-  const after = links.length ? await afterLink(ctx, p.project_id, links, { label: job.spec.association?.label }) : { held: false, tagged: [] };
+  const after = links.length ? await afterLink(ctx, p.project_id, links) : { held: false };
   if (associationError) await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'link_failed', node: job.spec.association?.node ?? null,
     message: 'The result of job ' + job.job_id + ' was stored but could not be linked (' + associationError + ').' });
   let dissected = null;
