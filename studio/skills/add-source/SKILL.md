@@ -21,8 +21,9 @@ A user adds more source to a project that already has its minimum viable graph (
   - `pregraphConfig` and `run` pass through to `preGraph` (`run` is a test seam).
 - Descriptor `ADD_SOURCE`: `input_schema` takes `project_id` (pattern `^project_[a-z0-9_]{1,160}$`), `text` (required) and an optional `name`. `additionalProperties: false`.
 - Operator HTTP routes (`studio/server.mjs`):
-  - `POST /studio-api/add-source/:project` with `{text, name?}`: starts the run in the background and answers `{project, id, status: 'running'}`. Same allowlist as the pre-graph (`STUDIO_PREGRAPH_USERS`), same word and character caps, same project ownership check. One active run per person, shared with the pre-graph. Refused with `409 graph_note_running` while the Graph Note mesh is running.
+  - `POST /studio-api/add-source/:project` with `{text, name?}`: starts the run in the background and answers `{project, id, status: 'running'}`. Same allowlist as the pre-graph (`STUDIO_PREGRAPH_USERS`), same word and character caps, same project ownership check. One active run per person, shared with the pre-graph in both directions. The word cap counts the project's current size (25 words per time point) plus the new text. Refused with `409 graph_note_running` while the Graph Note mesh is running.
   - `GET /studio-api/add-source/:project`: the run's state (`status`, `result`, the latest `events`), owner only.
+  - `DELETE /studio-api/add-source/:project`: cancels the run (owner only). The pre-graph stops at its next call and the source is not posted to the inbox.
 
 ## Inputs
 - `project_id`: an existing Story Atom project that has its MVG.

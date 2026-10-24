@@ -252,6 +252,7 @@ setInterval(() => {
     if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
     if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id);
   }
+  for (const [project, st] of addSources) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) addSources.delete(project);
 }, 60000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
@@ -269,7 +270,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  if (pregraphActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
   try {
     let project = null, words = null, source = null;
@@ -472,6 +473,7 @@ app.post('/studio-api/add-source/:project', route(async (req, res) => {
   try {
     const opened = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!opened.project_id) throw fail(404, 'not_found');
+    if ((Number(opened.time_points) || 0) * 25 + text.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
     const loop = await graphNoteFor(person, project);
     await loop.ready;
     // Binding and the Graph Note specialists never run together (directive 55b): a running mesh blocks the add.
@@ -480,6 +482,7 @@ app.post('/studio-api/add-source/:project', route(async (req, res) => {
     const state = { id, user: person.id, project, name: typeof name === 'string' ? name.slice(0, 200) : null, status: 'running', requested: new Date().toISOString(), events: [], result: null };
     addSources.set(project, state);
     const stop = new AbortController();
+    state.stop = stop;
     const live = livePerson(person);
     const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
     const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
@@ -494,7 +497,15 @@ app.get('/studio-api/add-source/:project', route(async (req, res) => {
   const person = await personFor(req);
   const state = addSources.get(projectParam(req.params.project));
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  res.json({ ...state, events: state.events.slice(-30) });
+  const { stop: _stop, ...shown } = state;
+  res.json({ ...shown, events: state.events.slice(-30) });
+}));
+app.delete('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = addSources.get(projectParam(req.params.project));
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  state.stop?.abort();
+  res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
