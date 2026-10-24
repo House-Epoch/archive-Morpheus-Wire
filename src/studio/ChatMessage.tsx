@@ -21,20 +21,21 @@ export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 
 const LABELS: Record<string, [string, string]> = {
   projects: ['Checking your projects', 'Checked your projects'],
-  add_source: ['Adding your script', 'Added your script'],
+  add_source: ['Working on your scene', 'Worked on your scene'],
+  graph_note: ['Working on your note', 'Worked on your note'],
   graph_find: ['Looking through your story', 'Looked through your story'],
   graph_node: ['Looking through your story', 'Read part of your story'],
   graph_window: ['Looking through your story', 'Read part of your story'],
   graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Preparing your story graph', 'Prepared your story graph'],
-  build_graph_status: ['Checking how the graph is going', 'Checked how the graph is going'],
+  build_graph: ['Getting your script ready', 'Script ready for Approve'],
+  build_graph_status: ['Checking the build', 'Checked the build'],
   workspace: ['Checking what you have made', 'Checked what you have made'],
   media: ['Checking your images and video', 'Checked your images and video'],
   wave: ['Working out the cost', 'Worked out the cost'],
   generate_image: ['Getting your image ready', 'Image ready to approve'],
 };
 const FAILED: Record<string, string> = {
-  add_source: "Couldn't add the script", build_graph: "Couldn't prepare your story graph",
+  add_source: "Couldn't work on your scene", graph_note: "Couldn't work on your note", build_graph: "Couldn't prepare your story graph",
   wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
 };
 const chipText = (t: ToolChip) => {
