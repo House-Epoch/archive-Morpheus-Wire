@@ -96,7 +96,7 @@ export async function sweepInterruptedRuns(store) {
 export const settled = id => inflight.get(id) ?? Promise.resolve();
 
 // LONG TOOL: upload (or text) -> plain text in sa_sources -> 25-word time points. Returns the run id at once.
-export function startIngest(store, { project_id, file, bytes, file_name, mime_type, text, created_by = null }, deps = {}) {
+export function startIngest(store, { project_id, file, bytes, file_name, mime_type, text, created_by = null, after_time_point = null }, deps = {}) {
   return startBackgroundRun(store, { project_id, kind: 'ingest_source', jobs: 2, work: async ({ progress }) => {
     let source;
     try {
@@ -104,7 +104,7 @@ export function startIngest(store, { project_id, file, bytes, file_name, mime_ty
         : await addUpload(store, { project_id, file, bytes, file_name, mime_type, created_by }, deps);
     } catch (e) { throw Object.assign(e, { flagKind: 'source_rejected' }); }
     await progress(1);
-    const tps = await segmentSource(store, project_id, source.id);
+    const tps = await segmentSource(store, project_id, source.id, { after_time_point });
     // new source after the living stage: born_from may be pending again until the living stage runs on it (rule 15)
     if (tps.length && (await getProject(store, project_id)).living_stage_completed_at) await reopenLivingStage(store, project_id);
     return { source_id: source.id, format: source.format, word_count: source.word_count, time_points: tps.length, first: tps[0] || null, last: tps.at(-1) || null };

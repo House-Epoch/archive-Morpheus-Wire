@@ -6,6 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
+import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readGraph, readSource, overview } from './reads.mjs';
@@ -89,7 +90,7 @@ export const TOOLS = [
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
-    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps, after_time_point: s('Optional time point id (time_point_0140) to insert the new source after. Its time points land strictly between that one and the next existing time point; existing time points are not changed. Omit to append at the end of the story.') }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
@@ -155,10 +156,11 @@ export async function callTool(ctx, user, name, a = {}) {
   const deps = { getDocument: getUploadedDocument, textOnly: process.env.SA_TEXT_ONLY === 'true', readFile: readFileSync, ...(ctx.deps || {}) };
   if (!user) fail('UNAUTHORIZED');
   const owned = () => ownedProject(store, user, a.project_id);
-  const ingest = async project_id => {
+  const ingest = async (project_id, after_time_point = null) => {
     const input = await sourceInput(a, deps);
     if (input.bytes) await extractDocument({ file_name: input.file_name }, input.bytes);   // fail fast on an unreadable local file
-    return startIngest(store, { project_id, created_by: user, ...input }, { getDocument: deps.getDocument });
+    if (after_time_point !== null) await placementAnchor(store, project_id, after_time_point);   // refuse before the run starts
+    return startIngest(store, { project_id, created_by: user, after_time_point, ...input }, { getDocument: deps.getDocument });
   };
   switch (name) {
     case 'story_atom_skill': return SKILL();
@@ -170,7 +172,7 @@ export async function callTool(ctx, user, name, a = {}) {
     }
     case 'story_atom_add_source': {
       await owned();
-      const run = await ingest(a.project_id);
+      const run = await ingest(a.project_id, a.after_time_point ?? null);
       return withContinuation({ project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' });
     }
     case 'story_atom_next': {

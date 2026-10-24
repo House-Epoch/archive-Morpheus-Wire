@@ -5,6 +5,9 @@ import { extractDocument } from '../../service/upload.mjs';
 import { docxToText } from '../../service/docx.mjs';
 import { makePdf, makeDocx, makeZip } from '../helpers/documents.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+import { readWindow } from '../../service/sa/reads.mjs';
+import { callTool } from '../../service/sa/tools.mjs';
+import { settled } from '../../service/sa/runs.mjs';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -72,4 +75,73 @@ test('sourceFormat maps names onto the sa_sources formats', () => {
   assert.equal(sourceFormat('text', 'a.fountain'), 'text');
   assert.equal(sourceFormat('text', null), 'text');
   assert.equal(sourceFormat('pdf', 'a.pdf'), 'pdf');
+});
+
+const words60 = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ');
+const ordered = async (store, project_id) => (await store.list('sa_time_points', { project_id }, { order: 'order.asc' }));
+
+test('segmentSource without after_time_point still appends with integer ids (default unchanged)', async () => {
+  const { store, project_id } = await projectWithTimePoints(2);
+  const src = await addSource(store, { project_id, text: words60 });
+  assert.deepEqual(await segmentSource(store, project_id, src.id), ['time_point_0003', 'time_point_0004', 'time_point_0005']);
+  assert.deepEqual((await ordered(store, project_id)).map(t => t.order), [1, 2, 3, 4, 5]);
+});
+
+test('after_time_point inserts strictly between the anchor and the next time point; existing rows are untouched', async () => {
+  const { store, project_id } = await projectWithTimePoints(3);
+  const before = await ordered(store, project_id);
+  const src = await addSource(store, { project_id, text: words60 });
+  const ids = await segmentSource(store, project_id, src.id, { after_time_point: 'time_point_0002' });
+  assert.deepEqual(ids, ['time_point_0002_01', 'time_point_0002_02', 'time_point_0002_03']);
+  const all = await ordered(store, project_id);
+  assert.deepEqual(all.map(t => t.id), ['time_point_0001', 'time_point_0002', 'time_point_0002_01', 'time_point_0002_02', 'time_point_0002_03', 'time_point_0003']);
+  const orders = all.map(t => t.order);
+  assert.ok(orders.every((o, i) => i === 0 || o > orders[i - 1]), `strictly ascending: ${orders}`);
+  for (const t of before) assert.deepEqual(all.find(x => x.id === t.id), t);
+  assert.deepEqual(all.find(t => t.id === 'time_point_0002_01').source_span, { source_id: src.id, word_start: 0, word_end: 24 });
+  assert.equal(all.find(t => t.id === 'time_point_0002_03').text.split(' ').length, 10);
+  assert.deepEqual(await segmentSource(store, project_id, src.id, { after_time_point: 'time_point_0002' }), ids);   // idempotent
+});
+
+test('a second insert after the same anchor lands between the anchor and its first block, with a free sub id', async () => {
+  const { store, project_id } = await projectWithTimePoints(2);
+  const first = await addSource(store, { project_id, text: words60 });
+  await segmentSource(store, project_id, first.id, { after_time_point: 'time_point_0001' });
+  const second = await addSource(store, { project_id, text: 'one more block of words' });
+  assert.deepEqual(await segmentSource(store, project_id, second.id, { after_time_point: 'time_point_0001' }), ['time_point_0001_04']);
+  assert.deepEqual((await ordered(store, project_id)).map(t => t.id), ['time_point_0001', 'time_point_0001_04', 'time_point_0001_01', 'time_point_0001_02', 'time_point_0001_03', 'time_point_0002']);
+});
+
+test('insert after the last time point lands before the next integer; a default append after it keeps integer ids', async () => {
+  const { store, project_id } = await projectWithTimePoints(2);
+  const src = await addSource(store, { project_id, text: 'tail words' });
+  assert.deepEqual(await segmentSource(store, project_id, src.id, { after_time_point: 'time_point_0002' }), ['time_point_0002_01']);
+  assert.equal((await store.get('sa_time_points', { project_id, id: 'time_point_0002_01' })).order, 2.5);
+  const next = await addSource(store, { project_id, text: 'appended words' });
+  assert.deepEqual(await segmentSource(store, project_id, next.id), ['time_point_0003']);
+});
+
+test('windows read the inserted block in story order between its neighbours', async () => {
+  const { store, project_id } = await projectWithTimePoints(3);
+  const src = await addSource(store, { project_id, text: words60 });
+  await segmentSource(store, project_id, src.id, { after_time_point: 'time_point_0002' });
+  const win = await readWindow(store, project_id, 'time_point_0002', 'time_point_0003');
+  assert.deepEqual(win.time_points.map(t => t.time_point), ['time_point_0002', 'time_point_0002_01', 'time_point_0002_02', 'time_point_0002_03', 'time_point_0003']);
+});
+
+test('unknown or malformed after_time_point is a coded error and writes nothing', async () => {
+  const { store, project_id } = await projectWithTimePoints(2);
+  const src = await addSource(store, { project_id, text: words60 });
+  await assert.rejects(segmentSource(store, project_id, src.id, { after_time_point: 'time_point_0099' }), /NO_SUCH_TIME_POINT/);
+  await assert.rejects(segmentSource(store, project_id, src.id, { after_time_point: 'not_a_time_point' }), /NO_SUCH_TIME_POINT/);
+  assert.equal((await ordered(store, project_id)).length, 2);
+});
+
+test('story_atom_add_source with after_time_point: unknown id refused before any write; known id lands after it', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(3);
+  await assert.rejects(callTool({ store }, user.id, 'story_atom_add_source', { project_id, text: 'new words', after_time_point: 'time_point_0099' }), /NO_SUCH_TIME_POINT/);
+  assert.equal((await store.list('sa_sources', { project_id })).length, 0);
+  const run = await callTool({ store }, user.id, 'story_atom_add_source', { project_id, text: words60, after_time_point: 'time_point_0001' });
+  await settled(run.run);
+  assert.deepEqual((await ordered(store, project_id)).map(t => t.id), ['time_point_0001', 'time_point_0001_01', 'time_point_0001_02', 'time_point_0001_03', 'time_point_0002', 'time_point_0003']);
 });

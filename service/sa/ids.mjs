@@ -4,7 +4,8 @@ import { kindOf, kindFromId } from './level_dag.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 export const isId = id => typeof id === 'string' && ID_RE.test(id);
-export const TIME_POINT_RE = /^time_point_[0-9]{4,}$/;
+// time_point_0140 (appended or segmented) or time_point_0140_01 (inserted after time_point_0140, see sources.mjs)
+export const TIME_POINT_RE = /^time_point_[0-9]{4,}(_[0-9]{2,})?$/;
 export const isTimePoint = id => typeof id === 'string' && TIME_POINT_RE.test(id);
 export const USER_RE = /^user_[a-z0-9]+(_[a-z0-9]+)*$/;
 export const isUserId = id => typeof id === 'string' && USER_RE.test(id);

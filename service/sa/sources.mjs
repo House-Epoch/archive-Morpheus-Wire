@@ -3,7 +3,7 @@
 // 25-word time points (rule 17: 25 words = 1 time point = 5 s), numbered after any existing ones.
 import { createHash } from 'node:crypto';
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
-import { sourceId, timePointId } from './ids.mjs';
+import { sourceId, timePointId, isTimePoint } from './ids.mjs';
 
 export const TIME_POINT_WORDS = 25;
 const words = text => text.split(/\s+/).filter(Boolean);
@@ -47,13 +47,47 @@ function withProjectLock(project_id, fn) {
   return run;
 }
 
+// The anchor of an insert-after placement: a time point of this project, or a coded error (caller input, not model output).
+export async function placementAnchor(store, project_id, after_time_point) {
+  const anchor = isTimePoint(after_time_point) ? await store.get('sa_time_points', { project_id, id: after_time_point }) : null;
+  if (!anchor) throw new Error('NO_SUCH_TIME_POINT');
+  return anchor;
+}
+
+// Appended time points: integer orders after the last one (no sub-order, as before insert-after existed).
+function appendPlan(existing, m) {
+  const start = Math.floor(existing.reduce((x, t) => Math.max(x, t.order), 0));
+  return Array.from({ length: m }, (_, i) => ({ order: start + i + 1, id: timePointId(start + i + 1) }));
+}
+
+// Inserted time points: m orders strictly between the anchor and the next existing time point (or the next integer
+// when the anchor is last). Ids are the anchor's id root plus a free _NN suffix, so no existing id is renumbered.
+export function insertPlan(existing, anchor, m) {
+  const lo = anchor.order, next = existing.reduce((m, t) => (t.order > lo && t.order < m ? t.order : m), Infinity);
+  const hi = Number.isFinite(next) ? next : Math.floor(lo) + 1;
+  const root = anchor.id.match(/^time_point_[0-9]{4,}/)[0], taken = new Set(existing.map(t => t.id));
+  const plan = [];
+  for (let i = 1; i <= m; i++) {
+    const order = lo + (hi - lo) * i / (m + 1);
+    if (!(order > (plan.at(-1)?.order ?? lo) && order < hi)) throw new Error('TIME_POINT_ORDER_EXHAUSTED');
+    let k = 1;
+    while (taken.has(`${root}_${String(k).padStart(2, '0')}`)) k++;
+    const id = `${root}_${String(k).padStart(2, '0')}`;
+    taken.add(id);
+    plan.push({ order, id });
+  }
+  return plan;
+}
+
 /**
- * Cut a source into 25-word time points (rule 17), numbered after the project's last time point.
+ * Cut a source into 25-word time points (rule 17). Default: numbered after the project's last time point.
+ * after_time_point (a time point id): the new time points sit strictly between that time point and the next existing
+ * one; existing rows are never touched. Unknown id -> NO_SUCH_TIME_POINT.
  * Idempotent: a source that already has time points returns those ids and adds nothing (each source word maps to
  * exactly one time point). All-or-nothing: if any insert fails, the time points written for this source are removed
- * again; a numbering CONFLICT (another process took the number) retries from a fresh count.
+ * again; a CONFLICT (another process took the id) retries from a fresh read.
  */
-export function segmentSource(store, project_id, source_id) {
+export function segmentSource(store, project_id, source_id, { after_time_point = null } = {}) {
   return withProjectLock(project_id, async () => {
     const src = await store.get('sa_sources', { project_id, id: source_id });
     if (!src) throw new Error('NO_SUCH_SOURCE');
@@ -61,14 +95,17 @@ export function segmentSource(store, project_id, source_id) {
       const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
       const mine = existing.filter(t => t.source_span?.source_id === source_id);
       if (mine.length) return mine.map(t => t.id);
-      const w = words(src.text), start = existing.reduce((m, t) => Math.max(m, t.order), 0), ids = [];
+      const w = words(src.text), chunks = [];
+      for (let i = 0; i < w.length; i += TIME_POINT_WORDS) chunks.push(i);
+      const plan = after_time_point === null ? appendPlan(existing, chunks.length)
+        : insertPlan(existing, await placementAnchor(store, project_id, after_time_point), chunks.length);
+      const ids = [];
       try {
-        for (let i = 0; i < w.length; i += TIME_POINT_WORDS) {
-          const order = start + ids.length + 1, id = timePointId(order);
-          await store.insert('sa_time_points', { project_id, id, order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
+        for (const [n, i] of chunks.entries()) {
+          await store.insert('sa_time_points', { project_id, id: plan[n].id, order: plan[n].order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
             source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
             location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null, media: [] });
-          ids.push(id);
+          ids.push(plan[n].id);
         }
         return ids;
       } catch (e) {
