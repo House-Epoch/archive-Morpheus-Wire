@@ -432,7 +432,7 @@ test('review tool: a refusal from Morpheus Wire comes back as a tool error', asy
 });
 
 test('review tool: approval is not reachable from chat: two actions, no storyboard field, and approve_storyboard is forbidden everywhere', () => {
-  const tool = modelTools().find(t => t.function.name === 'review');
+  const tool = modelTools(TOOLS).find(t => t.function.name === 'review');
   assert.ok(tool, 'review is registered');
   assert.deepEqual(tool.function.parameters.properties.action.enum, ['results', 'submit']);
   assert.equal(tool.function.parameters.properties.storyboard, undefined);
@@ -442,7 +442,7 @@ test('review tool: approval is not reachable from chat: two actions, no storyboa
 });
 
 test('review tool: the model sees the review in plain words, and its description names frames, never an internal board', () => {
-  const tool = modelTools().find(t => t.function.name === 'review');
+  const tool = modelTools(TOOLS).find(t => t.function.name === 'review');
   assert.match(tool.function.description, /one list/);
   assert.match(tool.function.description, /only rejected items are redone/);
   assert.match(tool.function.description, /after the storyboard is approved/);

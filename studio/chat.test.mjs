@@ -243,13 +243,9 @@ test('attached script: a short one is answered from the text on the next turn to
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
 });
 
-test('SYSTEM: says something is done only after its tool result is ok, and says plainly when it did not save', () => {
+test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
   const s = SYSTEM(P, []);
-  assert.match(s, /only after its tool result is ok/);
-  assert.match(s, /did not save/);
-  assert.match(s, /Never say a change is in place before its result arrives/);
   assert.match(s, /You can never approve, and a chat/);
-  assert.match(s, /You never approve a storyboard/);
 });
 
 test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {

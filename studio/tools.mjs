@@ -374,7 +374,9 @@ function SKILL_NAME_SCHEMA() {
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 
 /** xAI / OpenAI function-tool format. */
-export const modelTools = (tools = TOOLS) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
+// Hidden from the model list until the chat caps have room (Luna ruling 15:08: caps stay); still reachable through runTool for the media skills.
+export const MODEL_HIDDEN = new Set(['review']);
+export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
 
 /** One stderr line for a failed call (argument text is never logged). ctx.logLine injects the sink; tests use it. */
 function logFailure(ctx, tool, step, error, extra = {}) {

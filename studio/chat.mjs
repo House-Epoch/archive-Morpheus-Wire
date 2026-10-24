@@ -23,8 +23,6 @@ export function SYSTEM(project, skillNames = [], notes = STORY_SKILL_NOTES) {
     'Ids come from tool results; never invent them.',
     'Story Atom work runs through the story skills (how-to notes at the end).',
     'Spending: estimate with wave, then wave request_approval. Only the person approves, with the Approve button on the card. You can never approve, and a chat "yes" is not approval. Never say a spend started before they approve.',
-    'Storyboard review: the person reviews frames with review. You never approve a storyboard.',
-    'Done means done: say a change is saved, set, made or approved only after its tool result is ok. On an error, say plainly it did not save, why, and what the person can do. Never say a change is in place before its result arrives.',
     'Images: generate_image shows a cost card; nothing is made until the person presses Approve on it. When done, image_status gives the media_id to link.',
     'Looks: for outfits, looks or injuries, or before character pictures, use states; read the suggested looks in plain words and make only the chosen ones.',
     'Shape: before making frames, ask which shape the workspace should be (16:9, 9:16, 1:1...) unless it has one; never guess.',
