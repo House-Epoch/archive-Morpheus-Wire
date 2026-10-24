@@ -1,5 +1,5 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
-import { ATTACHED, PID_NOTE, attachedSource, needProject, obj } from '../tool-helpers.mjs';
+import { ATTACHED, PID_NOTE, attachedSource, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
 
@@ -28,6 +28,28 @@ function countsOf(view) {
   return counts;
 }
 
+/**
+ * A script given while a project is open goes into that project, never a second one. An empty project takes the script
+ * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source).
+ */
+async function buildOpenProject(ctx, a) {
+  const text = a.attached ? (await attachedSource(ctx)).text : a.text;
+  if (!text) throw new Error('text_required');
+  const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: ctx.project }) ?? {};
+  const raw = overview.time_points;
+  const points = raw === undefined || raw === null ? NaN : Number(raw);
+  if (!Number.isFinite(points)) throw new Error('project_state_unknown');
+  if (points > 0) return { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
+  await sa(ctx, 'story_atom_add_source', { project_id: ctx.project, text });
+  const r = await ctx.startPregraph({ project_id: ctx.project });
+  return {
+    run_id: r.run_id,
+    project_id: r.project_id,
+    status: 'awaiting_approval',
+    tell: TELL.awaiting_approval('this project'),
+  };
+}
+
 function tellOf(status, name, counts) {
   const say = TELL[status] ?? TELL.running;
   if (status !== 'done' || !Object.keys(counts).length) return say(name);
@@ -41,10 +63,11 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a new project\'s script (not a new scene or a note). attached: true for the script attached here; name + text for a pasted script; project_id for an existing project. Waits for the person to press Approve; you cannot approve.',
+    description: 'Builds the graph of a script (not a scene or note). Project open: a script given here goes into it, built only if empty. No project open: name + text makes one. project_id for an existing project. Waits for Approve; you cannot approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
     async handler(ctx, a) {
       let args;
+      if (ctx.project && (a.attached || a.text !== undefined)) return buildOpenProject(ctx, a);
       if (a.attached) {
         const source = await attachedSource(ctx);
         args = { name: a.name || source.name, text: source.text };

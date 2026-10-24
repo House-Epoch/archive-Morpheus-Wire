@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, POLL } from './add-source.mjs';
+import { TOOLS, POLL, firstSentence, placeName } from './add-source.mjs';
 import { createMemoryStore } from '../store.mjs';
+import { readFile } from 'node:fs/promises';
 
 const P = 'project_julie_opening';
 const TP = 'time_point_0121';
@@ -18,8 +19,9 @@ const FORM = {
   evidence: [],
 };
 
-/** A fake ctx. `views` is the queue of addSource.view answers (the last one repeats). */
-function fakeCtx({ views = [], submitReply = { id: 'as_1', status: 'running' }, window = { time_points: [{ time_point: TP, text: 'Julie sits at the bar and waits for the call that never comes.', location: 'The Bar', time_of_day: 'NIGHT' }] }, extra } = {}) {
+const GRAPH = { time_points: [{ id: 'time_point_0120', order: 1 }, { id: TP, order: 2 }, { id: 'time_point_0122', order: 3 }, { id: 'time_point_0123', order: 4 }] };
+/** A fake ctx. `views` is the queue of addSource.view answers (the last one repeats). `window` and `graph` are the story_atom answers; an Error makes that read fail. */
+function fakeCtx({ views = [], submitReply = { id: 'as_1', status: 'running' }, window = { time_points: [{ time_point: TP, text: 'Julie sits at the bar and waits for the call that never comes.', location: 'The Bar', time_of_day: 'NIGHT' }] }, graph = GRAPH, extra } = {}) {
   const calls = [];
   const queue = [...views];
   const store = createMemoryStore();
@@ -28,6 +30,7 @@ function fakeCtx({ views = [], submitReply = { id: 'as_1', status: 'running' }, 
     async sa(name, args) {
       calls.push(['sa', name, args]);
       if (name === 'story_atom_window') return window instanceof Error ? Promise.reject(window) : ok(window);
+      if (name === 'story_atom_graph') return graph instanceof Error ? Promise.reject(graph) : ok(graph);
       return ok({ stub: name });
     },
     addSource: {
@@ -70,7 +73,7 @@ test('suggest polls until the placement is ready, writes nothing, and tells the 
     assert.equal(out.reason, FORM.reason);
     assert.deepEqual(out.who, [{ name: 'Rosa', is_new: false, why: 'counts the crates' }, { name: 'Evan', is_new: true, why: 'enters' }]);
     assert.deepEqual(out.places, ['Harbor Office']);
-    assert.equal(out.where_in_story, 'the scene at The Bar at night, which opens "Julie sits at the bar and waits for..."');
+    assert.equal(out.where_in_story, 'The Bar (night), where Julie sits at the bar and waits for the call that never comes, about 50% into the story');
     assert.equal(out.tell, `This scene fits after ${out.where_in_story}. Shall I put it there?`);
     assert.equal(IDS.test(out.tell), false, 'tell carries no ids');
     const kinds = ctx.calls.map(c => c[0]);
@@ -151,17 +154,19 @@ test('confirm without after is refused and calls nothing', async () => {
   }
 });
 
-test('status reports done with the count of new time points', async () => {
-  const ctx = fakeCtx({ views: [{ status: 'done', result: { new_time_points: [1, 2, 3] } }] });
+test('status reports done with the count only in the structured field, never in the tell', async () => {
+  const ctx = fakeCtx({ views: [{ status: 'done', result: { new_time_points: [1, 2, 3, 4, 5] } }] });
   const out = await tool.handler(ctx, { action: 'status' });
   assert.equal(out.status, 'done');
-  assert.equal(out.new_time_points, 3);
-  assert.equal(out.tell, 'The new scene is in, with its people and places. It adds 3 new time points.');
+  assert.equal(out.new_time_points, 5);
+  assert.equal(out.tell, 'The new scene is in, with its people and places.');
+  assert.doesNotMatch(out.tell, /time point|\d/);
 });
 
 test('status with one new time point and a running add', async () => {
   const done = await tool.handler(fakeCtx({ views: [{ status: 'done', result: { new_time_points: [TP] } }] }), { action: 'status' });
-  assert.equal(done.tell, 'The new scene is in, with its people and places. It adds 1 new time point.');
+  assert.equal(done.new_time_points, 1);
+  assert.equal(done.tell, 'The new scene is in, with its people and places.');
   const running = await tool.handler(fakeCtx({ views: [{ status: 'running' }] }), { action: 'status' });
   assert.equal(running.tell, 'Still adding the new scene.');
 });
@@ -240,4 +245,61 @@ test('confirm again with the same after, once the busy work is done, goes in', a
   assert.equal(again.status, 'running');
   assert.equal(again.tell, 'Putting the new scene in now.');
   assert.deepEqual(ctx.calls.filter(c => c[0] === 'submit').map(c => c[2]), [{ after: TP }, { after: TP }]);
+});
+
+test('suggest describes a place id in words, strips screenplay cues, and gives the position in the story', async () => {
+  const restore = fastPoll();
+  try {
+    const window = { time_points: [{
+      time_point: TP, order: 14, location: 'location_julies_house', time_of_day: 'EVENING', cast: ['character_julie'],
+      text: 'INT. JULIES HOUSE - EVENING\n\nJULIE (30s) sets the table for two. The chairs are still wrapped in plastic. JULIE Sweetheart, people in old houses keep their dead.',
+    }] };
+    const graph = { time_points: Array.from({ length: 8 }, (_, i) => ({ id: i === 1 ? TP : `time_point_${i}`, order: i + 1 })) };
+    const ctx = fakeCtx({ views: [suggestedView], window, graph });
+    const out = await tool.handler(ctx, { action: 'suggest', text: 'More pages.' });
+    assert.equal(out.where_in_story, 'Julies House (evening), where Julie sets the table for two, about 25% into the story');
+    assert.equal(out.tell, `This scene fits after ${out.where_in_story}. Shall I put it there?`);
+    assert.doesNotMatch(out.where_in_story, /[A-Z]{3,}|INT\.|EXT\.|location_|time_point_/);
+  } finally { restore(); }
+});
+
+test('suggest drops the percentage when the graph cannot be read, and keeps the rest', async () => {
+  const restore = fastPoll();
+  try {
+    const ctx = fakeCtx({ views: [suggestedView], graph: new Error('graph down') });
+    const out = await tool.handler(ctx, { action: 'suggest', text: 'More pages.' });
+    assert.equal(out.where_in_story, 'The Bar (night), where Julie sits at the bar and waits for the call that never comes');
+  } finally { restore(); }
+});
+
+test('the place is the scene when the row has no location, and the clause is left out when no sentence is readable', async () => {
+  const restore = fastPoll();
+  try {
+    const window = { time_points: [{ time_point: TP, order: 2, location: null, time_of_day: null, text: 'EXT. ROOF - DAY' }] };
+    const ctx = fakeCtx({ views: [suggestedView], window });
+    const out = await tool.handler(ctx, { action: 'suggest', text: 'More pages.' });
+    assert.equal(out.where_in_story, 'The scene, about 50% into the story');
+  } finally { restore(); }
+});
+
+test('placeName turns a location node id into words and keeps a plain place name', () => {
+  assert.equal(placeName('location_julies_house'), 'Julies House');
+  assert.equal(placeName('location_harbor_office'), 'Harbor Office');
+  assert.equal(placeName('The Bar'), 'The Bar');
+  assert.equal(placeName(null), '');
+});
+
+test('firstSentence takes the first full sentence without cues or headers and caps it at 14 words', () => {
+  assert.equal(firstSentence('INT. HARBOR OFFICE - NIGHT\n\nRosa counts the crates. Evan enters.'), 'Rosa counts the crates.');
+  assert.equal(firstSentence('He tripped me out. JULIE Sweetheart, people in old houses keep their dead.'), 'He tripped me out.');
+  assert.equal(firstSentence('One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen.'), 'One two three four five six seven eight nine ten eleven twelve thirteen fourteen…');
+  assert.equal(firstSentence('EXT. ROOF - DAY'), '');
+  assert.equal(firstSentence(''), '');
+});
+
+test('no tell the person reads says "time point"', async () => {
+  const src = await readFile(new URL('./add-source.mjs', import.meta.url), 'utf8');
+  const tells = src.split('\n').filter(line => /\btell\b/.test(line));
+  assert.ok(tells.length >= 8, 'found the tells');
+  for (const line of tells) assert.doesNotMatch(line, /time points?/i, line.trim());
 });

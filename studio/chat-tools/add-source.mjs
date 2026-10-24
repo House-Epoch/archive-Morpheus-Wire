@@ -7,18 +7,55 @@ import { attachedSource, ATTACHED, clean, needProject, obj, PID_NOTE, sa } from 
 export const POLL = { intervalMs: 2000, timeoutMs: 150000 };
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** A plain description of the time point the new scene follows: its place, time of day and first words. Null if it cannot be read. */
+const PLACE_ID = /^(location|place)_/;
+/** A place in words: a node id such as location_julies_house becomes "Julies House"; a plain name is kept as it is. */
+export function placeName(raw) {
+  const s = String(raw ?? '').trim();
+  if (!PLACE_ID.test(s)) return s;
+  return s.replace(PLACE_ID, '').split('_').filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+}
+
+/**
+ * The first full sentence of an action line, in plain words, at most 14 words. Screenplay headers (INT./EXT. ... DAY/NIGHT) and
+ * parenthetical cues such as (30s) are dropped; ALL-CAPS names become Title Case so the subject stays. Empty when nothing readable is left.
+ */
+export function firstSentence(text) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ')
+    .replace(/\b(?:INT|EXT|I\/E|EXT\/INT|INT\/EXT)\.?\s[^.]*?\b(?:DAY|NIGHT|EVENING|MORNING|AFTERNOON|DUSK|DAWN|LATER|CONTINUOUS)\b\.?/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b[A-Z][A-Z'.-]*[A-Z]\b/g, m => m[0] + m.slice(1).toLowerCase())
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentence = flat.split(/(?<=[.!?])\s+/).map(s => s.replace(/^[\s\-–—.:,]+/, '').trim()).find(s => s.split(' ').length >= 3);
+  if (!sentence) return '';
+  const words = sentence.split(' ');
+  return words.length > 14 ? `${words.slice(0, 14).join(' ')}…` : sentence;
+}
+
+/** About how far into the story a time point sits, as a percentage of all time points. Null if the graph cannot be read. */
+async function percentInStory(ctx, project_id, id) {
+  try {
+    const graph = await sa(ctx, 'story_atom_graph', { project_id });
+    const points = [...(graph?.time_points ?? [])].sort((a, b) => a.order - b.order);
+    const at = points.findIndex(p => p.id === id);
+    return at < 0 ? null : Math.round((100 * (at + 1)) / points.length);
+  } catch {
+    return null;
+  }
+}
+
+/** A plain description of the time point the new scene follows: its place, time of day, first sentence and position. Null if it cannot be read. */
 async function describeSpot(ctx, project_id, id) {
   try {
     const win = await sa(ctx, 'story_atom_window', { project_id, from: id, to: id });
     const t = (win?.time_points ?? [])[0];
     if (!t) return null;
-    const words = String(t.text ?? '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
-    const head = t.location ? `the scene at ${t.location}` : 'the scene';
-    const when = t.time_of_day ? ` at ${String(t.time_of_day).toLowerCase()}` : '';
-    return `${head}${when}, which opens "${words}..."`;
+    const head = placeName(t.location) || 'The scene';
+    const when = t.time_of_day ? ` (${String(t.time_of_day).toLowerCase()})` : '';
+    const action = firstSentence(t.text).replace(/[.!?]$/, '');
+    const pct = await percentInStory(ctx, project_id, id);
+    return [`${head}${when}`, action ? `where ${action}` : null, pct === null ? null : `about ${pct}% into the story`].filter(Boolean).join(', ');
   } catch {
     return null;
   }
@@ -89,7 +126,7 @@ async function status(ctx, a) {
   const state = await ctx.addSource.view(needProject(ctx, a));
   if (state?.status === 'done') {
     const n = (state.result?.new_time_points ?? []).length;
-    return { status: 'done', new_time_points: n, tell: `The new scene is in, with its people and places. It adds ${plural(n, 'new time point')}.` };
+    return { status: 'done', new_time_points: n, tell: 'The new scene is in, with its people and places.' };
   }
   if (state?.status === 'failed') return { status: 'failed', error: state.result?.error ?? null, tell: 'The new scene could not be added.' };
   if (state?.status === 'suggested') return { status: 'suggested', tell: 'The placement is waiting for the person to confirm it.' };

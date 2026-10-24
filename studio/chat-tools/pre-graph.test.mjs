@@ -5,13 +5,18 @@ import { TOOLS } from './pre-graph.mjs';
 const tool = name => TOOLS.find(t => t.name === name);
 
 /** A fake chat ctx: records the calls the tools make and returns canned Story Atom-side answers. */
-function fakeCtx({ project = null, source = null, views = {} } = {}) {
-  const calls = { start: [], view: [] };
+function fakeCtx({ project = null, source = null, views = {}, overviews = {} } = {}) {
+  const calls = { start: [], view: [], sa: [] };
   return {
     calls,
     person: { id: 'person_1', email: 'nik@example.test' },
     project,
     store: { async getSource(personId, projectId) { return source && projectId === project ? source : null; } },
+    async sa(name, args) {
+      calls.sa.push({ name, args });
+      if (name === 'story_atom_projects') return { structuredContent: overviews[args.project_id] ?? {} };
+      return { structuredContent: { ok: true } };
+    },
     async startPregraph(args) {
       calls.start.push(args);
       return { run_id: 'run_abc', project_id: args.project_id ?? 'project_new' };
@@ -27,9 +32,54 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   const ctx = fakeCtx();
   const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: 'INT. KITCHEN - NIGHT. Julie waits.' });
   assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: 'INT. KITCHEN - NIGHT. Julie waits.' }]);
+  assert.deepEqual(ctx.calls.sa, []);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
   assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for Julie.');
+});
+
+test('open empty project + pasted script: the script goes into that project and it builds there, no new project', async () => {
+  const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { project_id: 'project_open', time_points: 0 } } });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: 'INT. BAR - NIGHT. Mara waits for Tom.' });
+  assert.deepEqual(ctx.calls.sa, [
+    { name: 'story_atom_projects', args: { action: 'open', project_id: 'project_open' } },
+    { name: 'story_atom_add_source', args: { project_id: 'project_open', text: 'INT. BAR - NIGHT. Mara waits for Tom.' } },
+  ]);
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open' }]);
+  assert.deepEqual(out, {
+    run_id: 'run_abc',
+    project_id: 'project_open',
+    status: 'awaiting_approval',
+    tell: 'Your script is ready. Press Approve on the card to build the graph for this project.',
+  });
+});
+
+test('open empty project + attached script: the attached text is added to that project and built there', async () => {
+  const source = { name: 'julie.txt', text: 'Exact attached text.' };
+  const ctx = fakeCtx({ project: 'project_open', source, overviews: { project_open: { time_points: 0 } } });
+  const out = await tool('build_graph').handler(ctx, { attached: true });
+  assert.deepEqual(ctx.calls.sa.at(-1), { name: 'story_atom_add_source', args: { project_id: 'project_open', text: 'Exact attached text.' } });
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open' }]);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.project_id, 'project_open');
+});
+
+test('open project that already has time points is not rebuilt: the model is told to add a scene instead', async () => {
+  const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 14 } } });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: 'A second script.' });
+  assert.deepEqual(out, {
+    status: 'has_graph',
+    tell: 'This project already has a story. Shall I add these pages as a new scene instead?',
+  });
+  assert.deepEqual(ctx.calls.sa.map(c => c.name), ['story_atom_projects']);
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('open project whose time-point count cannot be read is refused, nothing is added or built', async () => {
+  const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: {} } });
+  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', text: 'Some script.' }), /project_state_unknown/);
+  assert.deepEqual(ctx.calls.sa.map(c => c.name), ['story_atom_projects']);
+  assert.deepEqual(ctx.calls.start, []);
 });
 
 test('name without text, or text without name, is refused before any run starts', async () => {
@@ -39,12 +89,11 @@ test('name without text, or text without name, is refused before any run starts'
   assert.deepEqual(ctx.calls.start, []);
 });
 
-test('attached: true uses the attached script exactly, with its name when none is given', async () => {
-  const source = { name: 'julie.txt', text: 'Exact attached text.' };
-  const ctx = fakeCtx({ project: 'project_old', source });
-  const out = await tool('build_graph').handler(ctx, { attached: true });
-  assert.deepEqual(ctx.calls.start, [{ name: 'julie.txt', text: 'Exact attached text.' }]);
-  assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for julie.txt.');
+test('attached: true with no project open is refused: an attachment belongs to the open project', async () => {
+  const ctx = fakeCtx({ project: null, source: { name: 'julie.txt', text: 'Exact attached text.' } });
+  await assert.rejects(tool('build_graph').handler(ctx, { attached: true }), /no_attached_script/);
+  assert.deepEqual(ctx.calls.start, []);
+  assert.deepEqual(ctx.calls.sa, []);
 });
 
 test('attached: true with no attached script is refused', async () => {
