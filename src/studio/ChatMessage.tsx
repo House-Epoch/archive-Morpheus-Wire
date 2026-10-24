@@ -109,6 +109,15 @@ export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { 
 }
 const plain = (t: string) => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^#{1,3}\s+/gm, '').trim();
 
+/** A small glyph per attachment kind; the file name next to it says the rest. */
+export function KindIcon({ kind }: { kind: string }) {
+  const d = kind === 'image' ? 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4' : kind === 'pdf' ? 'M7 3h7l5 5v13H7zM14 3v5h5'
+    : kind === 'audio' ? 'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-2-2.4M19 16a2.5 2.5 0 1 1-2-2.4'
+    : kind === 'video' ? 'M4 6h11v12H4zM15 10l5-3v10l-5-3' : 'M6 4h12M6 9h12M6 14h8M6 19h10';
+  return <svg className="st-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+}
+export const fileSize = (bytes: number) => bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+
 /** One message: the person's words as typed, or the agent's segments in order with cards after them. */
 export function MessageView({ m, projectId, projectName, children }: { m: Message; projectId?: string; projectName?: string; children?: ReactNode }) {
   if (m.role === 'user') {
@@ -116,6 +125,11 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
       <>
         {m.attachment ? <span className="st-attach is-sent" data-testid="chat-attachment">{m.attachment.name} · {m.attachment.words.toLocaleString()} words</span> : null}
         {m.content ? <UserText text={m.content} /> : null}
+        {m.files?.length ? (
+          <div className="st-attach-row is-sent" data-testid="chat-files">
+            {m.files.map(f => <span key={f.id} className="st-chip is-sent" data-testid="chat-file"><KindIcon kind={f.kind} /><span className="st-chip-name" title={f.name}>{f.name}</span></span>)}
+          </div>
+        ) : null}
         {children}
       </>
     );

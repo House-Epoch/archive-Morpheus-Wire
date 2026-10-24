@@ -51,6 +51,10 @@
 .st-room .st-composer button.st-attach-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .st-room .st-composer button.st-attach-btn:focus-visible, .st-room .st-composer button.st-send:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
 
+/* Drag-and-drop: a dashed highlight over the chat column while files are dragged over it (never catches the pointer). */
+.st-room .st-chat { position: relative; }
+.st-room .st-drop { position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; border-radius: 16px; border: 2px dashed #8df0ff; background: rgba(6, 9, 16, 0.84); color: #f4f6fa; font-size: 15px; pointer-events: none; }
+
 /* Muted body copy in empty states: at least 4.5:1 on #0b1020. */
 .st-room .st-empty p, .st-room .st-empty-line, .st-room .st-wait, .st-room .splash-hint { color: rgba(190, 204, 240, 0.85); }
 .st-room .st-empty svg { stroke: rgba(196, 206, 236, 0.85); }

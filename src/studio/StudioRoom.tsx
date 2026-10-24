@@ -1,19 +1,34 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
-import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
+import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
+import { Countdown, CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
+// A chip for a file in the composer: id is empty until its upload lands.
+type Pending = ChatFile & { key: string };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
 const PASTE_AS_SCRIPT = 3000;
 const MAX_SCRIPT = 600000;
+// Other files upload to the Studio, mirroring the server's limits (25 MB, the listed types, 8 per message).
+const MAX_FILES = 8;
+const MAX_FILE = 25 * 1024 * 1024;
+const UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'video/mp4', 'video/webm', 'video/quicktime'];
+// Some systems leave the type empty for these; the extension says what they are.
+const EXT_TYPES: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/x-m4a', aac: 'audio/aac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+const ATTACH_ACCEPT = '.txt,.fountain,.md,text/plain,text/markdown,image/png,image/jpeg,image/webp,image/gif,application/pdf,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/x-m4a,audio/aac,.m4a,video/mp4,video/webm,video/quicktime';
+const TOO_LARGE = 'That file is too large (25 MB max).';
+const BAD_TYPE = "That file type can't be attached.";
+const isTextFile = (f: File) => /\.(txt|fountain|md)$/i.test(f.name) || f.type.startsWith('text/');
+const mimeOf = (f: File) => f.type || EXT_TYPES[/\.([^.]+)$/.exec(f.name)?.[1].toLowerCase() ?? ''] || '';
+const kindOf = (mime: string) => mime.startsWith('image/') ? 'image' : mime === 'application/pdf' ? 'pdf' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'text';
+const uploadError = (e: unknown) => { const m = e instanceof Error ? e.message : ''; return m.includes('too_large') ? TOO_LARGE : m.includes('attachment_type') ? BAD_TYPE : 'That file could not be attached.'; };
 const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 type Change<T> = { upsert: T[]; remove: string[] };
 type Patch = { project: Graph['project']; base: string; revision: string; nodes: Change<Graph['nodes'][number]>; timepoints: Change<Graph['timepoints'][number]>; edges: Change<Graph['edges'][number]> };
@@ -237,9 +252,14 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [attached, setAttached] = useState<Attached | null>(null);
+  const [files, setFiles] = useState<Pending[]>([]);
+  const fileSeq = useRef(0);
+  const uploads = useRef(new Map<string, AbortController>());
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [failed, setFailed] = useState<{ text: string; source: Attached | null } | null>(null);
+  const [failed, setFailed] = useState<{ text: string; source: Attached | null; files: ChatFile[] } | null>(null);
   const [name, setName] = useState(() => knownNames.get(project) ?? '');
   const [loading, setLoading] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -269,6 +289,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   useEffect(() => {
     let live = true;
     stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
+    uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
       .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
@@ -276,7 +297,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
       .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
       .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; turn.current?.abort(); turn.current = null; };
+    return () => { live = false; turn.current?.abort(); turn.current = null; uploads.current.forEach(c => c.abort()); uploads.current.clear(); };
   }, [token, project]);
   // Record that this project was just opened (for "Recently opened"); silent on failure.
   useEffect(() => {
@@ -313,12 +334,60 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     if (file.size > MAX_SCRIPT * 4) { setError('That script is too long to attach.'); return; }
     attachText(file.name, await file.text());
   };
+  const nextKey = () => 'f' + ++fileSeq.current;
+  const uploading = files.some(f => !f.id);
+  // Text files stay scripts; every other file uploads now and waits as a chip until it is sent or removed.
+  const addFiles = (list: File[]) => {
+    let room = MAX_FILES - files.length;
+    for (const f of list) {
+      if (isTextFile(f)) { void attachFile(f); continue; }
+      const type = mimeOf(f);
+      if (f.size > MAX_FILE) { setError(TOO_LARGE); continue; }
+      if (!UPLOAD_TYPES.includes(type)) { setError(BAD_TYPE); continue; }
+      if (room <= 0) { setError(`You can attach up to ${MAX_FILES} files.`); continue; }
+      room--;
+      void uploadFile(f, type);
+    }
+  };
+  const uploadFile = async (file: File, type: string) => {
+    const key = nextKey(), ctrl = new AbortController();
+    uploads.current.set(key, ctrl);
+    setError('');
+    setFiles(fs => [...fs, { key, id: '', name: file.name, type, size: file.size, kind: kindOf(type) }]);
+    try {
+      const a = await studio<ChatFile>(token, '/attachments?project=' + encodeURIComponent(project) + '&name=' + encodeURIComponent(file.name),
+        { method: 'POST', body: file, headers: { 'Content-Type': type }, signal: ctrl.signal });
+      uploads.current.delete(key);
+      setFiles(fs => fs.map(f => f.key === key ? { ...f, id: a.id, kind: a.kind } : f));
+    } catch (e) {
+      uploads.current.delete(key);
+      if (ctrl.signal.aborted) return;
+      setFiles(fs => fs.filter(f => f.key !== key));
+      setError(uploadError(e));
+    }
+  };
+  const removeFile = (key: string) => {
+    uploads.current.get(key)?.abort(); uploads.current.delete(key);
+    setFiles(fs => fs.filter(f => f.key !== key));
+  };
+  // Files dropped on the chat column take the same route as the picker; other drags (text, links) are ignored.
+  const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  const idle = busy || loading;
+  const onDragEnter = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); if (idle) return; dragDepth.current++; setDragging(true); };
+  const onDragOver = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = idle ? 'none' : 'copy'; };
+  const onDragLeave = (e: DragEvent) => { if (!fileDrag(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); };
+  const onDrop = (e: DragEvent) => {
+    if (!fileDrag(e)) return;
+    e.preventDefault(); dragDepth.current = 0; setDragging(false);
+    if (!idle) addFiles(Array.from(e.dataTransfer.files));
+  };
 
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if ((!text && !attached) || busy || loading) return;
-    submit(text, attached, messages);
+    if ((!text && !attached && !files.length) || busy || loading || uploading) return;
+    submit(text, attached, messages, files.map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind })));
+    setFiles([]);
   };
   const retrySend = () => {
     if (!failed || busy || loading) return;
@@ -328,7 +397,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     let base = messages;
     if (base.length && base[base.length - 1].role === 'assistant') base = base.slice(0, -1);
     if (base.length && base[base.length - 1].role === 'user') base = base.slice(0, -1);
-    submit(f.text, f.source, base);
+    submit(f.text, f.source, base, f.files);
   };
   const resendLast = () => {
     const last = messages[messages.length - 1];
@@ -344,10 +413,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       : all.map((m, i) => i === all.length - 1 ? { ...m, tools: m.tools.map(x => x.state === 'running' ? { ...x, state: 'failed' as const } : x) } : m));
     setBusy(false);
   };
-  const submit = (text: string, source: Attached | null, prior: Message[]) => {
+  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = []) => {
     const shown = text || (source ? 'Here is my script.' : '');
     setFailed(null);
-    const history = [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}) }];
+    const history = [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
     stick.current = true;
     setDraft(''); setAttached(null); setBusy(true); setError('');
@@ -360,10 +429,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     const fail = () => {
       setError('');
       setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content && !all[all.length - 1].tools.length ? all.slice(0, -1) : all);
-      setFailed({ text, source });
+      setFailed({ text, source, files: attach });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}) }) }, (event, data) => {
+      body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
       const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
@@ -374,7 +443,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
-        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setError('The agent is still answering. Try again in a moment.'); }
+        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
       .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
@@ -384,7 +453,8 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room">
       <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
         controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
-      <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat">
+      <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
         <header className="st-chat-head">
           <div className="st-chat-who">{name ? <><strong className="st-who-name" title={name}>{name}</strong><strong className="st-who-chat" aria-hidden="true">Chat</strong></> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
           <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading || !messages.length} data-testid="studio-new-conversation">New chat</button></header>
@@ -418,7 +488,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             <div className="st-msg is-assistant st-failed is-neutral" role="status" data-testid="chat-dangling">
               <p>No reply yet</p>
               <p className="st-failed-sub">This message didn't get an answer.</p>
-              {messages[messages.length - 1].attachment ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
+              {messages[messages.length - 1].attachment || messages[messages.length - 1].files?.length ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
             </div>
           ) : null}
           {failed ? (
@@ -439,10 +509,23 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             <button type="button" aria-label="Remove the attached script" onClick={() => setAttached(null)} disabled={busy}>×</button>
           </div>
         ) : null}
+        {files.length ? (
+          <div className="st-attach-row" role="list" aria-label="Attached files">
+            {files.map(f => (
+              <div key={f.key} role="listitem" className={'st-chip' + (f.id ? '' : ' is-uploading')} data-testid="attach-chip">
+                <KindIcon kind={f.kind} />
+                <span className="st-chip-name" title={f.name}>{f.name}</span>
+                {f.id ? <span className="st-chip-size">{fileSize(f.size)}</span>
+                  : <><span className="st-spin" aria-hidden="true" /><span className="st-chip-size" role="status">Uploading…</span></>}
+                <button type="button" aria-label={'Remove ' + f.name} onClick={() => removeFile(f.key)}>×</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
-          <input ref={picker} type="file" accept=".txt,.fountain,.md,text/plain" hidden data-testid="attach-input"
-            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attachFile(f); }} />
-          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach a script" title="Attach a script (.txt)" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
+          <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
+            onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
+          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach files" title="Attach files" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
           </button>
           <textarea ref={box} rows={1} value={draft} placeholder={busy ? 'Write your next message…' : 'Message Morpheus'} aria-label="Message Morpheus" data-testid="studio-input"
@@ -451,7 +534,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           {busy
             ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button>
-            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={!draft.trim() && !attached} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
+            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={(!draft.trim() && !attached && !files.length) || uploading} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
