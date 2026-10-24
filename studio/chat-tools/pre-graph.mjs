@@ -1,0 +1,114 @@
+// Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
+import { ATTACHED, PID_NOTE, attachedSource, clean, needProject, obj, sa } from '../tool-helpers.mjs';
+
+const RUN = { type: 'string', minLength: 1, maxLength: 80 };
+
+/** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
+const TELL = {
+  awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
+  running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
+  done: name => `The graph for ${name} is ready.`,
+  stopped: () => 'The build stopped before it finished. Do you want me to try again?',
+  blocked: () => 'The build stopped before it finished. Do you want me to try again?',
+  needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
+  stage1_done: () => 'The build stopped before it finished. Do you want me to try again?',
+  failed: () => 'The build stopped before it finished. Do you want me to try again?',
+  expired: () => 'The approval window closed, so nothing was built. Do you want me to ask again?',
+  declined: () => 'The build was declined, so nothing was built.',
+};
+
+/** Counts the status carries, shown only when present: scenes from the run's time points, characters and places when reported. */
+function countsOf(view) {
+  const c = view.counts ?? {};
+  const counts = {};
+  const scenes = c.scenes ?? view.result?.time_points;
+  if (Number.isFinite(scenes)) counts.scenes = scenes;
+  if (Number.isFinite(c.characters)) counts.characters = c.characters;
+  if (Number.isFinite(c.places)) counts.places = c.places;
+  return counts;
+}
+
+/**
+ * A script given while a project is open goes into that project, never a second one. An empty project takes the script
+ * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source).
+ */
+async function buildOpenProject(ctx, a) {
+  const text = a.attached ? (await attachedSource(ctx)).text : a.text;
+  if (!text) throw new Error('text_required');
+  const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: ctx.project }) ?? {};
+  const raw = overview.time_points;
+  const points = raw === undefined || raw === null ? NaN : Number(raw);
+  if (!Number.isFinite(points)) throw new Error('project_state_unknown');
+  if (points > 0) return { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
+  // One start call takes the script as the project's source (server: startPregraph with project_id and text). No separate add_source, so the script is never added twice.
+  const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name }));
+  return {
+    run_id: r.run_id,
+    project_id: r.project_id,
+    status: 'awaiting_approval',
+    tell: TELL.awaiting_approval('this project'),
+  };
+}
+
+/** A pasted script shorter than this is an idea or a sketch, not a story: the agent writes the treatment with the person first. */
+const MIN_WORDS = 150;
+const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
+
+function tellOf(status, name, counts) {
+  const say = TELL[status] ?? TELL.running;
+  if (status !== 'done' || !Object.keys(counts).length) return say(name);
+  const parts = [];
+  if (counts.scenes !== undefined) parts.push(`${counts.scenes} scenes`);
+  if (counts.characters !== undefined) parts.push(`${counts.characters} characters`);
+  if (counts.places !== undefined) parts.push(`${counts.places} places`);
+  return `${say(name)} It has ${parts.join(', ')}.`;
+}
+
+export const TOOLS = [
+  {
+    name: 'build_graph',
+    description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
+    async handler(ctx, a) {
+      // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
+      if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
+        return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
+      }
+      let args;
+      if (ctx.project && (a.attached || a.text !== undefined)) return buildOpenProject(ctx, a);
+      if (a.attached) {
+        const source = await attachedSource(ctx);
+        args = { name: a.name || source.name, text: source.text };
+      } else if (a.text !== undefined || a.name !== undefined) {
+        if (!a.name || !a.text) throw new Error('name_and_text_required');
+        args = { name: a.name, text: a.text };
+      } else args = { project_id: needProject(ctx, a) };
+      const r = await ctx.startPregraph(args);
+      const name = args.name ?? 'this project';
+      return {
+        run_id: r.run_id,
+        project_id: r.project_id,
+        status: 'awaiting_approval',
+        tell: TELL.awaiting_approval(name),
+      };
+    },
+  },
+  {
+    name: 'build_graph_status',
+    description: 'Status of a build_graph run, by run_id. Call it when the person asks, or after Approve. Say the "tell" text when it changes; never narrate steps.',
+    params: obj({ run_id: RUN }, ['run_id']),
+    async handler(ctx, a) {
+      const v = await ctx.pregraphView(a.run_id);
+      const status = v.status;
+      const name = v.name ?? 'your project';
+      const counts = countsOf(v);
+      return {
+        run_id: v.run_id ?? v.id,
+        project_id: v.project_id ?? v.project,
+        status,
+        counts,
+        tell: tellOf(status, name, counts),
+      };
+    },
+  },
+];

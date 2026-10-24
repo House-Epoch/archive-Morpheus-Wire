@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
+/** A full-length script: 180 words, over the 150-word gate of build_graph. */
+const LONG_SCRIPT = 'INT. FERRY - NIGHT. Julie stands at the rail while the engine hums below her. '.repeat(12).trim();
 const MEDIA = 'media_' + 'a'.repeat(32);
 const WAVE = 'wave_' + 'b'.repeat(32);
 const ok = data => ({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
@@ -54,8 +58,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
-  // 9000 before the states tool (8818 chars); states adds its eight-action schema (about 1550 chars).
-  assert.ok(json.length < 11000, 'model tools are ' + json.length + ' chars');
+  // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
+  assert.ok(json.length < 12500, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
 
@@ -74,7 +78,7 @@ test('approval gate: no tool or action reaches a forbidden name', async () => {
       ran++;
     }
   }
-  assert.ok(ran > 20);
+  assert.ok(ran >= TOOLS.length, 'every tool and action ran: ' + ran);
   for (const [kind, name] of ctx.calls) {
     if (kind === 'sa') assert.ok(!FORBIDDEN.has(name), name);
     if (kind === 'morpheus') assert.ok(!FORBIDDEN.has(name) && !FORBIDDEN.has('morpheus_' + name), name);
@@ -92,34 +96,45 @@ test('build_graph: approved or extra args rejected; always startPregraph, never 
   assert.equal(ctx.calls.length, 0);
   // No project open: name and text make a new project, as before.
   const fresh = stubCtx({ project: null });
-  const a = await runTool(fresh, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
+  const a = await runTool(fresh, 'build_graph', JSON.stringify({ name: 'Night', text: LONG_SCRIPT }));
   assert.equal(a.ok, true);
   assert.equal(a.data.status, 'awaiting_approval');
   assert.equal(a.data.run_id, 'pg_1');
-  assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: 'INT. FERRY' }]]);
+  assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: LONG_SCRIPT }]]);
   const b = await runTool(ctx, 'build_graph', '{}');
   assert.equal(b.ok, true);
   assert.deepEqual(ctx.calls, [['startPregraph', { project_id: P }]]);
   const s = await runTool(ctx, 'build_graph_status', '{"run_id":"pg_1"}');
-  assert.equal(s.data.latest.length, 3);
+  assert.equal(s.ok, true);
+  assert.match(s.data.tell, /being built/);
+});
+
+test('skill tools: every chat skill tool is in TOOLS, and a skill tool replaces a base tool of the same name', () => {
+  for (const t of CHAT_SKILL_TOOLS) assert.equal(TOOLS.find(x => x.name === t.name), t, t.name);
+  const base = [{ name: 'a', v: 1 }, { name: 'b', v: 1 }];
+  const skill = [{ name: 'a', v: 2 }];
+  assert.deepEqual(mergeToolLists(base, skill), [{ name: 'b', v: 1 }, { name: 'a', v: 2 }]);
+  assert.deepEqual(mergeToolLists(base, []), base);
+  const names = TOOLS.map(t => t.name);
+  assert.equal(new Set(names).size, names.length, 'no tool name is listed twice');
 });
 
 test('build_graph: text builds into the open project while it has no story; a storied project is refused', async () => {
   const empty = stubCtx();
-  const a = await runTool(empty, 'build_graph', JSON.stringify({ text: 'INT. FERRY - NIGHT' }));
+  const a = await runTool(empty, 'build_graph', JSON.stringify({ text: LONG_SCRIPT }));
   assert.equal(a.ok, true);
-  assert.deepEqual(empty.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P, text: 'INT. FERRY - NIGHT' }]]);
-  const named = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry', text: 'INT. FERRY' }));
+  assert.deepEqual(empty.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P, text: LONG_SCRIPT }]]);
+  const named = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry', text: LONG_SCRIPT }));
   assert.equal(named.ok, true);
-  assert.deepEqual(empty.calls[empty.calls.length - 1], ['startPregraph', { project_id: P, text: 'INT. FERRY', name: 'Ferry' }]);
+  assert.deepEqual(empty.calls[empty.calls.length - 1], ['startPregraph', { project_id: P, text: LONG_SCRIPT, name: 'Ferry' }]);
   const nameOnly = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry' }));
   assert.equal(nameOnly.ok, false);
   assert.equal(nameOnly.data.error, 'name_and_text_required');
 
   const storied = stubCtx({ time_points: 4 });
-  const e = await runTool(storied, 'build_graph', JSON.stringify({ text: 'INT. FERRY' }));
-  assert.equal(e.ok, false);
-  assert.match(e.data.error, /^project_has_story/);
+  const e = await runTool(storied, 'build_graph', JSON.stringify({ text: LONG_SCRIPT }));
+  assert.equal(e.ok, true);
+  assert.equal(e.data.status, 'has_graph');
   assert.ok(!storied.calls.some(c => c[0] === 'startPregraph'), 'no run, and no new project, for a storied project');
   assert.ok(!storied.calls.some(c => c[0] === 'sa' && c[1] === 'story_atom_start'));
 });
@@ -266,17 +281,16 @@ test('skills: registry and slices', () => {
   assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
 });
 
-test('attached script: add_source and build_graph pass the stored text byte-for-byte; none attached fails', async () => {
+test('attached script: the helper returns the stored text byte-for-byte; none attached, or another person\'s, fails', async () => {
   const script = '  JULIE\n\t(quietly)\nIt’s fine.  Really.\r\n\nINT. KITCHEN - NIGHT\n';
   const ctx = stubCtx();
-  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, false); // nothing attached yet
+  await assert.rejects(attachedSource(ctx), { message: 'no_attached_script' }); // nothing attached yet
   await ctx.store.putSource('u1', P, { name: 'julie.txt', text: script });
-  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, true);
-  assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
+  assert.equal((await attachedSource(ctx)).text, script);
   assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true }))).ok, true);
   assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { project_id: P, text: script }); // the open, empty project
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
-  assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
+  await assert.rejects(attachedSource(other), { message: 'no_attached_script' }); // another person's attachment is not visible
 });
 
 test('image_status reads the person\'s own job: media_id once done, media_error when not stored, nothing before', async () => {
