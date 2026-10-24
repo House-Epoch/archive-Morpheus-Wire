@@ -35,6 +35,8 @@ import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
+import { obs, readRecent } from './log.mjs';
+import { newRef, setContext, traceHeaders, validTrace, withContext } from './obs.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -77,7 +79,7 @@ const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
 CONFIG.onAnswer = entry => {
   mkdir(path.dirname(ANSWERS), { recursive: true })
     .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
-    .catch(() => {});
+    .catch(error => obs.warn('answers.write_failed', { error: error.message }));
 };
 
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
@@ -93,9 +95,14 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 // The person: a confirmed homepage session.
 async function personFor(req) {
   const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
+  // Each refusal says why (no token, oversized, Supabase's answer, unconfirmed email); the token itself is never logged.
+  const refuse = why => { obs.warn('auth.refused', { why, path: req.path }); return fail(401, 'unauthorized'); };
+  if (!jwt) throw refuse('no_token');
+  if (jwt.length > 4096) throw refuse('token_too_long');
   const { data, error } = await supabase.auth.getUser(jwt);
-  if (error || !data?.user?.email_confirmed_at) throw fail(401, 'unauthorized');
+  if (error) throw refuse('supabase: ' + (error.message || error.status || 'error'));
+  if (!data?.user?.email_confirmed_at) throw refuse('email_unconfirmed');
+  setContext({ user: data.user.id });
   noteJwt(data.user.id, jwt);
   return { id: data.user.id, email: data.user.email, name: data.user.user_metadata?.name, jwt: freshJwt(data.user.id, jwt) };
 }
@@ -109,11 +116,18 @@ async function cloudToken(person) {
   if (held && held.until > Date.now()) return held.token;
   const jwt = person.jwt, exp = jwtExp(jwt);
   // A lapsed sign-in is never renewed server-side: the run waits for the person's next verified JWT (see header).
-  if (exp && exp - Date.now() < 30000) throw fail(401, 'session_expired');
-  const r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt }, signal: AbortSignal.timeout(15000) });
+  if (exp && exp - Date.now() < 30000) { obs.warn('auth.exchange', { ok: false, why: 'session_expired' }); throw fail(401, 'session_expired'); }
+  const started = Date.now();
+  let r;
+  try { r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt, ...traceHeaders() }, signal: AbortSignal.timeout(15000) }); }
+  catch (error) { obs.warn('auth.exchange', { ok: false, why: 'network: ' + error.message, ms: Date.now() - started }); throw fail(502, 'cloud_session_unavailable'); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw fail([401, 403].includes(r.status) ? r.status : 502, data.error || 'cloud_session_unavailable');
+  if (!r.ok) {
+    obs.warn('auth.exchange', { ok: false, status: r.status, why: data.error || 'no_error_body', ms: Date.now() - started });
+    throw fail([401, 403].includes(r.status) ? r.status : 502, data.error || 'cloud_session_unavailable');
+  }
   const token = data.access_token, ttl = Number(data.expires_in) || 900;
+  obs.info('auth.exchange', { ok: true, ttl, ms: Date.now() - started });
   cloudTokens.set(person.id, { token, until: Date.now() + (ttl - 120) * 1000 });
   return token;
 }
@@ -123,20 +137,36 @@ const sessions = new Map();
 let rpcSeq = 0;
 async function rpc(service, token, method, params, sessionId) {
   const mcpPath = service === 'sdk' && tokenless(service) ? '/internal/sdk/mcp' : '/mcp';
-  const r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
-    method: 'POST', signal: AbortSignal.timeout(120000),
-    headers: {
-      ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
-  });
+  const tool = method === 'tools/call' ? params?.name : undefined;
+  const step = service + '.' + (tool || method);
+  const started = Date.now();
+  // One mcp.call line per tool call; any failure (network, HTTP, JSON-RPC, tool isError) is one mcp.error line with the
+  // service's status, error code, its own ref and the first 300 characters of its answer.
+  const note = (fields, lvl) => obs.event(lvl === 'info' ? 'mcp.call' : 'mcp.error', { service, method, ...(tool ? { tool } : {}), ms: Date.now() - started, ...fields }, lvl);
+  const broke = (status, message) => Object.assign(fail(status, message), { step });
+  let r;
+  try {
+    r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
+      method: 'POST', signal: AbortSignal.timeout(120000),
+      headers: {
+        ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}), ...traceHeaders(),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
+    });
+  } catch (error) { note({ ok: false, why: 'network: ' + error.message }, 'warn'); throw broke(502, service + ': unreachable (' + error.message + ')'); }
   const text = await r.text();
-  if (!r.ok) throw fail(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status));
-  const json = (r.headers.get('content-type') || '').includes('text/event-stream')
-    ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
-    : JSON.parse(text);
-  if (json?.error) throw fail(502, service + ': ' + (json.error.message || 'tool_error'));
+  if (!r.ok) { note({ ok: false, status: r.status, body: text.slice(0, 300) }, 'warn'); throw broke(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status)); }
+  let json;
+  try {
+    json = (r.headers.get('content-type') || '').includes('text/event-stream')
+      ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
+      : JSON.parse(text);
+  } catch { note({ ok: false, status: r.status, why: 'unparsable_answer', body: text.slice(0, 200) }, 'warn'); throw broke(502, service + ': unparsable answer'); }
+  if (json?.error) { note({ ok: false, status: r.status, rpc_error: json.error.message, service_ref: json.error.data?.ref }, 'warn'); throw broke(502, service + ': ' + (json.error.message || 'tool_error')); }
+  const sc = json?.result?.structuredContent;
+  if (json?.result?.isError) note({ ok: false, status: r.status, code: sc?.code, service_ref: sc?.ref, detail: (json.result.content || []).map(c => c.text).filter(Boolean).join(' ').slice(0, 300) }, 'warn');
+  else if (tool) note({ ok: true, status: r.status }, 'info');
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
@@ -155,6 +185,7 @@ async function mcp(person, service, retried = false) {
     try { return (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId)).result; }
     catch (error) {
       if (error.status !== 401 || retried) throw error;
+      obs.warn('auth.retry', { service, tool: name, why: 'service_401' });
       cloudTokens.delete(person.id); sessions.delete(key);
       return (await mcp(person, service, true)).call(name, args);
     }
@@ -166,11 +197,23 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
+// First: every request gets its trace (the page's x-morpheus-trace, or a new one) and one http line when it ends.
+app.use(obs.http({ prefix: 'r', skip: req => req.path === '/studio-api/health' }));
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
 app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && req.is('application/json') }));
+// Every error a route answers with is logged with a ref the page shows (sign-in refusals, 404 and 409 at warn level).
+function routeRef(req, error) {
+  const status = error.status || 500;
+  if ([401, 404, 409].includes(status)) { const ref = newRef(); obs.warn('http.refused', { ref, path: req.path, status, error: error.message }); return ref; }
+  return obs.error('http.error', error, { path: req.path, status });
+}
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
-  catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
+  catch (error) {
+    const ref = routeRef(req, error);
+    res.locals.ref = ref;
+    if (!res.headersSent) res.status(error.status || 500).json({ error: error.message, ref }); else res.end();
+  }
 };
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: XAI_MODEL, xai: Boolean(env.XAI_API_KEY),
@@ -208,6 +251,7 @@ app.post('/studio-api/call', route(async (req, res) => {
 function logStreamFailed(project, step, status, detail, token) {
   const text = String(detail ?? '').split(token || '\u0000').join('[redacted]').slice(0, 200);
   console.log(JSON.stringify({ event: 'stream_failed', project, step, status: status ?? null, detail: text }));
+  obs.warn('stream.failed', { project, step, status: status ?? null, detail: text });
 }
 app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
@@ -266,7 +310,7 @@ const samplesActive = new Set();
 setInterval(() => {
   for (const [id, st] of pregraphs) {
     // An unapproved run lapses after 30 minutes and frees the person's slot.
-    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
+    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { withContext({ run: id, project: st.project, user: st.user }, () => obs.info('pregraph.expired', {})); st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
     if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id);
   }
   skillOps.sweep();
@@ -325,6 +369,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
     const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
     pregraphs.set(id, state);
+    obs.info('pregraph.requested', { run: id, project, words, approved, existing: project_id !== undefined, stage2_mode: state.stage2_mode });
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
     if (approved) state.launch();
@@ -360,22 +405,35 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
 function launchPregraph(person, state) {
+  // The run keeps the trace of the request that launched it (Approve press or direct start) and carries its run id.
+  return withContext({ run: state.id, project: state.project, user: person.id }, () => runPregraph(person, state));
+}
+// Run events worth a log line (progress ticks are not): blocks, failures, session waits, the minimum viable graph.
+const PREGRAPH_LOGGED = /blocked|failed|error|waiting|mvg|repair|expired/;
+function runPregraph(person, state) {
   state.status = 'running'; state.started = new Date().toISOString(); delete state.launch;
+  obs.info('pregraph.started', { words: state.words, stage2_mode: state.stage2_mode });
   const stop = new AbortController();
   state.stop = stop;
   const live = livePerson(person);
   const record = entry => recordCost({ user: person.id, ...entry });
-  const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+  const report = e => {
+    if (e?.type === 'mvg') state.mvg = true;
+    state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift();
+    if (PREGRAPH_LOGGED.test(String(e?.type))) obs.event('pregraph.event', { type: e.type, job: e.job, reason: e.reason ?? e.error }, /blocked|failed|error/.test(e.type) ? 'warn' : 'info');
+  };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
+      if (state.status === 'blocked' || state.status === 'needs_repair') state.result = { ...r, ref: obs.error('pregraph.' + state.status, new Error(String(r.reason || state.status)), { job: r.job }) };
+      else obs.info('pregraph.finished', { status: state.status, mvg: Boolean(state.mvg) });
       // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.stage2_mode === 'binding' && state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
-        skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
+        skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => { obs.error('graph_note.autostart_failed', e); report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }); });
       }
     })
-    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message, ref: obs.error('pregraph.failed', e) }; state.finished = new Date().toISOString(); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
 /** A run as its owner sees it: status, counts and the latest events. */
@@ -417,6 +475,7 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   if (state.status !== 'awaiting_approval' || !state.launch) throw fail(409, 'not_awaiting_approval');
+  withContext({ run: state.id, project: state.project }, () => obs.info('pregraph.approved', {}));
   state.launch();
   res.json({ id: state.id, project: state.project, status: state.status });
 }));
@@ -527,6 +586,22 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
   res.send(file.bytes);
 }));
 
+/** callModel with one model.call line per call (latency, tokens, tool calls asked for); a failure gets a ref the chat shows. */
+function loggedModel(call, model) {
+  return async args => {
+    const started = Date.now();
+    try {
+      const r = await call(args);
+      obs.info('model.call', { provider: 'xai', model, ms: Date.now() - started, prompt_tokens: r.usage?.prompt_tokens, completion_tokens: r.usage?.completion_tokens,
+        tools_called: (r.calls || []).filter(Boolean).map(c => c.name) });
+      return r;
+    } catch (error) {
+      if (args.signal?.aborted) { obs.info('model.call', { provider: 'xai', model, ms: Date.now() - started, aborted: true }); throw error; }
+      error.ref = obs.error('model.error', error, { provider: 'xai', model, ms: Date.now() - started });
+      throw error;
+    }
+  };
+}
 app.post('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
   if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
@@ -541,6 +616,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
+  setContext({ project });
   const files = [];
   for (const id of new Set(fileIds)) {
     const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
@@ -560,11 +636,14 @@ app.post('/studio-api/chat', route(async (req, res) => {
     // The page leaving ends the turn: no more model or tool calls for a reply nobody will read.
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
-    await runChatTurn({
+    const turnStarted = Date.now();
+    obs.info('chat.turn', { phase: 'start', chars: text.length, files: files.map(f => ({ kind: f.kind, type: f.type, size: f.size ?? f.bytes?.length })), attachment: attachment ? { words: attachment.words } : null, model: XAI_MODEL });
+    const out = await runChatTurn({
       person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
-      callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
+      callModel: loggedModel(xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }), XAI_MODEL),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
+    obs.info('chat.turn', { phase: 'end', turns: out.turns, aborted: out.aborted, ms: Date.now() - turnStarted });
     send('done', {});
     if (!stop.signal.aborted) res.end();
   } finally { chatBusy.delete(key); }
@@ -597,7 +676,7 @@ app.post('/studio-api/projects', route(async (req, res) => {
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
   if (!made?.project_id) throw fail(502, 'create_failed');
-  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
+  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(error => obs.warn('store.write_failed', { project: made.project_id, error: error.message }));
   res.json({ project_id: made.project_id, name: made.name ?? name });
 }));
 app.get('/studio-api/projects/:id', route(async (req, res) => {
@@ -638,7 +717,7 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
     const url = firstHttps(result?.structuredContent) || firstHttps(result?._meta);
     if (url) coverCache.set(key, { url, until: Date.now() + 240000 });
     res.json({ url: url || null });
-  } catch { if (!res.headersSent) res.json({ url: null }); }
+  } catch (error) { obs.warn('cover.failed', { error: error.message, status: error.status }); if (!res.headersSent) res.json({ url: null }); }
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env, store });
@@ -665,12 +744,12 @@ app.post('/studio-api/wallet/request', route(async (req, res) => {
 async function providersCall(person, method, pathname) {
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(20000),
-    headers: { Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE, ...traceHeaders(), ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
     ...(method === 'POST' ? { body: '{}' } : {}),
   });
   const data = await r.json().catch(() => ({}));
   // Morpheus's own failure is reported as unavailable (502), never as the person's session ending (401).
-  if (!r.ok) throw fail(502, 'providers_unavailable');
+  if (!r.ok) { obs.warn('provider.status', { service: 'mw', method, path: '/providers' + pathname, status: r.status, why: data.error, service_ref: data.ref }); throw fail(502, 'providers_unavailable'); }
   return data;
 }
 const higgsfieldStatus = async person => {
@@ -742,4 +821,44 @@ app.get('/studio-api/images/:id/file', route(async (req, res) => {
   await sendImageFile(res, file);
 }));
 
-app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
+// ---------------------------------------------------------------- Observability: browser reports, owner debug view
+// The page posts its own failures (page errors, unhandled rejections, failed calls) here; they are logged as svc 'web' in
+// the failing call's trace. Signed-in is optional (an error can happen before sign-in); bounded by size and per-address rate.
+const CLIENT_KINDS = new Set(['page_error', 'unhandled_rejection', 'fetch_failed', 'render_error']);
+const clientRate = new Map();
+app.post('/studio-api/client-log', async (req, res) => {
+  const key = req.ip || 'ip';
+  const now = Date.now(), c = clientRate.get(key) || { n: 0, until: now + 60000 };
+  if (now > c.until) { c.n = 0; c.until = now + 60000; }
+  c.n++; clientRate.set(key, c);
+  if (clientRate.size > 5000) clientRate.clear();
+  if (c.n > 60) return res.status(429).json({ error: 'rate_limited' });
+  const b = req.body && typeof req.body === 'object' ? req.body : {};
+  if (!CLIENT_KINDS.has(b.kind)) return res.status(400).json({ error: 'invalid_request' });
+  let user = null;
+  if (req.get('authorization')) { try { user = (await personFor(req)).id; } catch { /* reported anyway, without a person */ } }
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : undefined;
+  const project = typeof b.project === 'string' && /^project_[a-z0-9_]{1,160}$/.test(b.project) ? b.project : undefined;
+  const fields = { svc: 'web', kind: b.kind, error: str(b.message, 500), where: str(b.where, 200), path: str(b.path, 200), status: Number.isInteger(b.status) ? b.status : undefined,
+    service_ref: typeof b.ref === 'string' && /^E-[0-9A-Z]{6}$/.test(b.ref) ? b.ref : undefined, reporter_trace: validTrace(req.get('x-morpheus-trace')) || undefined };
+  const ref = withContext({ trace: validTrace(b.trace) || undefined, ...(user ? { user } : {}), ...(project ? { project } : {}) }, () => obs.error('client.' + b.kind, null, fields));
+  res.json({ ok: true, ref });
+});
+
+// Owner-only (STUDIO_DEBUG_USERS emails, default the pregraph allowlist): the last 50 errors for one project, newest first.
+// Anyone else gets 404, the same answer as a route that does not exist.
+const DEBUG_USERS = new Set(String(env.STUDIO_DEBUG_USERS || env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+app.get('/studio-api/debug/errors', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!DEBUG_USERS.has(String(person.email || '').toLowerCase())) throw fail(404, 'not_found');
+  const project = projectParam(String(req.query.project || ''));
+  const errors = readRecent(r => (r.lvl === 'error' || (r.ref && r.lvl === 'warn')) && r.project === project && r.user === person.id, { max: 50 })
+    .map(r => ({ ts: r.ts, ref: r.ref ?? null, svc: r.svc, ev: r.ev, lvl: r.lvl, error: r.error ?? r.detail ?? null, code: r.code ?? null, status: r.status ?? null,
+      tool: r.tool ?? null, path: r.path ?? null, trace: r.trace ?? null, step: r.step ?? null, run: r.run ?? null }));
+  res.json({ errors });
+}));
+
+app.listen(PORT, () => {
+  console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL }));
+  obs.info('service.start', { port: PORT, model: XAI_MODEL, log: obs.file });
+});

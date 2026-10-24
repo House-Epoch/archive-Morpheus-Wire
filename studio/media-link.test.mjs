@@ -2,8 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { CALL_ALLOW, callAllowed } from './allow.mjs';
-import { FORBIDDEN, LINK_ROLES, TOOLS, linkKey, runTool } from './tools.mjs';
+import { FORBIDDEN, LINK_ROLES, TOOLS, linkKey, runTool as runToolLogged } from './tools.mjs';
 import { mediaTools } from './media.mjs';
+
+// Every failed tool call carries a log ref (studio/obs.mjs); it is checked here and set aside so the coded errors compare exactly.
+const runTool = async (...args) => {
+  const r = await runToolLogged(...args);
+  if (r.ok) return r;
+  assert.match(r.data.ref, /^E-[0-9A-HJKMNP-TV-Z]{6}$/);
+  const { ref: _ref, ...data } = r.data;
+  return { ...r, data };
+};
 
 const P = 'project_julie_opening';
 const N = 'node_story_atom_7';

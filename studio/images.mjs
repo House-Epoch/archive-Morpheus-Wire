@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FLARE_ENDPOINT } from './higgsfield.mjs';
+import { obs } from './log.mjs';
+import { withContext } from './obs.mjs';
 
 export function sendImageFile(res, file) {
   res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
@@ -70,7 +72,11 @@ export function createImages({
   };
   const userDir = user => path.join(dir, 'images', okUser(user));
   const recFile = (user, id) => path.join(userDir(user), id + '.json');
-  const note = async entry => { try { await record(entry); } catch { /* telemetry never breaks a job */ } };
+  const note = async entry => {
+    const { user: _user, ...fields } = entry;
+    obs.info('media.image', fields);
+    try { await record(entry); } catch (error) { obs.warn('costs.write_failed', { error: error.message }); }
+  };
 
   const persist = rec => {
     const file = recFile(rec.user, rec.id);
@@ -87,7 +93,7 @@ export function createImages({
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
     estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null,
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
-    media_id: r.media_id || null, media_error: r.media_error || null,
+    media_id: r.media_id || null, media_error: r.media_error || null, ref: r.ref || null,
   });
 
   async function load(user, id) {
@@ -110,10 +116,16 @@ export function createImages({
   }
 
   const finish = async (rec, status, error, extra = {}) => {
+    // Every end state is one line in the image's own context; a failed or unconfirmed one carries a ref shown with it.
+    withContext({ user: rec.user, project: rec.project_id }, () => {
+      const fields = { image_id: rec.id, status, request_id: rec.request_id, media_error: extra.media_error };
+      if (status === 'done') obs.info('media.image_done', fields);
+      else extra = { ...extra, ref: obs.error('media.image_' + status, new Error(String(error || status)), fields) };
+    });
     Object.assign(rec, extra, { status, error: error || null, finished: new Date().toISOString() });
     await persist(rec);
   };
-  const releaseHold = async rec => { try { await wallet.release(rec.user, rec.hold_id); } catch { /* the hold stays visible in the wallet */ } };
+  const releaseHold = async rec => { try { await wallet.release(rec.user, rec.hold_id); } catch (error) { obs.warn('wallet.release_failed', { image_id: rec.id, error: error.message }); /* the hold stays visible in the wallet */ } };
 
   async function download(url) {
     if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('bad_url');

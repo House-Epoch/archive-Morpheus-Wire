@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { obs } from './log.mjs';
 
 // ---------------------------------------------------------------- skills
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
@@ -352,15 +353,42 @@ const byName = new Map(TOOLS.map(t => [t.name, t]));
 /** xAI / OpenAI function-tool format. */
 export const modelTools = (tools = TOOLS) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
 
-/** Runs one model tool call: parse, validate, then the handler against a guarded ctx. Never throws. */
+/** What a tool call's arguments are, for the log: keys, ids and flags only (never text). */
+export function argsSummary(args) {
+  if (!args || typeof args !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(args).slice(0, 20)) {
+    if (typeof v === 'boolean' || typeof v === 'number') out[k] = v;
+    else if (typeof v === 'string') out[k] = /(^|_)(id|action|role|wave|kind|level|aspect_ratio)$/.test(k) || /^[a-z]+_[A-Za-z0-9_]{4,}$/.test(v) && v.length <= 80 ? v : '[' + v.length + ' chars]';
+    else if (Array.isArray(v)) out[k] = '[' + v.length + ' items]';
+    else if (v && typeof v === 'object') out[k] = '{' + Object.keys(v).length + ' keys}';
+  }
+  return out;
+}
+
+/**
+ * Runs one model tool call: parse, validate, then the handler against a guarded ctx. Never throws. Every call is one
+ * tool.call line; a failure is one error line whose ref goes back to the model (it tells the person what failed and the ref).
+ */
 export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
+  const started = Date.now();
+  const refused = (error, fields = {}) => {
+    const ref = obs.error('tool.error', Object.assign(new Error(error), { step: 'arguments' }), { tool: name, ...fields });
+    return { ok: false, data: { error, ...fields, ref } };
+  };
   const tool = tools === TOOLS ? byName.get(name) : tools.find(t => t.name === name);
-  if (!tool) return { ok: false, data: { error: 'unknown_tool' } };
+  if (!tool) return refused('unknown_tool');
   let args;
   try { args = typeof rawArgsJson === 'string' ? (rawArgsJson.trim() ? JSON.parse(rawArgsJson) : {}) : (rawArgsJson ?? {}); }
-  catch { return { ok: false, data: { error: 'invalid_json_arguments' } }; }
+  catch { return refused('invalid_json_arguments'); }
   const v = validateArgs(tool.params, args);
-  if (!v.ok) return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } };
-  try { return { ok: true, data: await tool.handler(guardCtx(ctx), args) }; }
-  catch (error) { return { ok: false, data: { error: error.message || 'tool_error' } }; }
+  if (!v.ok) return refused('invalid_arguments', { errors: v.errors });
+  try {
+    const data = await tool.handler(guardCtx(ctx), args);
+    obs.info('tool.call', { tool: name, ok: true, ms: Date.now() - started, args: argsSummary(args) });
+    return { ok: true, data };
+  } catch (error) {
+    const ref = obs.error('tool.error', error, { tool: name, ms: Date.now() - started, args: argsSummary(args) });
+    return { ok: false, data: { error: error.message || 'tool_error', ref } };
+  }
 }

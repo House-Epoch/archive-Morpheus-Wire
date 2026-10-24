@@ -36,6 +36,7 @@ export function SYSTEM(project, skillNames = [], notes = STORY_SKILL_NOTES) {
     'Lead-ins before tool calls: one short sentence in plain words ("Looking through your story."), never nodes, ids, data quality or checks.',
     'When a card appears (image, spending, graph build), mention it in a few words; never say whether it is waiting, approved or done.',
     'Light Markdown only: short paragraphs, bold names, simple lists.',
+    'A failed tool: say plainly what failed and give its ref (Ref E-...); never switch to another way on your own.',
     ...(notes ? ['', 'How to run the story skills', notes] : []),
   ].join('\n');
 }
@@ -122,7 +123,7 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
       r = await callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames) }, ...buildModelHistory(entries, { live: userEntry, liveContent })], tools: modelTools(), signal, onText: d => send('text', { delta: d }) });
     } catch (error) {
       if (signal?.aborted) break;
-      send('error', { message: String(error?.message || error).slice(0, 300) });
+      send('error', { message: String(error?.message || error).slice(0, 300), ...(error?.ref ? { ref: error.ref } : {}) });
       break;
     }
     turns++;

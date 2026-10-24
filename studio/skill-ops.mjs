@@ -9,6 +9,7 @@ import { suggestPlacement, submitPlacement } from './skills/add-source/index.mjs
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { Investigator } from './skill/investigator.mjs';
+import { obs } from './log.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const PROJECT_RE = /^project_[a-z0-9_]{1,160}$/;
@@ -126,7 +127,7 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
       const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
       suggestPlacement({ client, project, text, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
         .then(r => { state.result = r; state.status = 'suggested'; })
-        .catch(e => { state.status = 'failed'; state.result = { error: e.code ?? e.message }; })
+        .catch(e => { state.status = 'failed'; state.result = { error: e.code ?? e.message, ref: obs.error('add_source.failed', e, { project, stage: 'suggest' }) }; })
         .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });
       return { id, project, status: state.status };
     } catch (error) { addSourceActive.delete(person.id); throw error; }
@@ -169,7 +170,7 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
       const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
       submitPlacement({ client, project, text: state.text, name: state.name ?? undefined, loop, form: state.result?.form ?? null, confirmed_after: after, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
         .then(r => { state.result = r; state.status = r.done ? 'done' : r.status; })
-        .catch(e => { state.status = 'failed'; state.result = { ...(state.result ?? {}), error: e.code ?? e.message }; })
+        .catch(e => { state.status = 'failed'; state.result = { ...(state.result ?? {}), error: e.code ?? e.message, ref: obs.error('add_source.failed', e, { project, stage: 'submit' }) }; })
         .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });
       return { id: state.id, project, status: state.status };
     } catch (error) { addSourceActive.delete(person.id); throw error; }
