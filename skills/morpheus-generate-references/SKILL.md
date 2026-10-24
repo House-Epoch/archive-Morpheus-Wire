@@ -25,7 +25,7 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 
 | Subject | Route | How |
 |---|---|---|
-| cast identity | `cast_turnaround` | One text-only 16:9 sheet, 2048×1152, on Seedream 5 Flash: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E mark close-up or mini head turnaround. Plain white, no text. |
+| cast identity | `cast_turnaround` | One 16:9 sheet, 2048×1152, on Seedream 5 Flash as an edit of the shipped template: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E1/E2/E3 head profiles and back of head, or a mark close-up. Image 2 is the workspace style reference. |
 | cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
 | cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
 | location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only); an eye-level perspective icon from the draft; the final top-down edited from the draft to the icon's quality. |
@@ -42,7 +42,7 @@ Order: identities and bases first (they have no image inputs), then everything e
 2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
    `route`, `graph`, `inputs`) as `morpheus_provider_execution` describes. **The service builds the prompt** for
    `cast_turnaround`, `prop_grid`, `location_draft`, `location_icon` and `location_final`: send the graph fields in
-   `graph` (`name`, `look`, `mark`, `states`, `contents`, `lighting`, `style_line`) and no prompt. STYLE LINE and
+   `graph` (a cast: `name`, `appearance`, `age`, `wardrobe`, `mark`; a prop: `name`, `look`, `states`; locations: `contents`, `lighting`; all: `style_line`) and no prompt. A cast also sends `inputs`: `{step: "style"}` (image 2, required) and optionally `{step: "photo"}` (image 3). STYLE LINE and
    CONTENTS you do not send are read from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
    `location_icon` takes one input, `{step: "draft"}`; `location_final` takes two, `{step: "perspective"}` (image 1)
    and `{step: "draft"}` (image 2). An `identity_variant` takes `parent_node`: the service edits the parent's base sheet

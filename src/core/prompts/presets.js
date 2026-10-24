@@ -81,21 +81,27 @@ export function propGridPrompt({ style_line, name, look, states = [] }) {
     'Every state in ONE image · no labels.');
 }
 
-// Spec 168:2168 "9:16 · full body · neutral · gradient bg" (base), 168:2178 "1:1 · head + shoulders · white" (icon),
-// 168:2252-2260 template cells A FRONT 9:16, B BACK 9:16, C ICON (3/4 face) 1:1, D EYES close-up, E1 L-profile,
-// E2 R-profile, E3 back of head; bottom-strip rule (line 298): "bottom strip = head turnaround ...
-// If the cast has a notable mark ... the strip becomes a close-up of that mark instead."
-// Base background is white-grey gradient (line 5 note; audit C10); icon stays pure white.
-// INFERRED: the spec has no full sentence for the turnaround. This is composed from those fragments.
-export function castTurnaroundPrompt({ style_line, name, look, mark }) {
-  const hasMark = clean(mark) && clean(mark) !== 'none';
-  return join(style_line,
-    `One 16:9 turnaround sheet of ${clean(name)}: ${clean(look)}.`,
-    'A · FRONT 9:16 · full body · neutral · white-grey gradient bg.',
-    'B · BACK 9:16 · full body · neutral · white-grey gradient bg.',
-    'C · ICON (3/4 face) 1:1 · head + shoulders · white.',
-    'D · EYES close-up.',
-    hasMark ? `E · close-up of the mark: ${clean(mark)}.` : 'E1 L-profile, E2 R-profile, E3 back of head.');
+// Spec 420:2381 (CAST STEP 1), verbatim, filled from the graph. Source: _media/runs/spec-round2-verbatim.md.
+// The bracketed fields are CHARACTER NAME, APPEARANCE, AGE, WARDROBE, NOTABLE MARK (optional, with its own sentence) and the
+// project's STYLE LINE. Each sentence of the spec is one line. The photo line is added only when image 3 (the person's
+// own photo) is sent, and goes straight after the character line.
+const CAST_MARK_SENTENCE = 'Replace the bottom-right strip with one close-up of';
+const CAST_PHOTO_LINE = 'Match the person in image 3 exactly.';
+export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
+  const notable = clean(mark) && clean(mark) !== 'none' ? clean(mark) : null;
+  return [
+    `Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, ${clean(name)}, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.`,
+    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    photo && CAST_PHOTO_LINE,
+    'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
+    'Cell B (middle): full-body BACK view, same pose and same scale as A.',
+    'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+    'Cell D (top-right strip): close-up of both eyes.',
+    'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
+    notable && `${CAST_MARK_SENTENCE} ${notable}.`,
+    'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.',
+    `Match the art style, palette and rendering of image 2 exactly. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
 }
 
 // Spec 168:2773, line 165: "Input 1 = template · then tagged references (cast, location, props) · style sentence.

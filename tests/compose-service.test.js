@@ -141,7 +141,12 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_back_head'],
     ['reference', 'cast_turnaround_eyes'], ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_profile_left'], ['reference', 'cast_turnaround_profile_right'], ['reference', 'cast_turnaround_strip']]);
   assert.equal(links.filter(l => l.variant === 'tagged').length, 8, 'each crop gets its name-tagged copy for generation');
-  assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [752, 752]);
+  // Each piece is tagged NAME · <piece> (Nik, round 2): the label is burned into its tagged copy.
+  const labels = [];
+  for (const l of links.filter(l => l.variant === 'tagged')) labels.push((await media(s.db, 'media_capability', { project_id: PROJECT, media_id: l.media_id })).metadata.label);
+  assert.deepEqual(labels.sort(), ['Julie', 'Julie · BACK', 'Julie · BACK HEAD', 'Julie · EYES', 'Julie · FRONT', 'Julie · ICON', 'Julie · L-PROFILE', 'Julie · R-PROFILE'].sort(),
+    'the strip keeps the node label; every piece has its own tag');
+  assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [749, 746]);
   // Prop grid: cell 0 is the prop's icon, the others its states in order.
   const grid = await put(await solid(1024, 1024, '#c90'));
   const pjob = { job_id: 'job_' + 'c'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'prop_grid', association: { node: 'prop_locket', role: 'reference', slot: 'prop_grid', workspace_id: WS },

@@ -55,12 +55,12 @@ test('shot layout sheet: 3×2 at 3024×1296, each cell only its own graph detail
   await assert.rejects(shotLayoutSheet([]), /invalid_layout/);
 });
 
-test('dissect a cast turnaround at its known lines: A B 648×1152, C 752², D E 752×197', async () => {
+test('dissect a cast turnaround at the template lines: A 645×1152, B 642×1152, C 749×746, D 749×197, E strip 749×197', async () => {
   const colors = { front: [200, 0, 0], back: [0, 200, 0], icon: [0, 0, 200], eyes: [200, 200, 0], strip: [0, 200, 200] };
   const sheet = await painted(2048, 1152, Object.entries(TURNAROUND.crops).map(([k, c]) => ({ ...c, color: colors[k] })));
   const parts = await dissectTurnaround(sheet);
-  assert.deepEqual(await size(parts.front), [648, 1152]); assert.deepEqual(await size(parts.back), [648, 1152]);
-  assert.deepEqual(await size(parts.icon), [752, 752]); assert.deepEqual(await size(parts.eyes), [752, 197]); assert.deepEqual(await size(parts.strip), [752, 197]);
+  assert.deepEqual(await size(parts.front), [645, 1152]); assert.deepEqual(await size(parts.back), [642, 1152]);
+  assert.deepEqual(await size(parts.icon), [749, 746]); assert.deepEqual(await size(parts.eyes), [749, 197]); assert.deepEqual(await size(parts.strip), [749, 197]);
   for (const k of Object.keys(colors)) {
     const [w, h] = await size(parts[k]);
     assert.deepEqual(await pixel(parts[k], 1, 1), colors[k], k + ' top-left');
@@ -68,7 +68,7 @@ test('dissect a cast turnaround at its known lines: A B 648×1152, C 752², D E 
   }
   // The same ratio at another size is brought to 2048×1152 first; another ratio is refused.
   const big = await sharp(sheet).resize(4096, 2304, { kernel: 'nearest' }).png().toBuffer();
-  assert.deepEqual(await pixel((await dissectTurnaround(big)).icon, 376, 376), colors.icon);
+  assert.deepEqual(await pixel((await dissectTurnaround(big)).icon, 370, 370), colors.icon);
   await assert.rejects(dissectTurnaround(await solid(1000, 1000, '#fff')), /unexpected_aspect_ratio/);
 });
 

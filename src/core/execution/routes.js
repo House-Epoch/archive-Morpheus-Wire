@@ -1,7 +1,7 @@
 // The route table (docs/samo 04 + 12 MEDIA WIRING, DECIDED · MODEL ROUTES): which model makes which generation, at what
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
-//   Seedream 5 Flash      cast turnaround + prop grid (text-only, 1 credit)
+//   Seedream 5 Flash      cast turnaround (EDIT of the template: image 1 template, image 2 style, optional image 3 photo; 1 credit) + prop grid (text-only, 1 credit)
 //   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare medium is its fallback
 //   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
@@ -25,6 +25,7 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 // wave: which generation wave counts the slot. max_jobs: jobs one approved item may run (the image's one automatic retry
 // after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
+  // Round 2 (Nik): an EDIT call on the service template; the inputs are set in prepareProviderJob (orderPresetInputs).
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
   // aspect 'grid': the canvas is the ratio of cols × rows for the cell count (propGridShape), set at prepare.
   prop_grid: { ...IMAGE, model: SEEDREAM, args: {}, fallback: null, aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 },

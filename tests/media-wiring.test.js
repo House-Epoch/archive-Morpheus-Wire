@@ -6,6 +6,7 @@ import { priceSlot } from '../src/core/execution/waves.js';
 import { locationTopdownOf } from '../src/core/compose/service.js';
 import { LOCATION_FINAL_PROMPT, boardEditPrompt, boardInputOrder, castTurnaroundPrompt, locationPerspectivePrompt, propGridPrompt } from '../src/core/prompts/presets.js';
 import { PRESET_ROUTES, missingPresetFields, orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
 
 // Wiring slice: the preset routes build their prompts in code from graph fields, prop grids take their canvas from the cell
 // count, location steps are ordered, identity variants edit their parent's base sheet, and the skills say so. A fake provider
@@ -15,6 +16,7 @@ const OWNER = 'user_julie_writer';
 const PROJECT = 'project_julie';
 const WS = 'workspace_0001';
 const media = n => 'media_' + String(n).repeat(32).slice(0, 32);
+const TEMPLATE = media('t');
 
 const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
   prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' }, medias: { type: 'array' } } } } } };
@@ -34,7 +36,10 @@ function harness({ links = {}, sa = {}, saError = null } = {}) {
       },
       media: async (owner, action, p) => {
         if (action === 'node_links') return { links: links[p.node] ?? [] };
-        if (action === 'media_capability') return { status: 'ready', media_id: p.media_id };
+        // The cast template is reserved, stored and finalized by the service (castTemplateMediaId): the fake keeps it ready.
+        if (action === 'reserve_media_upload') return { media_id: TEMPLATE, status: 'pending', object_path: 'tpl/' + TEMPLATE };
+        if (action === 'finalize_media_upload') return { media_id: p.media_id, status: 'ready' };
+        if (action === 'media_capability') return p.media_id === TEMPLATE ? { status: 'ready', media_id: TEMPLATE, sha256: CAST_TEMPLATE.sha256 } : { status: 'ready', media_id: p.media_id };
         throw new Error('unexpected ' + action);
       },
     },
@@ -58,11 +63,13 @@ test('item 1: a caller prompt on a preset route is refused (preset_route_prompt)
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {
   const h = harness();
-  await prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie', look: 'red coat, late 30s', mark: 'scar on left cheek', style_line: 'Oil paint, muted palette.' } }));
+  const style = media('s');
+  const graph = { name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek', style_line: 'Oil paint, muted palette.' };
+  await prepareProviderJob(h.ctx, prep('cast_turnaround', { graph, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] }));
   const params = h.spec().arguments.params;
-  assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', look: 'red coat, late 30s', mark: 'scar on left cheek' }).trim());
+  assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek' }).trim());
   assert.deepEqual([params.model, params.aspect_ratio], ['seedream_5_flash', '16:9']);
-  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' } })), 'preset_field_missing');
+  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
   await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'invalid_request', 'an edit route still needs its caller prompt');
   await prepareProviderJob(h.ctx, prep('cast_state', { prompt: 'Edit image 1. Change only: rain-soaked coat.', arguments: { params: {} } }));
   assert.equal(h.spec().arguments.params.prompt, 'Edit image 1. Change only: rain-soaked coat.');

@@ -8,6 +8,7 @@ import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
 import { PRESET_FIELDS, PRESET_ROUTES, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
+import { castTemplateMediaId } from '../compose/cast-template.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -138,7 +139,8 @@ export async function prepareProviderJob(ctx, p) {
       route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
     }
     const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.verbatim, dialogue: tp.dialogue ?? [] })) : undefined;
-    prompt = presetPrompt(p.route, { ...fields, frames });
+    const photo = (p.inputs || []).some(i => i.step === 'photo');
+    prompt = presetPrompt(p.route, { ...fields, frames, photo });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   let requested = orderPresetInputs(p.route, p.inputs || []);
@@ -147,6 +149,8 @@ export async function prepareProviderJob(ctx, p) {
     if (requested.length) throw fail('identity_variant_input_fixed');
     requested = [{ role: 'image_references', media_id: await parentSheet(ctx, p) }];
   }
+  // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
+  if (p.route === 'cast_turnaround') requested = [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested];
   const inputs = [];
   for (const i of requested) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;

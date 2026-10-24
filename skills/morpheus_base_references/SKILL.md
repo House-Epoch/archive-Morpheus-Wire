@@ -20,9 +20,11 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
    `location_draft`, `location_icon`, `location_final` and `prop_grid`; the templates live in code
    (`src/core/prompts/presets.js`). A prompt sent with these routes is refused (`preset_route_prompt`). STYLE LINE and
    CONTENTS are read from Story Atom when you do not send them.
-   - cast: the turnaround sheet of NAME from its look: A front and B back full body, C head-and-shoulders icon, D eyes
-     close-up, E the mark close-up or the profiles and back of head. 16:9, 2048×1152, on Seedream 5 Flash, text only.
-     Code dissects the sheet at known lines.
+   - cast: the turnaround sheet of NAME from `appearance`, `age`, `wardrobe` (and `mark` when there is one). Image 1 is the
+     service template, shipped with the code and never sent by you; image 2 is the workspace STYLE REFERENCE, sent as
+     `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` (image 3). Seedream 5
+     Flash edit, 16:9, 2048×1152. Code cuts the sheet at the template's lines: A front, B back, C icon, D eyes, and
+     E1/E2/E3 profiles and back of head (or the mark strip).
    - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the
      draft, then the final top-down edited from the draft to the icon's quality (`inputs`: `step: "perspective"` as
      image 1, `step: "draft"` as image 2); all on Nano Banana 2.1.

@@ -13,25 +13,23 @@ async function canvas(bytes, width, height) {
 }
 const cut = (bytes, r) => png(sharp(bytes).extract({ left: r.x, top: r.y, width: r.w, height: r.h }));
 
-// Cast turnaround sheet 2048×1152: A front 648×1152 · B back 648×1152 · C icon 752² · D eyes 752×197 · E strip 752×197
-// (A and B side by side, C D E stacked in the right column). States use the same lines. E is also cut in equal thirds
-// (E1 left profile · E2 right profile · E3 back of head) as extra crops; a cast with a notable mark gets one mark crop
-// over E instead of the thirds. The strip itself is always cut (the director board's OPTION 2 shows E full width).
+// Cast turnaround sheet 2048×1152, cut at the template's own grid (Nik, round 2; the boxes are half-open: x0 to x1 exclusive).
+// A FRONT 0–645 × 0–1152 · B BACK 651–1293 × 0–1152 · D EYES 1299–2048 × 0–197 · C ICON 1299–2048 × 203–949 ·
+// E strip 1299–2048 × 955–1152, split into E1 L-PROFILE 1299–1546 · E2 R-PROFILE 1552–1797 · E3 BACK HEAD 1803–2048.
+// A notable mark replaces the three head crops with one MARK crop: the whole E strip. States use the same lines.
+// The strip itself is always cut too: the director board (internal) reads it.
 export const TURNAROUND = Object.freeze({ width: 2048, height: 1152, crops: Object.freeze({
-  front: { x: 0, y: 0, w: 648, h: 1152 }, back: { x: 648, y: 0, w: 648, h: 1152 },
-  icon: { x: 1296, y: 0, w: 752, h: 752 }, eyes: { x: 1296, y: 752, w: 752, h: 197 }, strip: { x: 1296, y: 949, w: 752, h: 197 } }) });
+  front: { x: 0, y: 0, w: 645, h: 1152 }, back: { x: 651, y: 0, w: 642, h: 1152 },
+  icon: { x: 1299, y: 203, w: 749, h: 746 }, eyes: { x: 1299, y: 0, w: 749, h: 197 }, strip: { x: 1299, y: 955, w: 749, h: 197 } }) });
 export const HEAD_TRIO = Object.freeze(['profile_left', 'profile_right', 'back_head']);
-// Equal thirds of the strip (251 · 250 · 251 px): the three tile the strip exactly, no pixel left out.
-export const headThirds = (box = TURNAROUND.crops.strip) => HEAD_TRIO.map((name, i) => {
-  const x0 = Math.round(box.w * i / 3), x1 = Math.round(box.w * (i + 1) / 3);
-  return [name, { x: box.x + x0, y: box.y, w: x1 - x0, h: box.h }];
-});
+export const HEAD_BOXES = Object.freeze({
+  profile_left: { x: 1299, y: 955, w: 247, h: 197 }, profile_right: { x: 1552, y: 955, w: 245, h: 197 }, back_head: { x: 1803, y: 955, w: 245, h: 197 } });
 export async function dissectTurnaround(bytes, { mark = false } = {}) {
   const sheet = await canvas(bytes, TURNAROUND.width, TURNAROUND.height);
   const out = { sheet };
   for (const [name, r] of Object.entries(TURNAROUND.crops)) out[name] = await cut(sheet, r);
   if (mark) out.mark = await cut(sheet, TURNAROUND.crops.strip);
-  else for (const [name, r] of headThirds()) out[name] = await cut(sheet, r);
+  else for (const name of HEAD_TRIO) out[name] = await cut(sheet, HEAD_BOXES[name]);
   return out;
 }
 

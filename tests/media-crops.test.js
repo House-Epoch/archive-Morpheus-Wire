@@ -5,7 +5,7 @@ import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { dissectAfterIngest } from '../src/core/compose/service.js';
-import { HEAD_TRIO, TURNAROUND, dissectPropGrid, dissectTurnaround, headThirds } from '../src/core/compose/dissect.js';
+import { HEAD_BOXES, HEAD_TRIO, TURNAROUND, dissectPropGrid, dissectTurnaround } from '../src/core/compose/dissect.js';
 
 const WS = 'workspace_trailer';
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
@@ -17,13 +17,13 @@ async function painted(width, height, regions) {
   return sharp({ create: { width, height, channels: 3, background: '#fff' } }).composite(layers).png().toBuffer();
 }
 
-// The head strip painted in three colours, one per third, plus the other four cast crops.
+// The template's cells painted in their own colours: front, back, icon (C), eyes (D), the E strip, and each head box (E1-E3).
 const COLORS = { front: [200, 0, 0], back: [0, 200, 0], icon: [0, 0, 200], eyes: [200, 200, 0] };
 const STRIP = [120, 120, 120];
 const thirdColors = [[10, 10, 10], [20, 20, 20], [30, 30, 30]];
 async function turnaroundSheet() {
   const regions = [...Object.entries(TURNAROUND.crops).filter(([k]) => k !== 'strip').map(([k, c]) => ({ ...c, color: COLORS[k] })),
-    { ...TURNAROUND.crops.strip, color: STRIP }, ...headThirds().map(([, r], i) => ({ ...r, color: thirdColors[i] }))];
+    { ...TURNAROUND.crops.strip, color: STRIP }, ...HEAD_TRIO.map((k, i) => ({ ...HEAD_BOXES[k], color: thirdColors[i] }))];
   return painted(TURNAROUND.width, TURNAROUND.height, regions);
 }
 
@@ -46,39 +46,52 @@ async function wired(t) {
 const turnaroundJob = (node, role, extra = {}) => ({ job_id: 'job_' + 'd'.repeat(32), project_id: PROJECT, workspace_id: WS,
   spec: { route: 'cast_turnaround', association: { node, role, slot: 'cast_turnaround', workspace_id: WS }, dissect: { kind: 'turnaround', ...extra } } });
 
-test('head strip: the strip is still one crop; its three equal thirds tile it exactly, named profile left, profile right, back of head', () => {
+test('template grid: every box is half-open and sits between the template\'s own grid lines (6 px lines at 645, 1293, 197, 949, 1546, 1797)', () => {
   assert.deepEqual(HEAD_TRIO, ['profile_left', 'profile_right', 'back_head']);
-  assert.deepEqual(TURNAROUND.crops.strip, { x: 1296, y: 949, w: 752, h: 197 });
-  const thirds = headThirds();
-  assert.deepEqual(thirds.map(([, r]) => r.w), [251, 250, 251]);
-  assert.deepEqual(thirds.map(([, r]) => r.h), [197, 197, 197]);
-  assert.equal(thirds[0][1].x, TURNAROUND.crops.strip.x);
-  for (let i = 1; i < 3; i++) assert.equal(thirds[i][1].x, thirds[i - 1][1].x + thirds[i - 1][1].w, 'thirds are contiguous');
-  assert.equal(thirds[2][1].x + thirds[2][1].w, TURNAROUND.crops.strip.x + TURNAROUND.crops.strip.w, 'no pixel of the strip is left out');
+  assert.deepEqual(TURNAROUND.crops.front, { x: 0, y: 0, w: 645, h: 1152 });
+  assert.deepEqual(TURNAROUND.crops.back, { x: 651, y: 0, w: 642, h: 1152 });
+  assert.deepEqual(TURNAROUND.crops.eyes, { x: 1299, y: 0, w: 749, h: 197 });
+  assert.deepEqual(TURNAROUND.crops.icon, { x: 1299, y: 203, w: 749, h: 746 });
+  assert.deepEqual(TURNAROUND.crops.strip, { x: 1299, y: 955, w: 749, h: 197 });
+  assert.deepEqual(HEAD_BOXES, { profile_left: { x: 1299, y: 955, w: 247, h: 197 }, profile_right: { x: 1552, y: 955, w: 245, h: 197 }, back_head: { x: 1803, y: 955, w: 245, h: 197 } });
+});
+
+test('head strip: E1, E2, E3 tile the strip exactly with no gap or overlap, named profile left, profile right, back of head', () => {
+  const boxes = HEAD_TRIO.map(k => HEAD_BOXES[k]);
+  assert.equal(boxes[0].x, TURNAROUND.crops.strip.x, 'the strip starts at the left profile');
+  assert.deepEqual(boxes.map(r => r.w), [247, 245, 245]);
+  assert.deepEqual(boxes.map(r => r.h), [197, 197, 197]);
+  // Each head is followed by a 6 px template line before the next one.
+  for (let i = 1; i < boxes.length; i++) assert.equal(boxes[i].x, boxes[i - 1].x + boxes[i - 1].w + 6, 'the 6 px template line sits between heads');
+  assert.equal(boxes[2].x + boxes[2].w, TURNAROUND.crops.strip.x + TURNAROUND.crops.strip.w, 'the strip ends at the back of head');
 });
 
 test('turnaround cut: front, back, icon, eyes, strip and the three head thirds at their lines', async () => {
   const parts = await dissectTurnaround(await turnaroundSheet());
   assert.deepEqual(Object.keys(parts).sort(), ['back', 'back_head', 'eyes', 'front', 'icon', 'profile_left', 'profile_right', 'sheet', 'strip'].sort());
-  assert.deepEqual(await size(parts.strip), [752, 197]);
-  // The thirds are painted over the strip, so its left and right ends carry the first and last third's colour.
+  assert.deepEqual(await size(parts.front), [645, 1152]);
+  assert.deepEqual(await size(parts.back), [642, 1152]);
+  assert.deepEqual(await size(parts.icon), [749, 746]);
+  assert.deepEqual(await size(parts.eyes), [749, 197]);
+  assert.deepEqual(await size(parts.strip), [749, 197]);
+  // The head boxes are painted over the strip, so its left and right ends carry the first and last head's colour.
   assert.deepEqual(await pixel(parts.strip, 1, 98), thirdColors[0], 'strip starts at the left profile');
-  assert.deepEqual(await pixel(parts.strip, 750, 98), thirdColors[2], 'strip ends at the back of head');
-  assert.deepEqual(await size(parts.profile_left), [251, 197]);
-  assert.deepEqual(await size(parts.profile_right), [250, 197]);
-  assert.deepEqual(await size(parts.back_head), [251, 197]);
+  assert.deepEqual(await pixel(parts.strip, 747, 98), thirdColors[2], 'strip ends at the back of head');
+  assert.deepEqual(await size(parts.profile_left), [247, 197]);
+  assert.deepEqual(await size(parts.profile_right), [245, 197]);
+  assert.deepEqual(await size(parts.back_head), [245, 197]);
   for (const [i, k] of HEAD_TRIO.entries()) {
     const [w, h] = await size(parts[k]);
     assert.deepEqual(await pixel(parts[k], 1, 1), thirdColors[i], k + ' top-left');
     assert.deepEqual(await pixel(parts[k], w - 2, h - 2), thirdColors[i], k + ' bottom-right');
   }
-  assert.deepEqual(await pixel(parts.icon, 376, 376), COLORS.icon, 'icon untouched by the head cut');
+  assert.deepEqual(await pixel(parts.icon, 370, 370), COLORS.icon, 'icon untouched by the head cut');
 });
 
-test('mark: the strip stays and one mark crop over it replaces the three thirds', async () => {
+test('mark: the strip stays and one mark crop over it replaces the three head crops', async () => {
   const parts = await dissectTurnaround(await turnaroundSheet(), { mark: true });
-  assert.deepEqual(await size(parts.strip), [752, 197]);
-  assert.deepEqual(await size(parts.mark), [752, 197]);
+  assert.deepEqual(await size(parts.strip), [749, 197]);
+  assert.deepEqual(await size(parts.mark), [749, 197]);
   for (const k of HEAD_TRIO) assert.equal(parts[k], undefined, k + ' is not cut for a mark');
 });
 
