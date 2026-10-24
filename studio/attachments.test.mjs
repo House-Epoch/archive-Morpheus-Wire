@@ -189,6 +189,8 @@ test('chat turn with a legacy .doc: accepted, and the model is told to ask for .
   const files = [{ id: old.id, ...(await store.getAttachment('u1', P, old.id)) }];
   const seen = await turn(store, { text: 'Summarise it.', files });
   assert.equal(lastUser(seen[0]).content, 'Summarise it.\n\n[Attached document "old.doc" is an old .doc file; ask the person to save it as .docx or PDF to read it]');
+});
+
 const MEDIA = 'media_' + 'e'.repeat(32);
 
 test('an attached image is stored in Morpheus Wire: media_id is kept on the attachment, the bytes stay local', async () => {
