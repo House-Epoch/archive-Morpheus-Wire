@@ -64,16 +64,16 @@ For the chat agent. Read this before you answer any note, correction or detail a
 - Any other correction or detail about the story, characters, places, relationships or tone, for a project that already has an MVG.
 - Not this skill: a new scene or new pages for an existing graph (add-source, the third Story Atom skill).
 
-**The call (what the chat agent does today)**
-- No chat tool sends a note or correction to this skill. The chat tool registry has no graph-note entry (`studio/tools.mjs`; `build_graph` at `:228` is the only graph-building tool).
-- The chat can read the graph with `graph_find`, `graph_node`, `graph_window` and `graph_flags` (`studio/tools.mjs:203-226`).
-- `add_source` calls `story_atom_add_source` (`studio/tools.mjs:198`) and does not call this skill. Do not use it to record a note.
-- The HTTP route exists, and the chat does not call it: `POST /studio-api/graph-note/:project/inbox` with body `{ "kind": "note" | "correction" | "source", "text": "..." }` (`studio/server.mjs:439-447`). Receipts are read at `GET /studio-api/graph-note/:project/receipt/:id` (`server.mjs:448`).
-- Target entry for a future chat wiring, not built: `graphNote(loop, { action, text, name, id })` (`studio/skills/graph-note/index.mjs:30`). `action` is `note` for a detail or `correction` for "that's wrong"; `text` is the person's words unchanged; `project_id` is the open project.
+**The call (wired: chat tool `graph_note`)**
+- `graph_note` with `action: "note"`, `text` (the person's words, unchanged) and `kind`: `correction` when the person says the graph is wrong ("that's wrong ...", "no, X is not Y"); `note` (the default) for a new detail. The result gives `accepted` and `note_id`.
+- `graph_note` with `action: "receipt"` and `id` (the `note_id` from the note): the outcome of that one note.
+- `graph_note` with `action: "status"`: how many of the person's notes are waiting, applied or failed. `action: "start"` begins the loop. `project_id` defaults to the open project.
+- A new scene or new pages are not a note: use `add_source`. Never use `add_source` to record a note.
 
 **What to tell the user**
-- Today, for a detail or correction: "I can't record that in the graph from this chat yet." Then check the graph with `graph_find` or `graph_node` and tell the person what it currently shows, in plain words.
-- Once wired, start: "Got it, I'm adding that to the story." Done (receipt status `applied`): "Added." Failed (`failed`): "That didn't land. Do you want me to send it again?"
+- After a note is accepted: "Got it - I'll update the story with that."
+- When the person asks, or on a later turn, call `receipt`: applied, "Added."; queued, routed or applied_rippling, "Still working on that."; failed, "That didn't land. Do you want me to send it again?"
+- Never say a change is already in the graph before its receipt says applied.
 - Decisions: this skill asks the person nothing. Ask only when the person must choose between two versions you can show them.
 
 **Background work stays silent.** The Investigator (background repair watcher inside this skill), ripples, the postman and the level specialists are never narrated. The person hears only the receipt outcomes above.
