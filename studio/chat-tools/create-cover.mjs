@@ -11,6 +11,8 @@ import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'set'];
 const HELD_MAX = 100;
 const MAIN = 3;
+// The error a choice gets when no new person message has come since the ask (or no ask was made): the model asks, then matches again.
+const ASK_FIRST = 'ask_first: ask the person which one they mean, then match again with their answer.';
 const SEEN_PROJECTS = 50;
 const SEEN_NAMES = 500;
 const FILLABLE = ['characters', 'locations', 'props', 'media_style'];
@@ -167,23 +169,43 @@ function askTell(item) {
   return `Which one is ${item.name}: ${words(c)}, or someone else?`;
 }
 
+/** How many messages the person has sent in this project's chat. A pending ask is answered only by a count above the one it was made at. */
+async function personTurns(ctx, project) {
+  return (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user').length;
+}
+
 async function match(ctx, project, a) {
   if (await buildFor(ctx, project)) return { status: 'building', tell: null };
   const choices = a.choices && typeof a.choices === 'object' ? a.choices : {};
+  const turns = await personTurns(ctx, project);
   let rest = await ctx.store.readHeld(ctx.person.id, project);
   const nodes = await fillableOf(ctx, project);
-  const written = [], ask = [], missing = [], failed = [];
+  const written = [], ask = [], missing = [], failed = [], refused = [], waiting = [];
+  let asksChanged = false;
   for (const note of [...rest]) {
     // The story's look goes to the media style node; everything else is matched by name.
     const cands = isStyleNote(note.fields) ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
+    // The look waits for its node: the expression level grows after the build, so nothing is asked, guessed or reported as saved.
+    if (isStyleNote(note.fields) && cands.length === 0) { waiting.push({ id: note.id, name: note.name, reason: 'no_style_node_yet' }); continue; }
+    const pending = note.ask;
+    const named = typeof choices[note.id] === 'string';
+    // A choice counts only as an answer: the person must have sent a new message after the ask that it answers.
+    const refuse = named && !(pending && turns > pending.turns);
     let pick = null;
-    if (typeof choices[note.id] === 'string') pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
+    if (named && !refuse) pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
     // Written without asking only when the one candidate has exactly the held name; a partial match (Mary / Aunt Mary) is asked.
-    else if (cands.length === 1 && (isStyleNote(note.fields) || normName(cands[0].name) === normName(note.name))) pick = cands[0];
+    else if (!named && cands.length === 1 && (isStyleNote(note.fields) || normName(cands[0].name) === normName(note.name))) pick = cands[0];
     if (!pick) {
-      if (cands.length === 0 && typeof choices[note.id] !== 'string') ask.push({ id: note.id, name: note.name, candidates: [] });
-      else if (cands.length === 0) missing.push({ id: note.id, name: note.name });
-      else ask.push({ id: note.id, name: note.name, candidates: cands.map(c => c.name) });
+      if (refuse) refused.push({ id: note.id, name: note.name, error: ASK_FIRST });
+      if (!refuse && cands.length === 0 && named) { missing.push({ id: note.id, name: note.name }); continue; }
+      // The ask is recorded with the held note, so it survives a restart; a later ask keeps the first turn it was made at.
+      const candidates = cands.map(c => c.name);
+      ask.push({ id: note.id, name: note.name, candidates });
+      if (!pending || (pending.candidates ?? []).join('|') !== candidates.join('|')) {
+        const turn = pending?.turns ?? turns;
+        rest = rest.map(n => (n.id === note.id ? { ...n, ask: { turns: turn, candidates } } : n));
+        asksChanged = true;
+      }
       continue;
     }
     const type = TYPE_OF_KIND[pick.kind];
@@ -197,12 +219,14 @@ async function match(ctx, project, a) {
     rest = rest.filter(n => n.id !== note.id);
     await ctx.store.writeHeld(ctx.person.id, project, rest);
   }
+  if (asksChanged) await ctx.store.writeHeld(ctx.person.id, project, rest);
   const names = [...new Set(written.map(w => w.name))];
   const parts = [];
   if (names.length) parts.push(`Saved what you told me about ${words(names)}.`);
+  if (waiting.length) parts.push('The story\'s look is held, not saved yet; the graph has no place for it yet.');
   if (ask.length) parts.push(askTell(ask[0]));
   else if (failed.length) parts.push(`Some of it did not land yet: ${words([...new Set(failed.map(f => f.name))])}. Want me to send it again?`);
-  return { written, ask, missing, failed, tell: parts.length ? parts.join(' ') : null };
+  return { written, ask, missing, failed, refused, waiting, tell: parts.length ? parts.join(' ') : null };
 }
 
 /** The same key the media tool makes for a link, so a repeated link is one write. */
@@ -224,7 +248,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story cover. plan: what is missing. hold: an answer mid-build. held: list. progress: new names mid-build. match: write held answers after it. set: link the approved picture.',
+    description: 'Story cover. plan: what is missing. hold: an answer mid-build. held: list. progress: new names mid-build. match: write held answers after it; a choice only after the person answers the ask. set: link the approved picture.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { TOOLS, candidatesFor } from './create-cover.mjs';
-import { createMemoryStore } from '../store.mjs';
+import { createFileStore, createMemoryStore } from '../store.mjs';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 
 const P = 'project_julie_opening';
@@ -182,14 +185,91 @@ test('match "Mary" against "Mary" and "Aunt Mary": asked, never guessed', async 
   assert.equal((await ctx.store.readHeld('u1', P)).length, 1, 'the note stays held');
 });
 
-test('match with a choice resolves an asked note: one write to the chosen node', async () => {
+// A message the person sends in this project's chat, stored as runChatTurn stores it (one new turn).
+const say = (ctx, content = 'ok') => ctx.store.appendChat('u1', P, [{ role: 'user', content, at: new Date().toISOString() }]);
+const MARY_HELD = [{ id: 'held_1', name: 'Mary', fields: { age: '60' }, text: 't', at: '2026-10-24T10:00:00.000Z' }];
+
+test('a choice in the same turn as the ask is refused: nothing written, the error says ask first', async () => {
   const ctx = fakeCtx({ graph: [mary, auntMary] });
-  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Mary', fields: { age: '60' }, text: 't', at: '2026-10-24T10:00:00.000Z' }]);
+  await say(ctx, 'Mary is sixty.');
+  await ctx.store.writeHeld('u1', P, MARY_HELD);
+  const asked = await run(ctx, { action: 'match' });
+  assert.deepEqual(asked.ask, [{ id: 'held_1', name: 'Mary', candidates: ['Mary', 'Aunt Mary'] }]);
+  const r = await run(ctx, { action: 'match', choices: { held_1: 'Aunt Mary' } });
+  assert.equal(ctx.notes.length, 0, 'no write on a same-turn choice');
+  assert.deepEqual(r.written, []);
+  assert.deepEqual(r.refused, [{ id: 'held_1', name: 'Mary', error: 'ask_first: ask the person which one they mean, then match again with their answer.' }]);
+  assert.deepEqual(r.ask.map(a => a.name), ['Mary'], 'the question is still open');
+  assert.equal((await ctx.store.readHeld('u1', P))[0].id, 'held_1', 'the note stays held');
+});
+
+test('a choice with no ask on record is refused the same way', async () => {
+  const ctx = fakeCtx({ graph: [mary, auntMary] });
+  await say(ctx);
+  await ctx.store.writeHeld('u1', P, MARY_HELD);
+  const r = await run(ctx, { action: 'match', choices: { held_1: 'Aunt Mary' } });
+  assert.equal(ctx.notes.length, 0);
+  assert.match(r.refused[0].error, /^ask_first: /);
+});
+
+test('a choice after a new person message is written to the chosen node', async () => {
+  const ctx = fakeCtx({ graph: [mary, auntMary] });
+  await say(ctx, 'Mary is sixty.');
+  await ctx.store.writeHeld('u1', P, MARY_HELD);
+  await run(ctx, { action: 'match' });
+  await say(ctx, 'Aunt Mary.');
   const r = await run(ctx, { action: 'match', choices: { held_1: 'Aunt Mary' } });
   assert.equal(ctx.notes.length, 1);
   assert.ok(ctx.notes[0].text.includes('Aunt Mary'), ctx.notes[0].text);
   assert.deepEqual(r.written.map(w => w.node_name), ['Aunt Mary']);
+  assert.deepEqual(r.refused, []);
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+});
+
+test('a repeated match in the same turn keeps the ask at its first turn, so the next message still answers it', async () => {
+  const ctx = fakeCtx({ graph: [mary, auntMary] });
+  await say(ctx);
+  await ctx.store.writeHeld('u1', P, MARY_HELD);
+  await run(ctx, { action: 'match' });
+  await run(ctx, { action: 'match' });
+  await say(ctx, 'Aunt Mary.');
+  const r = await run(ctx, { action: 'match', choices: { held_1: 'Aunt Mary' } });
+  assert.deepEqual(r.written.map(w => w.node_name), ['Aunt Mary']);
+});
+
+test('a choice naming no candidate is not written and asks again', async () => {
+  const ctx = fakeCtx({ graph: [mary, auntMary] });
+  await say(ctx);
+  await ctx.store.writeHeld('u1', P, MARY_HELD);
+  await run(ctx, { action: 'match' });
+  await say(ctx, 'Her?');
+  const r = await run(ctx, { action: 'match', choices: { held_1: 'Julie' } });
+  assert.equal(ctx.notes.length, 0);
+  assert.deepEqual(r.ask.map(a => a.name), ['Mary']);
+});
+
+test('held notes and pending asks survive a store reload', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cover-held-'));
+  try {
+    const first = fakeCtx({ graph: [mary, auntMary] });
+    first.store = createFileStore(dir);
+    await first.store.appendChat('u1', P, [{ role: 'user', content: 'Mary is sixty.', at: '2026-10-24T10:00:00.000Z' }]);
+    await first.store.writeHeld('u1', P, MARY_HELD);
+    await run(first, { action: 'match' });
+    // A fresh store on the same folder: the restart.
+    const second = fakeCtx({ graph: [mary, auntMary] });
+    second.store = createFileStore(dir);
+    const held = await second.store.readHeld('u1', P);
+    assert.equal(held.length, 1);
+    assert.deepEqual(held[0].ask, { turns: 1, candidates: ['Mary', 'Aunt Mary'] });
+    const same = await run(second, { action: 'match', choices: { held_1: 'Aunt Mary' } });
+    assert.deepEqual(same.refused.map(r => r.id), ['held_1'], 'still the same turn after the restart');
+    await second.store.appendChat('u1', P, [{ role: 'user', content: 'Aunt Mary.', at: '2026-10-24T10:01:00.000Z' }]);
+    const next = await run(second, { action: 'match', choices: { held_1: 'Aunt Mary' } });
+    assert.deepEqual(next.written.map(w => w.node_name), ['Aunt Mary']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('match with no node of that name asks whether it is a new character', async () => {
@@ -292,6 +372,25 @@ test("the story's look: held with no name during a build, written to the media s
   assert.equal(m.ask.length, 0);
   assert.equal(ctx.notes.length, 1);
   assert.match(ctx.notes[0].text, /grainy 90s film, cold colours/);
+});
+
+test('the story\'s look with no media style node yet: held, not asked, not written, and not reported as saved', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' }, graph: [julie] });
+  await run(ctx, { action: 'hold', fields: { style_line: 'grainy 90s film, cold colours' }, text: 'Grainy 90s film, cold colours.' });
+  ctx.state.build = null;
+  const m = await run(ctx, { action: 'match' });
+  assert.deepEqual(m.waiting, [{ id: 'held_1', name: 'the story look', reason: 'no_style_node_yet' }]);
+  assert.deepEqual(m.written, []);
+  assert.deepEqual(m.ask, []);
+  assert.equal(ctx.notes.length, 0);
+  assert.match(m.tell, /^The story's look is held, not saved yet/);
+  assert.doesNotMatch(m.tell, /Saved/);
+  assert.equal((await ctx.store.readHeld('u1', P)).length, 1, 'the look stays held until its node exists');
+  // Once the node exists, the next match writes it.
+  ctx.graph.push(style);
+  const later = await run(ctx, { action: 'match' });
+  assert.deepEqual(later.written.map(w => w.node_name), ['Look']);
+  assert.deepEqual(later.waiting, []);
 });
 
 test('hold errors name the right fields, so a wrong call corrects itself', async () => {

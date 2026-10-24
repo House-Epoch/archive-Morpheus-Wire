@@ -31,7 +31,7 @@ Chat tool `cover` (`studio/chat-tools/create-cover.mjs`). The project is the ope
 - `hold` returns `{ held: true, id, count, tell: null }`. When a graph exists and no build runs it returns `{ held: false, write_now: true, tell: null }`: write with fill_fields instead.
 - `held` returns `{ notes: [{ id, name, fields }], tell: null }`.
 - `progress` returns `{ building, new, seen_count, unheard, tell: null }`. `new` lists the character, place and prop names now in the graph that were not reported before for this project. `unheard` lists held names not yet in the graph.
-- `match` returns `{ written, ask, missing, failed, tell }`. `written` are the held answers now in the graph (one fill_fields write each). `ask` are names with more than one candidate, or none. `missing` are names given a choice that matches no node. `failed` are answers that did not land and stay held. `tell` asks one question per reply.
+- `match` returns `{ written, ask, missing, failed, refused, waiting, tell }`. `written` are the held answers now in the graph (one fill_fields write each). `ask` are names with more than one candidate, or none. `missing` are names given a choice that matches no node. `failed` are answers that did not land and stay held. `refused` are choices sent before the person answered (`ask_first`). `waiting` is the story's look while the graph has no media style node: it stays held. `tell` asks one question per reply.
 - `set` returns `{ linked, roles, tell }` when the picture is linked to the style node, or `{ linked: false, tell: null, note: 'no style node yet' }`.
 
 ## How to run it
@@ -102,6 +102,8 @@ Pending: lead live proof, round chat-interview. Tests use fakes only (`studio/ch
 3. While a build runs: `cover progress` after each few answers; ask one question about a new name.
 4. After the build: `cover match`. Ask about each `ask` item one at a time, then `cover match` with `choices`.
 5. The cover picture: `generate_image` on the agreed prompt, the person presses Approve, then `cover set` with its media id.
+6. Ask first: a name with candidates is written only after the person answers the ask in a new message. A choice in the same turn as the ask is refused (`ask_first`): ask, then match again with their answer.
+7. The story's look waits for its node: the media style node grows after the build, so until it exists the look stays held (`waiting`) and is never reported as saved.
 
 ### What to tell the user
 - One question per reply: every reply ends with exactly one specific question, never two and never a dead end. Take each answer (write it, or hold it while the graph builds), then ask the next gap: style, genre and tone first, then the main cast looks, then places.
