@@ -38,6 +38,7 @@ import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
+import { recordEvent, seenList } from './pregraph-record.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -333,7 +334,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -379,7 +380,7 @@ function launchPregraph(person, state) {
   state.stop = stop;
   const live = livePerson(person);
   const record = entry => recordCost({ user: person.id, ...entry });
-  const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+  const report = e => recordEvent(state, e);
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
     .then(({ result: r }) => {
@@ -392,12 +393,12 @@ function launchPregraph(person, state) {
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
-/** A run as its owner sees it: status, counts and the latest events. */
+/** A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped). */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8) };
+  const { stop: _stop, launch: _launch, source: _source, seen: _seen, ...shown } = state;
+  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen) };
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
