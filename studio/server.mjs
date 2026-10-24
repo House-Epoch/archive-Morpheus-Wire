@@ -578,7 +578,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

@@ -100,7 +100,7 @@ export const TOOLS = [
       return {
         accepted,
         note_id: out?.id ?? null,
-        tell: accepted ? 'Sent. I\'ll check that it landed.' : "That didn't land. Do you want me to send it again?",
+        tell: accepted ? 'Sent.' : "That didn't land. Do you want me to send it again?",
       };
     },
   },

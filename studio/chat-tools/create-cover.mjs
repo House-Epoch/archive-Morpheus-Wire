@@ -84,15 +84,26 @@ async function plan(ctx, project) {
 
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
 
+// Field names the model often uses for a field the tool already has. "look" means the story's look only when the note has no name.
+const ALIAS = { style: 'style_line', outfit: 'wardrobe', clothes: 'wardrobe', clothing: 'wardrobe', mark: 'marks', inside: 'interior_exterior', outside: 'interior_exterior' };
+/** Maps the aliases above to the field names; any other key stays as it was. */
+function aliased(given, named) {
+  return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === 'look' ? (named ? 'appearance' : 'style_line') : (ALIAS[k] ?? k), v]));
+}
+
 async function hold(ctx, project, a) {
-  const given = a.fields && typeof a.fields === 'object' ? a.fields : {};
-  const name = txt(a.name) || (isStyleNote(given) ? STORY_LOOK : '');
+  const named = txt(a.name);
+  const given = aliased(a.fields && typeof a.fields === 'object' ? a.fields : {}, named && named.toLowerCase() !== STORY_LOOK);
+  const name = named || (isStyleNote(given) ? STORY_LOOK : '');
   if (!name) throw new Error(`name_required: one hold per character, place or prop, by the name in the script; the story's look uses only ${(FIELDS.style ?? []).join(', ')}`);
   const fields = {};
   for (const [k, v] of Object.entries(given)) {
     if (!ALL_FIELDS.includes(k)) throw new Error(`invalid_field: ${k}. Fields: ${FIELD_HELP}`);
     if (txt(v)) fields[k] = txt(v).slice(0, 500);
   }
+  // One note per name: the story's look is held alone; a character's, place's or prop's details under its own name.
+  const styleKeys = Object.keys(fields).filter(k => (FIELDS.style ?? []).includes(k));
+  if (styleKeys.length && styleKeys.length < Object.keys(fields).length) throw new Error(`split_hold: hold the story look alone (${(FIELDS.style ?? []).join(', ')}, no name), then one hold per character, place or prop by its script name`);
   const text = txt(a.text).slice(0, 2000);
   if (!Object.keys(fields).length && !text) throw new Error('nothing_to_hold');
   // Held only while a build runs or before any graph exists; a finished graph takes the answer now.

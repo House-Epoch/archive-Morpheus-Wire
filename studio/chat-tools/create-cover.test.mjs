@@ -309,3 +309,40 @@ test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Au
   assert.match(m.tell, /Is Mary the same person as Aunt Mary, or someone else\?/);
   assert.equal(ctx.notes.length, 0);
 });
+
+test('hold refuses the story look mixed with a character in one note, and says how to split it', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  await assert.rejects(run(ctx, { action: 'hold', name: 'style and looks', fields: { style_line: 'grainy 90s', wardrobe: 'yellow raincoat' } }), /split_hold: hold the story look alone/);
+  assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+});
+
+test('hold accepts the field names the model uses: outfit, mark, inside, and style for the story look', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  await run(ctx, { action: 'hold', name: 'Julie', fields: { outfit: 'yellow raincoat', mark: 'a scar on the chin' } });
+  await run(ctx, { action: 'hold', name: 'Old Mill', fields: { inside: 'dusty, one bulb' } });
+  await run(ctx, { action: 'hold', fields: { style: 'grainy 90s film' } });
+  const held = await ctx.store.readHeld('u1', P);
+  assert.deepEqual(held.map(n => [n.name, n.fields]), [
+    ['Julie', { wardrobe: 'yellow raincoat', marks: 'a scar on the chin' }],
+    ['Old Mill', { interior_exterior: 'dusty, one bulb' }],
+    ['the story look', { style_line: 'grainy 90s film' }],
+  ]);
+});
+
+test('hold: look is the story look only with no name; a named character\'s look is its appearance', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  await run(ctx, { action: 'hold', fields: { look: 'grainy, warm palette' } });
+  await run(ctx, { action: 'hold', name: 'Rosa', fields: { look: 'a tall woman in grey' } });
+  const held = await ctx.store.readHeld('u1', P);
+  assert.deepEqual(held.map(n => [n.name, n.fields]), [
+    ['the story look', { style_line: 'grainy, warm palette' }],
+    ['Rosa', { appearance: 'a tall woman in grey' }],
+  ]);
+});
+
+test('hold: a story-look note named "the story look" takes the look alias too', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  await run(ctx, { action: 'hold', name: 'the story look', fields: { look: 'grainy, warm palette' } });
+  const [note] = await ctx.store.readHeld('u1', P);
+  assert.deepEqual(note.fields, { style_line: 'grainy, warm palette' });
+});

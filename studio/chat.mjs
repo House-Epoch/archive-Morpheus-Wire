@@ -19,13 +19,24 @@ export const PROMPT_VERSION = 'chat-4';
 
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
-/** The one extra message the promise guard adds to the next model call. It is never persisted or shown. */
+/** A reply that claims a save, hold or update (checked with PROMISE_RE when the last tool call failed). */
+export const CLAIM_RE = /\b(saved|held|updated|added)\b/i;
+/** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). */
+export function oneQuestion(text) {
+  const t = String(text ?? '').trim();
+  return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
+}
+// The one-question guard: a finished reply that breaks the rule is rewritten once by the model (no tools), then saved and swapped in the page.
+export const ONE_QUESTION_FIX = 'Rewrite the reply below so it ends with exactly one specific question as its last line. Keep every fact, name and option; options stay above the question as a short list. Turn every other question into a statement. Use one "?" only. Return only the rewritten reply.';
+// The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
+export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
+export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, or say plainly what was not saved.';
 
 const ROLE_LINE = 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.';
 const PERSONA = [
   'Voice: warm, curious, plain words. You are an investigative interviewer, eager to know.',
-  'Every reply ends with exactly one specific question, with concrete options when useful. Never two, never an open or dead-end reply.',
+  'Every reply ends with exactly one specific question as its last line; any options go above it as a short list. One "?" per reply. Never an open or dead-end reply.',
   'Loop: take each answer (write it, or hold it during a build), then ask the next question on the same thread or pick the next gap.',
   'Gap order: cover (style, genre, tone), main cast looks, places, then anything unresolved in the graph. Keep prying; never wait for the person to lead, during a build too.',
 ];
@@ -182,11 +193,16 @@ async function withConvertedText(store, user, project, files) {
   }));
 }
 
+/** True when a graph_note call sends a correction (action note, kind correction). Unparseable arguments are not one. */
+function isCorrectionNote(args) {
+  try { const a = JSON.parse(args || '{}'); return a?.action === 'note' && a?.kind === 'correction'; } catch { return false; }
+}
+
 /**
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
  */
-export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
@@ -201,13 +217,15 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
   const now = await nowLine(ctx, project); // read once per user turn, not per model loop
   let turns = 0;
-  let toolUsed = false, guarded = false, guardNext = false;
+  let toolUsed = false, guarded = false, guardNext = null;
+  // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
+  let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
 
   for (let turn = 0; turn < maxTurns; turn++) {
     if (signal?.aborted) break;
     const started = Date.now();
-    const guard = guardNext ? [{ role: 'system', content: PROMISE_GUARD }] : [];
-    guardNext = false;
+    const guard = guardNext ? [{ role: 'system', content: guardNext }] : [];
+    guardNext = null;
     let r;
     try {
       r = await callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...guard], tools: modelTools(), signal, onText: d => send('text', { delta: d }) });
@@ -219,13 +237,41 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
     turns++;
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
+    // A final reply can trigger one guard call (promise, unchecked correction, failed tool). Such a reply is not the last one: the guard's retry is.
+    const reply = r.text || '';
+    const promiseNow = !toolUsed && !guarded && PROMISE_RE.test(reply);
+    const checkNow = correctionOpen && !checkGuarded;
+    const failNow = lastFailed && !failGuarded && (PROMISE_RE.test(reply) || CLAIM_RE.test(reply));
+    const last = !calls.length && !(promiseNow || checkNow || failNow);
+    if (questionGuard && last && r.text && !oneQuestion(r.text) && !signal?.aborted) {
+      let fixed = null;
+      try { fixed = (await callModel({ messages: [{ role: 'system', content: ONE_QUESTION_FIX }, { role: 'user', content: r.text }], signal, onText: () => undefined }))?.text?.trim() || null; }
+      catch { fixed = null; }
+      const ok = Boolean(fixed) && oneQuestion(fixed);
+      await safeRecord({ kind: 'question_guard', ok });
+      if (ok) { send('replace', { from: r.text, text: fixed }); r.text = fixed; }
+    }
     await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {
       // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
-      if (!toolUsed && !guarded && PROMISE_RE.test(r.text || '')) {
+      if (promiseNow) {
         guarded = true;
-        guardNext = true;
+        guardNext = PROMISE_GUARD;
         await safeRecord({ kind: 'promise_guard' });
+        continue;
+      }
+      // A correction was sent but its name was not looked up in the graph: one more call to check, then stop.
+      if (checkNow) {
+        checkGuarded = true;
+        guardNext = CHECK_GUARD;
+        await safeRecord({ kind: 'check_guard' });
+        continue;
+      }
+      // The last tool call failed and the reply claims a change anyway: one more call to fix it or say what was not saved.
+      if (failNow) {
+        failGuarded = true;
+        guardNext = FAIL_GUARD;
+        await safeRecord({ kind: 'fail_guard' });
         continue;
       }
       break;
@@ -236,6 +282,9 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
       send('tool', { id: c.id, name: c.name, args: c.args });
       const toolStarted = Date.now();
       const res = await runTool(ctx, c.name, c.args);
+      lastFailed = res.ok === false;
+      if (c.name === 'graph_find') correctionOpen = false;
+      if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       const body = (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000);
       const clean = defang(body);
       const data = dataObject(res.data);
