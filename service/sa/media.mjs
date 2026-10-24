@@ -10,6 +10,7 @@
 import { isTimePoint } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
 import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
+import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { stateConfirmed } from './states.mjs';
@@ -38,6 +39,19 @@ export function locationSlot(row, role) {
 export const BOARD_SIZE = 6;
 const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };
 
+// The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
+// Wire sends it, resolves to the media style that workspace uses (or the core default); any other node must be a media_style.
+async function styleNodeOf(store, project_id, node, workspace_id) {
+  let id = node;
+  if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) {
+    const ws = await getWorkspace(store, project_id, node);
+    id = ws.media_style || (await getProject(store, project_id)).default_media_style || null;
+  }
+  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (row?.kind !== 'media_style') fail('NO_STYLE_NODE');
+  return id;
+}
+
 /**
  * MW → SA link_media. The node may be a graph node, a time point, a workspace (audio) or the project (cover).
  * Idempotent on link_id (Morpheus re-delivers held links after an outage). Returns {ok, node, media_id, snap_back, stale}.
@@ -46,6 +60,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   if (!MEDIA_ID_RE.test(String(media_id || ''))) fail('INVALID_MEDIA_ID');
   if (slot !== null && !(typeof slot === 'string' && slot.length <= 60 && SLOT_RE.test(slot))) fail('INVALID_SLOT');
   if (!MEDIA_ROLES.includes(role)) fail('INVALID_ROLE');
+  if (role === 'style_ref') node = await styleNodeOf(store, project_id, node, workspace_id);
   if (link_id !== null && !LINK_ID_RE.test(String(link_id))) fail('INVALID_LINK_ID');
   if (typeof rebase !== 'boolean') fail('INVALID_REBASE');
   if (workspace_id !== null) await getWorkspace(store, project_id, workspace_id);
@@ -71,7 +86,9 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
     workspace_id ??= node;   // workspace media (audio track): the pointer below is the link
   } else {
     if (link_id && (target.row.media || []).some(l => l.link_id === link_id)) return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
-    const older = (target.row.media || []).map(l => (rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null) && !l.superseded ? { ...l, superseded: true } : l));
+    // a rebase replaces the same role + slot; a style reference replaces the node's previous one (one current style per node)
+    const replaces = l => !l.superseded && ((rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null)) || (role === 'style_ref' && l.role === 'style_ref'));
+    const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
   }
 

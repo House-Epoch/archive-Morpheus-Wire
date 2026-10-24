@@ -13,6 +13,7 @@ import { find, readNode, readWindow, readGraph, readSource, overview } from './r
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
+import { styleReference } from './media-inputs.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 import { statesAction } from './states.mjs';
@@ -98,9 +99,9 @@ export const TOOLS = [
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces).',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open'] }, name: s('Name for create.'), project_id: project }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
-    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, style_ref?, aspect_ratio?} / select / reorder {time_points} / style {media_style?, style_ref?} / aspect {aspect_ratio} / delete. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
+    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
     inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
-      name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.'),
+      name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'),
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS, description: 'The shape the person chose in conversation. Returned on read/create/aspect as aspect_ratio (null = 16:9).' } }, ['project_id', 'action']) },
   { name: 'story_atom_states', annotations: WRITE,
     description: 'CONFIRM STATES: the gate before any state picture is generated. list: each cast\'s suggested, confirmed and dropped states. ' +
@@ -235,10 +236,10 @@ export async function callTool(ctx, user, name, a = {}) {
       const project_id = a.project_id, workspace_id = a.workspace_id;
       switch (a.action) {
         case 'list': return { workspaces: await listWorkspaces(store, project_id) };
-        case 'read': return getWorkspace(store, project_id, workspace_id);
+        case 'read': return { ...(await getWorkspace(store, project_id, workspace_id)), style_reference: await styleReference(store, project_id, workspace_id) };
         case 'form': return buildWorkspaceForm({ timePoints: (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id),
           mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id) });
-        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, style_ref: a.style_ref, aspect_ratio: a.aspect_ratio });
+        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, aspect_ratio: a.aspect_ratio });
         case 'select': return selectWorkspace(store, { project_id, workspace_id });
         case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points });
         case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style, style_ref: a.style_ref });

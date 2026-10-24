@@ -42,8 +42,10 @@ test('workspace lifecycle: create (default = all time points in story order), se
   assert.deepEqual((await reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(2), tp(1), tp(6)] })).time_points, [tp(2), tp(1), tp(6)]);
   await assert.rejects(reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(1), tp(1)] }), /INVALID_WORKSPACE/);
   await assert.rejects(reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(99)] }), /INVALID_WORKSPACE/);
-  const styled = await setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, style_ref: media(7) });
-  assert.deepEqual([styled.media_style, styled.style_ref], ['media_style_ink_wash', media(7)]);
+  const styled = await setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, media_style: 'media_style_ink_wash' });
+  assert.equal(styled.media_style, 'media_style_ink_wash');
+  // the style reference is not a workspace field: it is linked on the media_style node (round 2)
+  await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, style_ref: media(7) }), /INVALID_WORKSPACE/);
   await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, media_style: 'genre_noir' }), /INVALID_WORKSPACE/);
   await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, style_ref: 'not_media' }), /INVALID_WORKSPACE/);
   // same name again gets a numbered id; bad output is refused
@@ -63,15 +65,19 @@ test('WORKSPACE FORM: create + change by form; code builds the id; empty optiona
   const r = await submitWorkspaceForm(store, { project_id, entries: [
     { name: 'Trailer', output: 'trailer', time_points: [tp(2)] },
     { id: 'workspace_x', name: 'X', output: 'film' },
-    { name: 'Comic', output: 'comic', media_style: 'media_style_ink_wash', style_ref: media(1) },
+    { name: 'Comic', output: 'comic', media_style: 'media_style_ink_wash' },
+    { name: 'Social', output: 'social', style_ref: media(1) },
   ] });
   assert.deepEqual(r.written.map(w => w.workspace), ['workspace_trailer', 'workspace_comic']);
-  assert.equal(r.rejected.length, 1);
-  const up = await submitWorkspaceForm(store, { project_id, entries: [{ workspace: 'workspace_trailer', media_style: 'media_style_ink_wash', style_ref: media(2) }] });
+  assert.equal(r.rejected.length, 2);
+  assert.match(r.rejected[1].problems[0], /media_style node/);
+  const up = await submitWorkspaceForm(store, { project_id, entries: [{ workspace: 'workspace_trailer', media_style: 'media_style_ink_wash' }] });
   assert.equal(up.written[0].created, false);
   const flags = await openFlags(store, project_id);
   assert.ok(flags.some(f => f.kind === 'empty_optional_field' && f.node === 'workspace_trailer'));
-  assert.ok(!flags.some(f => f.kind === 'empty_optional_field' && f.node === 'workspace_comic'));
+  // the comic uses a style but its media style node holds no style reference yet: only style_ref is flagged
+  const comic = flags.find(f => f.kind === 'empty_optional_field' && f.node === 'workspace_comic');
+  assert.ok(comic && /style_ref/.test(comic.message) && !/media_style/.test(comic.message));
 });
 
 test('boards: 6 consecutive workspace time points, split at a location change; sublocations stay on the parent board', () => {

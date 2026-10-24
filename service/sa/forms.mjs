@@ -50,6 +50,10 @@ const KIND_FIELDS = {
     appearance: text('The outfit as stated.'),
     worn_by: refs(['characters'], 'Cast members wearing it; same outfit on two people = two links, one node.'),
   },
+  // the project STYLE LINE lives here (no field existed before): the style every media prompt carries verbatim
+  media_style: {
+    style_line: text('The STYLE LINE in plain words: the art style, palette and rendering every image of this style shares. Put verbatim at the start of every media prompt.'),
+  },
   relationships: {
     from: ref(['characters'], 'The character the relationship starts from.'),
     to: ref(['characters'], 'The character it points to.'),
