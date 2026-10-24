@@ -88,7 +88,7 @@ export function render({ records, seeds, traces, runs }, id, dirs) {
   const out = [];
   out.push(`trace.mjs ${id}`);
   out.push(`sources: ${dirs.join(' | ') || '(none found)'}`);
-  if (!records.length) { out.push('No record found for this id.'); return out.join('\n'); }
+  if (!records.length) { out.push('No record found for this id.'); return out.map(safeLine).join('\n'); }
   const errors = records.filter(r => r.lvl === 'error' || (r.lvl === 'warn' && (r.ref || /error|refused|failed/.test(r.ev))));
   const origin = seeds.find(r => r.ref === id) || errors[0] || seeds[0];
   const t0 = Date.parse(records[0].ts);
@@ -120,8 +120,10 @@ export function render({ records, seeds, traces, runs }, id, dirs) {
     const mark = r.lvl === 'error' ? 'ERR ' : r.lvl === 'warn' ? 'WARN' : '    ';
     out.push(`${t} ${d}  ${String(r.svc).padEnd(3)} ${mark} ${String(r.ev).padEnd(18)} ${fields(r)}`);
   }
-  return out.join('\n');
+  return out.map(safeLine).join('\n');
 }
+// Log text came from requests and services: control characters are printed escaped, never sent to the terminal raw.
+const safeLine = l => String(l).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ch => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0'));
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));

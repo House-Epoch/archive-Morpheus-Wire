@@ -825,19 +825,18 @@ app.get('/studio-api/images/:id/file', route(async (req, res) => {
 // The page posts its own failures (page errors, unhandled rejections, failed calls) here; they are logged as svc 'web' in
 // the failing call's trace. Signed-in is optional (an error can happen before sign-in); bounded by size and per-address rate.
 const CLIENT_KINDS = new Set(['page_error', 'unhandled_rejection', 'fetch_failed', 'render_error']);
-const clientRate = new Map();
+// Per address 60 a minute (checked first, so refused reports never use the shared budget), and 600 a minute in all.
+const clientRate = new Map(), clientAll = { n: 0, until: 0 };
 app.post('/studio-api/client-log', async (req, res) => {
-  const key = req.ip || 'ip';
-  const now = Date.now();
-  // Per address 60 a minute, and 600 a minute in all, so many addresses cannot flood the log either.
-  if (clientRate.size > 5000) for (const [k, v] of clientRate) if (now > v.until) clientRate.delete(k);
-  const all = clientRate.get('*') || { n: 0, until: now + 60000 };
-  if (now > all.until) { all.n = 0; all.until = now + 60000; }
-  const c = clientRate.get(key) || (clientRate.size > 5000 ? null : { n: 0, until: now + 60000 });
-  if (!c || ++all.n > 600) { clientRate.set('*', all); return res.status(429).json({ error: 'rate_limited' }); }
+  const key = req.ip || 'ip', now = Date.now();
+  if (clientRate.size > 5000) { for (const [k, v] of clientRate) if (now > v.until) clientRate.delete(k); }
+  if (clientRate.size > 5000) clientRate.delete(clientRate.keys().next().value); // oldest address first
+  const c = clientRate.get(key) || { n: 0, until: now + 60000 };
   if (now > c.until) { c.n = 0; c.until = now + 60000; }
-  c.n++; clientRate.set(key, c); clientRate.set('*', all);
+  c.n++; clientRate.set(key, c);
   if (c.n > 60) return res.status(429).json({ error: 'rate_limited' });
+  if (now > clientAll.until) { clientAll.n = 0; clientAll.until = now + 60000; }
+  if (++clientAll.n > 600) return res.status(429).json({ error: 'rate_limited' });
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   if (!CLIENT_KINDS.has(b.kind)) return res.status(400).json({ error: 'invalid_request' });
   let user = null;
