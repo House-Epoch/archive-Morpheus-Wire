@@ -14,14 +14,16 @@ const { loadDefs, tier1Text, identityConflict, personalName, repairForms, prepar
 
 const defs = exists ? await loadDefs() : null;
 const node = (id, kind, name, extra = {}) => ({ id, kind, name, version: 1, time_points: ['time_point_0001', 'time_point_0002'], ...extra });
-const read = () => ({
+const read = (extraNodes = []) => ({
   nodes: [node('characters_julie', 'characters', 'Julie'), node('characters_julie_mercer', 'characters', 'Julie Mercer'), node('characters_june', 'characters', 'June', { version: 3 }),
     node('events_dinner', 'events', 'Dinner'), node('dialogue_hello', 'dialogue', 'Hello'), node('characters_reed', 'characters', 'Reed'), node('locations_bar', 'locations', 'The Bar'),
-    node('actions_walk', 'action', 'Walk')],
+    node('actions_walk', 'action', 'Walk'), ...extraNodes],
   parents: { characters_julie: ['events_dinner'], characters_julie_mercer: [], characters_june: ['events_dinner'] },
   time_points: [{ id: 'time_point_0001' }, { id: 'time_point_0002' }, { id: 'time_point_0003' }],
   semantic: [],
 });
+// two nodes share the name "Reed" (an ambiguous name); the exact id characters_reed still wins
+const readAmbiguous = () => read([node('characters_reed_2', 'characters', 'Reed')]);
 
 test('tier1Text is deterministic, schema first, form line last', () => {
   const format = S.obj({ a: S.str('x'), b: S.arr(S.str()) });
@@ -40,146 +42,189 @@ test('identityConflict required cases', () => {
   assert.equal(personalName('Officer').descriptor, true);
 });
 
-test('repairForms: semantic relations convert shape; a relation that does not fit becomes notes, nothing is removed', { skip: !exists }, () => {
+test('semantic relations: every relation is written as given (target id, all its time points, expected_version); only a target with no node lands as text', { skip: !exists }, () => {
   const input = { semantic_relation: [
-    { node: 'dialogue_hello', relation: 'held_by', target: 'characters_julie', time_points: ['time_point_0001'], expected_version: 1 },
+    { node: 'dialogue_hello', relation: 'spoken_by', target: 'characters_julie', time_points: ['time_point_0001'], expected_version: 1 },
     { node: 'dialogue_hello', relation: 'spoken_by', target: 'Julie Mercer', time_points: ['time_point_0001', 'time_point_0003'], expected_version: 'x' },
-    { node: 'dialogue_hello', relation: 'spoken_by', target: 'characters_julie', time_points: ['time_point_0003'], expected_version: 1 },
     { node: 'dialogue_hello', relation: 'spoken_by', target: 'Ghost Speaker', time_points: ['time_point_0001'], expected_version: 1 },
-    { node: 'missing_node', relation: 'spoken_by', target: 'characters_julie', time_points: [] }] };
+    { node: 'missing_node', relation: 'spoken_by', target: 'characters_julie', time_points: [] },
+    { node: 'dialogue_hello', relation: 'held_by', target: 'characters_julie', time_points: ['time_point_0002'], expected_version: 1 }] };
   const copy = structuredClone(input);
   const r = repairForms(defs, read(), input);
   assert.deepEqual(input, copy, 'input not mutated');
-  assert.equal(r.forms.semantic_relation.length, 3, 'two entries became notes, three are sent');
-  assert.equal(r.repairs['relation sent as notes (relation not supported for this source kind)'], 1);
-  assert.equal(r.repairs['relation sent as notes (target not found)'], 1);
-  assert.equal(r.forms.semantic_relation[0].target, 'characters_julie_mercer');
-  assert.deepEqual(r.forms.semantic_relation[0].time_points, ['time_point_0001']);
-  assert.equal(r.forms.semantic_relation[0].expected_version, 1);
-  assert.deepEqual(r.forms.semantic_relation[1].time_points, ['time_point_0001', 'time_point_0002']);
-  assert.equal(r.repairs['target resolved by name'], 1);
-  assert.equal(r.repairs['time_points fitted to source node'], 2);
-  assert.equal(r.repairs['expected_version filled'], 1);
-  assert.equal(r.forms.semantic_relation[2].node, 'missing_node');
-  // the notes sit on the source node (no level entry in these forms, so they are deferred to their own change)
-  const lines = r.deferred.filter(d => d.node === 'dialogue_hello').map(d => d.line);
-  assert.ok(lines.includes('held_by: Julie'), lines.join(' | '));
-  assert.ok(lines.includes('spoken_by: Ghost Speaker'), lines.join(' | '));
-  assert.ok(lines.some(l => l.startsWith('spoken_by: Julie Mercer (time points not on this node: time_point_0003')));
+  const [a, b, d, e] = r.forms.semantic_relation;
+  assert.equal(r.forms.semantic_relation.length, 4, 'four relations written; the one with no target node is text');
+  assert.deepEqual(a, { node: 'dialogue_hello', relation: 'spoken_by', target: 'characters_julie', time_points: ['time_point_0001'], expected_version: 1 });
+  assert.equal(b.target, 'characters_julie_mercer', 'a unique name is written as its id');
+  assert.deepEqual(b.time_points, ['time_point_0001', 'time_point_0003'], 'all time points the model gave are written');
+  assert.equal(b.expected_version, 1, 'a non-integer version is filled from the node');
+  assert.deepEqual(d, { node: 'missing_node', relation: 'spoken_by', target: 'characters_julie', time_points: [] }, 'a source node that is not in the graph is passed through as given');
+  assert.equal(e.relation, 'held_by');
+  assert.equal(e.target, 'characters_julie', 'a relation outside the rules is written as given (Story Atom decides)');
+  assert.deepEqual(e.time_points, ['time_point_0002']);
+  assert.equal(r.repairs['relation written as given (kinds outside the relation rules; Story Atom decides)'], 1);
+  assert.equal(r.repairs['time_points not on source node written as given'], 1);
+  assert.equal(r.repairs['relation kept as text landing (no target)'], 1);
+  assert.deepEqual(r.deferred, [{ node: 'dialogue_hello', line: 'spoken_by: Ghost Speaker (kept: text landing, no target)' }]);
   assert.equal(r.notes_written, r.deferred.length);
 });
 
-test('repairForms: unresolved owner (target text) goes to the source node notes as "<relation>: <target text>"', { skip: !exists }, () => {
+test('semantic relation: an ambiguous name with no exact id is text (labelled); an exact id wins over the name', { skip: !exists }, () => {
+  const r = repairForms(defs, readAmbiguous(), { semantic_relation: [
+    { node: 'dialogue_hello', relation: 'spoken_by', target: 'Reed', time_points: ['time_point_0001'], expected_version: 1 },
+    { node: 'dialogue_hello', relation: 'spoken_by', target: 'characters_reed_2', time_points: ['time_point_0001'], expected_version: 1 }] });
+  assert.equal(r.forms.semantic_relation.length, 1);
+  assert.equal(r.forms.semantic_relation[0].target, 'characters_reed_2');
+  assert.deepEqual(r.deferred, [{ node: 'dialogue_hello', line: 'spoken_by: Reed (kept: text landing, ambiguous target, 2 matches)' }]);
+  assert.equal(r.repairs['relation kept as text landing (ambiguous target)'], 1);
+});
+
+test('semantic relation: an unresolved owner (target text) lands on the source node notes, labelled; the deferred form carries it', { skip: !exists }, () => {
   const w = prepareWrite(defs, read(), { semantic_relation: [{ node: 'dialogue_hello', relation: 'spoken_by', target: 'The Tall Stranger', time_points: ['time_point_0001'], expected_version: 1 }] });
   assert.equal(w.forms.semantic_relation.length, 0);
-  assert.deepEqual(w.deferred, [{ node: 'dialogue_hello', line: 'spoken_by: The Tall Stranger' }]);
+  assert.deepEqual(w.deferred, [{ node: 'dialogue_hello', line: 'spoken_by: The Tall Stranger (kept: text landing, no target)' }]);
   assert.deepEqual(w.skipped, []);
   const f = deferredForms(read(), w.deferred);
-  assert.deepEqual(f.dialogue, [{ node: 'dialogue_hello', expected_version: 1, notes: 'spoken_by: The Tall Stranger' }]);
+  assert.deepEqual(f.dialogue, [{ node: 'dialogue_hello', expected_version: 1, notes: 'spoken_by: The Tall Stranger (kept: text landing, no target)' }]);
 });
 
-test('repairForms: parents by name, coercion; unknown field, unknown time point and unresolved parent are sent in notes', { skip: !exists }, () => {
+test('references: a unique name is written as its id; an unknown name is text (labelled); an exact id is written as given', { skip: !exists }, () => {
+  const r = repairForms(defs, read(), { wardrobe: [{ name: 'Coat', worn_by: ['characters_julie', 'Julie Mercer', 'Nobody Known'] }] });
+  const w = r.forms.wardrobe[0];
+  assert.deepEqual(w.worn_by, ['characters_julie', 'Julie Mercer'], 'written values (the name is written as given, Story Atom resolves it)');
+  assert.equal(w.notes, 'worn_by: Nobody Known (kept: text landing, no target)');
+  assert.equal(r.repairs['reference kept as text landing (no target)'], 1);
+});
+
+test('references: an ambiguous name is text (labelled), never a guess; a single ref that is unknown is text and the field is removed', { skip: !exists }, () => {
+  const r = repairForms(defs, readAmbiguous(), { wardrobe: [{ name: 'Coat', worn_by: ['Reed', 'characters_reed'] }, { name: 'Scarf', worn_by: ['Reed'] }],
+    characters: [{ name: 'Max', identity_of: 'Nobody Known' }] });
+  assert.deepEqual(r.forms.wardrobe[0].worn_by, ['characters_reed'], 'the exact id is written; the ambiguous name is text');
+  assert.equal(r.forms.wardrobe[0].notes, 'worn_by: Reed (kept: text landing, ambiguous target, 2 matches)');
+  assert.equal('worn_by' in r.forms.wardrobe[1], true);
+  assert.deepEqual(r.forms.wardrobe[1].worn_by, [], 'a list whose every item is text is written as an empty list');
+  assert.equal(r.forms.wardrobe[1].notes, 'worn_by: Reed (kept: text landing, ambiguous target, 2 matches)');
+  assert.equal('identity_of' in r.forms.characters[0], false, 'a single ref with no target is removed from the field');
+  assert.equal(r.forms.characters[0].notes, 'identity_of: Nobody Known (kept: text landing, no target)');
+  assert.equal(r.repairs['reference kept as text landing (ambiguous target)'], 2);
+});
+
+test('fields: unknown field, enum miss and out-of-range number are written as given (not deleted, not clamped); a fitting enum case is normalised', { skip: !exists }, () => {
+  const r = repairForms(defs, read(), { locations: [{ name: 'Hall', interior_exterior: 'Interior' }, { name: 'Yard', interior_exterior: 'sideways' }],
+    characters: [{ name: 'Max', mood: 'tense', confidence: 1.7, marks: 'scar', appearance: ['tall', 'thin'] }] });
+  assert.equal(r.forms.locations[0].interior_exterior, 'interior', 'an option in another case is normalised to the option');
+  assert.equal(r.forms.locations[1].interior_exterior, 'sideways', 'an enum miss is written as given (Story Atom keeps it as text)');
+  assert.equal('notes' in r.forms.locations[1], false, 'no code-side notes line for it');
+  const m = r.forms.characters[0];
+  assert.equal(m.mood, 'tense', 'an unknown field is written as given');
+  assert.equal(m.confidence, 1.7, 'a number is not clamped');
+  assert.deepEqual(m.marks, ['scar'], 'a text value is written into its declared list type');
+  assert.equal(m.appearance, 'tall; thin', 'a list value into a text field is written as text');
+  assert.equal(r.repairs['unknown field written as given (Story Atom keeps it as text)'], 1);
+});
+
+test('notes the model wrote are kept as written; the unknown field stays on the entry', { skip: !exists }, () => {
+  const r = repairForms(defs, read(), { locations: [{ name: 'Hall', notes: 'Smells of lilies.', colour: 'green' }] });
+  assert.equal(r.forms.locations[0].notes, 'Smells of lilies.');
+  assert.equal(r.forms.locations[0].colour, 'green');
+});
+
+test('parents: a name resolves to its id; a created-earlier name is kept; a parent of another kind is written as given; an unknown parent is text (labelled)', { skip: !exists }, () => {
   const r = repairForms(defs, read(), { characters: [
-    { name: 'Max', born_from: ['Dinner', 'locations_bar', 'nobody'], time_points: ['time_point_0001', 'time_point_0099'], marks: 'scar', appearance: ['tall', 'thin'], confidence: '1.7', mood: 'tense' },
+    { name: 'Max', born_from: ['Dinner', 'locations_bar', 'nobody'], time_points: ['time_point_0001'], marks: 'scar' },
     { name: 'Max Jr', born_from: ['Max'] }] });
   const [a, b] = r.forms.characters;
-  assert.deepEqual(a.born_from, ['events_dinner']);
+  assert.deepEqual(a.born_from, ['events_dinner', 'locations_bar'], 'a parent of another kind is written as given');
+  assert.equal(a.notes, 'born_from: nobody (kept: text landing, no target)');
   assert.deepEqual(a.time_points, ['time_point_0001']);
-  assert.deepEqual(a.marks, ['scar']);
-  assert.equal(a.appearance, 'tall; thin');
-  assert.equal(a.confidence, 1);
-  assert.equal(a.mood, undefined);
-  assert.equal(a.description, undefined, 'description is left alone');
-  assert.deepEqual(a.notes.split('\n'), ['mood: tense', 'time_points: time_point_0099', 'born_from: The Bar (locations_bar)', 'born_from: nobody']);
-  assert.deepEqual(b.born_from, ['Max']);
-  for (const k of ['parent resolved by name', 'parent of disallowed kind sent as notes', 'unresolvable parent sent as notes', 'unknown time_points sent as notes', 'unknown field sent as notes'])
-    assert.ok(r.repairs[k] >= 1, k);
-  assert.equal(r.notes_written, 4);
+  assert.deepEqual(b.born_from, ['Max'], 'a node created earlier in these forms is referenced by its name');
+  assert.equal(r.repairs['parent resolved by name'], 2);
+  assert.equal(r.repairs['reference kept as text landing (no target)'], 1);
+  assert.equal(r.notes_written, 1);
 });
 
-test('repairForms: a value outside an enum and a reference that resolves to nothing are text in notes', { skip: !exists }, () => {
-  const r = repairForms(defs, read(), { locations: [{ name: 'Hall', interior_exterior: 'Interior' }, { name: 'Yard', interior_exterior: 'sideways' }],
-    wardrobe: [{ name: 'Coat', worn_by: ['characters_julie', 'Nobody Known'] }] });
-  assert.equal(r.forms.locations[0].interior_exterior, 'interior');
-  assert.equal('notes' in r.forms.locations[0], false);
-  assert.equal('interior_exterior' in r.forms.locations[1], false);
-  assert.equal(r.forms.locations[1].notes, 'interior_exterior: sideways');
-  assert.deepEqual(r.forms.wardrobe[0].worn_by, ['characters_julie']);
-  assert.equal(r.forms.wardrobe[0].notes, 'worn_by: Nobody Known');
+test('time points: every id that is in the graph or written in these forms is kept; an unknown one is text (labelled)', { skip: !exists }, () => {
+  const r = repairForms(defs, read(), { time_point: [{ time_point: 'time_point_0004', location: 'The Bar' }],
+    characters: [{ name: 'Max', time_points: ['time_point_0001', 'time_point_0099', 'time_point_0004'] }] });
+  assert.deepEqual(r.forms.characters[0].time_points, ['time_point_0001', 'time_point_0004']);
+  assert.equal(r.forms.characters[0].notes, 'time_points: time_point_0099 (kept: text landing, no target)');
+  assert.equal(r.forms.time_point[0].location, 'The Bar', 'a time point is written as given');
 });
 
-test('repairForms: a notes value the model wrote is kept and extended', { skip: !exists }, () => {
-  const r = repairForms(defs, read(), { locations: [{ name: 'Hall', notes: 'Smells of lilies.', colour: 'green' }] });
-  assert.equal(r.forms.locations[0].notes, 'Smells of lilies.\ncolour: green');
-});
-
-test('repairForms: identity — no link to a differently named persona, a notes line on BOTH nodes, no entry removed', { skip: !exists }, () => {
+test('identity: a differently named persona is written as the link the model gave (no hold, no notes line); recorded in the audit', { skip: !exists }, () => {
   const r = repairForms(defs, read(), { characters: [
-    { name: 'June Bell', born_from: ['characters_julie', 'events_dinner'] },
-    { name: 'Julie', born_from: ['characters_julie_mercer'] },
+    { name: 'June Bell', born_from: ['characters_julie', 'events_dinner'], identity_of: 'characters_julie' },
     { name: 'older woman', born_from: ['characters_june'] },
-    { node: 'characters_june', expected_version: 3, born_from: ['events_dinner', 'characters_julie'] },
-    { name: 'Officer Reed', born_from: ['characters_julie'] }] }, { label: 'Binding' });
+    { node: 'characters_june', expected_version: 3, born_from: ['events_dinner', 'characters_julie'] }] }, { label: 'Binding' });
   const c = r.forms.characters;
-  assert.equal(c.length, 5, 'nothing is dropped, not even the update that only held the refused link');
-  assert.deepEqual(c[0].born_from, ['events_dinner']);
-  assert.deepEqual(c[1].born_from, ['characters_julie_mercer']);
-  assert.deepEqual(c[2].born_from, ['characters_june']);
-  assert.deepEqual(c[3].born_from, ['events_dinner']);
-  assert.deepEqual(c[4].born_from, []);
-  assert.equal(c[0].notes, 'Binding grouped with Julie (characters_julie); kept distinct: differently named persona');
-  assert.equal(c[0].notes, identityNote('Binding', 'Julie', 'characters_julie'));
-  assert.equal(c[3].notes, identityNote('Binding', 'Julie', 'characters_julie'));
-  assert.equal('notes' in c[1], false);
+  assert.equal(c.length, 3, 'nothing is dropped');
+  assert.deepEqual(c[0].born_from, ['characters_julie', 'events_dinner'], 'the held persona link is written');
+  assert.equal(c[0].identity_of, 'characters_julie', 'the identity_of link is written');
+  assert.equal('notes' in c[0], false, 'no kept-distinct line');
+  assert.deepEqual(c[1].born_from, ['characters_june'], 'a descriptor may link');
+  assert.deepEqual(c[2].born_from, ['events_dinner', 'characters_julie'], 'an update that adds a persona link is written too');
+  assert.equal('notes' in c[2], false);
+  assert.deepEqual(r.deferred, [], 'no other node receives a line');
   assert.equal(r.identity.length, 3);
+  assert.ok(r.identity.every(x => x.reason === IDENTITY_REASON && x.kind === 'characters' && x.written === true));
+  assert.equal(r.identity[2].node, 'characters_june');
   assert.equal(r.repairs[IDENTITY_REASON], 3);
-  assert.ok(r.identity.every(x => x.reason === IDENTITY_REASON && x.kind === 'characters'));
-  assert.equal(r.identity[1].node, 'characters_june');
-  // the other node of each pair: Julie has no entry in these forms, so her three lines are deferred (their own change)
-  assert.deepEqual(r.deferred.map(d => d.node), ['characters_julie', 'characters_julie', 'characters_julie']);
-  assert.ok(r.deferred.some(d => d.line === 'Binding grouped with June Bell; kept distinct: differently named persona'));
-  assert.ok(r.deferred.some(d => d.line === identityNote('Binding', 'June', 'characters_june')));
 });
 
-test('repairForms: identity_of and created-earlier parent — notes on both entries, nothing removed', { skip: !exists }, () => {
+test('identity: a created persona that is a differently named parent is written; the audit names both', { skip: !exists }, () => {
   const r = repairForms(defs, read(), { characters: [{ name: 'Ann' }, { name: 'Zed', born_from: ['Ann'], identity_of: 'characters_julie' }] });
-  assert.deepEqual(r.forms.characters[1].born_from, []);
-  assert.equal('identity_of' in r.forms.characters[1], false);
-  assert.equal(r.identity.length, 2);
+  assert.deepEqual(r.forms.characters[1].born_from, ['Ann']);
+  assert.equal(r.forms.characters[1].identity_of, 'characters_julie');
+  assert.equal(r.identity.length, 2, 'Zed differs from Ann (a created parent) and from Julie: both are audited, both are written');
+  assert.deepEqual(r.identity.map(x => x.parent), ['characters_julie', 'Ann']);
+  assert.ok(r.identity.every(x => x.written === true));
+  assert.deepEqual(r.deferred, []);
   assert.equal(r.forms.characters.length, 2);
-  assert.equal(r.forms.characters[0].notes, identityNote('Write', 'Zed'), 'the created-earlier parent carries the line itself');
-  assert.equal(r.forms.characters[1].notes, [identityNote('Write', 'Julie', 'characters_julie'), identityNote('Write', 'Ann')].join('\n'));
-  assert.deepEqual(r.deferred, [{ node: 'characters_julie', line: identityNote('Write', 'Zed') }]);
 });
 
-test('prepareWrite: nothing is skipped; identity counted; notes counted; the other node is deferred', { skip: !exists }, () => {
+test('prepareWrite: nothing is skipped; the held link is written and counted; no line is deferred to the other node', { skip: !exists }, () => {
   const w = prepareWrite(defs, read(), { characters: [{ name: 'June Bell', born_from: ['characters_julie', 'events_dinner'], time_points: ['time_point_0001'] }] });
   assert.equal(w.reasons[IDENTITY_REASON], 1);
   assert.equal(w.repairs[IDENTITY_REASON], 1);
   assert.deepEqual(w.skipped, []);
   assert.equal(w.identity[0].parent, 'characters_julie');
   assert.equal(w.forms.characters.length, 1);
-  assert.deepEqual(w.forms.characters[0].born_from, ['events_dinner']);
-  assert.equal(w.notes_written, 2);
-  assert.deepEqual(w.deferred, [{ node: 'characters_julie', line: identityNote('Write', 'June Bell') }]);
+  assert.deepEqual(w.forms.characters[0].born_from, ['characters_julie', 'events_dinner']);
+  assert.equal(w.notes_written, 0);
+  assert.deepEqual(w.deferred, []);
 });
 
-test('prevalidate sends everything: entries Story Atom might refuse are advisory only', { skip: !exists }, () => {
+test('prevalidate never removes or changes a form: every entry is returned untouched (checked against a snapshot)', { skip: !exists }, () => {
   const forms = {
     characters: [{ name: 'Bad Parent', born_from: ['nobody_at_all'] }, { node: 'characters_julie', expected_version: 99, bogus_field: 1 }, {}],
     nonsense_kind: [{ name: 'X' }],
     semantic_relation: [{ node: 'dialogue_hello', relation: 'held_by', target: 'nothing', time_points: ['time_point_0042'] }, { node: 'nowhere', relation: 'x' }],
     time_point: [{ time_point: 'time_point_0777', location: 'Nowhere', time_of_day: 'teatime', surprise: true }],
   };
+  const snapshot = structuredClone(forms);
   const p = prevalidate(defs, read(), forms);
-  assert.deepEqual(p.forms, forms, 'every entry is returned untouched');
+  assert.deepEqual(forms, snapshot, 'the input forms were not changed');
+  assert.deepEqual(p.forms, snapshot, 'every entry is returned untouched');
   assert.deepEqual(p.skipped, []);
   assert.deepEqual(p.reasons, {});
-  assert.ok(Array.isArray(p.advisory));
+  assert.ok(Array.isArray(p.advisory) && p.advisory.length > 0, 'the checks are reported as advisory');
+});
+
+test('prepareWrite: a write with misfits keeps every entry; only no-target values are text', { skip: !exists }, () => {
+  const forms = {
+    characters: [{ name: 'Bad Parent', born_from: ['nobody_at_all'] }, { node: 'characters_julie', expected_version: 99, bogus_field: 1 }, {}],
+    nonsense_kind: [{ name: 'X' }],
+    semantic_relation: [{ node: 'dialogue_hello', relation: 'held_by', target: 'nothing', time_points: ['time_point_0042'] }, { node: 'nowhere', relation: 'x' }],
+    time_point: [{ time_point: 'time_point_0777', location: 'Nowhere', time_of_day: 'teatime', surprise: true }],
+  };
   const w = prepareWrite(defs, read(), forms);
   assert.deepEqual(w.skipped, []);
   assert.equal(w.forms.nonsense_kind.length, 1);
   assert.equal(w.forms.characters.length, 3);
+  assert.equal(w.forms.characters[0].notes, 'born_from: nobody_at_all (kept: text landing, no target)');
+  assert.equal(w.forms.characters[1].bogus_field, 1, 'an unknown field is written as given');
+  assert.equal(w.forms.semantic_relation.length, 1, 'the relation with an unknown target is text on its source node');
+  assert.equal(w.forms.semantic_relation[0].node, 'nowhere');
   assert.equal(w.forms.time_point.length, 1);
   assert.equal(w.forms.time_point[0].surprise, true, 'a time point keeps its fields; Story Atom notes what does not fit');
   assert.equal(w.forms.time_point[0].time_of_day, 'teatime');
