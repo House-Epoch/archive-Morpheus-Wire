@@ -16,24 +16,54 @@ export const FIELDS = {
   cast: ['appearance', 'age', 'wardrobe', 'marks'],
   location: ['description', 'lighting', 'interior_exterior'],
   prop: ['description', 'material', 'details'],
+  // The cover's look and style: the L6 media style node (Story Atom kind media_style, config/level_dag.json).
+  style: ['style_line', 'genre', 'tone'],
 };
+// What write accepts. Cast also takes two free-text fields (identity: fixed at any age; ages: one entry per age). Check does not list them.
+const WRITE_FIELDS = { ...FIELDS, cast: [...FIELDS.cast, 'identity', 'ages'] };
 // Story Atom kinds (plural, as the graph returns them) and the singular forms, to the field type.
-const TYPE_OF_KIND = { characters: 'cast', character: 'cast', cast: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop' };
+const TYPE_OF_KIND = { characters: 'cast', character: 'cast', cast: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop', media_style: 'style' };
 
 // Plain words for the tell. Never a field name.
 const LABEL = {
   cast: { appearance: 'look', age: 'age', wardrobe: 'outfit', marks: 'any marks' },
   location: { description: 'what it looks like', lighting: 'the lighting', interior_exterior: 'inside or outside' },
   prop: { description: 'what it looks like', material: 'what it is made of', details: 'details' },
+  style: { style_line: 'the look in one line', genre: 'the genre', tone: 'the tone' },
 };
 
 // Age in the text: digits ("34 years old", "age 34", "30s", "early 30s") or words ("early thirties", "in his fifties", "thirty-something").
 const AGE_RE = /\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b/i;
+// An age entry written by write: "At 8: ..." (one sentence per age). Not used for setAge, which replaces the stated age only.
+const AT_AGE_RE = /\bAt\s+\d{1,3}\s*:/i;
 // Clothing words: an outfit is named in the appearance or description text.
 const CLOTHING = 'coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
 const CLOTH_RE = new RegExp(`\\b(?:${CLOTHING})s?\\b`, 'i');
 // Up to three words before a clothing word, so "black driver's coat" is one phrase.
 const CLOTH_PHRASE_RE = new RegExp(`((?:[A-Za-z'’-]+ ){0,3})(${CLOTHING})s?\\b`, 'i');
+// The character checklist (returned by check as `checklist`): groups and items with plain labels. An item is missing when the node text has no cue word for it.
+// Cues are a prompt for the chat, not required columns. Identity is fixed at any age; per age is each age's own state; states sit on top.
+const cue = re => (node, text) => re.test(text);
+const CHECKLIST = {
+  identity: { label: 'Identity (fixed at any age)', items: [
+    ['species', cue(/\b(?:human|elf|elves|dwarf|orc|alien|robot|android|cyborg|animal|dog|cat|horse|bird|fox|wolf|demon|angel|ghost|creature|vampire|witch|fairy|monster|goblin|woman|man|girl|boy|person|child)\b/i)],
+    ['skin', cue(/\b(?:skin|complexion|freckles?|tanned|pale|olive|ebony|scaly|fur)\b/i)],
+    ['hair colour', cue(/\b(?:black|brown|blond|blonde|red|ginger|auburn|grey|gray|silver|white|golden|platinum|brunette|dark|bald)\b/i)],
+    ['eyes', cue(/\b(?:eyes?|eyed|irises|gaze)\b/i)],
+    ['notable mark', cue(/\b(?:scars?|tattoos?|birthmarks?|moles?|marks?|burns?|piercings?|bruise|gap teeth)\b/i)],
+  ] },
+  per_age: { label: 'Per age (each age its own state)', items: [
+    ['age', (node, text) => Boolean(txt(node.fields?.age)) || AGE_RE.test(text) || AT_AGE_RE.test(text)],
+    ['height', cue(/\b(?:tall|short|petite|towering|slight|height|\d\s?(?:ft|cm|m)\b)/i)],
+    ['build', cue(/\b(?:lean|slim|slender|skinny|stocky|muscular|athletic|heavy|plump|broad|burly|wiry|build|frame)\b/i)],
+    ['hairstyle and length', cue(/\b(?:hair|bob|braids?|ponytails?|buns?|pinned|cropped|shaved|curls?|curly|fringe|bangs|locks|dreadlocks|mohawk|shoulder-length)\b/i)],
+  ] },
+  states: { label: 'States (on top)', items: [
+    ['clothing', (node, text) => CLOTH_RE.test(text) || Boolean(txt(node.fields?.wardrobe))],
+    ['face extras', cue(/\b(?:glasses|spectacles|beard|moustache|mustache|stubble|makeup|lipstick|earrings?|ear cuffs?|necklace|jewellery|jewelry|goggles|mask)\b/i)],
+    ['condition', cue(/\b(?:injur\w*|wound\w*|bruis\w*|tired|exhaust\w*|weary|sick|pregnant|hungover|sweat\w*|soaked|dirty|muddy|bleed\w*|limp\w*|crutch\w*|wheelchair|dying|drunk)\b/i)],
+  ] },
+};
 const LIGHT_IN_TEXT = /\b(?:light|lighting|lit|dim|dark|bright|glow|candle|lamp|neon)\b/i;
 const INOUT_IN_TEXT = /\b(?:interior|exterior|inside|outside|indoors?|outdoors?)\b/i;
 // Words that do not carry a detail when matching the value against the story.
@@ -88,7 +118,7 @@ export function present(type, field, node) {
   const appearance = txt(f.appearance);
   if (type === 'cast') {
     if (field === 'appearance') return Boolean(appearance);
-    if (field === 'age') return Boolean(txt(f.age)) || AGE_RE.test(appearance);
+    if (field === 'age') return Boolean(txt(f.age)) || AGE_RE.test(appearance) || AT_AGE_RE.test(appearance);
     if (field === 'wardrobe') return Boolean(txt(f.wardrobe)) || CLOTH_RE.test(appearance) || CLOTH_RE.test(desc) || linkedWardrobe(node);
     return Boolean(txt(f[field]));
   }
@@ -192,6 +222,10 @@ function buildCast(node, items) {
   for (const it of items) {
     if (it.field === 'appearance') { text = it.value; changed = true; }
   }
+  // The identity (fixed at any age) comes first in the text.
+  for (const it of items) {
+    if (it.field === 'identity') { text = [sentence(it.value), text].filter(Boolean).join(' '); changed = true; }
+  }
   for (const it of items) {
     if (it.field === 'age') { text = setAge(text, it.value); changed = true; }
   }
@@ -199,6 +233,12 @@ function buildCast(node, items) {
     if (it.field !== 'wardrobe') continue;
     const swapped = swapClothing(text, it.value);
     if (swapped) { text = swapped.text; it.old = swapped.old; } else text = addClothing(text, it.value);
+    changed = true;
+  }
+  // Each age gets its own sentence, even when only one age is given.
+  for (const it of items) {
+    if (it.field !== 'ages') continue;
+    for (const e of agesOf(it.value)) text = [text.trim(), `At ${e.age}: ${e.text}.`].filter(Boolean).join(' ');
     changed = true;
   }
   const marks = items.filter(it => it.field === 'marks' && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
@@ -228,9 +268,31 @@ function buildPlace(type, node, items) {
 }
 const sideOf = v => (/exterior|outside|outdoor/i.test(v) ? 'outside' : 'inside');
 
+/** The look and style note for a media style node: the parts given only. */
+function buildStyle(items) {
+  const pick = field => items.find(it => it.field === field)?.value;
+  const parts = [];
+  if (pick('style_line')) parts.push(`The story's look and style is now: "${pick('style_line')}".`);
+  if (pick('genre')) parts.push(`Genre: ${pick('genre').replace(/\.$/, '')}.`);
+  if (pick('tone')) parts.push(`Tone: ${pick('tone').replace(/\.$/, '')}.`);
+  return parts.join(' ');
+}
+
+/** The ages a write names: "8: small, gap teeth; 30: tall, lean" gives one entry per age. Each entry starts with its age. */
+export function agesOf(v) {
+  const entries = String(v ?? '').split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!entries.length) throw new Error('invalid_ages: write each age as "<age>: <details>"');
+  return entries.map(e => {
+    const m = /^([^:]{1,40}):\s*(.+)$/.exec(e);
+    if (!m) throw new Error('invalid_ages: write each age as "<age>: <details>"');
+    return { age: m[1].trim(), text: m[2].trim().replace(/[.!?]+$/, '') };
+  });
+}
+
 /** The note text for a write: the lead line, then the node's full new text. */
 function buildNote(type, node, items) {
   if (type === 'cast') return LEAD + buildCast(node, items);
+  if (type === 'style') return LEAD + buildStyle(items);
   return LEAD + buildPlace(type, node, items);
 }
 
@@ -240,6 +302,11 @@ const PHRASE = {
   wardrobe: v => `the outfit (${v})`,
   lighting: v => `the lighting (${v})`,
   material: v => `made of ${v}`,
+  identity: () => 'the look for every age',
+  ages: () => 'the details for each age',
+  style_line: v => `the look (${v})`,
+  genre: v => `the genre ${v}`,
+  tone: v => `the tone ${v}`,
 };
 const phraseOf = (field, v) => (PHRASE[field] ? PHRASE[field](v) : v);
 
@@ -285,18 +352,34 @@ async function findByName(ctx, project, name) {
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
 async function readNode(ctx, project, node) {
   let n = null;
+  let res = null;
   try {
-    const res = await sa(ctx, 'story_atom_node', { project_id: project, node });
+    res = await sa(ctx, 'story_atom_node', { project_id: project, node });
     n = res?.node ?? res;
   } catch {
     n = null;
   }
   if (!n || typeof n !== 'object' || !(n.node ?? n.id)) {
     const found = await findByName(ctx, project, node);
-    const res = await sa(ctx, 'story_atom_node', { project_id: project, node: found.node });
+    res = await sa(ctx, 'story_atom_node', { project_id: project, node: found.node });
     n = res?.node ?? res ?? {};
   }
-  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {} };
+  // The media list sits next to the node in the read (undefined when the read has none).
+  const media = Array.isArray(res?.media) ? res.media : undefined;
+  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {}, media };
+}
+
+/** Whether the node already has a reference or icon picture: true or false from its media list; undefined when the read has no list. */
+export function imageOf(node) {
+  if (!Array.isArray(node.media)) return undefined;
+  return node.media.some(m => m?.role === 'reference' || m?.role === 'icon');
+}
+
+/** The character checklist: the groups still to ask about. With a picture already, identity is not asked (image beats text). */
+export function checklistOf(node, image) {
+  const text = allText(node);
+  const groups = image === true ? ['per_age', 'states'] : ['identity', 'per_age', 'states'];
+  return groups.map(g => ({ group: g, label: CHECKLIST[g].label, missing: CHECKLIST[g].items.filter(([, test]) => !(typeof test === 'function' ? test(node, text) : test.test(text))).map(([item]) => item) }));
 }
 
 async function check(ctx, project, a) {
@@ -312,7 +395,11 @@ async function check(ctx, project, a) {
     ? `${node.name} still needs: ${words(missing.map(f => LABEL[type][f]))}. Let's pick them.`
     : `${node.name} has everything the picture needs.`;
   if (stated.length) tell += ` The story already has ${words(stated)}. Say if you want any changed.`;
-  return { node_name: node.name, type, missing, present: have, found, steps: FILL_STEPS, tell };
+  const image = imageOf(node);
+  const out = { node_name: node.name, type, missing, present: have, found, steps: FILL_STEPS, tell };
+  if (image !== undefined) out.has_image = image;
+  if (type === 'cast') out.checklist = checklistOf(node, image);
+  return out;
 }
 
 async function explore(ctx, a) {
@@ -339,6 +426,7 @@ async function explore(ctx, a) {
 function alreadyHeld(type, field, value, node, appearanceNow) {
   if (type === 'cast' && field === 'marks') return hasAll(appearanceNow, value) || Boolean(presentValue(type, field, node) && canon(presentValue(type, field, node)) === canon(value));
   if (type === 'cast' && field === 'appearance') return canon(txt(node.fields?.appearance)) === canon(value);
+  if (type === 'cast' && (field === 'identity' || field === 'ages')) return hasAll(appearanceNow, value);
   if (type === 'location' && field === 'lighting') return hasAll(allText(node), value);
   if (type === 'location' && field === 'interior_exterior') return new RegExp(`\\b${sideOf(value)}\\b`, 'i').test(allText(node));
   if (type === 'prop' && field === 'material') return hasAll(allText(node), value);
@@ -356,7 +444,15 @@ async function write(ctx, project, a) {
   const node = await readNode(ctx, project, a.node);
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
-  for (const [k] of chosen) if (!FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
+  for (const [k, v] of chosen) {
+    if (!WRITE_FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
+    if (k === 'ages') agesOf(v);
+  }
+  // A build is running for this project: nothing is written until it is done; the detail is held by the cover hold.
+  const building = ctx.activeBuild?.();
+  if (building && building.project === project && (building.status === 'awaiting_approval' || building.status === 'running')) {
+    return { accepted: false, building: true, tell: null, note: 'A build is running: hold this with cover hold; it is written when the build is done.' };
+  }
   // A value the story already holds (after normalising) is dropped, not written again.
   const items = chosen
     .filter(([field, value]) => !alreadyHeld(type, field, value, node, appearanceOf(node)))

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, addClothing, ageIn, canon, clothingIn, currentPhrases, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
+import { TOOLS, addClothing, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 
 const P = 'project_julie_opening';
@@ -340,4 +340,114 @@ test('description length is within the limit and the tool schema is closed', () 
   assert.ok(tool.description.length <= 260, String(tool.description.length));
   assert.equal(tool.params.additionalProperties, false);
   assert.equal(typeof tool.handler, 'function');
+});
+
+// Character profile (checklist, image beats text, separate ages), style fields, and the mid-build hold.
+const withMedia = (n, media) => ({ structuredContent: { ...n.structuredContent, media } });
+const lenaMedia = media => withMedia(lena(), media);
+const itemsMissing = out => Object.fromEntries(out.checklist.map(g => [g.group, g.missing]));
+
+test('checklist: the missing items per group, with simple word cues (Lena: no species, skin or eyes words; no height, build or condition)', async () => {
+  const out = await tool.handler(fakeCtx({ n: lena() }), { action: 'check', node: 'Lena Voss' });
+  assert.deepEqual(itemsMissing(out), { identity: ['species', 'skin', 'eyes'], per_age: ['height', 'build'], states: ['condition'] });
+  assert.equal(out.checklist[0].label, 'Identity (fixed at any age)');
+  assert.equal(out.has_image, undefined, 'no media list in the read: the image check is skipped');
+  assert.equal(out.missing.length, 1, 'the contract missing list is unchanged (wardrobe, age and marks are present; only appearance-derived checks run)');
+});
+
+test('image beats text: a node with a reference or icon picture gets the per-age and state items only', async () => {
+  const out = await tool.handler(fakeCtx({ n: lenaMedia([{ role: 'reference', media_id: 'm_1', stale: false }]) }), { action: 'check', node: 'Lena Voss' });
+  assert.equal(out.has_image, true);
+  assert.deepEqual(out.checklist.map(g => g.group), ['per_age', 'states']);
+  assert.deepEqual(itemsMissing(out), { per_age: ['height', 'build'], states: ['condition'] });
+});
+
+test('no picture yet (media list without reference or icon): all three groups are asked', async () => {
+  const out = await tool.handler(fakeCtx({ n: lenaMedia([{ role: 'frame', media_id: 'm_2' }]) }), { action: 'check', node: 'Lena Voss' });
+  assert.equal(out.has_image, false);
+  assert.deepEqual(out.checklist.map(g => g.group), ['identity', 'per_age', 'states']);
+});
+
+test('imageOf and checklistOf: unknown shape gives undefined; the groups follow the picture', () => {
+  assert.equal(imageOf({ media: undefined }), undefined);
+  assert.equal(imageOf({ media: [{ role: 'icon' }] }), true);
+  assert.equal(imageOf({ media: [] }), false);
+  assert.deepEqual(checklistOf({ description: '', fields: {} }, undefined).map(g => g.group), ['identity', 'per_age', 'states']);
+  assert.deepEqual(checklistOf({ description: '', fields: {} }, true).map(g => g.group), ['per_age', 'states']);
+});
+
+test('agesOf: one entry per age, each starting with its age; a line without an age is refused', () => {
+  assert.deepEqual(agesOf('8: small, gap teeth, bob cut; 30: tall, lean, short hair'), [
+    { age: '8', text: 'small, gap teeth, bob cut' },
+    { age: '30', text: 'tall, lean, short hair' },
+  ]);
+  assert.deepEqual(agesOf('early 30s: tall.'), [{ age: 'early 30s', text: 'tall' }]);
+  assert.throws(() => agesOf('small, gap teeth'), /invalid_ages/);
+  assert.throws(() => agesOf(''), /invalid_ages/);
+});
+
+test('write identity and one age: identity first, then one "At <age>:" sentence even for one age; one correction note', async () => {
+  const ctx = fakeCtx({ n: lena(), running: true });
+  const out = await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { identity: 'human, pale skin, dark hair, green eyes', ages: '34: tall, lean, short hair' } });
+  const notes = ctx.calls.filter(c => c[0] === 'note');
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0][2].text, LEAD + `Lena Voss's appearance is now: "Human, pale skin, dark hair, green eyes. ${LENA_APPEARANCE} At 34: tall, lean, short hair.".`);
+  assert.equal(out.accepted, true);
+});
+
+test('write two ages: each age is its own sentence, in the order given', async () => {
+  const ctx = fakeCtx({ n: lena(), running: true });
+  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { ages: '8: small, gap teeth, bob cut; 30: tall, lean, short hair' } });
+  const note = ctx.calls.find(c => c[0] === 'note')[2];
+  assert.equal(note.text, LEAD + `Lena Voss's appearance is now: "${LENA_APPEARANCE} At 8: small, gap teeth, bob cut. At 30: tall, lean, short hair.".`);
+});
+
+test('write ages in a wrong form is refused before anything is sent; identity is not allowed on a place', async () => {
+  const ctx = fakeCtx({ n: lena(), running: true });
+  await assert.rejects(tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { ages: 'small, gap teeth' } }), /invalid_ages/);
+  assert.equal(ctx.calls.filter(c => c[0] === 'note').length, 0);
+  const kitchen = fakeCtx({ n: node('locations', 'Kitchen', { description: 'A small kitchen.' }) });
+  await assert.rejects(tool.handler(kitchen, { action: 'write', node: 'Kitchen', fields: { identity: 'x' } }), /invalid_field/);
+});
+
+test('style: a media style node is checked for the look line, genre and tone', async () => {
+  const out = await tool.handler(fakeCtx({ n: node('media_style', 'Wet Neon', { style_line: '' }) }), { action: 'check', node: 'Wet Neon' });
+  assert.equal(out.type, 'style');
+  assert.deepEqual(out.missing, ['style_line', 'genre', 'tone']);
+  assert.equal(out.checklist, undefined);
+  assert.match(out.tell, /still needs: the look in one line, the genre and the tone/);
+});
+
+test('style write: one correction with only the parts given', async () => {
+  const ctx = fakeCtx({ n: node('media_style', 'Wet Neon', {}), running: true });
+  await tool.handler(ctx, { action: 'write', node: 'Wet Neon', fields: { style_line: 'Night, wet neon, cyan and magenta', genre: 'Thriller.', tone: 'Tense' } });
+  assert.equal(ctx.calls.find(c => c[0] === 'note')[2].text, LEAD + 'The story\'s look and style is now: "Night, wet neon, cyan and magenta". Genre: Thriller. Tone: Tense.');
+  const only = fakeCtx({ n: node('media_style', 'Wet Neon', {}), running: true });
+  await tool.handler(only, { action: 'write', node: 'Wet Neon', fields: { genre: 'Thriller' } });
+  assert.equal(only.calls.find(c => c[0] === 'note')[2].text, LEAD + 'Genre: Thriller.');
+});
+
+test('mid-build: a write for this project while its build is awaiting approval or running is held; no graph note is sent', async () => {
+  for (const status of ['awaiting_approval', 'running']) {
+    const ctx = { ...fakeCtx({ n: lena(), running: true }), activeBuild: () => ({ run_id: 'pg_9', project: P, status, source_hash: null }) };
+    const out = await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { wardrobe: 'dark green driver\'s coat worn open' } });
+    assert.deepEqual(out, { accepted: false, building: true, tell: null, note: 'A build is running: hold this with cover hold; it is written when the build is done.' });
+    assert.equal(ctx.calls.filter(c => c[0] === 'note' || c[0] === 'start').length, 0);
+  }
+});
+
+test('mid-build does not hold: a finished build, another project\'s build, or no activeBuild writes as before', async () => {
+  const done = { ...fakeCtx({ n: lena(), running: true }), activeBuild: () => ({ run_id: 'pg_9', project: P, status: 'done' }) };
+  assert.equal((await tool.handler(done, { action: 'write', node: 'Lena Voss', fields: { age: 'mid-30s' } })).accepted, true);
+  const other = { ...fakeCtx({ n: lena(), running: true }), activeBuild: () => ({ run_id: 'pg_8', project: 'project_mara', status: 'running' }) };
+  assert.equal((await tool.handler(other, { action: 'write', node: 'Lena Voss', fields: { age: 'mid-30s' } })).accepted, true);
+  assert.equal((await tool.handler(fakeCtx({ n: lena(), running: true }), { action: 'write', node: 'Lena Voss', fields: { age: 'mid-30s' } })).accepted, true);
+});
+
+test('the steps tell the chat about the checklist, separate ages, the picture rule and the build hold', () => {
+  assert.match(FILL_STEPS, /checklist/);
+  assert.match(FILL_STEPS, /Each age is its own entry/);
+  assert.match(FILL_STEPS, /has_image true/);
+  assert.match(FILL_STEPS, /If write says building, do not write again/);
+  assert.ok(FILL_STEPS.length < 1200, String(FILL_STEPS.length));
 });
