@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { nameOf } from '../ids.js';
 import { generationCopy, generationInput, linkMedia, tagLinkFor } from '../execution/links.js';
 import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-sheet.js';
-import { castSheet, locationSheet, propSheet, resolveAt } from './reference-sheets.js';
+import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
 import { mp4Info } from './assembly.js';
@@ -71,34 +71,49 @@ async function loadImages(ctx, project_id, images, node) {
 // read from Story Atom: the layout sheet, and the location, cast and prop sheets holding ONLY what appears in these time
 // points, each entity resolved to its state at the time point (04 Time point resolve). Input orders (OPEN PLANNING GAPS 4):
 // storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop, no style ref.
+// THE GRAPH IS THE SOURCE: every entity is resolved here from its graph images at its time points, and the whole board is
+// refused (references_missing) before anything is stored when one of them lacks the reference images its sheet needs.
 export async function composeBoardSheets(ctx, p) {
   const tps = p.time_points;
   const names = new Map([...(p.cast || []), ...(p.props || [])].map(e => [e.node, e.name || nameOf(e.node)]));
   if (p.location) names.set(p.location.node, p.location.name || nameOf(p.location.node));
   const cells = tps.map(tp => ({ ...tp, location: tp.location ? names.get(tp.location) || nameOf(tp.location) : null,
     cast: (tp.cast || []).map(n => names.get(n) || nameOf(n)), props: (tp.props || []).map(n => names.get(n) || nameOf(n)) }));
+
+  // Resolve every entity first (no bytes loaded, nothing stored yet), so a missing reference refuses the board before a sheet is made.
+  const castIn = [];
+  for (const c of p.cast || []) {
+    const at = appearsIn(c.node, tps, 'cast');
+    if (at.length) castIn.push({ node: c.node, billing: c.billing, r: resolveAt(c, at) });
+  }
+  // The top-down is the one the location links (step 3, or step 1 when the person chose to keep it): nothing is decided here.
+  const locationIn = p.location ? resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, tps.map(t => t.time_point)) : null;
+  const propIn = [];
+  for (const pr of p.props || []) {
+    const at = appearsIn(pr.node, tps, 'props');
+    if (at.length) propIn.push({ node: pr.node, connections: pr.connections, r: resolveAt({ node: pr.node, images: { cell: pr.cell }, states: (pr.states || []).map(s => ({ ...s, images: { cell: s.cell } })) }, at) });
+  }
+  const gaps = [
+    ...castIn.map(e => ({ node: e.node, kind: 'cast', missing: missingReferences('cast', e.r.images) })),
+    ...(locationIn ? [{ node: p.location.node, kind: 'location', missing: missingReferences('location', locationIn.images) }] : []),
+    ...propIn.map(e => ({ node: e.node, kind: 'prop', missing: missingReferences('prop', e.r.images) })),
+  ].filter(g => g.missing.length);
+  if (gaps.length) throw Object.assign(fail('references_missing'), { details: { entities: gaps } });
+
   const layout = await LAYOUTS[p.layout || 'shots'](cells);
   const details = { workspace_id: p.workspace_id, node: p.node, time_points: tps.map(t => t.time_point) };
   const sheets = { layout: await storeDerived(ctx, p.project_id, { bytes: layout.bytes, filename: (p.layout || 'shots') + '_layout_sheet.png', kind: 'morpheus.layout_sheet/v1', internal: true, details }) };
   const cut = {};
 
   const cast = [];
-  for (const c of p.cast || []) {
-    const at = appearsIn(c.node, tps, 'cast');
-    if (!at.length) continue;
-    const r = resolveAt(c, at);
-    cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, r.images, r.node) });
-  }
+  for (const c of castIn) cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, c.r.images, c.r.node) });
   if (cast.length) {
     const s = await castSheet(cast);
     sheets.cast = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'cast_sheet.png', kind: 'morpheus.cast_sheet/v1', internal: true, details: { ...details, cut: s.cut, dropped_cast: s.dropped_cast } });
     cut.cast = { cut: s.cut, dropped_cast: s.dropped_cast };
   }
   if (p.location) {
-    const at = tps.map(t => t.time_point);
-    // The top-down is the one the location links (step 3, or step 1 when the person chose to keep it): nothing is decided here.
-    const base = resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, at);
-    const loaded = await loadImages(ctx, p.project_id, base.images, base.node);
+    const loaded = await loadImages(ctx, p.project_id, locationIn.images, locationIn.node);
     const subs = [];
     for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon, { node: s.node }) });
     const s = await locationSheet({ node: p.location.node, topdown: loaded.topdown, icon: loaded.icon, sublocations: subs });
@@ -106,12 +121,7 @@ export async function composeBoardSheets(ctx, p) {
     cut.location = s.cut;
   }
   const props = [];
-  for (const pr of p.props || []) {
-    const at = appearsIn(pr.node, tps, 'props');
-    if (!at.length) continue;
-    const r = resolveAt({ node: pr.node, images: { cell: pr.cell }, states: (pr.states || []).map(s => ({ ...s, images: { cell: s.cell } })) }, at);
-    props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, r.images, r.node)).cell });
-  }
+  for (const pr of propIn) props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, pr.r.images, pr.r.node)).cell });
   if (props.length) {
     const s = await propSheet(props);
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });

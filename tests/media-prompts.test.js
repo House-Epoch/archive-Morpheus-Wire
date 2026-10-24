@@ -19,9 +19,16 @@ test('location step 2 perspective is the spec sentence with name, contents and l
     'The reference image is a top-down floor plan of THE LAST LIGHT BAR. Render a perspective view at eye level inside this exact space, matching the floor plan\'s layout and object placement. jukebox, stairs. Crisp detail, rich real textures, late evening warm practicals, no people, no text.');
 });
 
-test('location step 2 without contents or lighting keeps the rest of the sentence',()=>{
-  assert.equal(P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:''}),
-    'The reference image is a top-down floor plan of ALLEY. Render a perspective view at eye level inside this exact space, matching the floor plan\'s layout and object placement. Crisp detail, rich real textures, no people, no text.');
+test('location step 2 without contents keeps the rest of the sentence, lighting included',()=>{
+  assert.equal(P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:'dusk light'}),
+    'The reference image is a top-down floor plan of ALLEY. Render a perspective view at eye level inside this exact space, matching the floor plan\'s layout and object placement. Crisp detail, rich real textures, dusk light, no people, no text.');
+});
+
+test('location step 2 refuses a missing lighting (preset_field_missing), never drops the fragment or invents one',()=>{
+  for (const lighting of [undefined, null, '', '   ']) {
+    assert.throws(() => P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting}),
+      err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting', String(lighting));
+  }
 });
 
 test('location step 3 is one static string that never takes arguments',()=>{
@@ -36,8 +43,8 @@ test('round 2: no automatic drift analysis or top-down choice exists in the prom
 });
 
 test('location step 2 with the style reference ends with the match line; without it the sentence is unchanged',()=>{
-  const plain = P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:''});
-  assert.equal(P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:'', styleMatch:true}),
+  const plain = P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:'dusk light'});
+  assert.equal(P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:'dusk light', styleMatch:true}),
     plain + ' Match the art style, palette and rendering of image 2 exactly.');
 });
 

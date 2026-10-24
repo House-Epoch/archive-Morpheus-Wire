@@ -180,6 +180,12 @@ test('cast sheet: only up to 9 cast by billing; every front before any back; cro
   assert.deepEqual(sheet.dropped_cast, ['character_c10', 'character_c11']);
 });
 
+test('cast sheet never takes a blank entry: a cast member with no front is refused as references_missing, no sheet made', async () => {
+  const front = await solid(648, 1152, '#0a0');
+  await assert.rejects(castSheet([{ node: 'character_julie', images: { front } }, { node: 'character_ghost', images: {} }]),
+    err => err.message === 'references_missing' && JSON.stringify(err.details.entities) === JSON.stringify([{ node: 'character_ghost', kind: 'cast', missing: ['front'] }]));
+});
+
 test('location sheet: top-down first, icon second, sub-locations by connection count; prop sheet by connection count', async () => {
   const a = await solid(2048, 1152, '#aaa'), b = await solid(512, 512, '#bbb');
   const loc = { node: 'location_diner', topdown: a, icon: b, sublocations: [{ node: 'sublocation_booth', icon: b, connections: 2 }, { node: 'sublocation_counter', icon: b, connections: 7 }] };

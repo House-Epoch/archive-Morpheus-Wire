@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
-import { dissectAfterIngest, splitBoards } from '../src/core/compose/service.js';
+import { composeBoardSheets, dissectAfterIngest, splitBoards } from '../src/core/compose/service.js';
 import { STYLE_TRANSFER_PROMPT, styleTransferRequests } from '../src/core/compose/style-transfer.js';
 import { assemblyPlan, mp4Info } from '../src/core/compose/assembly.js';
 import { TURNAROUND } from '../src/core/compose/dissect.js';
@@ -106,6 +106,28 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   assert.deepEqual(await dims(await bytes(page.sheets.layout)), [1024, 1536]);
   assert.deepEqual(prepare.input.parse({ ...request, inputs: page.provider_inputs }).inputs,
     [{ media_id: page.sheets.layout, role: 'image_references' }], 'layout-only handoff contains no absent-sheet placeholders');
+});
+
+test('references_missing: a board whose cast member or location lacks its reference images is refused before any sheet is stored', async t => {
+  const { s, ctx, put, call } = await wired(t);
+  const crop = (w, h, c) => solid(w, h, c).then(put);
+  const julie = { front: await crop(648, 1152, '#0a0'), icon: await crop(752, 752, '#0f0') };
+  const ghost = { icon: await crop(752, 752, '#555') };
+  const topdown = await crop(2048, 1152, '#ccc');
+  const tps = [{ time_point: 'time_point_0001', location: 'location_diner', cast: ['character_julie', 'character_ghost'], action: 'Julie waits.' }];
+  const board = { project_id: PROJECT, workspace_id: WS, node: 'board_0001', time_points: tps,
+    cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie }, { node: 'character_ghost', billing: 2, images: ghost }],
+    location: { node: 'location_diner', name: 'Diner', topdown } };
+  const count = async () => (await s.db.query('select count(*)::int as n from public.mwcp_media')).rows[0].n;
+  const before = await count();
+  // Refused as a whole, with the reason in the error: the ghost has no front, and the location has no icon.
+  await assert.rejects(composeBoardSheets(ctx, board), err => err.message === 'references_missing'
+    && JSON.stringify(err.details.entities) === JSON.stringify([
+      { node: 'character_ghost', kind: 'cast', missing: ['front'] },
+      { node: 'location_diner', kind: 'location', missing: ['icon'] }]));
+  // The tool refuses it too, and nothing is stored: no blank sheet, no working file.
+  assert.equal((await call('compose_board_sheets', board)).isError, true);
+  assert.equal(await count(), before, 'nothing stored by a refused board');
 });
 
 test('after a storyboard is stored: six frames linked to their time points (snap-back) and the director board composed', async t => {

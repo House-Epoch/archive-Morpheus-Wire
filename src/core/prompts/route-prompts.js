@@ -15,11 +15,12 @@ export const PRESET_FIELDS = Object.freeze({
   // The state grid is an edit of the base: the base is the only image, so the STYLE LINE is not needed here.
   prop_grid: { required: ['name', 'states'], fromStoryAtom: ['prop_slice'] },
   location_draft: { required: ['name', 'style_line'], fromStoryAtom: ['style_line', 'contents'] },
-  location_icon: { required: ['name'], fromStoryAtom: ['contents'] },
+  // LIGHTING is required for the perspective routes and never defaulted; Story Atom may supply it, a caller may not skip it.
+  location_icon: { required: ['name', 'lighting'], fromStoryAtom: ['contents', 'lighting'] },
   location_final: { required: [], fromStoryAtom: [] },
   // A location state: physical change only, an edit of the base top-down (image 1). No contents or style image: the state is the text.
   location_state: { required: ['name', 'state'], fromStoryAtom: [] },
-  sublocation: { required: ['name'], fromStoryAtom: ['contents'] },
+  sublocation: { required: ['name', 'lighting'], fromStoryAtom: ['contents', 'lighting'] },
   storyboard: { required: ['style_line'], fromStoryAtom: ['style_line'] },
 });
 

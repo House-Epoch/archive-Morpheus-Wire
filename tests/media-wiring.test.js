@@ -89,8 +89,11 @@ test('item 1 (round 2): location_icon is the perspective prompt with the style m
   assert.match(h.spec().arguments.params.prompt, /Match the art style, palette and rendering of image 2 exactly\.$/);
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft, style]);
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: null }, 'contents are read from Story Atom when the caller leaves them out');
+  // LIGHTING is required: a perspective without it is refused before any job is written, never sent without the fragment.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
+  await assert.rejects(prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
   // The draft alone: the STYLE REFERENCE is read from Story Atom, and this Story Atom has none, so the route is refused.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: [icon[0]] })), err => err.message === 'style_not_confirmed');
+  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', lighting: 'warm amber' }, inputs: [icon[0]] })), err => err.message === 'style_not_confirmed');
   await prepareProviderJob(h.ctx, prep('location_final', { inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: media('b'), step: 'perspective' }] }));
   assert.equal(h.spec().arguments.params.prompt, LOCATION_FINAL_PROMPT);
   assert.equal(h.spec().inputs.length, 2, 'step 3 takes the two images only: no style image');
@@ -101,7 +104,7 @@ test('round 2: location and sub-location outputs link by role and slot to their 
   const draft = media('a'), style = media('s');
   await prepareProviderJob(h.ctx, prep('location_draft', { node: 'location_diner', graph: { name: 'Diner', style_line: 'Noir.' } }));
   assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_draft' });
-  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' },
+  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', lighting: 'warm amber' },
     inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'style' }] }));
   assert.deepEqual(h.spec().association, { node: 'sublocation_booth', role: 'icon', slot: 'location_icon', association_meta: { parent_node: 'location_diner' } });
   await prepareProviderJob(h.ctx, prep('location_final', { node: 'location_diner', inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'perspective' }] }));
@@ -114,7 +117,7 @@ test('round 2: location and sub-location outputs link by role and slot to their 
 test('round 2: a location slice builds the CONTENTS tags by code, people stripped, before the prompt is written', async () => {
   const h = harness();
   const slice = { name: 'Diner', description: 'Julie wipes the counter. Chrome counter and red stools.', cast: [{ name: 'Julie' }], props: ['jukebox'] };
-  await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', location_slice: slice }, inputs: [
+  await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', location_slice: slice, lighting: 'warm amber' }, inputs: [
     { role: 'image_references', media_id: media('a'), step: 'draft' }, { role: 'image_references', media_id: media('s'), step: 'style' }] }));
   const prompt = h.spec().arguments.params.prompt;
   assert.ok(prompt.includes('Chrome counter and red stools.') && prompt.includes('jukebox'));

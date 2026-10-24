@@ -92,14 +92,14 @@ test('a caller style input wins: Story Atom is not asked for the style reference
 // ---------------------------------------------------------------- (b) location steps: the draft, the icon, the style
 test('location_icon: image 1 is the location\'s step 1 draft (its current link), image 2 the STYLE REFERENCE from Story Atom', async () => {
   const h = harness({ sa: SA_STYLE, links: { location_diner: [link('location_draft', DRAFT)] } });
-  await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: ['booth'] } }));
+  await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: ['booth'], lighting: 'warm amber' } }));
   assert.deepEqual(h.spec().inputs, [image(DRAFT, 'location_diner'), image(STYLE, 'media_style_0001')]);
   assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'icon', slot: 'location_icon' });
 });
 
 test('sub-location: image 1 is its PARENT\'s step 1 draft, never its own', async () => {
   const h = harness({ sa: SA_STYLE, links: { location_diner: [link('location_draft', DRAFT)], sublocation_booth: [link('location_draft', media('x'))] } });
-  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', contents: [] } }));
+  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', contents: [], lighting: 'warm amber' } }));
   assert.deepEqual(h.spec().inputs, [image(DRAFT, 'location_diner'), image(STYLE, 'media_style_0001')]);
 });
 
@@ -113,7 +113,7 @@ test('location_final: image 1 is the location\'s current icon, image 2 its step 
 
 test('a caller\'s own location inputs stand: nothing is read from the graph for them', async () => {
   const h = harness({ sa: SA_STYLE });
-  await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [] },
+  await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [], lighting: 'warm amber' },
     inputs: [{ role: 'image_references', media_id: DRAFT, step: 'draft' }, { role: 'image_references', media_id: STYLE, step: 'style' }] }));
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [DRAFT, STYLE]);
   assert.equal(h.saCalls.length, 0);
@@ -177,7 +177,7 @@ test('a state\'s media never feeds another state (state_from_state); a caller in
 // ---------------------------------------------------------------- (e) waiting: the dependency tree
 test('a parent not stored yet: the job is prepared as waiting_parent, not refused, with no inputs, and it is never submitted', async () => {
   const h = harness({ sa: SA_STYLE });
-  const r = await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [] } }));
+  const r = await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [], lighting: 'warm amber' } }));
   assert.equal(r.data.state, 'waiting_parent');
   assert.deepEqual(r.data.waiting_parent, [{ step: 'draft', node: 'location_diner', slot: 'location_draft' }]);
   assert.deepEqual(h.spec().waiting_parent, { missing: [{ step: 'draft', node: 'location_diner', slot: 'location_draft' }] });
@@ -189,7 +189,7 @@ test('a parent not stored yet: the job is prepared as waiting_parent, not refuse
 
 test('waiting: a sub-location waits for its parent\'s draft; location_final waits for the icon; a cast state waits for its identity sheet', async () => {
   const sub = harness({ sa: SA_STYLE });
-  assert.deepEqual((await prepareProviderJob(sub.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', contents: [] } }))).data.waiting_parent,
+  assert.deepEqual((await prepareProviderJob(sub.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', contents: [], lighting: 'warm amber' } }))).data.waiting_parent,
     [{ step: 'draft', node: 'location_diner', slot: 'location_draft' }]);
   const fin = harness({ links: { location_diner: [link('location_draft', DRAFT)] } });
   assert.deepEqual((await prepareProviderJob(fin.ctx, prep('location_final', { node: 'location_diner' }))).data.waiting_parent,
@@ -233,7 +233,7 @@ test('a waiting job that is approved is still never submitted (parent_not_ready)
 
 test('a job with every input stored is not marked waiting, and its view reads prepared', async () => {
   const h = harness({ sa: SA_STYLE, links: { location_diner: [link('location_draft', DRAFT)] } });
-  const r = await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [] } }));
+  const r = await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: [], lighting: 'warm amber' } }));
   assert.equal(r.data.state, 'prepared');
   assert.equal(h.spec().waiting_parent, undefined);
 });

@@ -27,17 +27,20 @@ export function locationDraftPrompt({ style_line, name, contents = [] }) {
 //   "PROMPT The reference image is a top-down floor plan of [LOCATION NAME]. Render a perspective view at eye level inside
 //    this exact space, matching the floor plan's layout and object placement. [GRAPH CONTENTS TAGS]. Crisp detail, rich
 //    real textures, [LIGHTING], no people, no text."
-// INFERRED: an empty contents list or missing lighting drops that fragment; the rest of the sentence stays verbatim.
+// INFERRED: an empty contents list drops that fragment; the rest of the sentence stays verbatim.
+// LIGHTING is required (Nik, morning prep): a missing lighting is refused (preset_field_missing), never dropped and never
+// defaulted. The route gate (route-prompts.js PRESET_FIELDS) refuses it first; this guard keeps the function honest on its own.
 // Round 2: image 2 is the STYLE REFERENCE, so the step 2 prompt ends with the match line (styleMatch). Used by the location
 // icon and by a sub-location's own step 2 (its input is the parent's step 1 draft).
 export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of image 2 exactly.';
 export function locationPerspectivePrompt({ name, contents = [], lighting, styleMatch = false }) {
+  if (!clean(lighting)) throw Object.assign(new Error('preset_field_missing'), { status: 400, details: { route: 'location_icon', missing: ['lighting'] } });
   const c = tags(contents);
   return join(`The reference image is a top-down floor plan of ${clean(name)}.`,
     "Render a perspective view at eye level inside this exact space, matching the floor plan's layout and object placement.",
     c && `${c}.`,
     'Crisp detail, rich real textures,',
-    clean(lighting) && `${clean(lighting)},`,
+    `${clean(lighting)},`,
     'no people, no text.',
     styleMatch && STYLE_MATCH_LINE);
 }

@@ -34,6 +34,15 @@ export function reuseFor(states = []) {
   return sourceIndexes(states).map((src, i) => ({ node: states[i].node, source: src < 0 ? null : states[src].node, reuses: src >= 0 && src !== i }));
 }
 
+// The reference images an entity must carry (its resolved images at the board's time points) before its sheet can be made.
+// INFERRED from the sheet designs: a cast member needs its front (cell A, the identity piece every sheet opens with); a
+// location needs its top-down (always first) and its perspective icon; a prop needs its cell. Missing any one refuses the
+// board (references_missing). A sub-location icon is optional: it adds a piece to the location sheet when present.
+export const REQUIRED_REFERENCES = Object.freeze({ cast: ['front'], location: ['topdown', 'icon'], prop: ['cell'] });
+export function missingReferences(kind, images) {
+  return REQUIRED_REFERENCES[kind].filter(k => !images?.[k]);
+}
+
 // Time point resolve (04, no generation): for an entity at T, the state pinned to T, else its identity/base. A state's media is
 // the reused source's when it has identical differences with another state of the same identity (reuseFor).
 // A board covers up to six time points: an entity takes its look at the first of them where it appears.
@@ -111,6 +120,9 @@ export function castItems(cast) {
 }
 export async function castSheet(cast) {
   if (!Array.isArray(cast) || !cast.length) throw fail('invalid_sheet');
+  // No blank cast entry ever reaches a sheet (a sheet with an empty cell would be stored as the storyboard's reference).
+  const blank = cast.filter(c => missingReferences('cast', c.images).length).map(c => c.node);
+  if (blank.length) throw Object.assign(fail('references_missing'), { details: { entities: blank.map(node => ({ node, kind: 'cast', missing: ['front'] })) } });
   const { items, dropped } = castItems(cast);
   return { ...(await render(items)), kind: 'cast', dropped_cast: dropped };
 }
