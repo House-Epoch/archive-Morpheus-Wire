@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nameTier, bestName, bestMember } from './names.mjs';
+import { nameTier, bestName, bestMember, shortFormGroups } from './names.mjs';
 
 test('nameTier 1: full proper names, with titles and suffixes', () => {
   for (const n of [
@@ -122,4 +122,55 @@ test('bestMember: counts break a tie in tier, then list order', () => {
 test('bestMember: no usable name gives null; empty list gives null', () => {
   assert.equal(bestMember([], () => 'x'), null);
   assert.equal(bestMember(['a'], () => ''), null);
+});
+
+test('shortFormGroups: a first name alone joins the one full name with that first name; the canonical is bestName', () => {
+  const nodes = [{ id: 'a', name: 'Tony' }, { id: 'b', name: 'Tony Stark' }, { id: 'c', name: 'Pepper Potts' }];
+  const groups = shortFormGroups(nodes);
+  assert.deepEqual(groups, [['a', 'b']]);
+  assert.equal(bestName(groups[0].map(id => nodes.find(n => n.id === id).name)), 'Tony Stark');
+});
+
+test('shortFormGroups: a first name with two different full names is not grouped', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'Tony' }, { id: 'b', name: 'Tony Stark' }, { id: 'c', name: 'Tony Montana' }]), []);
+});
+
+test('shortFormGroups: a surname alone is never pre-merged, even with one full name that carries it', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'Stark' }, { id: 'b', name: 'Tony Stark' }]), []);
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'Stark' }, { id: 'b', name: 'Howard Stark' }, { id: 'c', name: 'Tony Stark' }]), []);
+});
+
+test('shortFormGroups: a title plus surname is never pre-merged (a father can share the surname)', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'Mr. Stark' }, { id: 'b', name: 'Tony Stark' }]), []);
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'Mercer' }, { id: 'b', name: 'Julie Mercer' }, { id: 'c', name: 'Evan Mercer' }]), []);
+});
+
+test('shortFormGroups: a bare title joins the one full title plus name node with that title', () => {
+  const nodes = [{ id: 'a', name: 'OFFICER' }, { id: 'b', name: 'OFFICER JANE REED' }];
+  const groups = shortFormGroups(nodes);
+  assert.deepEqual(groups, [['a', 'b']]);
+  assert.equal(bestName(groups[0].map(id => nodes.find(n => n.id === id).name)), 'OFFICER JANE REED');
+});
+
+test('shortFormGroups: a bare title with a title plus one word is NOT merged (not a full name)', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'OFFICER' }, { id: 'b', name: 'OFFICER BARBRADY' }]), []);
+});
+
+test('shortFormGroups: a bare title with two different full title plus name nodes is not grouped', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'OFFICER' }, { id: 'b', name: 'OFFICER JANE REED' }, { id: 'c', name: 'OFFICER JOHN DOE' }]), []);
+});
+
+test('shortFormGroups: the same name without its leading article is one group', () => {
+  const nodes = [{ id: 'a', name: 'A VENDOR' }, { id: 'b', name: 'the vendor' }, { id: 'c', name: 'Pepper Potts' }];
+  assert.deepEqual(shortFormGroups(nodes), [['a', 'b']]);
+});
+
+test('shortFormGroups: pronouns are never grouped, and a single full name alone is nothing to group', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'he' }, { id: 'b', name: 'Tony Stark' }, { id: 'c', name: 'she' }]), []);
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'he' }, { id: 'b', name: 'Tony' }]), []);
+});
+
+test('shortFormGroups: a description or a role is not a short form; the list order is kept', () => {
+  assert.deepEqual(shortFormGroups([{ id: 'a', name: 'the man in the hat' }, { id: 'b', name: 'Tony Stark' }, { id: 'c', name: 'bartender' }]), []);
+  assert.deepEqual(shortFormGroups([{ id: 'x', name: 'Steve Rogers' }, { id: 'y', name: 'Rogers' }, { id: 'z', name: 'Steve' }]), [['x', 'z']]);
 });
