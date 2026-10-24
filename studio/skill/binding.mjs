@@ -1038,7 +1038,7 @@ async function wardrobeRow(ctx, g, ev, canon, { focus = null } = {}) {
     },
   });
   const updates = [];
-  for (const e of res.items.wardrobe ?? []) {
+  for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node (loop 2 with nothing left to bind)
     const n = g.nodes.get(e.node), r = rosters.get(e.node);
     if (!n || !r) continue;
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];

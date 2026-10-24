@@ -794,6 +794,8 @@ test('Round 2 runs two loops: loop 2 re-asks only what loop 1 left without an ow
   const done = r.records.find(x => x.kind === 'binding_loops_done');
   assert.equal(done.r2_loops, 2);
   assert.equal(done.r1_loops, 0);
+  // loop 2 has no wardrobe node left to bind (focus empty): that is not an error
+  assert.deepEqual(r.records.filter(x => x.kind === 'binding_error'), []);
 });
 
 test('binding_loop rows carry the loops-table fields and no cost fields', async () => {
