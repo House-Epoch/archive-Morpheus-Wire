@@ -78,7 +78,8 @@ export async function readRun(store, id) {
   if (!row) throw new Error('NO_SUCH_RUN');
   return view(row);
 }
-export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).map(view);
+// extract_window rows are the extract stage's per-window staging (pass.mjs), not runs a caller started
+export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).filter(r => r.kind !== 'extract_window').map(view);
 
 // STARTUP SWEEP: a run still 'running' that this process is not running was cut off by a restart (or its final write
 // failed). Mark it failed with RUN_INTERRUPTED and flag it, so nothing waits on it forever. Returns the swept run ids.

@@ -55,7 +55,7 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.deepEqual([start.project_id, start.status], ['project_julie', 'running']);
     const project_id = start.project_id;
     let job = await pollJob(sa, nik.token, project_id);
-    assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0001']);
+    assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0003']);
     assert.equal(job.loop_status, 'NOT SATISFIED');
     assert.match(job.continuation, /story_atom_submit/);
     assert.match(job.source, /^\[time_point_0001\] word0 /);
@@ -67,7 +67,7 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.match(wrong.continuation, /returned job/);
     assert.deepEqual([wrong.accepted, wrong.next.job], [false, 'extract_time_point_0001']);
     let r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: {
-      characters: [{ name: 'Julie', appearance: 'red coat', time_points: [tp(1)] }],
+      characters: [{ name: 'Julie', appearance: 'red coat', time_points: [tp(1)] }, { name: 'Julie', time_points: [tp(2)] }],
       locations: [{ name: 'Last Light Bar', interior_exterior: 'interior', time_points: [tp(1)] }],
       time_point: [{ time_point: tp(1), location: 'location_last_light_bar', cast: [], props: [], action: 'Julie waits.', dialogue: [] }],
       goals: [{ name: 'Not now', time_points: [tp(1)] }],
@@ -83,9 +83,9 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(loose.node.name, 'Not now');
     assert.equal(loose.node.fields.notes, ['form: goals', 'time_points: ["time_point_0001"]'].join('\n'));
     assert.ok(r.written >= 3);
-    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
     assert.ok(r.flags === undefined);
-    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: {} });
+    // one 4-point window covers the 3 time points: its submit merges and the pass moves on to cleanup
+    assert.deepEqual(r.windows, { staged: 1, of: 1, merged: 1 });
     assert.equal(r.next.stage, 'cleanup');
     assert.equal(r.next.time_points, 'time_point_0001..time_point_0003');
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: {
@@ -98,16 +98,18 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.match(r.next.instructions, /core memory/);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'living_stage', forms: {} });
     assert.equal(r.accepted, true);
-    // characters / locations / the duplicate Julie have empty born_from: the living stage validator flags them
-    assert.ok(r.validation.rejects >= 3);
+    // characters / locations have empty born_from: the living stage validator flags them
+    assert.ok(r.validation.rejects >= 2);
     assert.equal(r.next.done, true);
     assert.equal(r.next.stage, 'satisfied');
     assert.equal(r.done, true);
     assert.doesNotMatch(r.continuation, /[Rr]epair/);
-    assert.ok(r.next.validation.rejects >= 3);
+    assert.ok(r.next.validation.rejects >= 2);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
-    assert.deepEqual(found.nodes.map(n => n.node), ['character_julie', 'character_julie_2']);
+    // the same name twice in a window is one node with both time points
+    assert.deepEqual(found.nodes.map(n => n.node), ['character_julie']);
+    assert.deepEqual((await sa.call(nik.token, 'story_atom_node', { project_id, node: 'character_julie' })).node.time_points, 2);   // the node read gives the count
     assert.match(found.source[0].text, /^word0/);
     const node = await sa.call(nik.token, 'story_atom_node', { project_id, node: 'goal_get_out' });
     assert.deepEqual(node.born_from, [{ node: 'character_julie', kind: 'characters', status: 'resolved' }]);

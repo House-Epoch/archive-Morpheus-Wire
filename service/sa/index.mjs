@@ -10,6 +10,7 @@ export { raiseFlag, raiseFlagOnce, openFlags, answerFlag, submitFlagForm, FLAG_F
 export { propagateStale, dependentsOf, clearStale, staleSet, markMediaStale } from './stale.mjs';
 export { addSource, addUpload, segmentSource } from './sources.mjs';
 export { startBackgroundRun, startIngest, readRun, listRuns, runEvents, sweepInterruptedRuns } from './runs.mjs';
+export { sendExtractWindows, EXTRACT_PARALLEL, backoffMs } from './extract-fanout.mjs';
 export { TIME_OF_DAY, buildTimePointForm, submitTimePointForm, resolveTimeOfDay, castBilling, castFor } from './time_points.mjs';
 export { buildStateForm, submitStateForm, resolveAt } from './states.mjs';
 export { WORKSPACE_OUTPUTS, buildWorkspaceForm, submitWorkspaceForm, createWorkspace, updateWorkspace, selectWorkspace, reorderTimePoints,

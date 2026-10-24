@@ -36,7 +36,9 @@ test('large issued loop jobs list only the window time points; every other optio
     if (scoped.fields?.time_points?.options) scoped.fields.time_points.options = window;
     assert.deepEqual(form, scoped, kind);
   }
-  assert.ok(!JSON.stringify(job).includes('time_point_1001'));
+  // windows lists the open extract jobs by their first time point (the 1001st point is a window of its own); nothing else names one
+  assert.equal(job.windows.open.at(-1), 'extract_time_point_1001');
+  assert.ok(!JSON.stringify({ ...job, windows: undefined }).includes('time_point_1001'));
   assert.ok(JSON.stringify(job.forms).length < JSON.stringify(full).length / 10);   // ~11 KB vs ~155 KB at 1001 time points
   assert.match(job.instructions, /TIME POINT OPTIONS/);
 });
