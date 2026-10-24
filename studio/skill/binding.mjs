@@ -886,6 +886,7 @@ export function planPyramid(cands, env) {
       if (!normName(c.evidence)) { losers.push({ ...rec, reason: 'no evidence: stays top level' }); continue; }
       const tp = env.evidenceIn(c);
       if (!tp) { losers.push({ ...rec, reason: 'evidence is not in the time point text' }); continue; }
+      if (env.namesIn && !env.namesIn(c, tp)) { losers.push({ ...rec, reason: 'the quote window does not name the place: kept as text' }); continue; }
       const r = env.resolve(c.parent, c, tp);
       if (!r) { losers.push({ ...rec, reason: 'parent is not an existing place and is not named in the time point text' }); continue; }
       if (r.id) {
@@ -928,6 +929,21 @@ function parentEnv(g) {
     existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? placeOf(p) : null; },
     // verbatim check: each part of the quote (parts split on an ellipsis) must sit in the cited moment or its neighbours, since a quote
     // often starts in the scene heading one moment before the cited one; the cited moment (else the node's own moments) is the anchor
+    // the window of the quote must also name the place: the node's name or the name of a node merged into it (its absorbed mention
+    // names); a name counts when at least half of its significant words (at least one) are in the window
+    namesIn: (c, tp) => {
+      const i = g.tpIdx.get(tp);
+      if (i === undefined) return false;
+      const win = ` ${[g.tps[i - 1], g.tps[i], g.tps[i + 1]].filter(Boolean).map(t => normName(t.text)).join(' ')} `;
+      const place = placeOf(c.node);
+      const ids = [c.node, ...locs.filter(n => n.id !== c.node && canon(n.id) === place).map(n => n.id)];
+      return ids.some(id => {
+        const toks = nameTokens(g.nodes.get(id)?.name);
+        if (!toks.length) return false;
+        const hit = toks.filter(t => win.includes(` ${t} `)).length;
+        return hit >= Math.max(1, Math.ceil(toks.length / 2));
+      });
+    },
     evidenceIn: c => {
       const parts = String(c.evidence ?? '').split(/\.\.\.|…/).map(normName).filter(Boolean);
       if (!parts.length) return null;

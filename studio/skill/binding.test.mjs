@@ -992,6 +992,27 @@ test('writer: a quote may start one moment earlier (scene heading), an ellipsis 
   assert.equal(stats.winners, 1);
 });
 
+test('writer: a quote whose window does not name the place stays text; one that names it (a word of its name) is accepted', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.', 'Evan stands near the stairs and counts cash.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'side', kind: 'locations', name: 'the loading dock', time_points: [t(1)] },
+      { id: 'drawer', kind: 'locations', name: 'cash drawer', time_points: [t(1)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [
+    { node: 'side', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
+    { node: 'drawer', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
+  ]);
+  assert.equal(sa.st.nodes.get('side').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('side').fields.notes, /the quote window does not name the place: kept as text/);
+  assert.equal(sa.st.nodes.get('drawer').fields.parent, 'bar');
+  assert.equal(stats.winners, 1);
+});
+
 test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
   const sa = scenario();
   const respond = x => (x.type === 'locations'
