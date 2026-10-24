@@ -328,3 +328,67 @@ test('the call_end log row carries the counts of windows, related and versions, 
   assert.equal(end.answer.target_id, 'character_rosa');
   inv.stop();
 });
+
+// ---------------------------------------------------------------- run 4 (correction 2): housekeeping flags, extra tags
+test('directive 65.5: housekeeping Story Atom flags never enter the list and cost no call; counts by kind are reported', async () => {
+  const sa = fakeSA({
+    nodes: NODES.filter(n => ['character_the_man', 'character_rosa'].includes(n.id)),
+    flags: [
+      { flag: 'f1', kind: 'empty_optional_field', node: 'character_the_man', message: 'optional field empty' },
+      { flag: 'f2', kind: 'missing_born_from', node: 'character_the_man', message: 'no parent' },
+      { flag: 'f3', kind: 'review_finding', node: 'character_the_man', message: 'please look' },
+      { flag: 'f4', kind: 'review_finding', node: 'character_rosa', message: 'not an open node' },
+    ],
+  });
+  const t = makeAsk();
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, defs });
+  await inv.start();
+  await inv.idle();
+  assert.deepEqual(inv.saFlags.seen_by_kind, { empty_optional_field: 1, missing_born_from: 1, review_finding: 2 });
+  assert.deepEqual(inv.saFlags.filtered_by_kind, { empty_optional_field: 1, missing_born_from: 1, review_finding: 1 });
+  assert.equal(inv.saFlags.entering, 1, 'only the content flag on the open mention enters');
+  assert.equal(inv.counts.in, 1, 'the open node is one flag; no housekeeping flag is queued');
+  assert.equal(inv.counts.calls, 1, 'one call, none spent on housekeeping');
+  assert.equal(inv.status().sa_flags.entering, 1);
+  inv.stop();
+});
+
+test('directive 66: a character closed as an extra gets the role: extra line (Binding form); an attached character loses it; locations get none', async () => {
+  const ROLE = 'role: extra (background character at time_point_0003; the text does not show who this is)';
+  const sa = fakeSA({
+    nodes: [
+      { ...NODES.find(n => n.id === 'character_rosa') },
+      { id: 'character_the_man', kind: 'characters', name: 'The man in the jacket', description: '', time_points: ['time_point_0003'],
+        fields: { notes: open(['time_point_0003']) + '\n' + ROLE } },
+      { id: 'character_a_customer', kind: 'characters', name: 'a customer', description: '', time_points: ['time_point_0004'], fields: { notes: open(['time_point_0004']) } },
+      { id: 'location_a_motel', kind: 'locations', name: 'a motel', description: '', time_points: ['time_point_0002'], fields: { notes: open(['time_point_0002']) } },
+    ],
+  });
+  const t = makeAsk({
+    postman: body => ({ deliveries: body.items.filter(i => i.type === 'correction').map(i => ({ item: i.item, level: i.hint_level, fragment: i.text, about: i.about, why: 'hint' })), none: [] }),
+  });
+  const mesh = new GraphNoteMesh({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, report: () => {}, store: memStore(), defs });
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, mesh, defs });
+  await inv.start(); await inv.idle(); await mesh.idle();
+  assert.equal(inv.counts.closed, 3);
+  const writes = sa.calls.filter(c => c.name === 'story_atom_change').flatMap(c => Object.values(c.args.forms).flat());
+  const entry = id => writes.filter(e => e.node === id).at(-1);
+  if (process.env.DBG) console.log(JSON.stringify(writes.filter(e => e.node === 'character_the_man')));
+  // attached (refers_to Rosa): the extra tag is removed; the whole notes text is replaced; the investigated line stays
+  const man = entry('character_the_man');
+  assert.ok(man, 'the attached character was written');
+  assert.equal(man.replace_notes, true, 'replace_notes: the notes text is replaced whole');
+  assert.ok(!man.notes.split('\n').some(l => /^role: extra/.test(l)), 'the extra tag is gone');
+  assert.ok(man.notes.includes('investigated: true'), 'the investigated line is kept');
+  assert.ok(man.notes.includes('unresolved: true'), 'nothing else dropped');
+  // open character: the tag is added with the exact Binding form
+  const cust = entry('character_a_customer');
+  assert.ok(cust.notes.split('\n').includes('role: extra (background character at time_point_0004; the text does not show who this is)'));
+  assert.ok(cust.notes.includes('investigated: true'));
+  assert.equal(cust.replace_notes, undefined, 'a tag is an append, not a replace');
+  // open location: no extra tag
+  const motel = entry('location_a_motel');
+  assert.ok(motel && motel.notes.includes('investigated: true'));
+  assert.ok(!motel.notes.includes('role: extra'), 'locations left open get no extra tag');
+  inv.stop();
+});

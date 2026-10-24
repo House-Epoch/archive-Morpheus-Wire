@@ -230,6 +230,10 @@ export async function writeMentions(ctx, kind, row) {
   return stats;
 }
 
+/** The extra tag of a character left open (directive 66): the same notes line Binding writes; `left` = its open time points. */
+export const extraLine = left => `role: extra (background character at ${left.join(', ')}; the text does not show who this is)`;
+export const ROLE_EXTRA = /^role: extra\b/;
+
 /** Mark every mention node still unresolved after Round 1 (AMEND 53 / 53b); a line already on the node is not written twice. */
 export async function markUnresolved(ctx) {
   const g = await readGraph(ctx);
@@ -239,7 +243,7 @@ export async function markUnresolved(ctx) {
     for (const [id, left] of mentionState(g, kind).open) {
       const n = g.nodes.get(id), have = String(n.fields?.notes ?? n.notes ?? '');
       const list = [`unresolved: true (time points: ${left.join(', ')})`];
-      if (kind === 'characters') list.push(`role: extra (background character at ${left.join(', ')}; the text does not show who this is)`);
+      if (kind === 'characters') list.push(extraLine(left));
       const fresh = list.filter(line => !have.includes(line));
       marked++;
       if (fresh.length) lines.set(id, fresh);

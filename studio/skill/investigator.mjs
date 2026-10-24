@@ -22,12 +22,14 @@ import path from 'node:path';
 import { answerOf } from '../pregraph.mjs';
 import { schemaBlock, loadDefs, loadPrompt, tier1Text, tieredCall, S } from './schema.mjs';
 import { readGraph, canonicalMap } from './binding.mjs';
-import { mentionClass, widenedWindow } from './mentions.mjs';
+import { mentionClass, widenedWindow, extraLine } from './mentions.mjs';
 
 export const INV_DEFAULTS = { pollMs: 3000, concurrency: 8, effort: 'medium', relatedMax: 40, versionsMax: 4, logMax: 500 };
 export const INVESTIGATOR_RELATIONS = ['refers_to', 'part_of', 'absorb'];
 /** The kinds a flag can be attached to (directive 61d: characters and locations present in the scene). */
 export const CAST_KINDS = new Set(['characters', 'locations']);
+/** The Story Atom flag kinds that can enter the list (directive 65.5): content flags about a node. Every housekeeping kind never enters. */
+export const CONTENT_FLAG_KINDS = new Set(['review_finding', 'state_evidence']);
 const UNRESOLVED = 'unresolved: true', INVESTIGATED = 'investigated: true';
 const ANCESTOR_DEPTH = 4;
 
@@ -116,6 +118,12 @@ export function relatedFor(g, node, windows, { max = INV_DEFAULTS.relatedMax } =
     .slice(0, max).map(e => ({ node: e.node, why: [...e.why], dist: e.dist }));
 }
 
+/** The open time points of an unresolved node: from its unresolved line (the form markUnresolved writes), else its own time points. */
+export function openTimePoints(node) {
+  const m = /unresolved: true \(time points: ([^)]*)\)/.exec(notesOf(node));
+  return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : arr(node.time_points);
+}
+
 export class Investigator {
   /**
    * project, client (Story Atom: story_atom_graph, story_atom_flags, story_atom_node), ask (the model), config (repairModel,
@@ -131,6 +139,7 @@ export class Investigator {
     this.seen = new Set();           // flag ids ever queued: never queued twice
     this.counts = { in: 0, closed: 0, attach: 0, open: 0, error: 0, calls: 0 };
     this.timeline = [];              // the last cfg.logMax log rows, for the status route
+    this.saFlags = { seen_by_kind: {}, filtered_by_kind: {}, entering: 0 };   // the last Story Atom flag scan (directive 65.5)
     this.tasks = new Set();
     this.running = false;
     this.timer = null;
@@ -191,6 +200,7 @@ export class Investigator {
       counts: { ...this.counts, open_flags: [...this.flags.values()].filter(f => f.status !== 'closed').length },
       flags: [...this.flags.values()].map(f => ({ id: f.id, name: f.name, kind: f.kind, status: f.status, decision: f.decision ?? null, target: f.target ?? null,
         relation: f.relation ?? null, error: f.error ?? null, reason: f.reason ?? null, chain: f.steps ?? [], inputs: f.inputs ?? null })),
+      sa_flags: this.saFlags,
       timeline: this.timeline.slice(-60),
     };
   }
@@ -223,12 +233,26 @@ export class Investigator {
     if (added) await this._save();
     this._drain();
   }
-  /** Story Atom's own flags, best effort: a read that fails is logged once per poll and never blocks the scan. */
+  /**
+   * Story Atom's own flags (best effort; a failed read is logged once and never blocks the scan). Directive 65.5: ALL open flags are
+   * counted by kind; only a content flag (CONTENT_FLAG_KINDS) on an open unresolved character or location enters the list. Every
+   * housekeeping flag (empty_optional_field and the rest) is filtered out before any call is made.
+   */
   async _storyAtomFlagNodes(g) {
+    const seen = {}, filtered = {}, ids = [];
     try {
       const sc = (await this.client.call('story_atom_flags', { project_id: this.project }))?.structuredContent ?? {};
-      return arr(Array.isArray(sc) ? sc : sc.flags).map(f => f?.node_id ?? f?.node ?? null).filter(id => typeof id === 'string' && g.nodes.has(id));
-    } catch (e) { this._logOnce('sa_flags', { type: 'sa_flags_unavailable', error: String(e?.message ?? e).slice(0, 200) }); return []; }
+      for (const f of arr(Array.isArray(sc) ? sc : sc.flags ?? sc.open)) {
+        const kind = str(f?.kind) || 'unknown';
+        seen[kind] = (seen[kind] ?? 0) + 1;
+        const node = g.nodes.get(f?.node ?? f?.node_id);
+        const enters = CONTENT_FLAG_KINDS.has(kind) && node && CAST_KINDS.has(node.kind) && isOpenFlag(node);
+        if (!enters) { filtered[kind] = (filtered[kind] ?? 0) + 1; continue; }
+        ids.push(node.id);
+      }
+    } catch (e) { this._logOnce('sa_flags', { type: 'sa_flags_unavailable', error: String(e?.message ?? e).slice(0, 200) }); }
+    this.saFlags = { seen_by_kind: seen, filtered_by_kind: filtered, entering: ids.length };
+    return ids;
   }
   _drain() {
     while (this.tasks.size < this.cfg.concurrency && this.queue.length) {
@@ -334,7 +358,13 @@ export class Investigator {
       ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name}". Evidence: ${trail}. Write this link on ${f.id}. The flag is closed by the mark on ${f.id}.`
       : `Investigator (flag ${f.id}): the evidence does not support one target for "${f.name}"; it stays as it is (${f.kind} node). The flag is closed by the mark on ${f.id}.${v.reason ? ' ' + v.reason : ''}`;
     const level = this._levelOfKind(g.nodes.get(f.id)?.kind ?? f.kind) ?? 4;
-    await this.mesh.correction({ text, hint_level: level, hint_kind: f.kind, about: uniq([f.id, ...(v.target ? [v.target] : [])]), mark: [f.id] });
+    const node = g.nodes.get(f.id);
+    // directive 66: a character closed as an extra is tagged; a character that attached is untagged; locations get no tag
+    const extra = node?.kind !== 'characters' ? null
+      : v.decision === 'open' ? { node: f.id, action: 'tag', line: extraLine(openTimePoints(node)) }
+      : { node: f.id, action: 'untag' };
+    f.extra = extra?.action ?? null;
+    await this.mesh.correction({ text, hint_level: level, hint_kind: f.kind, about: uniq([f.id, ...(v.target ? [v.target] : [])]), mark: [f.id], extra });
     this._log({ type: 'correction', id: f.id, decision: v.decision, to_level: level });
   }
 
