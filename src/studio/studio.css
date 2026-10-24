@@ -66,7 +66,17 @@
 .st-attach-btn { flex: none; width: 32px; height: 32px; margin-bottom: 2px; border: 0; border-radius: 50%; background: transparent; color: rgba(200, 210, 255, 0.75); cursor: pointer; }
 .st-attach-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: #fff; }
 .st-attach-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.st-composer { padding-left: 6px; }
+/* Attached files: one chip each above the composer; read-only chips on the sent message. */
+.st-attach-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 24px 6px; }
+.st-attach-row.is-sent { margin: 4px 0 0; justify-content: flex-end; }
+.st-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 4px 4px 8px; border-radius: 10px; border: 1px solid rgba(155, 170, 255, 0.3); background: rgba(123, 92, 255, 0.12); color: #dfe4ff; font-size: 12px; }
+.st-chip.is-sent { padding-right: 8px; }
+.st-chip.is-uploading { opacity: 0.85; }
+.st-chip-icon { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-chip-name { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-chip-size { flex: none; font-size: 11px; color: rgba(170, 186, 230, 0.8); white-space: nowrap; }
+.st-chip button { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; }
+.st-chip button:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }.st-composer { padding-left: 6px; }
 /* Multi-line so a pasted script keeps its line breaks; grows to 200px, then scrolls. */
 .st-composer textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 200px; padding: 8px 0; resize: none; border: 0; outline: none; background: transparent; color: #f4f6fa; font: inherit; font-size: 14px; line-height: 20px; letter-spacing: 0.02em; }
 .st-composer textarea::placeholder { color: rgba(170, 186, 230, 0.5); }
