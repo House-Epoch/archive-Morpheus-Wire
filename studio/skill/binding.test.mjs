@@ -5,13 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
-  indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
+  indexGraph, canonicalMap, makeEvidence, pickCanonical, pyramidDepths,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
-  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
+  canonicalKey, nameParts, familyStats, pickIdx, chainFor, parentChainOf, planParents, sameAsFacts, writeNotes, newTally, writeLocationParents,
 } from './binding.mjs';
-import { mentionParentCands, locationWindow } from './mentions.mjs';
+import { mentionParentCands, locationWindow, writeMentions } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
-import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
+import { loadDefs } from './schema.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (!process.env.STAGE2_SA_ROOT) {
@@ -351,20 +351,6 @@ test('disagreement: only disputed nodes go to ONE tie-break; its answer replaces
   assert.ok(sa.st.semantic.some(s => s.node === 'l2' && s.target === 'l1'));
 });
 
-test('tie-break groups that reuse an agreed node are ignored', async () => {
-  const sa = scenario();
-  const a = fakeAsk(({ type, n }) => {
-    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4'])] };
-    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] };
-    return {};
-  });
-  await run(sa, a.ask).go();
-  // c1/c3 agreed in both -> kept as agreed; the tie-break group reusing them is dropped (so c2 stays unbound); EVAN pair from tie-break kept
-  assert.deepEqual(sa.st.parents.c1, ['c3']);
-  assert.equal(sa.st.parents.c2, undefined);
-  assert.ok(sa.st.parents.c5 || sa.st.parents.c4);
-});
-
 test('a row over 60 nodes is chunked in story order, doubled per chunk, then reconciled once', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const nodes = Array.from({ length: 130 }, (_, i) => ({ id: `L${i}`, kind: 'locations', name: i === 70 ? 'THE BIG HOUSE FULL NAME' : `ROOM ${i}`, time_points: [t(i % 10)] }));
@@ -663,46 +649,6 @@ test('model cost row carries call type, cache fields, hashes and new / reused co
   assert.equal(chars[0].tier1_hash, chars[1].tier1_hash);
 });
 
-test('identity: differently named members get no link, a notes line on BOTH nodes, are counted in identity and nothing is skipped', async () => {
-  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
-  const sa = fakeSA({
-    tps: baseTps,
-    nodes: [
-      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
-      { id: 'june', kind: 'characters', name: 'JUNE', time_points: [t(1)] },
-      { id: 'june_bell', kind: 'characters', name: 'JUNE BELL', time_points: [t(2)] },
-      { id: 'older_woman', kind: 'characters', name: 'older woman', time_points: [t(3)] },
-    ],
-  });
-  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('JUNE BELL', ['julie', 'june', 'june_bell', 'older_woman'])] } : {});
-  const r = run(sa, a.ask);
-  await r.go();
-  assert.equal(sa.st.parents.julie, undefined);
-  assert.deepEqual(sa.st.parents.june, ['june_bell']);
-  assert.deepEqual(sa.st.parents.older_woman, ['june_bell']);
-  const row = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
-  assert.equal(row.identity, 1);
-  assert.equal(row.reasons[IDENTITY_REASON], 1);
-  assert.equal(row.skipped, 0); assert.equal(row.prevalidate_skipped, 0); assert.equal(row.unresolved, 0);
-  assert.equal(row.notes_written, 2);
-  assert.equal(sa.st.nodes.get('julie').fields.notes, identityNote('Binding', 'JUNE BELL', 'june_bell'));
-  assert.equal(sa.st.nodes.get('june_bell').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
-  assert.equal(identityNote('Binding', 'JUNE BELL', 'june_bell'), 'Binding grouped with JUNE BELL (june_bell); kept distinct: differently named persona');
-  assert.equal(sa.st.nodes.get('june').fields.notes, undefined);
-  // a group left with fewer than two members writes no link at all, but both nodes still carry the line
-  const sb = fakeSA({ tps: baseTps, nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }, { id: 'reed', kind: 'characters', name: 'OFFICER REED', time_points: [t(1)] }] });
-  const rb = run(sb, fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('OFFICER REED', ['julie', 'reed'])] } : {}).ask);
-  await rb.go();
-  assert.deepEqual(sb.st.parents, {});
-  const writes = sb.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.characters);
-  assert.equal(writes.length, 1);
-  assert.ok(writes[0].args.forms.characters.every(e => !('born_from' in e)), 'no identity link is written');
-  assert.equal(sb.st.nodes.get('julie').fields.notes, identityNote('Binding', 'OFFICER REED', 'reed'));
-  assert.equal(sb.st.nodes.get('reed').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
-  const rowb = rb.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
-  assert.equal(rowb.identity, 1); assert.equal(rowb.skipped, 0);
-});
-
 test('prevalidate sends everything: one row per write, an entry the checks flag is still sent, advisory counts reach the row', async () => {
   const sa = scenario();
   const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] }
@@ -762,7 +708,7 @@ test('Round 1 mentions: "she" resolved with evidence in the Round 1 wave (refers
   const a = fakeAsk(({ type, body }) => {
     if (type === 'mentions_characters') return { mentions: body.mentions.map(m => m.node === 'cH'
       ? { node: 'cH', time_point: m.time_point, refers_to: 'c3', evidence: 'JULIE MERCER waits by the window', status: 'resolved' }
-      : { node: m.node, time_point: m.time_point, refers_to: 'c3', evidence: '', status: 'unresolved' }) };
+      : { node: m.node, time_point: m.time_point, refers_to: null, evidence: '', status: 'unresolved' }) };
     return { groups: [], mentions: [] };
   });
   const r = run(sa, a.ask);
@@ -778,11 +724,9 @@ test('Round 1 mentions: "she" resolved with evidence in the Round 1 wave (refers
   assert.ok(sa.st.semantic.some(s => s.node === 'cH' && s.relation === 'refers_to' && s.target === 'c3' && s.time_points.includes('time_point_0001')));
   assert.ok(sa.st.nodes.get('cH').fields.notes.includes('refers_to time_point_0001: JULIE MERCER (c3) - "JULIE MERCER waits by the window"'));
   assert.ok((sa.st.parents.cH ?? []).includes('c3'));
-  // unresolved: no link, the suggestion without evidence as text, marked as an extra
+  // no answer to link: nothing written as a link, the mention stays open and marked
   assert.ok(!sa.st.semantic.some(s => s.node === 'cM' && s.relation === 'refers_to'));
-  assert.ok(!(sa.st.parents.cM ?? []).includes('c3'));
   const notes = sa.st.nodes.get('cM').fields.notes;
-  assert.ok(notes.includes('possibly JULIE MERCER (c3) - not resolved'));
   assert.ok(notes.includes('role: extra'));
   assert.ok(notes.includes('unresolved: true'));
   // rows: R1 shows the pronoun closed and the vague mention still open; nothing deleted
@@ -825,70 +769,6 @@ const pyramidEnv = (places, existing = {}) => ({
   resolve: (text, c) => (places[text] ? { id: text } : { name: text }),
 });
 
-test('pyramid: one parent per place (most votes, then evidence), a losing parent is a loser, nothing dropped', () => {
-  const places = { r: 'r', bar: 'bar', end: 'end' };
-  const cands = [
-    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },
-    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },   // a second answer: two votes
-    { node: 'r', parent: 'end', evidence: 'behind the register and the far end', time_point: 't1' },
-  ];
-  const plan = planPyramid(cands, pyramidEnv(places));
-  assert.equal(plan.winners.length, 1);
-  assert.equal(plan.winners[0].parent.id, 'bar');
-  assert.equal(plan.winners[0].votes, 2);
-  assert.equal(plan.losers.length, 1);
-  assert.match(plan.losers[0].reason, /one parent per place/);
-  assert.equal(plan.losers[0].cand.parent, 'end');   // kept as text by the writer, not dropped
-});
-
-test('pyramid: a cycle is refused and kept as text; the place keeps no parent', () => {
-  const places = { bar: 'bar', end: 'end' };
-  const cands = [
-    { node: 'end', parent: 'bar', evidence: 'far end of the bar', time_point: 't2' },
-    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
-  ];
-  const plan = planPyramid(cands, pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['end', 'bar']]);
-  assert.equal(plan.losers.length, 1);
-  assert.equal(plan.losers[0].reason, 'would create a cycle');
-  assert.equal(plan.losers[0].place, 'bar');
-});
-
-test('pyramid: no evidence (or evidence not in the text) stays top level, a self-parent is refused', () => {
-  const places = { bar: 'bar', k: 'k' };
-  const plan = planPyramid([
-    { node: 'k', parent: 'bar', evidence: '', time_point: 't4' },
-    { node: 'k', parent: 'bar', evidence: 'a bad quote', time_point: 't4' },
-    { node: 'bar', parent: 'bar', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
-  ], pyramidEnv(places));
-  assert.equal(plan.winners.length, 0);
-  assert.deepEqual(plan.losers.map(l => l.reason).sort(), ['a place cannot sit inside itself', 'evidence is not in the time point text', 'no evidence: stays top level']);
-});
-
-test('pyramid: a place that already has a parent keeps it (append-only); a new parent name is a new place', () => {
-  const places = { bar: 'bar', stairs: 'stairs' };
-  const plan = planPyramid([
-    { node: 'stairs', parent: 'Chicago', evidence: 'up the stairs', time_point: 't9' },
-    { node: 'bar', parent: 'Asbury Park', evidence: 'in Asbury Park', time_point: 't9' },
-  ], pyramidEnv(places, { stairs: 'bar' }));
-  assert.equal(plan.winners.length, 1);
-  assert.deepEqual(plan.winners[0].parent, { name: 'Asbury Park' });
-  assert.equal(plan.losers[0].place, 'stairs');
-  assert.equal(plan.losers[0].reason, 'the place already has a parent (kept)');
-});
-
-test('pyramid: a claim from a node merged into another place (same_as) is kept as text, never the other place\'s parent', () => {
-  const places = { x: 'bar', bar: 'bar', end: 'end' };   // x is merged into bar
-  const plan = planPyramid([
-    { node: 'x', parent: 'end', evidence: 'the shop front', time_point: 't1' },
-    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
-  ], pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['bar', 'end']]);
-  assert.equal(plan.losers.length, 1);
-  assert.match(plan.losers[0].reason, /same place as another node/);
-  assert.equal(plan.losers[0].cand.node, 'x');
-});
-
 test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported as -1, never looped', () => {
   const d = pyramidDepths(new Map([['reg', 'bar'], ['bar', 'town'], ['walk', 'Asbury']]));
   assert.equal(d.get('reg'), 3);
@@ -896,57 +776,6 @@ test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported 
   assert.equal(d.get('walk'), 2);
   assert.equal(d.get('town'), undefined);
   assert.equal(pyramidDepths(new Map([['a', 'b'], ['b', 'a']])).get('a'), -1);
-});
-
-test('writer: one parent per place at fresh versions, cycle and no-evidence kept as text, a new named place created, chains of depth 2', async () => {
-  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
-  const sa = fakeSA({
-    tps: [
-      'INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.',
-      'Evan stands behind the register and counts cash. Julie watches.',
-      'Julie walks to the far end of the bar. The crowd is loud.',
-      'EXT. ASBURY PARK BOARDWALK - DAY. They walk toward Asbury Park.',
-      'The kitchen door swings. The kitchen is hot.',
-    ],
-    nodes: [
-      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
-      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
-      { id: 'end', kind: 'locations', name: 'the far end of the bar', time_points: [t(2)] },
-      { id: 'walk', kind: 'locations', name: 'the boardwalk', time_points: [t(3)] },
-      { id: 'kit', kind: 'locations', name: 'kitchen', time_points: [t(4)] },
-    ],
-  });
-  const records = [], ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async r => { records.push(r); }, report: () => {} };
-  const cands = [
-    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
-    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
-    { node: 'reg', parent: 'the far end of the bar', evidence: 'behind the register', time_point: t(1) },
-    { node: 'end', parent: 'THE LAST LIGHT BAR', evidence: 'far end of the bar', time_point: t(2) },
-    { node: 'bar', parent: 'the far end of the bar', evidence: 'THE LAST LIGHT BAR', time_point: t(0) },   // cycle with end -> bar
-    { node: 'walk', parent: 'Asbury Park', evidence: 'toward Asbury Park', time_point: t(3) },           // a NEW place, named in the text
-    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: '', time_point: t(4) },                       // no evidence
-    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: 'the kitchen is above the bar', time_point: t(4) }, // not in the text
-    { node: 'kit', parent: 'Chicago', evidence: 'kitchen door swings', time_point: t(4) },                // not named in the text
-  ];
-  const stats = await writeLocationParents(ctx, cands);
-  const node = id => sa.st.nodes.get(id);
-  const asbury = [...sa.st.nodes.values()].find(n => n.name === 'Asbury Park');
-  assert.ok(asbury, 'the new place exists');
-  assert.equal(node('reg').fields.parent, 'bar');
-  assert.equal(node('end').fields.parent, 'bar');
-  assert.equal(node('walk').fields.parent, asbury.id);
-  assert.equal(node('bar').fields.parent, undefined, 'the cycle is refused');
-  assert.equal(node('kit').fields.parent, undefined, 'no evidence: top level');
-  assert.match(node('bar').fields.notes, /not kept \(would create a cycle\)/);
-  assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\)/);
-  assert.match(node('kit').fields.notes, /not kept \(no evidence/);
-  assert.match(node('kit').fields.notes, /not kept \(parent is not an existing place and is not named/);
-  const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id]]));
-  assert.ok([...depths.values()].every(d => d === 2));
-  assert.equal(stats.new_places, 1);
-  assert.equal(stats.winners, 3);
-  assert.equal(records.filter(r => r.kind === 'binding_write' && r.stage === 'binding_1_parents').length, 1);
-  assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
 });
 
 test('mention parents: the first answer of each asked location mention with a parent; nothing for unasked mentions', () => {
@@ -973,64 +802,241 @@ test('location answer forms carry PARENTS (grouping and tie-break); mention form
   assert.doesNotMatch(tier1.binding_characters, /"parents"/);
 });
 
-test('writer: a quote may start one moment earlier (scene heading), an ellipsis needs each part verbatim in the window', async () => {
-  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
-  const sa = fakeSA({
-    tps: ['Julie sits at the bar.', 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the', 'plates at a corner booth. Evan watches.'],
-    nodes: [
-      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
-      { id: 'booth', kind: 'locations', name: 'corner booth', time_points: [t(2)] },
-      { id: 'stool', kind: 'locations', name: 'stool', time_points: [t(0)] },
-    ],
-  });
-  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
-  const stats = await writeLocationParents(ctx, [
-    { node: 'booth', parent: 'THE LAST LIGHT BAR', evidence: 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the plates at a corner booth', time_point: t(2) },
-    { node: 'stool', parent: 'corner booth', evidence: 'Julie sits at the bar ... Evan watches', time_point: t(0) },   // 'Evan watches' is two moments on
-  ]);
-  assert.equal(sa.st.nodes.get('booth').fields.parent, 'bar');
-  assert.equal(sa.st.nodes.get('stool').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('stool').fields.notes, /not kept \(evidence is not in the time point text\)/);
-  assert.equal(stats.winners, 1);
+// ---- directive 69 (b): the model's parent answer is written as given; nothing is refused by code (planParents + writer)
+const idEnv = (places, existing = {}) => ({
+  placeOf: id => places[id] ?? null,
+  existingParent: place => existing[place] ?? null,
+  resolve: text => (places[text] ? { id: text, also: [] } : { name: text }),
 });
 
-test('writer: a quote whose window does not name the place stays text; one that names it (a word of its name) is accepted', async () => {
-  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
-  const sa = fakeSA({
-    tps: ['INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.', 'Evan stands near the stairs and counts cash.'],
-    nodes: [
-      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
-      { id: 'side', kind: 'locations', name: 'the loading dock', time_points: [t(1)] },
-      { id: 'drawer', kind: 'locations', name: 'cash drawer', time_points: [t(1)] },
-    ],
-  });
-  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
-  const stats = await writeLocationParents(ctx, [
-    { node: 'side', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
-    { node: 'drawer', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
-  ]);
-  assert.equal(sa.st.nodes.get('side').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('side').fields.notes, /the quote window does not name the place: kept as text/);
-  assert.equal(sa.st.nodes.get('drawer').fields.parent, 'bar');
-  assert.equal(stats.winners, 1);
+test('planParents: one parent field per place (most votes, then evidence); the other answer is kept as text, nothing refused', () => {
+  const places = { reg: 'reg', bar: 'bar', end: 'end' };
+  const plan = planParents([
+    { node: 'reg', parent: 'bar', evidence: 'behind the bar', time_point: 't1' },
+    { node: 'reg', parent: 'bar', evidence: 'behind the bar', time_point: 't1' },
+    { node: 'reg', parent: 'end', evidence: 'far end', time_point: 't2' },
+  ], idEnv(places));
+  assert.equal(plan.placed.length, 1);
+  assert.deepEqual(plan.placed[0].parent, { id: 'bar' });
+  assert.equal(plan.placed[0].votes, 2);
+  assert.deepEqual(plan.placed[0].others.map(o => [o.parent, o.votes]), [['end', 1]]);
+  assert.deepEqual(plan.unplaced, []);
 });
 
-test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
+test('planParents: a cycle is not refused (the model answer is placed; the writer counts it)', () => {
+  const places = { bar: 'bar', end: 'end' };
+  const plan = planParents([
+    { node: 'end', parent: 'bar', evidence: 'far end of the bar', time_point: 't2' },
+    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't1' },
+  ], idEnv(places));
+  assert.equal(plan.placed.length, 2);
+  assert.deepEqual(plan.placed.map(p => p.parent.id).sort(), ['bar', 'end']);
+});
+
+test('planParents: a quote that is not in the text, an empty quote and a self-parent are written as given', () => {
+  const places = { a: 'a', b: 'b' };
+  const plan = planParents([
+    { node: 'a', parent: 'b', evidence: 'words that are nowhere in the text', time_point: 't9' },
+    { node: 'b', parent: 'b', evidence: '', time_point: '' },
+  ], idEnv(places));
+  assert.equal(plan.placed.length, 2);
+  assert.deepEqual(plan.placed.find(p => p.place === 'a').parent, { id: 'b' });
+  assert.deepEqual(plan.placed.find(p => p.place === 'b').parent, { id: 'b' });
+});
+
+test('planParents: a node that is not a location is unplaced (listed for the record); an empty parent claim is no claim', () => {
+  const places = { a: 'a' };
+  const plan = planParents([
+    { node: 'ghost', parent: 'a', evidence: 'x', time_point: 't1' },
+    { node: 'a', parent: '  ', evidence: 'x', time_point: 't1' },
+  ], idEnv(places));
+  assert.equal(plan.placed.length, 0);
+  assert.equal(plan.unplaced.length, 1);
+  assert.equal(plan.unplaced[0].reason, 'node is not a location of the graph');
+});
+
+test('writer: a parent whose quote is not in the window is written (evidence on the node), a cycle is written and counted, never refused', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.', 'Evan stands behind the register and counts cash.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
+      { id: 'end', kind: 'locations', name: 'the far end of the bar', time_points: [t(0)] },
+    ],
+  });
+  const records = [], ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async r => { records.push(r); }, report: () => {} };
+  const stats = await writeLocationParents(ctx, [
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'a quote that is nowhere in this text', time_point: t(1) },
+    { node: 'end', parent: 'the register', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'the far end of the bar', evidence: 'far end', time_point: t(0) },
+  ]);
+  const node = id => sa.st.nodes.get(id);
+  assert.equal(node('reg').fields.parent, 'bar');
+  assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\) - "a quote that is nowhere in this text" at time_point_0002/);
+  assert.equal(node('end').fields.parent, 'reg');
+  assert.equal(stats.cycles, 0, 'reg -> bar and end -> reg: no loop yet');
+  assert.match(node('reg').fields.notes, /candidate, not the parent field: the far end of the bar/);
+  assert.equal(stats.others_as_text, 1);
+  assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
+});
+
+test('writer: an answer that closes a loop is written and reported as a cycle; no place is refused for it', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['Julie sits at the bar.', 'Evan counts cash behind the register.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)], fields: { parent: 'reg' } },
+      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
+    ],
+    parents: {},
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [{ node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) }]);
+  assert.equal(sa.st.nodes.get('reg').fields.parent, 'bar', 'the model answer is written');
+  assert.equal(stats.cycles, 2, 'the loop is measured: bar and reg both sit at -1');
+});
+
+test('writer: a new parent name the model gives is created as a place and written; a missing new place becomes text on its child', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['EXT. ASBURY PARK BOARDWALK - DAY. They walk.'],
+    nodes: [{ id: 'walk', kind: 'locations', name: 'the boardwalk', time_points: [t(0)] }],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [{ node: 'walk', parent: 'Asbury Park', evidence: 'EXT. ASBURY PARK BOARDWALK', time_point: t(0) }]);
+  const asbury = [...sa.st.nodes.values()].find(n => n.name === 'Asbury Park');
+  assert.ok(asbury, 'created');
+  assert.equal(sa.st.nodes.get('walk').fields.parent, asbury.id);
+  assert.equal(stats.new_places, 1);
+});
+
+test('the location grouping answer parents reach the writer as given: quote not in text, parent not existing as a name -> written as a new place', async () => {
   const sa = scenario();
   const respond = x => (x.type === 'locations'
-    ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
+    ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'a line not in the text', time_point: 'time_point_0001' }] }
     : fullRespond(x));
   const r = run(sa, fakeAsk(respond).ask);
   const out = await r.go();
-  assert.equal(out.round1.parents.losers, 1);
-  assert.equal(out.round1.parents.winners, 0);
-  assert.equal(sa.st.nodes.get('l1').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('l1').fields.notes, /parent \(Binding Round 1\) candidate: nowhere not kept \(parent is not an existing place and is not named/);
-  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
-  assert.equal(row.parent_links, undefined);   // the parent count rides on links.parent (places with a parent)
-  assert.equal(row.links.parent, 0);
+  assert.equal(out.round1.parents.placed, 1);
+  assert.equal(out.round1.parents.others_as_text, 0);
+  assert.ok([...sa.st.nodes.values()].some(n => n.name === 'nowhere'), 'the named parent is created as written');
+  assert.equal(sa.st.nodes.get('l1').fields.parent, [...sa.st.nodes.values()].find(n => n.name === 'nowhere').id);
 });
 
+test('the place call carries every location name (existing_names) and the parent chain / inside list as evidence', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    reg: { name: 'the register', at: ['tp2'], fields: { parent: 'bar' } },
+    back: { name: 'back room', at: ['tp3'], fields: { parent: 'reg' } },
+  });
+  const ev = makeEvidence(g);
+  const row = locationEvidence(g, ev, canonicalMap(g));
+  const reg = row('reg');
+  assert.deepEqual(reg.parent_chain, [{ id: 'bar', name: 'THE LAST LIGHT BAR' }]);
+  assert.deepEqual(reg.inside_this, ['back room (back)']);
+  assert.deepEqual(row('bar').parent_chain, []);
+  assert.deepEqual(parentChainOf(g, 'back'), [{ id: 'reg', name: 'the register' }, { id: 'bar', name: 'THE LAST LIGHT BAR' }]);
+});
+
+test('a parent chain that loops is cut: shown once, never walked forever', () => {
+  const g = evGraph({ a: { name: 'A', at: ['tp1'], fields: { parent: 'b' } }, b: { name: 'B', at: ['tp2'], fields: { parent: 'a' } } });
+  assert.deepEqual(parentChainOf(g, 'a').map(x => x.id), ['b', 'a']);
+});
+
+// ---- directive 69 (c): names are not merged in code; a group the model gives is written as given
+test('same_as: a group the model gives is written as given (the model decided the names are one place), members not in the graph are text', () => {
+  const g = evGraph({ a: { name: 'INT. THE LAST LIGHT BAR - NIGHT', at: ['tp1'] }, b: { name: 'the bar', at: ['tp2'] }, c: { name: 'the register', at: ['tp3'] } });
+  const map = sameAsFacts(g, [{ canonical: 'THE LAST LIGHT BAR', members: ['a', 'b'] }, { canonical: 'the register', members: ['c', 'ghost'] }]);
+  assert.deepEqual(map.get('b'), [{ relation: 'same_as', target: 'a' }]);
+  assert.deepEqual(map.get('c'), [{ relation: 'same_as', text_only: 'ghost' }], 'a member not in the graph is text on the group node');
+});
+
+test('same_as: a group with no member in the graph is recorded as unattached, never silent', () => {
+  const g = evGraph({ a: { name: 'A', at: ['tp1'] } });
+  const un = [];
+  const map = sameAsFacts(g, [{ canonical: 'X', members: ['ghost1', 'ghost2'] }], undefined, un);
+  assert.equal(map.size, 0);
+  assert.deepEqual(un.map(u => u.node), ['ghost1', 'ghost2']);
+});
+
+test('notes for a node that is not in the graph are counted as unattached in the tally (never silent)', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({ tps: ['x'], nodes: [{ id: 'real', kind: 'locations', name: 'Hall', time_points: [t(0)] }] });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const tally = newTally('test');
+  await writeNotes(ctx, tally, new Map([['ghost', ['a line']], ['real', ['kept line']]]));
+  assert.equal(tally.unattached.length, 1);
+  assert.equal(tally.unattached[0].node, 'ghost');
+  assert.equal(sa.st.nodes.get('real').fields.notes, 'kept line');
+});
+
+test('tie-break answers are written as given: a tie-break group that reuses an agreed node is not dropped', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, n }) => {
+    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4'])] };
+    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] };
+    return {};
+  });
+  const out = await run(sa, a.ask).go();
+  assert.equal(out.round1.characters.groups, 3, 'agreed JULIE pair + tie-break JULIE group + EVAN group are all written');
+  assert.ok(sa.st.parents.c2 || sa.st.parents.c1 || sa.st.parents.c3, 'c2 is grouped by the tie-break answer');
+});
+
+test('an owner the model names that is a node of the row kinds is written, even outside the roster (the roster is a hint)', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'dialogue') return { lines: body.dialogue.map(d => ({ node: d.node, speaker: 'c1', off_screen: false, evidence: [] })), continuations: [] };
+    return fullRespond({ type, body });
+  });
+  const out = await run(sa, a.ask).go();
+  assert.ok(out.round2.semantic.dialogue, 'round 2 ran');
+  assert.equal(out.round2.semantic.dialogue.unresolved ?? 0, 0);
+});
+
+test('mention link: the model refers_to is written with its evidence, an empty evidence is written too, the unresolvable target is text on the mention', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['JULIE sits down.', 'She orders a drink.', 'She leaves.'],
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'she1', kind: 'characters', name: 'she', time_points: [t(1)] },
+      { id: 'she2', kind: 'characters', name: 'she', time_points: [t(2)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const row = {
+    calls: 1,
+    mentions: [{ node: 'she1', time_point: t(1) }, { node: 'she2', time_point: t(2) }],
+    decisions: [{ mentions: [
+      { node: 'she1', time_point: t(1), refers_to: 'julie', evidence: '', status: 'unresolved' },
+      { node: 'she2', time_point: t(2), refers_to: 'nobody-here', evidence: 'She leaves.', status: 'resolved' },
+    ] }],
+    row: null,
+  };
+  const stats = await writeMentions(ctx, 'characters', row);
+  const links = sa.st.semantic.filter(s => s.relation === 'refers_to');
+  assert.ok(links.some(s => s.node === 'she1' && s.target === 'julie'), 'the model link is written without evidence');
+  assert.equal(links.some(s => s.node === 'she2'), false, 'an unresolvable target is not a link');
+  assert.match(sa.st.nodes.get('she2').fields.notes, /not linked \(not a named characters node of the graph\)/);
+  assert.equal(stats.resolved, 1);
+  assert.equal(stats.no_evidence, 2);
+});
+
+// BLOCKED (directive 69 b): schema.mjs repairForms still holds a same_as / born_from between differently named personas (W69E owns schema.mjs).
+// This test is the target behaviour: the grouping the model gave is written, no code split. It is skipped until W69E lands.
+test.skip('identity: differently named members the model grouped are written as given (no code split) - blocked on W69E schema.mjs identity gate', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: baseTps,
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'june_bell', kind: 'characters', name: 'JUNE BELL', time_points: [t(2)] },
+    ],
+  });
+  await run(sa, fakeAsk(({ type }) => (type === 'characters' ? { groups: [grp('JUNE BELL', ['julie', 'june_bell'])] } : {})).ask).go();
+  assert.deepEqual(sa.st.parents.julie, ['june_bell']);
+});
 
 // ---- directive 64 / 65: location evidence (name parsing, neighbours, window widening), name cleanup in code, sub-places are children
 const evGraph = (names, extra = {}) => {
@@ -1115,8 +1121,6 @@ test('possessive places: the owner\'s place or the owner present (no other place
   // the garden bedroom at tp3: no house near it, but Julie present at tp2-3 with no other place there: owner support
   assert.match(chainFor(g, 'bed', 'house') ?? '', /present at tp2 with no other place there|present at tp3 with no other place there/);
   assert.equal(chainFor(g, 'pl', 'other'), null, 'only the owner\'s places can back a possessive name');
-  const cands = possessiveCands(g);
-  assert.ok(cands.some(c => c.node === 'bath' && c.parent === 'house' && /named at tp9/.test(c.evidence)));
 });
 
 test('a possessive name with no owner-place or owner present near it has no chain', () => {
@@ -1147,74 +1151,4 @@ test('slash names: only part A gives a parent candidate (EVAN\'S APARTMENT / LAN
 test('pickIdx: at most three moments, spread over the place', () => {
   assert.deepEqual(pickIdx({ idx: [1, 2] }), [1, 2]);
   assert.equal(pickIdx({ idx: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }).length, 3);
-});
-
-test('name cleanup in code: one name family per canonical key (no model call); slash names are not families', () => {
-  const g = evGraph({
-    a: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
-    b: { name: 'INT. THE LAST LIGHT BAR - NIGHT', at: ['tp2'] },
-    c: { name: 'The Last Light Bar', at: ['tp3'] },
-    s: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp4'] },
-    d: { name: "JULIE'S HOUSE", at: ['tp5'] },
-  });
-  const { groups, drop } = nameFamilies(g);
-  assert.equal(groups.length, 1);
-  assert.deepEqual([...groups[0].members].sort(), ['a', 'b', 'c']);
-  assert.equal(groups[0].canonical, 'INT. THE LAST LIGHT BAR - NIGHT');   // the fullest name is the canonical one
-  assert.deepEqual([...drop].sort(), ['a', 'c']);
-  assert.ok(!drop.has('s') && !drop.has('d'));
-  const st = familyStats(g);
-  assert.equal(st.before.families, 1, 'a and c share the literal name; b does not before the cleanup');
-  assert.equal(st.before.members, 2);
-  assert.equal(st.after.families, 1);
-  assert.equal(st.after.members, 3);
-});
-
-test('same_as between a place and its part becomes part_of (parent candidate, evidence kept); other same_as stays', () => {
-  const g = evGraph({
-    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
-    booth: { name: 'CORNER BOOTH', at: ['tp2'] },
-    apt: { name: 'JULIE APARTMENT', at: ['tp3'] },
-    apt2: { name: 'APARTMENT', at: ['tp4'] },
-  }, { texts: Array.from({ length: 6 }, (_, i) => `The corner booth is in the bar tp${i}`) });
-  const groups = [
-    { canonical: 'THE LAST LIGHT BAR', members: ['bar', 'booth'], evidence: 'the corner booth' },
-    { canonical: 'JULIE APARTMENT', members: ['apt', 'apt2'], evidence: 'the apartment' },
-  ];
-  const out = splitSubPlaces(g, groups, makeEvidence(g), x => x);
-  assert.equal(out.parents.length, 1);
-  assert.deepEqual([out.parents[0].node, out.parents[0].parent, out.parents[0].evidence, out.parents[0].time_point], ['booth', 'bar', 'the corner booth', 'tp2']);
-  assert.deepEqual(out.groups.map(gr => gr.members), [['apt', 'apt2']], 'the booth is out of its group; the apartment pair stays same_as');
-  assert.equal(isSubPlace(g, 'booth', 'bar'), true);
-  assert.equal(isSubPlace(g, 'apt', 'apt2'), false);
-});
-
-test('same_as to a slash part: the name evidence makes the sub-place a child of the place it names', () => {
-  const g = evGraph({
-    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
-    st: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp3'] },
-    walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
-  });
-  const out = splitSubPlaces(g, [{ canonical: 'THE LAST LIGHT BAR', members: ['bar', 'st'], evidence: 'THE LAST LIGHT' }], makeEvidence(g), x => x);
-  assert.deepEqual(out.parents.map(p => [p.node, p.parent]), [['st', 'bar']]);
-  assert.deepEqual(out.groups, []);
-});
-
-test('one parent and the cycle guard hold with a name-evidence parent (directive 64 candidates)', () => {
-  const places = { bar: 'bar', stairs: 'stairs' };
-  const env = { ...pyramidEnv(places), nameEvidence: c => (c.node === 'stairs' && c.parent === 'bar' ? 'name "THE LAST LIGHT" names THE LAST LIGHT BAR (prefix)' : null) };
-  const plan = planPyramid([
-    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
-    { node: 'stairs', parent: 'stairs', evidence: '', time_point: 't1' },
-  ], env);
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['stairs', 'bar']]);
-  assert.match(String(plan.winners[0].cand.evidence), /names THE LAST LIGHT BAR/);
-  assert.match(plan.losers[0].reason, /one parent per place/);   // the second claim of the same place is a loser, kept as text
-  // a claim back from the bar closes a loop: refused as a cycle, the place keeps one parent
-  const loop = planPyramid([
-    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
-    { node: 'bar', parent: 'stairs', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
-  ], env);
-  assert.equal(loop.winners.length, 1);
-  assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
 });

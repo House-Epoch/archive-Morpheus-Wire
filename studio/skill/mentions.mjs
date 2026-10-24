@@ -22,7 +22,7 @@
 //   null      otherwise (a name: "Commander Zhao", "the Marshalling Commander Zhao", "Mei-er", "A-Qiao", "JULIE").
 import {
   readGraph, callBinding, writeNotes, send, newTally, recordWrite, chunkOf, uniq, canonicalMap, charParents, writeFacts,
-  windowAt, namesAny, contextAt, WIDE,
+  windowAt, namesAny, contextAt, WIDE, parentChainOf,
 } from './binding.mjs';
 import { PRONOUNS, personalName } from './schema.mjs';
 
@@ -128,7 +128,7 @@ export async function mentionRow(ctx, g, kind) {
     const { tps, wide } = kind === 'locations' ? locationWindow(g, m.time_point, placeNames) : { tps: windowTps(g, m.time_point), wide: false };
     return {
       node: m.node, name: nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps),
-      ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide } : {}),
+      ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), parent_chain: parentChainOf(g, m.node, canonicalMap(g)), wide } : {}),
     };
   };
   const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {
@@ -174,17 +174,19 @@ export async function writeMentions(ctx, kind, row) {
       const key = `${m.node}|${m.time_point}`;
       if (!asked.has(key) || seen.has(key)) continue;   // an answer for a mention that was not asked (or twice): the first one stands
       seen.add(key);
+      // directive 69 (b): the model's refers_to is written as answered, its evidence goes on the link's line (none is refused). The only
+      // checks are routing: the target must be a named node of this kind (a link needs an existing node) and not the mention itself.
       const target = isTarget(m.refers_to) ? canon(m.refers_to) : null;
       const evidence = quote(m.evidence);
-      if (target && target !== canon(m.node) && evidence && m.status !== 'unresolved') {
-        resolved.set(key, { node: m.node, time_point: m.time_point, target, evidence });
+      if (target && target !== canon(m.node)) {
+        resolved.set(key, { node: m.node, time_point: m.time_point, target, evidence, status: m.status });
         stats.resolved++;
+        if (!evidence) stats.no_evidence++;
       } else {
         stats.unresolved++;
-        // AMEND 53: no evidence, no resolution. A suggestion the model made without evidence is kept as text, never as a link.
         if (typeof m.refers_to === 'string' && m.refers_to) {
           stats.no_evidence++;
-          noteOn(unresolvedNotes, m.node, `mention ${m.time_point}: possibly ${nameOf(g, m.refers_to)} (${m.refers_to}) - not resolved (no evidence or not a named ${kind} node)${evidence ? `: "${evidence}"` : ''}`);
+          noteOn(unresolvedNotes, m.node, `mention ${m.time_point}: possibly ${nameOf(g, m.refers_to)} (${m.refers_to}) - not linked (not a named ${kind} node of the graph)${evidence ? `: "${evidence}"` : ''}`);
         }
       }
     }
@@ -198,7 +200,7 @@ export async function writeMentions(ctx, kind, row) {
       const k = `${r.node}|${r.target}`;
       if (!per.has(k)) per.set(k, { node: r.node, target: r.target, time_points: [] });
       per.get(k).time_points.push(r.time_point);
-      noteOn(lines, r.node, `refers_to ${r.time_point}: ${nameOf(g, r.target)} (${r.target}) - "${r.evidence}"`);
+      noteOn(lines, r.node, `refers_to ${r.time_point}: ${nameOf(g, r.target)} (${r.target})${r.evidence ? ` - "${r.evidence}"` : ' - no evidence given'}${r.status === 'unresolved' ? ' (model status: unresolved)' : ''}`);
     }
     const entries = [];
     for (const e of per.values()) {

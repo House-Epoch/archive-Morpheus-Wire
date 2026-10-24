@@ -7,7 +7,7 @@
 import { answerOf } from '../pregraph.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET,
+  IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET,
 } from './schema.mjs';
 // mentions.mjs imports this module too (a cycle with no top-level use on either side): mentionClass judges a name as a mention or a place
 import { mentionClass as mentionClassOf } from './mentions.mjs';
@@ -211,7 +211,7 @@ export function normGroups(list, valid, nameOf = id => id) {
     members.forEach(id => seen.add(id));
     out.push({
       canonical: typeof g.canonical === 'string' && g.canonical.trim() ? g.canonical.trim() : longest(members.map(nameOf)),
-      members, evidence: Array.isArray(g.evidence) ? g.evidence.filter(x => typeof x === 'string') : [],
+      members, evidence: Array.isArray(g.evidence) ? g.evidence.map(x => (typeof x === 'string' ? x : JSON.stringify(x))) : (g.evidence == null ? [] : [typeof g.evidence === 'string' ? g.evidence : JSON.stringify(g.evidence)]),
       ...(typeof g.why === 'string' ? { why: g.why } : {}),
     });
   }
@@ -401,7 +401,7 @@ async function change(ctx, forms, { tally = null, read = null } = {}) {
       sc = r?.structuredContent;
       if (!sc || r?.isError) throw new Error('story_atom_graph returned no graph');
     }
-    const prep = prepareWrite(defs, sc, forms, { label: 'Binding' });
+    const prep = prepareWrite(defs, sc, forms, { label: 'Binding' });   // TODO W69E: schema.mjs identity gate (repairForms) still holds same_as/born_from between differently named personas
     payload = prep.forms; notesN = prep.notes_written; deferred = prep.deferred;
     if (tally && prep.identity.length) {
       tally.identity += prep.identity.length;
@@ -438,7 +438,7 @@ async function change(ctx, forms, { tally = null, read = null } = {}) {
 }
 
 // skipped / prevalidate_skipped / unresolved are kept for the health tool and always read 0 now (nothing is dropped); notes_written counts the non-fitting items sent as text.
-const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, notes_written: 0, reasons: {} });
+const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, notes_written: 0, reasons: {}, unattached: [] });
 function add(t, r) {
   t.written += r.written; t.rejected += r.rejected.length;
   t.prevalidate_skipped += r.prevalidate_skipped ?? 0;
@@ -454,7 +454,7 @@ async function recordWrite(ctx, round, name, tally, decision) {
     kind: 'binding_write', stage: `binding_${round}_${name}`, mode: 'binding', round, project: ctx.project,
     written: tally.written, rejected: tally.rejected, rejected_sample: tally.sample.slice(0, 8), errors: tally.errors.slice(0, 4),
     skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, notes_written: tally.notes_written, reasons: tally.reasons,
-    unresolved: tally.unresolved, decision, at: new Date().toISOString(),
+    unresolved: tally.unresolved, unattached: tally.unattached.length, unattached_sample: tally.unattached.slice(0, 12), decision, at: new Date().toISOString(),
   };
   ctx.report?.({ type: 'binding_write', mode: 'binding', round, phase: name, written: tally.written, rejected: tally.rejected, unresolved: tally.unresolved, notes_written: tally.notes_written });
   await ctx.record(row);
@@ -563,8 +563,9 @@ async function resolveDoubled(ctx, o) {
   });
   const T = norm(decision);
   if (T) {
-    for (const k of groupKeys) merged[k] = [...merged[k], ...T.groups[k].filter(g => !g.members.some(id => agreedNodes[k].has(id)))];
-    for (const k of Object.keys(itemSpecs)) merged[k] = [...merged[k], ...[...T.items[k].values()].filter(e => disputed.has(e.node))];
+    // directive 69 (b): the tie-break answer is written as given (its overlap with agreed nodes is not dropped; the writers keep both)
+    for (const k of groupKeys) merged[k] = [...merged[k], ...T.groups[k]];
+    for (const k of Object.keys(itemSpecs)) merged[k] = [...merged[k], ...[...T.items[k].values()]];
   }
   return { merged, raw: allRaw(A, B, T), disputed: disputed.size, tiebreak: true, doubled: true };
 }
@@ -619,19 +620,17 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 // directive 59: a location's parent is compared like an owner (the normalised parent text); disputed ones go to the one tie-break
 const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
-// directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
-const kindRow = async (ctx, g, ev, kind) => {
-  const fam = kind === 'locations' ? nameFamilies(g) : { groups: [], drop: new Set() };
-  const row = await runChunkedRow(ctx, g, ev, {
-    round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id)),
-    rowSpec: chunk => {
-      const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
-      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
-    },
-    itemKeys: kind === 'locations' ? ['parents'] : [],
-  });
-  return { ...row, groups: [...fam.groups, ...row.groups] };
-};
+// directive 69 (c): no name merged or dropped in code. Every location name of the story is sent as existing_names; the model decides
+// same-or-different (binding_locations.md). Parents: directive 69 (b), the answers are written as given (planParents).
+const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
+  round: 1, kind, nodes: g.byKind(kind),
+  rowSpec: chunk => {
+    const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
+    const names = kind === 'locations' ? { existing_names: g.byKind('locations').map(n => ({ id: n.id, name: n.name })) } : {};
+    return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk), ...names }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
+  },
+  itemKeys: kind === 'locations' ? ['parents'] : [],
+});
 
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
@@ -671,12 +670,12 @@ async function todRow(ctx, g, ev) {
       },
     });
     if (decision) {
-      const dset = new Set(disputedTps), agreedNodes = new Set(groups.flatMap(x => x.members));
+      const dset = new Set(disputedTps);
       for (const r of Array.isArray(decision.readings) ? decision.readings : []) {
         const reading = normReading(r?.reading);
         if (reading && dset.has(r.time_point)) readings.set(r.time_point, reading);
       }
-      groups = [...groups, ...normGroups(decision.groups, valid, nameOf).filter(x => !x.members.some(id => agreedNodes.has(id)))];
+      groups = [...groups, ...normGroups(decision.groups, valid, nameOf)];   // written as given, overlap with agreed nodes included
     }
   }
   return { readings, groups, stats };
@@ -686,11 +685,14 @@ async function todRow(ctx, g, ev) {
 const factsFor = (map, node, fact) => { if (!map.has(node)) map.set(node, []); map.get(node).push(fact); };
 
 /** Semantic facts for same_as groups: every member but the canonical points at the canonical. */
-export function sameAsFacts(g, groups, map = new Map()) {
+export function sameAsFacts(g, groups, map = new Map(), unattached = []) {
   for (const gr of groups) {
     const members = gr.members.filter(id => g.nodes.has(id));
-    if (members.length < 2) continue;
+    const missing = gr.members.filter(id => !g.nodes.has(id));
+    if (!members.length) { for (const id of missing) unattached.push({ node: id, line: `same_as group ${gr.canonical}`, why: 'member not in the graph' }); continue; }
     const target = pickCanonical({ ...gr, members }, g.nodes);
+    for (const id of missing) factsFor(map, target, { relation: 'same_as', text_only: id });   // a member not in the graph: text on the group's node
+    if (members.length < 2) continue;
     for (const id of members) {
       if (id === target) continue;
       // the reverse link already exists (a link now would close a loop): the grouping is sent as text in notes instead
@@ -714,6 +716,7 @@ async function writeNotes(ctx, tally, lines) {
   if (!lines.size) return;
   const g = await readGraph(ctx);
   // a line the node already carries (e.g. the same owner text from an earlier loop) is not written twice
+  for (const [id, list] of lines) if (!g.nodes.has(id)) for (const line of uniq(list)) tally.unattached.push({ node: id, line, why: 'node not in the graph' });
   const deferred = [...lines].filter(([id]) => g.nodes.has(id)).flatMap(([node, list]) => uniq(list).filter(line => !hasNote(g.nodes.get(node), line)).map(line => ({ node, line })));
   if (!deferred.length) return;
   tally.notes_written += deferred.length;
@@ -736,7 +739,7 @@ async function writeFacts(ctx, tally, build) {
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const [id, list] of facts) {
     const n = g.nodes.get(id);
-    if (!n) continue;
+    if (!n) { for (const f of list) tally.unattached.push({ node: id, line: `${f.relation}: ${f.target ?? f.text_only ?? ''}`, why: 'node not in the graph' }); continue; }
     const entries = [];
     for (const f of list) {
       if (f.text_only !== undefined) { noteOn(id, `${f.relation}: ${label(f.text_only)}`); continue; }
@@ -767,17 +770,12 @@ async function writeFacts(ctx, tally, build) {
 async function writeCharacterGroups(ctx, tally, groups) {
   if (!groups.length) return;
   let g = await readGraph(ctx);
-  const plan = [], fresh = [], conflicts = [], noteLines = new Map();
+  // directive 69 (b): the grouping is written as the model answered it (the same-persona rule is in binding_characters.md, no code split)
+  const plan = [], fresh = [], noteLines = new Map();
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const gr of groups) {
-    let members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
-    const conflicting = members.filter(id => identityConflict(g.nodes.get(id).name, gr.canonical));
+    const members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
     let entry = null;
-    if (conflicting.length) {
-      members = members.filter(id => !conflicting.includes(id));
-      tally.identity += conflicting.length;
-      tally.reasons[IDENTITY_REASON] = (tally.reasons[IDENTITY_REASON] ?? 0) + conflicting.length;
-    }
     if (members.length >= 2) {
       const cn = normName(gr.canonical);
       let parent = members.find(id => normName(g.nodes.get(id).name) === cn && !charParents(g, id).length);
@@ -789,11 +787,6 @@ async function writeCharacterGroups(ctx, tally, groups) {
       }
       plan.push(entry);
     }
-    if (conflicting.length) {
-      const cn = normName(gr.canonical);
-      const named = [...g.nodes.values()].filter(n => n.kind === 'characters' && normName(n.name) === cn && !conflicting.includes(n.id));
-      conflicts.push({ canonical: gr.canonical, ids: conflicting, canonId: (named.find(n => gr.members.includes(n.id)) ?? named[0])?.id ?? null, entry });
-    }
   }
   if (fresh.length) {
     const before = new Set(g.nodes.keys());
@@ -804,13 +797,6 @@ async function writeCharacterGroups(ctx, tally, groups) {
       const nn = [...g.nodes.values()].find(n => n.kind === 'characters' && !before.has(n.id) && n.name === p.canonical);
       if (nn) { p.parent = nn.id; before.add(nn.id); }
       else for (const id of p.members) noteOn(id, `born_from: ${p.canonical}`);   // the identity parent was not found after the write: the grouping stays as text
-    }
-  }
-  for (const c of conflicts) {
-    const canonId = c.canonId ?? c.entry?.parent ?? null;
-    for (const id of c.ids) {
-      noteOn(id, identityNote('Binding', c.canonical, canonId));
-      if (canonId) noteOn(canonId, identityNote('Binding', g.nodes.get(id)?.name ?? id, id));
     }
   }
   const updates = [];
@@ -840,8 +826,6 @@ async function writeCharacterGroups(ctx, tally, groups) {
 // ---------------------------------------------------------------- places: the pyramid (directive 59)
 const PLACE_NOTE = 'parent (Binding Round 1)';
 const quoteOf = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
-const tokenKey = s => nameTokens(s).sort().join(' ');
-const inText = (text, words) => { const w = normName(words); return !!w && ` ${normName(text)} `.includes(` ${w} `); };
 
 // ---------------------------------------------------------------- directive 64: the parent evidence of every place (v4)
 // Evidence in the Round 1 location calls, all built in code: (a) name evidence (a slash or possessive name names its parts: 'THE LAST LIGHT /
@@ -905,7 +889,7 @@ const BUILDING = new Set(['house', 'home', 'apartment', 'flat', 'residence', 'co
 const containerEligible = name => {
   const s = String(name ?? '');
   if (s.includes('/')) return false;
-  return !POSSESSIVE.test(s) || BUILDING.has(canonicalKey(s).split(' ').at(-1));
+  return !POSSESSIVE.test(s) || BUILDING.has(normName(s.replace(TIME_SUFFIX, '')).split(' ').at(-1));
 };
 
 /**
@@ -949,19 +933,6 @@ export function chainFor(g, id, parent) {
   return null;
 }
 
-/** Parent candidates from possessive names with a node chain, built in code (the same claim check as the answers). */
-export function possessiveCands(g, canon = x => x) {
-  const out = [];
-  for (const n of g.byKind('locations')) {
-    if (mentionClassOf(n.name) || canon(n.id) !== n.id || !POSSESSIVE.test(String(n.name))) continue;
-    for (const m of nameEvidenceOf(g, n.id, canon).filter(e => e.via === 'possessive')) {
-      const chain = chainFor(g, n.id, m.id);
-      if (chain) out.push({ node: n.id, parent: m.id, evidence: chain, time_point: g.tps[n.idx[0]]?.id ?? '', via: 'possessive chain' });
-    }
-  }
-  return out;
-}
-
 /**
  * The context of some moments (indices into the time points): for each moment, the named locations and characters present at it and at
  * +/-1..2 around it (empty offsets dropped), and the notes on those nodes (CONTEXT_NOTES at most, trimmed). The node itself is left out.
@@ -997,9 +968,29 @@ export function pickIdx(n, max = CONTEXT_PICKS) {
   return uniq(Array.from({ length: max }, (_, i) => own[Math.round(i * (own.length - 1) / (max - 1 || 1))]));
 }
 
+/** The parent chain of a place now in the graph: [{name, id}] from its parent up (at most 8, a loop is cut and shown). Evidence only. */
+export function parentChainOf(g, id, canon = x => x) {
+  const out = [], seen = new Set([canon(id)]);
+  let cur = canon(id);
+  for (let k = 0; k < 8; k++) {
+    const p = g.nodes.get(cur)?.fields?.parent;
+    if (typeof p !== 'string' || !g.nodes.has(p)) break;
+    const pc = canon(p);
+    out.push({ id: pc, name: g.nodes.get(pc)?.name ?? pc });
+    if (seen.has(pc)) break;
+    seen.add(pc); cur = pc;
+  }
+  return out;
+}
+
 /** Location evidence for one location in Round 1: the plain evidence, the name evidence, the context and, where the nearby text names no other place, the wide window. */
 export function locationEvidence(g, ev, canon = x => x) {
   const named = g.byKind('locations').filter(n => !mentionClassOf(n.name));
+  const kids = new Map();   // canonical place -> places whose parent it is (evidence: a parent that is one of these would make a loop)
+  for (const n of g.byKind('locations')) {
+    const p = g.nodes.get(n.id)?.fields?.parent;
+    if (typeof p === 'string' && g.nodes.has(p)) { const pc = canon(p); if (!kids.has(pc)) kids.set(pc, []); kids.get(pc).push({ id: canon(n.id), name: n.name }); }
+  }
   return id => {
     const picks = pickIdx(g.nodes.get(id));
     const others = named.filter(n => n.id !== id).map(n => n.name);
@@ -1009,62 +1000,26 @@ export function locationEvidence(g, ev, canon = x => x) {
       wide = { time_point: g.tps[i].id, text: windowAt(g, i, WIDE).map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n') };
       break;
     }
-    // a possessive match carries its node chain (null when the graph does not back it): the answer may use it, the claim check takes it
+    // a possessive match carries its node chain (null when the graph does not back it): shown to the model as evidence, never written by code
     const name_evidence = nameEvidenceOf(g, id, canon).map(e => (e.via === 'possessive' ? { ...e, chain: chainFor(g, id, e.id) } : e));
-    return { ...ev(id), name_evidence, context: contextAt(g, picks, id), ...(wide ? { wide } : {}) };
+    const self = canon(id);
+    return { ...ev(id), name_evidence, context: contextAt(g, picks, id), parent_chain: parentChainOf(g, id, canon), inside_this: uniq((kids.get(self) ?? []).map(k => `${k.name} (${k.id})`)), ...(wide ? { wide } : {}) };
   };
 }
 
-// ---------------------------------------------------------------- directive 65: name cleanup in code, sub-places are children
+// ---------------------------------------------------------------- directive 69 (c): names are never merged in code
+// canonicalKey is a display / counting key only (familyStats). No write uses it: every location name of the story goes to the
+// location call as existing_names, and the model decides same-or-different (binding_locations.md).
 const SCENE_PREFIX = /^(?:int\s*\.?\s*\/\s*ext\.?|ext\s*\.?\s*\/\s*int\.?|int\.?|ext\.?)\s+/i;
 const TIME_SUFFIX = /\s*[-–—]\s*(?:day|night|dusk|dawn|morning|afternoon|evening|continuous|cont'?d|later|sunrise|sunset|moments later|same time)\s*\.?$/i;
-/** The canonical key of a place name: case-folded, scene-heading prefix (INT. / EXT. / INT/EXT.) and time-of-day suffix (- NIGHT) removed, punctuation trimmed. */
+/** The display key of a place name: case-folded, scene-heading prefix and time-of-day suffix removed. Display and counting only. */
 export function canonicalKey(name) {
   let s = String(name ?? '').normalize('NFKC').replace(/[’‘]/g, "'").trim();
   for (let k = 0; k < 3; k++) { const before = s; s = s.replace(SCENE_PREFIX, '').replace(TIME_SUFFIX, '').trim(); if (s === before) break; }
   return normName(s.replace(/['"`()[\],;:!?]+/g, ' '));
 }
-/** The head word of a canonical key (its last word): 'side stairs' -> 'stairs'. */
-const headOf = name => canonicalKey(name).split(' ').at(-1) ?? '';
-/** Words that name a part of a bigger place: a booth is in the bar, the stairs are in the house. */
-export const SUB_PLACE_WORDS = new Set(['booth', 'booths', 'counter', 'kitchen', 'stairs', 'steps', 'sidewalk', 'sidewalks', 'doorway', 'door', 'window',
-  'aisle', 'stockroom', 'table', 'landing', 'bathroom', 'bedroom', 'attic', 'porch', 'corner', 'room', 'hallway', 'hall', 'garden', 'stoop', 'lobby',
-  'alley', 'patio', 'balcony', 'stool', 'stools', 'outside']);
-const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
-/**
- * True when a is a part of b: b's name is named in a's slash or possessive name ('THE LAST LIGHT / SIDE STAIRS' inside THE LAST LIGHT BAR),
- * or a is a part word (booth, kitchen, stairs, sidewalk) and b is not. Word overlap alone is never enough ('JULIE APARTMENT' and 'APARTMENT').
- */
-export function isSubPlace(g, a, b, canon = x => x) {
-  const na = g.nodes.get(a), nb = g.nodes.get(b);
-  if (!na || !nb || a === b) return false;
-  if (nameEvidenceOf(g, a, canon).some(e => e.id === canon(b))) return true;
-  return isSubPlaceName(na.name) && !isSubPlaceName(nb.name) && canonicalKey(na.name) !== canonicalKey(nb.name);
-}
 
-/**
- * Same key = one family, no model call: non-slash location names with the same canonical key (scene-heading and time-of-day wording
- * removed) are one place. Returns the groups (same_as, canonical = the fullest name) and the members the model row leaves out.
- */
-export function nameFamilies(g) {
-  const byKey = new Map();
-  for (const n of g.byKind('locations')) {
-    if (mentionClassOf(n.name) || String(n.name ?? '').includes('/')) continue;
-    const k = canonicalKey(n.name);
-    if (k) byKey.set(k, [...(byKey.get(k) ?? []), n.id]);
-  }
-  const groups = [], drop = new Set();
-  for (const [key, members] of byKey) {
-    if (members.length < 2) continue;
-    const canonical = longest(members.map(id => g.nodes.get(id).name));
-    groups.push({ canonical, members, evidence: `same place after name cleanup (key "${key}")` });
-    const keep = pickCanonical({ canonical, members }, g.nodes);
-    for (const id of members) if (id !== keep) drop.add(id);
-  }
-  return { groups, drop };
-}
-
-/** Before and after the name cleanup: the place name families (non-slash, non-mention locations) with more than one member. */
+/** Before and after the name cleanup: the place name families (non-slash, non-mention locations) with more than one member. Counting only. */
 export function familyStats(g) {
   const locs = g.byKind('locations').filter(n => !mentionClassOf(n.name) && !String(n.name ?? '').includes('/'));
   const count = keyOf => {
@@ -1076,109 +1031,44 @@ export function familyStats(g) {
   return { before: count(nameKey), after: count(canonicalKey) };
 }
 
+// ---------------------------------------------------------------- directive 69 (b): the parent of every place, as the model answered it
 /**
- * Same_as proposals between places whose names differ in key, where one is a part of the other (a sub-place): that member is written as
- * part_of the bigger place instead (a parent candidate with the group's evidence), not merged. Returns the groups without those members
- * and the parent candidates {node, parent, evidence, time_point}. Nothing is dropped: a group left with one member is gone, its text stays in the evidence.
+ * planParents(cands, env), pure. cands: [{node, parent (text), evidence, time_point}] from every answer (grouping, tie-break, mentions).
+ * Nothing is refused: a candidate with a parent claim is always placed or kept as text. One parent per place is the parent FIELD, not a
+ * judgment by code: the answers that give a place a parent are ranked by votes (how many answers gave that parent), then by evidence
+ * words; the top one's parent goes into the field with its evidence, and every other answer that gives a different parent is kept as
+ * text on the place. Places are the canonical location nodes (env.placeOf). A node that is not a location of the graph is 'unplaced'
+ * (listed for the record, there is no node to write on).
+ * env: {placeOf(nodeId) -> place | null, existingParent(place) -> place | null, resolve(text) -> {id, also?} | {name}}.
+ * Returns {placed: [{place, parent: {id}|{name}, cand, votes, others: [cand+votes], previous, also}], unplaced: [{cand, reason}]}.
  */
-export function splitSubPlaces(g, groups, ev, canon = x => x) {
-  const parents = [], out = [];
-  for (const gr of groups) {
-    const members = gr.members.filter(id => g.nodes.has(id));
-    const keys = new Set(members.map(id => canonicalKey(g.nodes.get(id).name)));
-    if (members.length < 2 || keys.size < 2) { out.push(gr); continue; }
-    const subs = new Map();
-    for (const a of members) {
-      const big = members.find(b => b !== a && !subs.has(b) && isSubPlace(g, a, b, canon));
-      if (big) subs.set(a, big);
-    }
-    if (!subs.size) { out.push(gr); continue; }
-    for (const [sub, big] of subs) parents.push({ node: sub, parent: big, evidence: gr.evidence ?? '', time_point: ev(sub).first ?? '', via: 'same_as proposal' });
-    const rest = members.filter(id => !subs.has(id));
-    if (rest.length >= 2) out.push({ ...gr, members: rest });
-  }
-  return { groups: out, parents };
-}
-
-/**
- * The pyramid rule (directive 59), pure. cands: [{node, parent (text), evidence (text), time_point, ...}] from every answer.
- * env: {placeOf(nodeId) -> place id | null, existingParent(place) -> place id | null, evidenceIn(cand) -> time point id | null,
- *       resolve(text, cand, tp) -> {id: place id} | {name: new place name} | null}.
- * One parent per place: candidates of a place are ranked by votes (how many answers gave the same parent), then by evidence words;
- * the first that has evidence in the text, a resolvable parent and no cycle wins; every other candidate is a loser (kept as text).
- * A place that already has a parent keeps it (append-only). Returns {winners: [{place, parent: {id}|{name}, cand, votes, tp}],
- * losers: [{place, cand, votes, reason}]}.
- */
-export function planPyramid(cands, env) {
-  const winners = [], losers = [], groups = new Map(), votes = new Map(), planned = new Map(), claims = new Set();
+export function planParents(cands, env) {
+  const placed = [], unplaced = [], groups = new Map(), votes = new Map(), claims = new Set();
   for (const c of Array.isArray(cands) ? cands : []) {
-    if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;
+    if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;   // no parent claimed: nothing to write
     const place = env.placeOf(c.node);
-    if (!place) continue;
-    if (place !== c.node) {   // the node is merged into another place (same_as): its claim is not that place's claim, so it stays text
-      losers.push({ place, cand: c, votes: 1, reason: 'the node is the same place as another node: the claim is kept as text' });
-      continue;
-    }
+    if (!place) { unplaced.push({ cand: c, reason: 'node is not a location of the graph' }); continue; }
     const vk = place + '|' + normName(c.parent);
     votes.set(vk, (votes.get(vk) ?? 0) + 1);   // every answer that gave this parent is a vote ...
     const claim = [c.node, normName(c.parent), normName(c.evidence), c.time_point ?? ''].join('|');
-    if (claims.has(claim)) continue;            // ... but an identical claim is one candidate (one text line, not two)
+    if (claims.has(claim)) continue;            // ... an identical claim is one candidate (one line of text, not two)
     claims.add(claim);
     if (!groups.has(place)) groups.set(place, []);
     groups.get(place).push(c);
   }
-  const up = (from, target) => {   // true when target is an ancestor of from (or from itself)
-    const seen = new Set();
-    for (let cur = from; cur && !seen.has(cur); cur = planned.get(cur) ?? env.existingParent(cur) ?? null) { if (cur === target) return true; seen.add(cur); }
-    return false;
-  };
-  // places in order of their strongest claim (votes, then evidence words), so a cycle always costs the weaker claim
-  const ranked = [...groups.keys()].map(place => {
-    const items = groups.get(place).map(c => ({ c, votes: votes.get(place + '|' + normName(c.parent)) ?? 1, words: normName(c.evidence).split(' ').filter(Boolean).length }));
+  for (const [place, list] of groups) {
+    const items = list.map(c => ({ c, votes: votes.get(place + '|' + normName(c.parent)) ?? 1, words: normName(c.evidence).split(' ').filter(Boolean).length }));
     items.sort((a, b) => b.votes - a.votes || b.words - a.words);
-    return { place, items };
-  });
-  ranked.sort((a, b) => b.items[0].votes - a.items[0].votes || b.items[0].words - a.items[0].words || a.place.localeCompare(b.place));
-  for (const { place, items } of ranked) {
-    const existing = env.existingParent(place);
-    if (existing) {
-      planned.set(place, existing);
-      for (const { c, votes: v } of items) losers.push({ place, cand: c, votes: v, reason: 'the place already has a parent (kept)' });
-      continue;
-    }
-    let won = false, wonText = null;
-    for (const { c, votes: v } of items) {
-      const rec = { place, cand: c, votes: v };
-      if (won && normName(c.parent) === wonText) continue;   // the same parent again: a vote for the winner, not a claim to keep
-      if (won) { losers.push({ ...rec, reason: 'one parent per place: a better-evidenced parent was kept' }); continue; }
-      // directive 64: a parent is evidenced by a verified quote, or by name evidence (its parent is one of the place's name matches)
-      const named = env.nameEvidence ? env.nameEvidence(c) : null;
-      if (!normName(c.evidence) && !named) { losers.push({ ...rec, reason: 'no evidence: stays top level' }); continue; }
-      const quoted = normName(c.evidence) ? env.evidenceIn(c) : null;
-      if (!quoted && !named) { losers.push({ ...rec, reason: 'evidence is not in the time point text' }); continue; }
-      if (quoted && env.namesIn && !env.namesIn(c, quoted)) { losers.push({ ...rec, reason: 'the quote window does not name the place: kept as text' }); continue; }
-      const cc = quoted ? c : { ...c, evidence: named };
-      const tp = quoted ?? c.time_point;
-      const r = env.resolve(cc.parent, cc, tp);
-      if (!r) { losers.push({ ...rec, reason: 'parent is not an existing place and is not named in the time point text' }); continue; }
-      if (r.id) {
-        const pp = env.placeOf(r.id);
-        if (!pp) { losers.push({ ...rec, reason: 'parent is not a known node' }); continue; }
-        if (pp === place) { losers.push({ ...rec, reason: 'a place cannot sit inside itself' }); continue; }
-        if (up(pp, place)) { losers.push({ ...rec, reason: 'would create a cycle' }); continue; }
-        planned.set(place, pp);
-        winners.push({ place, parent: { id: pp }, cand: cc, votes: v, tp });
-      } else {
-        planned.set(place, 'new:' + normName(r.name));
-        winners.push({ place, parent: { name: r.name }, cand: cc, votes: v, tp });
-      }
-      won = true; wonText = normName(c.parent);
-    }
+    const top = items[0], r = env.resolve(top.c.parent);
+    placed.push({
+      place, parent: r.id ? { id: r.id } : { name: r.name }, cand: top.c, votes: top.votes, previous: env.existingParent(place), also: r.also ?? [],
+      others: items.slice(1).filter(x => normName(x.c.parent) !== normName(top.c.parent)).map(x => ({ ...x.c, votes: x.votes })),
+    });
   }
-  return { winners, losers };
+  return { placed, unplaced };
 }
 
-/** Depth of every place in a parent map (place -> parent place): a top-level place is depth 1. Pure; used by the tests and the report. */
+/** Depth of every place in a parent map (place -> parent place): a top-level place is depth 1. Pure; a cycle is -1 (reported, never looped). */
 export function pyramidDepths(parentOf) {
   const depth = new Map();
   for (const start of parentOf.keys()) {
@@ -1190,127 +1080,95 @@ export function pyramidDepths(parentOf) {
   return depth;
 }
 
-/** The env of planPyramid over one graph read (places = canonical location nodes, mention nodes included). */
+/**
+ * The env of planParents over one graph read (places = canonical location nodes, mention nodes included). resolve: the text names an
+ * existing location by id, else by its exact name (the first of several with that name; the others go to the parent's notes), else it is
+ * the name of a new place. Nothing is checked against the text or the time points: the model answered it, the notes keep the evidence.
+ */
 export function parentEnv(g) {
   const canon = canonicalMap(g);
   const locs = g.byKind('locations');
   const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? canon(id) : null);
-  const tpText = id => { const i = g.tpIdx.get(id); return i === undefined ? null : String(g.tps[i].text ?? ''); };
   return {
     placeOf,
     existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? placeOf(p) : null; },
-    // verbatim check: each part of the quote (parts split on an ellipsis) must sit in the cited moment or its neighbours, since a quote
-    // often starts in the scene heading one moment before the cited one; the cited moment (else the node's own moments) is the anchor
-    // the window of the quote must also name the place: the node's name or the name of a node merged into it (its absorbed mention
-    // names); a name counts when at least half of its significant words (at least one) are in the window
-    namesIn: (c, tp) => {
-      const i = g.tpIdx.get(tp);
-      if (i === undefined) return false;
-      const win = ` ${[g.tps[i - 1], g.tps[i], g.tps[i + 1]].filter(Boolean).map(t => normName(t.text)).join(' ')} `;
-      const place = placeOf(c.node);
-      const ids = [c.node, ...locs.filter(n => n.id !== c.node && canon(n.id) === place).map(n => n.id)];
-      return ids.some(id => {
-        const toks = nameTokens(g.nodes.get(id)?.name);
-        if (!toks.length) return false;
-        const hit = toks.filter(t => win.includes(` ${t} `)).length;
-        return hit >= Math.max(1, Math.ceil(toks.length / 2));
-      });
-    },
-    // directive 64: the claimed parent is one of the place's name matches (a slash or possessive name); the match is the evidence
-    nameEvidence: c => {
-      const ev = nameEvidenceOf(g, c.node, canon);
-      const t = String(c.parent ?? '').trim();
-      const hit = ev.find(e => (g.nodes.has(t) && canon(t) === e.id) || nameKey(e.name) === nameKey(t));
-      if (!hit) return null;
-      // a possessive name is evidence only with its node chain (the owner's place, or the owner present, found in code)
-      if (hit.via === 'possessive') return chainFor(g, c.node, hit.id);
-      return `name "${hit.part}" names ${hit.name} (${hit.via})`;
-    },
-    evidenceIn: c => {
-      const parts = String(c.evidence ?? '').split(/\.\.\.|…/).map(normName).filter(Boolean);
-      if (!parts.length) return null;
-      for (const tp of [c.time_point, ...(g.nodes.get(c.node)?.time_points ?? [])]) {
-        const i = g.tpIdx.get(tp);
-        if (i === undefined) continue;
-        const win = ` ${[g.tps[i - 1], g.tps[i], g.tps[i + 1]].filter(Boolean).map(t => normName(t.text)).join(' ')} `;
-        if (parts.every(p => win.includes(` ${p} `))) return tp;
-      }
-      return null;
-    },
-    resolve: (text, c, tp) => {
+    resolve: text => {
       const t = String(text).trim();
-      if (g.nodes.get(t)?.kind === 'locations') return { id: canon(t) };
+      if (g.nodes.get(t)?.kind === 'locations') return { id: canon(t), also: [] };
       const byName = uniq(locs.filter(n => nameKey(n.name) === nameKey(t)).map(n => canon(n.id)));
-      if (byName.length === 1) return { id: byName[0] };
-      if (byName.length > 1) return null;
-      const tk = tokenKey(t);
-      const byTokens = uniq(locs.filter(n => tk && tokenKey(n.name) === tk).map(n => canon(n.id)));
-      if (byTokens.length === 1) return { id: byTokens[0] };
-      if (byTokens.length > 1) return null;
-      return inText(tpText(tp) ?? '', t) ? { name: t } : null;   // a new place: only when the time point text names it
+      if (byName.length) return { id: byName[0], also: byName.slice(1) };
+      return { name: t };
     },
   };
 }
 
 /**
- * Writes the parents of Round 1 (after the groups and the mentions, so places are canonical): planPyramid over the candidates,
- * new named places created first (one node per name, born_from the child's allowed parents), then one `parent` value per place
- * (story_atom_change, with the evidence line on the node). Every loser is text on its own node (notes). Nothing is dropped.
+ * Writes the parents of Round 1 (after the groups and the mentions, so places are canonical): planParents over the candidates, new named
+ * places created first (one node per name, born_from the child's allowed parents), then one `parent` value per place (story_atom_change)
+ * with the evidence line on the node. Candidates that are not the parent field, a previous parent that was replaced, and other names
+ * the reference matched are kept as text on the place. Cycles are counted in stats (measure), never refused.
  */
 export async function writeLocationParents(ctx, cands) {
   const tally = newTally('binding_1_parents');
-  const stats = { candidates: cands.length, places: 0, winners: 0, new_places: 0, losers: 0, refused: {}, placed: 0, notes_written: 0 };
+  const stats = { candidates: cands.length, places: 0, placed: 0, new_places: 0, others_as_text: 0, unplaced: 0, self_parents: 0, cycles: 0, notes_written: 0 };
   if (!cands.length) { await recordWrite(ctx, 1, 'parents', tally, { stats }); return stats; }
   ctx.defs ??= await loadDefs();
   let g = await readGraph(ctx);
-  const plan = planPyramid(cands, parentEnv(g));
-  stats.places = new Set(cands.map(c => c.node)).size;
+  const plan = planParents(cands, parentEnv(g));
+  stats.places = plan.placed.length;
+  stats.unplaced = plan.unplaced.length;
+  const quoteOfCand = c => (normName(c.evidence) ? `"${quoteOf(c.evidence)}"` : 'no evidence given');
+  const atOf = c => (c.time_point ? ` at ${c.time_point}` : '');
 
-  const newNames = uniq(plan.winners.filter(w => w.parent.name).map(w => w.parent.name));
+  const newNames = uniq(plan.placed.filter(w => w.parent.name).map(w => w.parent.name));
   const newIds = new Map();
   if (newNames.length) {
     const allowed = ctx.defs.allowedParents('locations');
     const before = new Set(g.nodes.keys());
     const forms = newNames.map(name => {
-      const w = plan.winners.find(x => x.parent.name === name), child = g.nodes.get(w.place);
+      const w = plan.placed.find(x => x.parent.name === name), child = g.nodes.get(w.place);
       const bornFrom = (g.parents[w.place] ?? []).filter(x => allowed.includes(g.nodes.get(x)?.kind));
       return {
-        name, description: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): "${quoteOf(w.cand.evidence)}"`,
-        time_points: [w.tp], ...(bornFrom.length ? { born_from: bornFrom } : {}),
+        name, description: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): ${quoteOfCand(w.cand)}`,
+        ...(w.cand.time_point ? { time_points: [w.cand.time_point] } : {}), ...(bornFrom.length ? { born_from: bornFrom } : {}),
       };
     });
     await send(ctx, tally, { locations: forms }, { sc: g.raw });
     g = await readGraph(ctx);
     for (const name of newNames) {
-      const hit = [...g.nodes.values()].find(n => n.kind === 'locations' && !before.has(n.id) && n.name === name);
+      const hit = [...g.nodes.values()].find(n => n.kind === 'locations' && !before.has(n.id) && n.name === name) ?? [...g.nodes.values()].find(n => n.kind === 'locations' && !before.has(n.id) && nameKey(n.name) === nameKey(name));
       if (hit) newIds.set(name, hit.id);
     }
     stats.new_places = newIds.size;
   }
 
-  const lines = new Map(), entries = [];
+  const lines = new Map(), entries = [], placed = [];
   const noteOn = (id, line) => { if (!lines.has(id)) lines.set(id, []); lines.get(id).push(line); };
-  const placed = [];
-  for (const w of plan.winners) {
+  for (const w of plan.placed) {
     const parentId = w.parent.id ?? newIds.get(w.parent.name);
-    const n = g.nodes.get(w.place);
-    if (!parentId || !n) { plan.losers.push({ place: w.place, cand: w.cand, votes: w.votes, reason: 'new place was not created' }); continue; }
-    placed.push({ place: w.place, parent: parentId, tp: w.tp, cand: w.cand, votes: w.votes });
+    if (!parentId || !g.nodes.get(w.place)) {   // the parent node could not be created: the answer stays as text on its own place
+      noteOn(w.place, `${PLACE_NOTE} parent not written: ${w.parent.name ?? w.cand.parent} (new place not created) - ${quoteOfCand(w.cand)}${atOf(w.cand)}`);
+      continue;
+    }
+    placed.push({ ...w, parentId });
   }
-  stats.losers = plan.losers.length;
-  for (const l of plan.losers) stats.refused[l.reason] = (stats.refused[l.reason] ?? 0) + 1;
-  // a candidate that lost to a winner is text on its own node; a winner's evidence is on the node that carries the parent
-  for (const l of plan.losers) {
-    const tail = `${l.cand.parent} not kept (${l.reason})${normName(l.cand.evidence) ? ` - "${quoteOf(l.cand.evidence)}"` : ''}`;
-    noteOn(l.cand.node, `${PLACE_NOTE} candidate: ${tail}`);
-  }
+  stats.placed = placed.length;
+  stats.self_parents = placed.filter(p => p.parentId === p.place).length;
+  // the parent map after this write (a place without an answer keeps its parent): cycles are reported, never refused
+  const canon = canonicalMap(g), parentOf = new Map();
+  for (const n of g.byKind('locations')) { const p = g.nodes.get(n.id)?.fields?.parent; if (typeof p === 'string' && g.nodes.has(p)) parentOf.set(canon(n.id), canon(p)); }
+  for (const p of placed) parentOf.set(p.place, p.parentId);
+  stats.cycles = [...pyramidDepths(parentOf).values()].filter(d => d === -1).length;
+
   for (const p of placed) {
-    const n = g.nodes.get(p.place), pn = g.nodes.get(p.parent);
-    const line = `${PLACE_NOTE}: ${pn?.name ?? p.parent} (${p.parent}) - "${quoteOf(p.cand.evidence)}" at ${p.tp}`;
-    entries.push({ node: p.place, expected_version: n.version, parent: p.parent, ...(hasNote(n, line) ? {} : { notes: line }) });
+    const n = g.nodes.get(p.place), pn = g.nodes.get(p.parentId);
+    const line = `${PLACE_NOTE}: ${pn?.name ?? p.parentId} (${p.parentId}) - ${quoteOfCand(p.cand)}${atOf(p.cand)}`;
+    if (p.previous && p.previous !== p.parentId) noteOn(p.place, `${PLACE_NOTE} previous parent replaced: ${g.nodes.get(p.previous)?.name ?? p.previous} (${p.previous})`);
+    for (const a of p.also) noteOn(p.place, `${PLACE_NOTE} also named ${g.nodes.get(a)?.name ?? a} (${a}): the parent field took ${pn?.name ?? p.parentId}`);
+    for (const o of p.others) { stats.others_as_text++; noteOn(p.place, `${PLACE_NOTE} candidate, not the parent field: ${o.parent} (${o.votes} vote(s)) - ${quoteOfCand(o)}${atOf(o)}`); }
+    entries.push({ node: p.place, expected_version: n.version, parent: p.parentId, ...(hasNote(n, line) ? {} : { notes: line }) });
   }
-  stats.winners = placed.length;
-  stats.placed = entries.length;
+  for (const u of plan.unplaced) { stats.others_as_text++; noteOn(u.cand.node, `${PLACE_NOTE} candidate (not written): ${u.cand.parent} - ${quoteOfCand(u.cand)}${atOf(u.cand)}`); }
   const read = { sc: g.raw };
   for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, tally, { locations: part }, read);
   await writeNotes(ctx, tally, lines);
@@ -1319,8 +1177,9 @@ export async function writeLocationParents(ctx, cands) {
   stats.rejected = tally.rejected;
   await recordWrite(ctx, 1, 'parents', tally, {
     stats,
-    winners: placed.map(p => ({ place: p.place, parent: p.parent, time_point: p.tp, votes: p.votes, evidence: quoteOf(p.cand.evidence) })),
-    losers: plan.losers.map(l => ({ node: l.cand.node, place: l.place, parent_text: l.cand.parent, reason: l.reason, votes: l.votes })),
+    placed: placed.map(p => ({ place: p.place, parent: p.parentId, time_point: p.cand.time_point, votes: p.votes, evidence: quoteOf(p.cand.evidence) })),
+    others: plan.placed.flatMap(p => p.others.map(o => ({ place: p.place, parent_text: o.parent, time_point: o.time_point, votes: o.votes, evidence: quoteOf(o.evidence) }))),
+    unplaced: plan.unplaced.map(u => ({ node: u.cand.node, parent_text: u.cand.parent, reason: u.reason })),
   });
   return stats;
 }
@@ -1345,13 +1204,10 @@ async function runRound1(ctx) {
   ]);
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
-  // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
-  const sub = splitSubPlaces(g, locs.groups, ev, canonicalMap(g));
-  locs.groups = sub.groups;
+  // directive 69 (c): the groups are written as the model answered them; the name families are counted for the record only
   out.name_families = familyStats(g);
-  out.sub_places = sub.parents.length;
-  // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
+  // directive 69 (b) / 59: every parent answer of the wave (grouping answers, tie-break answers, location mention answers), as given
+  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions)];
 
   let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
@@ -1360,7 +1216,7 @@ async function runRound1(ctx) {
 
   for (const [kind, row] of [['locations', locs], ['props', props]]) {
     t = newTally(`binding_1_${kind}`);
-    await guard(ctx, 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups)));
+    await guard(ctx, 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups, undefined, t.unattached)));
     await recordWrite(ctx, 1, kind, t, { groups: brief(row.groups), stats: row.stats });
     out[kind] = { groups: row.groups.length, written: t.written, rejected: t.rejected, stats: row.stats };
   }
@@ -1370,7 +1226,7 @@ async function runRound1(ctx) {
   await guard(ctx, 'write time_point', async () => {
     for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
   });
-  await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
+  await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups, undefined, t.unattached)));
   await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
   out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected, stats: tod.stats };
 
@@ -1422,7 +1278,6 @@ function rosterIn(g, entities, lo, hi, withKind) {
 function ownerResolver(g, canon, entities, rosterSet) {
   const byName = new Map();
   for (const e of entities.values()) {
-    if (!rosterSet.has(e.node)) continue;
     for (const id of uniq([e.node, ...e.ids])) {
       const k = normName(g.nodes.get(id)?.name);
       if (!k) continue;
@@ -1432,7 +1287,8 @@ function ownerResolver(g, canon, entities, rosterSet) {
   }
   const resolve = raw => {
     if (typeof raw !== 'string' || !raw.trim()) return { reason: 'not_a_string' };
-    if (g.nodes.has(raw)) { const c = canon(raw); return rosterSet.has(c) ? { id: c } : { reason: 'not_in_roster' }; }
+    // directive 69 (b): a node of the row's kinds is the owner it names (the roster is a hint, not a gate); anything else is text
+    if (g.nodes.has(raw)) { const c = canon(raw); return entities.has(c) || rosterSet.has(c) ? { id: c } : { reason: 'not_in_row_kinds' }; }
     const hit = byName.get(normName(raw));
     if (!hit) return { reason: 'unknown' };
     return hit.size === 1 ? { id: [...hit][0] } : { reason: 'ambiguous_name' };
@@ -1478,12 +1334,9 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     for (const e of res.merged[cfg.itemKey] ?? []) {
       for (const f of cfg.facts(e, owners, why => { stats.noted++; const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
         const textOnly = f.text_only !== undefined;
-        const slot = textOnly ? `${e.node}|text|${f.relation}|${f.text_only}` : f.relation === 'spoken_by' ? `${e.node}|spoken_by` : `${e.node}|${f.relation}|${f.target}`;
-        if (taken.has(slot)) {
-          // the same fact again is a no-op; a different speaker for a line that has one is kept as text, not dropped
-          if (!textOnly && f.relation === 'spoken_by' && taken.get(slot) !== f.target) { factsFor(facts, e.node, { relation: 'spoken_by', text_only: nameOf(f.target) }); stats.lines++; }
-          continue;
-        }
+        // directive 69 (b): every owner the model gave is written as given; the same owner again is a no-op, a different one is a second link
+        const slot = textOnly ? `${e.node}|text|${f.relation}|${f.text_only}` : `${e.node}|${f.relation}|${f.target}`;
+        if (taken.has(slot)) continue;
         taken.set(slot, f.target); stats.lines++;
         factsFor(facts, e.node, f);
       }
@@ -1564,7 +1417,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
   const updates = [];
   for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node
     const n = g.nodes.get(e.node), r = rosters.get(e.node);
-    if (!n || !r) continue;
+    if (!n || !r) { if (e && typeof e.node === 'string') stats.unattached = (stats.unattached ?? 0) + 1; continue; }   // not in this row: counted, never silent
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
     const ok = r.owners(raw);
     const notes = [];
@@ -1592,6 +1445,7 @@ async function runRound2(ctx) {
   let t = newTally('binding_2_levels');
   await guard(ctx, 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
+    for (const u of ward.updates) if (!fresh.nodes.has(u.node)) t.unattached.push({ node: u.node, line: 'worn_by / wardrobe note', why: 'node not in the graph' });
     const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
     const read = { sc: fresh.raw };
     for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
@@ -1606,7 +1460,7 @@ async function runRound2(ctx) {
   await guard(ctx, 'write semantic', () => writeFacts(ctx, t, gg => {
     const all = new Map();
     for (const m of [dlg.facts, act.facts]) for (const [id, list] of m) for (const f of list) factsFor(all, id, f);
-    return sameAsFacts(gg, ward.groups, all);
+    return sameAsFacts(gg, ward.groups, all, t.unattached);
   }));
   await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
   out.semantic = { written: t.written, rejected: t.rejected, unresolved: t.unresolved, notes_written: t.notes_written, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
