@@ -107,12 +107,12 @@ test('link: schema refuses bad media id, time point, role and an empty node', as
 });
 
 test('link: role enum is exactly the live Morpheus link_node_media roles', () => {
-  assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
+  assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
   assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
   assert.match(media.params.properties.role.description, /icon = the node's base picture, shown in its dot \(never a state\)/);
-  assert.match(media.params.properties.role.description, /frame = a time point's picture/);
+  assert.match(media.params.properties.role.description, /frame = a storyboard frame, the picture of a time point/);
   assert.match(media.description, /never ids/);
 });
 
@@ -129,7 +129,6 @@ test('link: node and workspace_id accept live-schema ids; node pattern rejects c
 test('link: time point sub-id is refused with a coded error before any call', async () => {
   const { ctx, calls } = chatCtx();
   const sub = 'time_point_0012_02';
-  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'board', time_point: sub })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'frame', time_point: sub })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: sub, role: 'icon' })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'icon', time_point: 'tp_1' })), { ok: false, data: { error: 'time_point_invalid' } });

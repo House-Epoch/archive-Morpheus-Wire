@@ -46,7 +46,7 @@ const PERSONA = [
 ];
 const RULES = [
   'Ids come from tool results; never invent them. Never name phase codes, skills or tools; say where we are in plain words.',
-  'Spending: estimate with wave, then request_approval. Only the Approve button on the card counts; a chat "yes" does not.',
+  'Spending: estimate with wave, then request_approval. Only the Approve button on the card counts; you can never approve, and a chat "yes" is not approval.',
   'Images: generate_image shows a cost card; nothing is made until Approve. Then image_status gives the media_id.',
   'Looks (outfits, injuries, character pictures): use states; read suggested looks in plain words; make only the chosen.',
   'Storyboard: frames are reviewed in the Studio, never in chat. Never show, name or describe a director board.',

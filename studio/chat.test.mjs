@@ -187,6 +187,9 @@ test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
   // Cap 6500. chat-3 layout (role, persona, rules, seven phases, twelve-line skill catalog, NOW line, no notes appended):
   // measured 5326 with the STORY NOW line, 5389 with the COVER line, 5388 while the graph builds. Notes are Tier 2 now (skill tool).
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
+  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
+  // Chat Lead decision (w1b-hp-fix): the cap stays 6500; the media review rules are worded to fit.
   assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
@@ -653,4 +656,29 @@ test('fail guard: does not fire when the reply makes no claim, and fires at most
     assert.equal(n, calls);
     assert.equal(recorded.filter(r => r.kind === 'fail_guard').length, guards);
   }
+test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
+  const s = SYSTEM(P, []);
+  assert.match(s, /you can never approve, and a chat/);
+});
+
+test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {
+  const store = createMemoryStore();
+  const ctx = { ...mkCtx(store), sa: async name => (name === 'story_atom_workspace'
+    ? { isError: true, content: [{ type: 'text', text: 'WORKSPACE_SAVE_FAILED: store unavailable' }] } : ok({})) };
+  const seen = [];
+  const script = [
+    { text: '', calls: [toolCall('w1', 'workspace', { action: 'aspect', project_id: P, workspace_id: 'ws_1', aspect_ratio: '9:16' })], usage: {} },
+    { text: 'The 9:16 shape did not save: the store was unavailable. Try again in a moment.', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'Make it tall', store, ctx, callModel, model: 'm' });
+  const entries = await store.readChat('u1', P);
+  const toolEntry = entries.find(e => e.role === 'tool');
+  assert.equal(toolEntry.ok, false);
+  assert.match(toolEntry.content, /WORKSPACE_SAVE_FAILED/);
+  const fed = seen[1].find(m => m.role === 'tool');
+  assert.match(fed.content, /WORKSPACE_SAVE_FAILED/);
+  const shown = transcript(entries)[1].tools[0];
+  assert.equal(shown.state, 'failed');
+  assert.match(transcript(entries)[1].content, /did not save/);
 });

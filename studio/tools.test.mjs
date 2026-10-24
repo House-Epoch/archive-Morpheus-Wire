@@ -61,6 +61,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   // Cap 12500 (Debug Lead decision). chat-interview base measured 12741 (fails). chat-3 (Slice A): description trims in graph_note,
   // add_source, workspace, media, states, generate_image, wave cut 1293 chars; the new skill tool adds 405; total now 11854.
   // Slice B (cover, about 750) and Slice C (fill_fields, +150) add to this: see the round report for the sum.
+  // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
+  // review adds its three actions (about 1250 chars) on top of that. Chat Lead decision (w1b-hp-fix): the cap stays 12500; the review wording is kept short to fit.
   assert.ok(json.length < 12500, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
@@ -375,4 +377,78 @@ test('states tool: the model sees it with an action enum and a short description
   assert.match(tool.function.description, /plain words/);
   assert.match(tool.function.description, /Never read ids aloud/);
   assert.ok(tool.function.description.length < 260);
+});
+
+test('review tool: results reads the wave through review_results and passes the whole list through', async () => {
+  const list = { title: 'References', rows: [{ item: 'julie:front', decision: null }, { item: 'julie:back', decision: null }], total: { rows: 2, flagged: 0, credits_spent: 0 } };
+  const ctx = stubCtx({ morpheus: async (native, args) => { ctx.calls.push(['morpheus', native, args]); return ok(list); } });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'results', wave_id: WAVE }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'review_results', { project_id: P, wave_id: WAVE }]);
+  assert.equal(r.data.rows.length, 2);
+  assert.equal(r.data.total.rows, 2);
+});
+
+test('review tool: submit sends one decision per item and surfaces the redo wave as an approval card', async () => {
+  const decisions = [{ item: 'julie:front', decision: 'keep' }, { item: 'julie:back', decision: 'redo', note: 'wrong coat' }];
+  const ctx = stubCtx({ morpheus: async (native, args) => { ctx.calls.push(['morpheus', native, args]); return ok({ decided: 2, rejected: 1, wave_id: WAVE, workspace_id: 'ws_1', wave: 'references', state: 'pending_approval',
+    approve: { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'h', expected_version: 3, estimate_credits: 4 } }); } });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'submit_review', { project_id: P, wave_id: WAVE, decisions }]);
+  assert.equal(r.data.approve.wave_id, WAVE);
+  assert.equal(r.data.decided, 2);
+  assert.match(r.data.note, /approves on the card/);
+});
+
+test('review tool: submit with no redo returns the result without an approval card', async () => {
+  const ctx = stubCtx({ morpheus: async () => ok({ decided: 1, rejected: 0 }) });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:front', decision: 'keep' }] }));
+  assert.equal(r.ok, true);
+  assert.equal(r.data.approve, undefined);
+});
+
+test('review tool: bad input is refused before any service call, including any storyboard approval', async () => {
+  const bad = [
+    { action: 'results' },
+    { action: 'submit', wave_id: WAVE },
+    { action: 'submit', wave_id: WAVE, decisions: [{ item: 'a', decision: 'keep' }, { item: 'a', decision: 'redo' }] },
+    { action: 'submit', wave_id: WAVE, decisions: [{ item: 'a', decision: 'approve' }] },
+    { action: 'results', wave_id: WAVE, decisions: [{ item: 'a', decision: 'keep' }] },
+    { action: 'results', wave_id: 'wave_short' },
+    { action: 'approve_storyboard', wave_id: WAVE, storyboard: 'bar_scene', workspace_id: 'ws_1' },
+    { action: 'approve_storyboard', storyboard: 'bar_scene' },
+  ];
+  for (const args of bad) {
+    const ctx = stubCtx();
+    const r = await runTool(ctx, 'review', JSON.stringify(args));
+    assert.equal(r.ok, false, JSON.stringify(args));
+    assert.equal(ctx.calls.filter(c => c[0] === 'morpheus').length, 0, JSON.stringify(args));
+  }
+});
+
+test('review tool: a refusal from Morpheus Wire comes back as a tool error', async () => {
+  const ctx = stubCtx({ morpheus: async () => ({ isError: true, content: [{ type: 'text', text: 'FRAMES_NOT_REVIEWED: frames still in review' }] }) });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:front', decision: 'keep' }] }));
+  assert.equal(r.ok, false);
+  assert.match(r.data.error, /frames still in review/);
+});
+
+test('review tool: approval is not reachable from chat: two actions, no storyboard field, and approve_storyboard is forbidden everywhere', () => {
+  const tool = modelTools(TOOLS).find(t => t.function.name === 'review');
+  assert.ok(tool, 'review is registered');
+  assert.deepEqual(tool.function.parameters.properties.action.enum, ['results', 'submit']);
+  assert.equal(tool.function.parameters.properties.storyboard, undefined);
+  assert.deepEqual(tool.function.parameters.required, ['action']);
+  assert.ok(FORBIDDEN.has('approve_storyboard'));
+  assert.ok(FORBIDDEN.has('morpheus_approve_storyboard'));
+});
+
+test('review tool: the model sees the review in plain words, and its description names frames, never an internal board', () => {
+  const tool = modelTools(TOOLS).find(t => t.function.name === 'review');
+  assert.match(tool.function.description, /one list/);
+  assert.match(tool.function.description, /only rejected items are redone/);
+  assert.match(tool.function.description, /after the storyboard is approved/);
+  assert.doesNotMatch(tool.function.description, /director/i);
+  assert.doesNotMatch(JSON.stringify(tool.function.parameters), /director/i);
 });

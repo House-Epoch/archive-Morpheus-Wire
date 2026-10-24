@@ -1304,3 +1304,26 @@ test('pregraph CONFIG: binding defaults to two passes and single calls', async (
   assert.equal(PG.bindingPasses, 2);
   assert.equal(PG.bindingDoubled, false);
 });
+
+test('short forms: round 1 merges Tony into Tony Stark BEFORE the model call; a surname or title plus surname stays in the list for the model', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`),
+    nodes: [
+      { id: 'c1', kind: 'characters', name: 'Tony', time_points: [t(0)] },
+      { id: 'c2', kind: 'characters', name: 'Stark', time_points: [t(1)] },
+      { id: 'c3', kind: 'characters', name: 'Mr. Stark', time_points: [t(2)] },
+      { id: 'c4', kind: 'characters', name: 'Tony Stark', time_points: [t(3)] },
+      { id: 'c5', kind: 'characters', name: 'Pepper Potts', time_points: [t(4)] },
+    ],
+  });
+  const a = fakeAsk(() => ({}));
+  await run(sa, a.ask, { bindingDoubled: false }).go();
+  const list = a.log.find(l => l.type === 'characters').body.text;
+  const ids = list.split('\n').map(l => /^(c\d+) \| /.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(ids.sort(), ['c2', 'c3', 'c4', 'c5']);              // Tony is merged out of the list; Stark and Mr. Stark are the model's call
+  assert.deepEqual(sa.st.parents.c1, ['c4']);                          // the short form carries the canonical Tony Stark node
+  assert.equal(sa.st.parents.c2, undefined);
+  assert.equal(sa.st.parents.c3, undefined);
+  assert.equal(sa.st.parents.c5, undefined);
+});
