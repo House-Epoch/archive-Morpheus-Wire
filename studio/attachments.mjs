@@ -1,5 +1,5 @@
 // Chat attachments: the upload allowlist, the stored metadata, and what each kind becomes in the chat model's turn.
-//   Images go to the model as image parts (data URLs), PDFs and text files as extracted text, audio and video as a note.
+//   Images go to the model as image parts (data URLs), PDFs, Word documents and text files as extracted text, audio and video as a note.
 export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
 const TEXT_CHARS = 200000;
@@ -8,6 +8,8 @@ const PDF_PAGES = 200; // a 25 MB file can hold thousands of blank pages; the te
 const KINDS = {
   'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image',
   'application/pdf': 'pdf',
+  // .docx is read as text; legacy .doc (application/msword) is accepted but cannot be read here (see docNote).
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'doc', 'application/msword': 'doc',
   'audio/mpeg': 'audio', 'audio/wav': 'audio', 'audio/x-wav': 'audio', 'audio/ogg': 'audio', 'audio/mp4': 'audio', 'audio/x-m4a': 'audio', 'audio/aac': 'audio',
   'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video',
   'text/plain': 'text', 'text/markdown': 'text',
@@ -45,6 +47,13 @@ export async function pdfText(bytes) {
   } finally { await task.destroy(); } // also runs when the load itself failed
 }
 
+/** Extracts the raw text of a .docx (mammoth). Throws when the file is not a readable Word document. */
+export async function docxText(bytes) {
+  const { default: mammoth } = await import('mammoth');
+  const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+  return value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
+}
+
 /**
  * The user message content for one turn: the text plus what each attached file becomes for the model.
  * With images the content is an OpenAI-style parts array (text first, then one image_url per image); otherwise a string.
@@ -56,6 +65,8 @@ export async function turnContent(text, files = []) {
       images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
     } else if (f.kind === 'pdf') {
       notes.push(await pdfNote(f));
+    } else if (f.kind === 'doc') {
+      notes.push(await docNote(f));
     } else if (f.kind === 'text') {
       notes.push(`[Attached text "${f.name}": ${Buffer.from(f.bytes).toString('utf8').slice(0, TEXT_CHARS)}]`);
     } else {
@@ -64,6 +75,18 @@ export async function turnContent(text, files = []) {
   }
   const str = [text, ...notes].filter(Boolean).join('\n\n');
   return images.length ? [{ type: 'text', text: str }, ...images] : str;
+}
+
+async function docNote(f) {
+  // Legacy .doc is a binary (OLE) format; no reader for it is installed, so the model is told how to get the text.
+  if (f.type === 'application/msword') return `[Attached document "${f.name}" is an old .doc file; ask the person to save it as .docx or PDF to read it]`;
+  try {
+    const text = await docxText(f.bytes);
+    if (!text) throw new Error('no_text');
+    return `[Attached document "${f.name}": ${text}]`;
+  } catch {
+    return `[Attached document "${f.name}" could not be read]`;
+  }
 }
 
 async function pdfNote(f) {
