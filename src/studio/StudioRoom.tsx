@@ -265,13 +265,14 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
 
   // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
   const ticker = tickerOf(snap.events, snap.status, snap.seen);
-  // Each step that turns green is announced once: the first read is the baseline, and the room dedupes what it sends.
+  // Each step that turns green is announced once. The baseline is the first ticker that has events, so steps already green
+  // when the card reads a live run (a reopened chat) are not news; the room dedupes what it sends.
   const lastTicker = useRef<Ticker | null>(null);
   const stepStates = ticker.steps.map(s => s.state).join();
   useEffect(() => {
-    const before = lastTicker.current;
+    if (!lastTicker.current) { if (ticker.started) lastTicker.current = ticker; return; }
+    for (const step of newlyDone(lastTicker.current, ticker)) onNotice({ run, step });
     lastTicker.current = ticker;
-    for (const step of newlyDone(before, ticker)) onNotice({ run, step });
   }, [stepStates]);
   const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
   const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'partial' || phase === 'failed');
