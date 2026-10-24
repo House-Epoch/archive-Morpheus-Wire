@@ -27,6 +27,23 @@ const now = () => new Date().toISOString();
 const clone = x => JSON.parse(JSON.stringify(x));
 const asText = v => typeof v === 'string' ? v : JSON.stringify(v);
 const validLevel = x => { const n = Number(x); return Number.isInteger(n) && n >= 1 && n <= 6 ? n : null; };
+/**
+ * Character offsets of each non-empty line of a fragment inside the original item text, found by code (exact indexOf, in order).
+ * A line that is not verbatim in the text gets null and the rest still resolve; no line is dropped. text.slice(s, e) === line.
+ */
+export function spansOf(text, fragment) {
+  const src = str(text), spans = [];
+  let cursor = 0;
+  for (const raw of str(fragment).split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    let at = src.indexOf(line, cursor);
+    if (at < 0) at = src.indexOf(line);
+    if (at < 0) { spans.push(null); continue; }
+    spans.push([at, at + line.length]); cursor = at + line.length;
+  }
+  return spans;
+}
 
 // ---------------------------------------------------------------- answer forms and Tier 1 texts (generated from Story Atom's defs)
 /** "LEVELS: 1 Root Atoms: time, space, ... | 2 ..." from the defs. */
@@ -111,8 +128,9 @@ export function resolveReplacements(node, cands, prov = {}, scriptAt = 'before G
 const freshMesh = project => ({
   project, mode: 'mesh', started: false, seq: 0, user_seq: 0, post_seq: 0, delivery_seq: 0,
   postbox: [], postman: null, inboxes: Object.fromEntries(LEVELS.map(L => [L, []])), running: Object.fromEntries(LEVELS.map(L => [L, null])),
-  receipts: {}, ripple_counts: {}, provenance: {}, completed: [], failed: [], max_parallel: 0, runs: 0, last_error: null,
+  receipts: {}, ripple_counts: {}, provenance: {}, completed: [], failed: [], max_parallel: 0, runs: 0, last_error: null, postman_log: [],
 });
+const POSTMAN_LOG_MAX = 20;
 
 export class GraphNoteMesh extends GraphNoteBase {
   constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal }) {
@@ -138,7 +156,10 @@ export class GraphNoteMesh extends GraphNoteBase {
     // a batch that was running when the process died goes back to the front of its inbox; the postman's batch to the postbox
     for (const L of LEVELS) if (arr(s.running?.[L]).length) { s.inboxes[L].unshift(...s.running[L]); s.running[L] = null; }
     if (arr(s.postman).length) { s.postbox.unshift(...s.postman); s.postman = null; }
-    for (const r of Object.values(s.receipts)) for (const d of [...r.deliveries, ...r.ripples]) if (d.status === 'running') d.status = 'queued';
+    for (const r of Object.values(s.receipts)) {
+      for (const d of [...r.deliveries, ...r.ripples]) if (d.status === 'running') d.status = 'queued';
+      this._refreshReceipt(r);
+    }
   }
   _save() {
     const snapshot = JSON.stringify(this.state);
@@ -258,38 +279,55 @@ export class GraphNoteMesh extends GraphNoteBase {
   }
   _receiptsOf(item) { return arr(item.origin_notes).map(id => this.state.receipts[id]).filter(Boolean); }
   _markDelivery(li, patch) {
-    for (const r of this._receiptsOf(li)) for (const d of [...r.deliveries, ...r.ripples]) if (d.id === li.delivery) Object.assign(d, patch);
+    for (const r of this._receiptsOf(li)) {
+      for (const d of [...r.deliveries, ...r.ripples]) if (d.id === li.delivery) Object.assign(d, patch);
+      this._refreshReceipt(r);
+    }
   }
-  /** One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap. */
-  _deliver(post, level, fragment, about, why) {
+  /** The receipt text follows its deliveries and ripples: rebuilt on every status change once the receipt is applied or failed. */
+  _refreshReceipt(r) { if (r.status === 'applied' || r.status === 'failed') r.receipt = this._receiptText(r); }
+  _receiptText(r) {
+    const failed = r.status === 'failed';
+    const done = r.deliveries.filter(d => d.status !== 'bounced');
+    const rip = r.ripples.length ? ' Ripples: ' + r.ripples.map(x => `L${x.level} ${x.status}`).join(', ') + '.' : '';
+    return `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
+      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
+  }
+  /**
+   * One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap.
+   * slot = {part, of}: this delivery's place among the deliveries the postman made for the item in one answer.
+   */
+  _deliver(post, level, fragment, about, why, slot = { part: 1, of: 1 }) {
     const s = this.state, at = now();
     if (post.type === 'change_report') {
-      const depth = (post.depth ?? 0) + 1;
+      const depth = (post.depth ?? 0) + 1, pointer = { item: post.id, from_level: post.level };
       const open = arr(post.origin_notes).filter(o => {
         const cap = o === 'full_pass' ? 1 : this.opt('rippleCap');
         return depth <= this.opt('rippleDepth') && (s.ripple_counts[o]?.[level] ?? 0) < cap;
       });
       if (!open.length) {
-        for (const r of this._receiptsOf(post)) r.ripples.push({ id: null, level, from_level: post.level, fragment, status: 'capped', applied: null, at, depth });
+        for (const r of this._receiptsOf(post)) { r.ripples.push({ id: null, level, from_level: post.level, fragment, status: 'capped', applied: null, at, depth, pointer }); this._refreshReceipt(r); }
         this._emit('capped', { item: post.id, level, depth, origin_notes: post.origin_notes });
         return null;
       }
       for (const o of open) { s.ripple_counts[o] ??= {}; s.ripple_counts[o][level] = (s.ripple_counts[o][level] ?? 0) + 1; }
-      const li = this._levelItem({ item: post.id, type: 'ripple', from_level: post.level, fragment, about, why, origin_notes: open, direct: false, depth, seq: post.seq, at: post.at }, level);
+      const li = this._levelItem({ item: post.id, type: 'ripple', from_level: post.level, fragment, about, why, origin_notes: open, direct: false, depth, seq: post.seq, at: post.at, pointer }, level);
       s.inboxes[level].push(li);
-      for (const r of this._receiptsOf(li)) r.ripples.push({ id: li.delivery, level, from_level: post.level, fragment, status: 'queued', applied: null, at, depth });
+      for (const r of this._receiptsOf(li)) { r.ripples.push({ id: li.delivery, level, from_level: post.level, fragment, status: 'queued', applied: null, at, depth, pointer }); this._refreshReceipt(r); }
       this._emit('delivered', { item: post.id, level, depth, type: 'ripple' });
       return li;
     }
     const type = post.type === 'bounce' ? (post.original_type ?? 'correction') : post.type;
-    const li = this._levelItem({ item: post.type === 'bounce' ? post.original_item : post.id, type, fragment, about, why, origin_notes: arr(post.origin_notes), direct: post.direct === true,
-      depth: post.depth ?? 0, bounces: post.bounces ?? 0, hops: post.hops ?? 0, seq: post.seq, at: post.at,
+    const source_text = post.source_text ?? str(post.text ?? post.fragment);   // the whole postbox item: the pointer's spans are offsets into it
+    const pointer = { item: post.type === 'bounce' ? post.original_item : post.id, part: slot.part, of: slot.of, spans: spansOf(source_text, fragment) };
+    const li = this._levelItem({ item: pointer.item, type, fragment, about, why, origin_notes: arr(post.origin_notes), direct: post.direct === true,
+      depth: post.depth ?? 0, bounces: post.bounces ?? 0, hops: post.hops ?? 0, seq: post.seq, at: post.at, pointer, source_text,
       ...(post.time_points ? { time_points: post.time_points } : {}), ...(post.hint_kind ? { hint_kind: post.hint_kind } : {}) }, level);
     if (post.type === 'bounce' || (post.origin_seq !== undefined)) { li.seq = post.origin_seq ?? li.seq; li.at = post.origin_at ?? li.at; }
     s.inboxes[level].push(li);
     for (const r of this._receiptsOf(li)) {
       const list = li.direct ? r.deliveries : r.ripples;
-      list.push({ id: li.delivery, level, fragment, status: 'queued', applied: null, at, ...(post.type !== r.kind || post.id !== r.id ? { via: post.id } : {}) });
+      list.push({ id: li.delivery, level, fragment, status: 'queued', applied: null, at, pointer, ...(post.type !== r.kind || post.id !== r.id ? { via: post.id } : {}) });
       if (r.status === 'queued') r.status = 'routed';
     }
     this._emit('delivered', { item: li.item, level, depth: li.depth, type });
@@ -308,10 +346,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       const failed = r.deliveries.some(d => d.status === 'failed');
       r.status = failed ? 'failed' : 'applied';
       r.applied_at = now();
-      const done = r.deliveries.filter(d => d.status !== 'bounced');
-      const rip = r.ripples.length ? ' Ripples: ' + r.ripples.map(x => `L${x.level} ${x.status}`).join(', ') + '.' : '';
-      r.receipt = `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
-        + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
+      this._refreshReceipt(r);
       this._emit('receipt_applied', { id, status: r.status });
     }
   }
@@ -360,13 +395,22 @@ export class GraphNoteMesh extends GraphNoteBase {
       }
     };
     const must = i => i.type !== 'change_report';
-    try { take(await this._ask('graph_note_postman', { tier1, tier2, tier3: JSON.stringify({ items: batch.map(i => this._postView(i, graph)) }), format })); }
+    /** The raw answer as the postman gave it (fragment, about, why; none), kept as postman_log and as a postman_answer event. */
+    const record = (call, d) => {
+      const a = { at: now(), run: s.runs, call, items: batch.map(i => i.id),
+        deliveries: arr(d?.deliveries).map(x => ({ item: str(x?.item), level: x?.level ?? null, fragment: str(x?.fragment), about: arr(x?.about), why: str(x?.why) })),
+        none: arr(d?.none).map(x => ({ item: str(x?.item), why: str(x?.why) })) };
+      s.postman_log = [...arr(s.postman_log), a].slice(-POSTMAN_LOG_MAX);
+      this._emit('postman_answer', { run: a.run, call, deliveries: a.deliveries, none: a.none });
+    };
+    const askPostman = async (call, args) => { const d = await this._ask('graph_note_postman', args); record(call, d); take(d); };
+    try { await askPostman(1, { tier1, tier2, tier3: JSON.stringify({ items: batch.map(i => this._postView(i, graph)) }), format }); }
     catch (e) { s.last_error = String(e?.message ?? e).slice(0, 600); this._emit('postman_failed', { items: batch.map(i => i.id), error: s.last_error }); }
     let missing = batch.filter(i => must(i) && !got.get(i.id).length);
     if (missing.length) {   // re-sent once: these must be delivered
       try {
-        take(await this._ask('graph_note_postman', { tier1, tier2, format,
-          tier3: JSON.stringify({ must_deliver: true, instruction: 'Each of these items MUST get at least one delivery to the level it most likely belongs to. Do not list them under none.', items: missing.map(i => this._postView(i, graph)) }) }));
+        await askPostman(2, { tier1, tier2, format,
+          tier3: JSON.stringify({ must_deliver: true, instruction: 'Each of these items MUST get at least one delivery to the level it most likely belongs to. Do not list them under none.', items: missing.map(i => this._postView(i, graph)) }) });
       } catch (e) { s.last_error = String(e?.message ?? e).slice(0, 600); this._emit('postman_failed', { items: missing.map(i => i.id), error: s.last_error }); }
       missing = batch.filter(i => must(i) && !got.get(i.id).length);
     }
@@ -377,11 +421,10 @@ export class GraphNoteMesh extends GraphNoteBase {
     }
     let deliveries = 0;
     for (const i of batch) {
-      for (const d of got.get(i.id)) {
-        if (i.type === 'bounce' && d.level === i.from_level && got.get(i.id).length > 1) continue;   // never back to the level that bounced it, unless it is the only one
-        if (this._deliver(i, d.level, d.fragment || str(i.text ?? i.fragment), d.about, d.why)) deliveries++;
-      }
-      if (i.type === 'change_report' && !got.get(i.id).length) this._emit('change_settled', { item: i.id, level: i.level });
+      const all = got.get(i.id);
+      const list = all.filter(d => !(i.type === 'bounce' && d.level === i.from_level && all.length > 1));   // never back to the level that bounced it, unless it is the only one
+      list.forEach((d, k) => { if (this._deliver(i, d.level, d.fragment || str(i.text ?? i.fragment), d.about, d.why, { part: k + 1, of: list.length })) deliveries++; });
+      if (i.type === 'change_report' && !all.length) this._emit('change_settled', { item: i.id, level: i.level });
     }
     s.postman = null;
     this._checkReceipts(batch.flatMap(i => arr(i.origin_notes)));
@@ -395,8 +438,8 @@ export class GraphNoteMesh extends GraphNoteBase {
     const seen = new Map();
     for (const i of batch) {
       const v = seen.get(i.item);
-      if (v) { if (i.fragment && !v.fragment.includes(i.fragment)) v.fragment += '\n' + i.fragment; v.about = uniq([...v.about, ...arr(i.about)]); continue; }
-      seen.set(i.item, { item: i.item, type: i.type, seq: i.seq, at: i.at, fragment: str(i.fragment).slice(0, 8000), about: arr(i.about), why: i.why ?? '',
+      if (v) { if (i.fragment && !v.fragment.includes(i.fragment)) v.fragment += '\n' + i.fragment; v.about = uniq([...v.about, ...arr(i.about)]); if (i.pointer) v.pointers.push(i.pointer); continue; }
+      seen.set(i.item, { item: i.item, type: i.type, seq: i.seq, at: i.at, fragment: str(i.fragment).slice(0, 8000), about: arr(i.about), why: i.why ?? '', pointers: i.pointer ? [i.pointer] : [],
         ...(i.from_level ? { from_level: i.from_level } : {}), ...(i.time_points ? { time_points: i.time_points } : {}), ...(i.hint_kind ? { write_as_kind: i.hint_kind } : {}),
         ...(i.bounces ? { bounced_before: true } : {}) });
     }
@@ -522,7 +565,7 @@ export class GraphNoteMesh extends GraphNoteBase {
         if (li.type === 'full_pass' || li.type === 'ripple') continue;   // a ripple's content is already in the graph: nothing to send back
         acc.bounced.add(li.delivery); stats.bounced++;
         this._markDelivery(li, { status: 'bounced', applied: `L${L} bounced: ${str(b.why).slice(0, 200)}` });
-        const carry = { origin_notes: li.origin_notes, direct: li.direct, depth: li.depth ?? 0, hops: li.hops ?? 0, origin_seq: li.seq, origin_at: li.at, about: li.about };
+        const carry = { origin_notes: li.origin_notes, direct: li.direct, depth: li.depth ?? 0, hops: li.hops ?? 0, origin_seq: li.seq, origin_at: li.at, about: li.about, source_text: li.source_text };
         if (!(li.bounces > 0)) {
           this._post({ type: 'bounce', original_item: li.item, original_type: li.type, from_level: L, fragment: li.fragment, why: str(b.why).slice(0, 300), levels: arr(b.levels).map(validLevel).filter(Boolean), bounces: 1, ...carry });
           this._emit('bounced', { item: li.item, level: L, to: 'postman' });

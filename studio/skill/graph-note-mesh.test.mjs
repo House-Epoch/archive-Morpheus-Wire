@@ -9,7 +9,7 @@ if (!process.env.STAGE2_SA_ROOT) {
   const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
   if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
 }
-const { GraphNoteMesh, meshTier1s, resolveReplacements, specialistFormat, postmanFormat } = await import('./graph-note-mesh.mjs');
+const { GraphNoteMesh, meshTier1s, resolveReplacements, specialistFormat, postmanFormat, spansOf } = await import('./graph-note-mesh.mjs');
 const { loadDefs } = await import('./schema.mjs');
 const defs = await loadDefs();
 const LEVEL_OF = k => defs.kinds[k]?.level ?? 4;
@@ -387,4 +387,83 @@ test('inbox validation and limits', async () => {
   await assert.rejects(t.mesh.inbox({ kind: 'nope', text: 'x' }), /invalid_inbox_item/);
   await assert.rejects(t.mesh.inbox({ kind: 'note', text: '  ' }), /invalid_inbox_item/);
   assert.equal(t.mesh.receipt('inbox_9'), null);
+});
+
+test('spansOf: each fragment line is located in the item text by code; a line that is not verbatim is null and the rest still resolve', () => {
+  const text = 'Mara is left handed.\nThe ship is named Vesper.\nNothing else.';
+  const at = s => text.indexOf(s);
+  const spans = spansOf(text, 'Mara is left handed.\nThe ship is called Vesper.\nNothing else.');
+  assert.deepEqual(spans, [[at('Mara is left handed.'), at('Mara is left handed.') + 20], null, [at('Nothing else.'), at('Nothing else.') + 'Nothing else.'.length]]);
+  assert.deepEqual(spansOf(text, ''), []);
+  assert.deepEqual(spansOf(text, '  \n'), []);
+  assert.deepEqual(spansOf(text, 'Nothing else.\nMara is left handed.').map(s => text.slice(...s)), ['Nothing else.', 'Mara is left handed.']);
+});
+
+test('pointer: every direct delivery says which part of its item it is and where each fragment line sits in the item text, on the receipt and in the specialist view', async () => {
+  const note = 'Mara is left handed.\nThe ship is named Vesper.\nNothing else.';
+  const at = s => note.indexOf(s), span = s => [at(s), at(s) + s.length];
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const seen = {};
+  const t = make({ sa,
+    postman: body => body.items[0].type !== 'note' ? settle(body) : { deliveries: [
+      { item: 'inbox_1', level: 4, fragment: 'Mara is left handed.\nThe ship is named Vesper.', about: [], why: 'character' },
+      { item: 'inbox_1', level: 5, fragment: 'Mara wants revenge.\nNothing else.', about: [], why: 'goal' }], none: [] },
+    level: (L, body) => { seen[L] = body.items; return { receipts: [{ item: 'inbox_1', applied: 'L' + L + ' noted' }] }; } });
+  await t.mesh.inbox({ kind: 'note', text: note });
+  await t.mesh.idle();
+  const p4 = { item: 'inbox_1', part: 1, of: 2, spans: [span('Mara is left handed.'), span('The ship is named Vesper.')] };
+  const p5 = { item: 'inbox_1', part: 2, of: 2, spans: [null, span('Nothing else.')] };
+  const r = t.mesh.receipt('inbox_1');
+  assert.deepEqual(r.deliveries.find(d => d.level === 4).pointer, p4);
+  assert.deepEqual(r.deliveries.find(d => d.level === 5).pointer, p5);
+  assert.deepEqual(seen[4][0].pointers, [p4]);
+  assert.deepEqual(seen[5][0].pointers, [p5]);
+  assert.deepEqual(p4.spans.map(s => s && note.slice(...s)), ['Mara is left handed.', 'The ship is named Vesper.']);   // the spans slice the item back to the fragment
+  assert.deepEqual(p5.spans.map(s => s && note.slice(...s)), [null, 'Nothing else.']);
+  assert.ok(ev(t, 'delivered').length >= 2);
+  assert.match(r.receipt, /^Note inbox_1 \(seq 1, .*\) was routed to L4, L5\. .*Applied at /);
+});
+
+test('receipt text follows its ripples: once the ripple is applied the text says so, never running or queued; the ripple carries its change report as pointer', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa,
+    postman: body => ({ deliveries: body.items.map(i => i.type === 'change_report'
+      ? { item: i.item, level: 4, fragment: 'Follow-up for Mara.', about: [], why: 'ripple' }
+      : { item: i.item, level: 5, fragment: i.text, about: [], why: 'goal' }), none: [] }),
+    level: L => L === 5 ? { add: [{ kind: 'goals', item: 'inbox_1', name: 'Revenge on the fleet', description: 'Mara wants revenge.', time_points: ['time_point_0001'], born_from: [mara], inferred: false, based_on: ['inbox_1'] }],
+      receipts: [{ item: 'inbox_1', applied: 'goal Revenge on the fleet' }] } : {} });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara wants revenge on the fleet.' });
+  await t.mesh.idle();
+  const r = t.mesh.receipt('inbox_1');
+  assert.deepEqual(r.ripples.map(x => [x.level, x.from_level, x.status]), [[4, 5, 'applied']]);
+  assert.match(r.ripples[0].pointer.item, /^post_\d+$/); assert.equal(r.ripples[0].pointer.from_level, 5);
+  assert.equal(r.status, 'applied');
+  assert.match(r.receipt, /Ripples: L4 applied\. Applied at /);
+  assert.doesNotMatch(r.receipt, /running|queued/);
+});
+
+test('postman_log: the none answer and the re-sent answer are both kept, in order, as postman_answer events', async () => {
+  let calls = 0;
+  const t = make({ postman: body => { calls++; return calls === 1
+    ? { deliveries: [], none: body.items.map(i => ({ item: i.item, why: 'unsure' })) }
+    : { deliveries: body.items.map(i => ({ item: i.item, level: 4, fragment: i.text, about: [], why: 'second look' })), none: [] }; } });
+  await t.mesh.inbox({ kind: 'note', text: 'Something vague.' });
+  await t.mesh.idle();
+  const log = t.store.data.postman_log;
+  assert.deepEqual(log.map(a => [a.call, a.deliveries.length, a.none.length]), [[1, 0, 1], [2, 1, 0]]);
+  assert.deepEqual(log[0].none, [{ item: 'inbox_1', why: 'unsure' }]);
+  assert.deepEqual(log[1].deliveries, [{ item: 'inbox_1', level: 4, fragment: 'Something vague.', about: [], why: 'second look' }]);
+  assert.deepEqual(ev(t, 'postman_answer').map(e => e.call), [1, 2]);
+});
+
+test('postman_log keeps only the last 20 answers per project', async () => {
+  const t = make({ postman: body => ({ deliveries: body.items.filter(i => i.type === 'note').map(i => ({ item: i.item, level: 4, fragment: i.text, about: [], why: 'character' })),
+    none: body.items.filter(i => i.type === 'change_report').map(i => ({ item: i.item, why: 'settled' })) }) });
+  for (let n = 1; n <= 22; n++) { await t.mesh.inbox({ kind: 'note', text: `Note number ${n}.` }); await t.mesh.idle(); }
+  const log = t.store.data.postman_log;
+  assert.equal(log.length, 20);
+  assert.deepEqual(log[0].deliveries, [{ item: 'inbox_3', level: 4, fragment: 'Note number 3.', about: [], why: 'character' }]);
+  assert.deepEqual(log.at(-1).deliveries, [{ item: 'inbox_22', level: 4, fragment: 'Note number 22.', about: [], why: 'character' }]);
+  assert.equal(ev(t, 'postman_answer').length, 22);
 });
