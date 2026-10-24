@@ -13,14 +13,19 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
 import { toPlainText } from './convert.mjs';
+import { obs } from './log.mjs';
 
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 /** Converts one chat file: { text, words } when it can be read, null when not (the file is kept either way). */
 async function convertFile(file) {
+  // One upload.converted / upload.convert_failed line: type, extension, size, characters, why it failed (never the text).
+  const started = Date.now(), ext = (String(file.name ?? '').match(/\.([A-Za-z0-9]{1,8})$/) || [])[1]?.toLowerCase();
+  const about = { type: file.type, ext, size: file.bytes?.length };
   try {
-    const { text } = await toPlainText(file);
+    const { text, format, truncated } = await toPlainText(file);
+    obs.info('upload.converted', { ...about, format, chars: text.length, truncated: Boolean(truncated), ms: Date.now() - started });
     return { text, words: wordsOf(text) };
-  } catch { return null; }
+  } catch (error) { obs.warn('upload.convert_failed', { ...about, error: error.message, ms: Date.now() - started }); return null; }
 }
 /** The newest first: a file without a time (uploaded before times were kept) sorts last. */
 const newestFirst = (a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''));

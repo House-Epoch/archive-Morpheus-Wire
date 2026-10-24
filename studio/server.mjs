@@ -585,11 +585,15 @@ app.post('/studio-api/attachments',
     const project = projectParam(String(req.query.project || ''));
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    setContext({ project });
     const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
+    obs.event('upload.saved', { id: saved.id, kind: saved.kind, type, size: bytes.length, words: saved.words, text_chars: saved.text_chars, convert_error: saved.convert_error }, saved.convert_error ? 'warn' : 'info');
     // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
     if (saved.kind !== 'image') return res.json(saved);
-    res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
-      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file) }));
+    const withMedia = await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
+      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file) });
+    if (withMedia?.media_error) obs.warn('upload.media_failed', { id: saved.id, error: withMedia.media_error });
+    res.json(withMedia);
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);
