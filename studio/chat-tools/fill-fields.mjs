@@ -1,11 +1,14 @@
 // Chat tool for the fill-media-fields skill: the details a character, place or prop needs before its picture.
 // check reads the node (same read as graph_node); explore asks ctx.explore for example images (exploration only, never a reference);
-// write sends ONE correction note through ctx.graphNote (the Graph Note path, never a direct form write); receipt reads that note's outcome.
+// write sends ONE correction note through ctx.graphNote (the Graph Note path, never a direct form write) and remembers what it sent;
+// receipt reads that note's outcome and re-reads the node, so it reports only what is in the story.
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 import { needProject, obj, sa } from '../tool-helpers.mjs';
 
 const ACTIONS = ['check', 'explore', 'write', 'receipt'];
 const OPTIONS_MAX = 4;
+const PENDING_MAX = 200;
+const LEAD = 'Correction from the person, this replaces what the story says: ';
 
 // The field set per node type (Morpheus Wire dry-run names). Fields the Story Atom forms do not have yet are written into text fields by the note; see WRITE.
 export const FIELDS = {
@@ -23,21 +26,51 @@ const LABEL = {
   prop: { description: 'what it looks like', material: 'what it is made of', details: 'details' },
 };
 
-// Age in the appearance text counts as present ("in her 30s", "34 years old", "age 34", "mid-30s").
-const AGE_IN_TEXT = /\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:early|mid|late)?[- ]?\d0s\b/i;
+// Age in the text: digits ("34 years old", "age 34", "30s", "early 30s") or words ("early thirties", "in his fifties", "thirty-something").
+const AGE_RE = /\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b/i;
+// Clothing words: an outfit is named in the appearance or description text.
+const CLOTHING = 'coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
+const CLOTH_RE = new RegExp(`\\b(?:${CLOTHING})s?\\b`, 'i');
+// Up to three words before a clothing word, so "black driver's coat" is one phrase.
+const CLOTH_PHRASE_RE = new RegExp(`((?:[A-Za-z'’-]+ ){0,3})(${CLOTHING})s?\\b`, 'i');
 const LIGHT_IN_TEXT = /\b(?:light|lighting|lit|dim|dark|bright|glow|candle|lamp|neon)\b/i;
 const INOUT_IN_TEXT = /\b(?:interior|exterior|inside|outside|indoors?|outdoors?)\b/i;
+// Words that do not carry a detail when matching the value against the story.
+const STOP = new Set(['a', 'an', 'the', 'her', 'his', 'their', 'its', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'and', 'or', 'is', 'are', 'be', 'it', 'he', 'she', 'they', 'wears', 'wearing', 'has', 'have']);
+const LEAD_STOP = new Set(['a', 'an', 'the', 'in', 'her', 'his', 'their', 'wearing', 'wears', 'worn', 'with', 'and', 'of']);
 
 const txt = v => (typeof v === 'string' ? v.trim() : v == null ? '' : Array.isArray(v) ? (v.some(x => String(x ?? '').trim()) ? 'yes' : '') : String(v).trim());
+/** Lower case, curly quotes to straight, apostrophes dropped (driver's and drivers match). */
+const key = s => String(s ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/'/g, '').replace(/\s+/g, ' ').trim();
+const keywords = v => key(v).split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w));
 
-/** Whether one contract field is already set on the node. Text fields count as present when non-empty; age and the location cues also read the text. */
+/** The age words or digits the text states, or null. */
+export function ageIn(text) {
+  const m = AGE_RE.exec(String(text ?? ''));
+  return m ? m[0] : null;
+}
+
+/** The clothing phrase the text names ("black driver's coat"), or null. Leading articles and "wearing" are dropped. */
+export function clothingIn(text) {
+  const m = CLOTH_PHRASE_RE.exec(String(text ?? ''));
+  if (!m) return null;
+  const before = m[1].trim().split(/\s+/).filter(Boolean);
+  while (before.length && LEAD_STOP.has(before[0].toLowerCase())) before.shift();
+  return [...before, m[2]].join(' ');
+}
+
+/** A linked wardrobe node, when the node read lists one among its children (shape assumed; no wardrobe node in the live proof). */
+const linkedWardrobe = node => Array.isArray(node.children) && node.children.some(c => /^wardrobe/.test(String(c)));
+
+/** Whether one contract field is already set on the node. Text fields count as present when non-empty; age, outfit and the location cues also read the text. */
 export function present(type, field, node) {
   const f = node.fields ?? {};
   const desc = txt(node.description) || txt(f.description);
   const appearance = txt(f.appearance);
   if (type === 'cast') {
     if (field === 'appearance') return Boolean(appearance);
-    if (field === 'age') return Boolean(txt(f.age)) || AGE_IN_TEXT.test(appearance);
+    if (field === 'age') return Boolean(txt(f.age)) || AGE_RE.test(appearance);
+    if (field === 'wardrobe') return Boolean(txt(f.wardrobe)) || CLOTH_RE.test(appearance) || CLOTH_RE.test(desc) || linkedWardrobe(node);
     return Boolean(txt(f[field]));
   }
   if (type === 'location') {
@@ -51,35 +84,59 @@ export function present(type, field, node) {
   return Boolean(txt(f[field]));
 }
 
+/** The age and outfit the story already states, as plain phrases. Used for the check's found, for the replacing words in a write, and for a receipt. */
+export function currentPhrases(node) {
+  const f = node.fields ?? {};
+  const appearance = txt(f.appearance);
+  const desc = txt(node.description) || txt(f.description);
+  const found = {};
+  const age = txt(f.age) || ageIn(appearance);
+  if (age) found.age = age;
+  const outfit = txt(f.wardrobe) || clothingIn(appearance) || clothingIn(desc);
+  if (outfit) found.wardrobe = outfit;
+  return found;
+}
+
 /** Upper-case the first letter and end with a full stop. */
 function sentence(v) {
   const s = String(v).trim().replace(/\s+/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1).replace(/[.!?]?$/, '.');
 }
+const bare = v => String(v).trim().replace(/\.$/, '');
+const replacing = old => (old ? ` (replacing ${old})` : '');
 
 /**
- * The contract mapping: each chosen value becomes a plain sentence about the node. Fields with no form yet go into the text the
- * forms do have (age into the appearance text, lighting and inside/outside into the location text, material and details into the prop text).
- * Sentences use the name, not a pronoun: the graph does not say who a character is.
+ * The contract mapping: each chosen value becomes a plain sentence about the node. When the story already states a different value,
+ * the sentence names it ("replacing ..."). Fields with no form yet go into the text the forms do have (age into the appearance text,
+ * lighting and inside/outside into the location text, material and details into the prop text). Sentences use the name, not a pronoun.
  */
 export const WRITE = {
   cast: {
     appearance: (n, v) => sentence(v),
-    age: (n, v) => (/^\d+$/.test(v) ? `${n} is ${v} years old.` : `${n} is ${v}.`),
-    wardrobe: (n, v) => `${n} wears ${v.replace(/\.$/, '')}.`,
-    marks: (n, v) => `${n} has ${v.replace(/\.$/, '')}.`,
+    age: (n, v, old) => `${n} is ${/^\d+$/.test(v) ? `${bare(v)} years old` : bare(v)}${replacing(old)}.`,
+    wardrobe: (n, v, old) => `${n} now wears ${bare(v)}${replacing(old)}.`,
+    marks: (n, v) => `${n} has ${bare(v)}.`,
   },
   location: {
     description: (n, v) => sentence(v),
-    lighting: (n, v) => `The light is ${v.replace(/\.$/, '')}.`,
+    lighting: (n, v) => `The light is ${bare(v)}.`,
     interior_exterior: (n, v) => `${n} is set ${/exterior|outside|outdoor/i.test(v) ? 'outside' : 'inside'}.`,
   },
   prop: {
     description: (n, v) => sentence(v),
-    material: (n, v) => `${n} is made of ${v.replace(/\.$/, '')}.`,
+    material: (n, v) => `${n} is made of ${bare(v)}.`,
     details: (n, v) => sentence(v),
   },
 };
+
+/** The same detail in words for the receipt tell: "age early 30s", "the outfit (dark green coat)". */
+const PHRASE = {
+  age: v => `age ${v}`,
+  wardrobe: v => `the outfit (${v})`,
+  lighting: v => `the lighting (${v})`,
+  material: v => `made of ${v}`,
+};
+const phraseOf = (field, v) => (PHRASE[field] ? PHRASE[field](v) : v);
 
 /** Joins plain words: "a, b and c". */
 function words(list) {
@@ -87,11 +144,40 @@ function words(list) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-/** Reads the node the same way graph_node does (story_atom_node), and returns its type and fields. */
+// Writes made in this process, keyed by project and note id, so receipt can say what landed. Bounded.
+const pending = new Map();
+function remember(project, noteId, rec) {
+  pending.set(`${project}|${noteId}`, rec);
+  if (pending.size > PENDING_MAX) pending.delete(pending.keys().next().value);
+}
+
+/** The one exact-name match among the graph's nodes (a visual kind first). Fails when there is none or it is not single. */
+async function findByName(ctx, project, name) {
+  const res = await sa(ctx, 'story_atom_find', { project_id: project, query: name });
+  const want = key(name);
+  const exact = (Array.isArray(res?.nodes) ? res.nodes : []).filter(x => key(x.name) === want);
+  const visual = exact.filter(x => TYPE_OF_KIND[x.kind]);
+  const pick = visual.length ? visual : exact;
+  if (pick.length === 0) throw new Error(`node_not_found: no node named ${name}`);
+  if (pick.length > 1) throw new Error(`node_ambiguous: more than one node named ${name}`);
+  return pick[0];
+}
+
+/** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by its exact name first. */
 async function readNode(ctx, project, node) {
-  const res = await sa(ctx, 'story_atom_node', { project_id: project, node });
-  const n = res?.node ?? res ?? {};
-  return { ...n, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {} };
+  let n = null;
+  try {
+    const res = await sa(ctx, 'story_atom_node', { project_id: project, node });
+    n = res?.node ?? res;
+  } catch {
+    n = null;
+  }
+  if (!n || typeof n !== 'object' || !(n.node ?? n.id)) {
+    const found = await findByName(ctx, project, node);
+    const res = await sa(ctx, 'story_atom_node', { project_id: project, node: found.node });
+    n = res?.node ?? res ?? {};
+  }
+  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {} };
 }
 
 async function check(ctx, project, a) {
@@ -101,10 +187,13 @@ async function check(ctx, project, a) {
   const all = FIELDS[type];
   const missing = all.filter(f => !present(type, f, node));
   const have = all.filter(f => !missing.includes(f));
-  const tell = missing.length
+  const found = type === 'cast' ? currentPhrases(node) : {};
+  const stated = [found.age, found.wardrobe].filter(Boolean);
+  let tell = missing.length
     ? `${node.name} still needs: ${words(missing.map(f => LABEL[type][f]))}. Let's pick them.`
     : `${node.name} has everything the picture needs.`;
-  return { node_name: node.name, type, missing, present: have, steps: FILL_STEPS, tell };
+  if (stated.length) tell += ` The story already has ${words(stated)}. Say if you want any changed.`;
+  return { node_name: node.name, type, missing, present: have, found, steps: FILL_STEPS, tell };
 }
 
 async function explore(ctx, a) {
@@ -135,22 +224,50 @@ async function write(ctx, project, a) {
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
   for (const [k] of chosen) if (!FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
-  const text = chosen.map(([k, v]) => WRITE[type][k](node.name, v)).join(' ');
+  // What the story says now, so the note can name what it replaces. A value equal to the story's own is not a replacement.
+  const now = type === 'cast' ? currentPhrases(node) : {};
+  const items = chosen.map(([field, value]) => {
+    const old = now[field] && key(now[field]) !== key(value) ? now[field] : null;
+    return { field, value, old };
+  });
+  const text = LEAD + items.map(it => WRITE[type][it.field](node.name, it.value, it.old)).join(' ');
   // A note waits for a running loop; if none is running, start it first (same as graph_note).
   const before = await ctx.graphNote.status(project);
   if (!before?.running) await ctx.graphNote.start(project);
   const out = await ctx.graphNote.note(project, { text, kind: 'correction' });
   if (!out?.id) return { accepted: false, tell: "That didn't land. Do you want me to send it again?" };
+  remember(project, out.id, { node_id: node.id, node_name: node.name, type, items });
   return { accepted: true, note_id: out.id, tell: "Saved. I'm adding that to the story now." };
+}
+
+/** A chosen value is in the story when its key words all appear and the value it replaces does not. */
+function landed(item, text, tokens) {
+  const kw = keywords(item.value);
+  const all = kw.every(w => tokens.has(w));
+  const stillOld = item.old ? text.includes(key(item.old)) : false;
+  return all && !stillOld;
 }
 
 async function receipt(ctx, project, a) {
   const r = await ctx.graphNote.receipt(project, a.note_id);
   if (!r) throw new Error('not_found');
-  const tell = r.status === 'applied' ? 'Added.'
-    : r.status === 'failed' ? "That didn't land. Do you want me to send it again?"
-    : 'Still working on that.';
-  return { note_id: a.note_id, status: r.status, tell };
+  if (r.status !== 'applied') {
+    const tell = r.status === 'failed' ? "That didn't land. Do you want me to send it again?" : 'Still working on that.';
+    return { note_id: a.note_id, status: r.status, tell };
+  }
+  const rec = pending.get(`${project}|${a.note_id}`);
+  if (!rec) return { note_id: a.note_id, status: r.status, landed: [], not_landed: [], tell: "I don't have the details for that note any more. Tell me what to write." };
+  // Re-read the node: the tell reports only what is in the story now.
+  const node = await readNode(ctx, project, rec.node_id);
+  const text = key([node.description, ...Object.values(node.fields).map(v => (Array.isArray(v) ? v.join(' ') : v))].join(' '));
+  const tokens = new Set(text.split(/[^a-z0-9]+/));
+  const ok = [];
+  const no = [];
+  for (const it of rec.items) (landed(it, text, tokens) ? ok : no).push(phraseOf(it.field, it.value));
+  const parts = [];
+  if (ok.length) parts.push(`Saved: ${words(ok)}.`);
+  if (no.length) parts.push(`Not in the story yet: ${words(no)}. Want me to send ${no.length > 1 ? 'those' : 'that'} again?`);
+  return { note_id: a.note_id, status: r.status, landed: ok, not_landed: no, tell: parts.join(' ') };
 }
 
 export const TOOLS = [

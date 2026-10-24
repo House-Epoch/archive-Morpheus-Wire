@@ -9,8 +9,9 @@ export const FILL_STEPS = [
   '3. Offer 2 or 3 concrete options for it, drawn from the story where you can, plus "something else".',
   '4. When the person wants to see them, call explore with one option per entry (label and prompt). Show the examples as quick sketches, not final pictures.',
   '5. The person picks one or edits a word. Write only what they chose; never fill a detail they did not choose.',
-  '6. Call write once with the chosen details for this character, place or prop. Later, call receipt once for the note id and say its outcome.',
-  '7. Call check again. When nothing is missing, say it is ready for its picture.',
+  '6. Call write once with the chosen details for this character, place or prop, then call receipt once for the note id.',
+  '7. After receipt, repeat only its tell. Never restate the choices from memory. If something did not land, offer to write it again once.',
+  '8. Call check again. When nothing is missing, say it is ready for its picture.',
   'Never say ids, levels or field names. Background work stays silent.',
 ].join('\n');
 

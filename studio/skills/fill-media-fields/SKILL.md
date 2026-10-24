@@ -31,7 +31,7 @@ Field set per type (the Morpheus Wire dry-run names; `FIELDS` in `fill-fields.mj
 - prop: `description`, `material`, `details`
 
 ## Outputs
-- `check` returns `{ node_name, type, missing, present, steps, tell }`. A field is present when its text is set. Age also counts as present when the appearance text states one ("in her 30s", "34 years old"). The lighting and inside/outside cues are read from the location text the same way.
+- `check` returns `{ node_name, type, missing, present, found, steps, tell }`. A field is present when its text is set. Age counts as present when the appearance text states one, in digits or words ("in her 30s", "34 years old", "early thirties", "in his fifties"). Outfit counts as present when the appearance or description names a clothing item (coat, jacket, tee, trousers and so on), or a linked wardrobe node exists. `found` holds the age and outfit the story already states, so the chat can name them when the person asks to change them. The lighting and inside/outside cues are read from the location text the same way.
 - `explore` returns `{ explore: [{ id, url, label }], tell }` when images are made. When they are not (limit, unavailable or failed), it returns `{ tell, options }`: the options in words, no image card.
 - `write` returns `{ accepted, note_id, tell }`. It writes one correction note (`kind: correction`) in story language, built from the chosen fields:
   - age goes into the appearance text ("Julie is mid-30s.");
@@ -39,8 +39,8 @@ Field set per type (the Morpheus Wire dry-run names; `FIELDS` in `fill-fields.mj
   - marks is written as what the character has ("Julie has a small scar over her left eyebrow.");
   - lighting and inside/outside go into the place text ("The light is warm lamplight.", "Kitchen is set inside.");
   - material and details go into the prop text ("Satchel is made of worn leather.").
-  The note uses names, not pronouns. Graph Note decides where each sentence lands in the graph.
-- `receipt` returns `{ note_id, status, tell }`: `applied` says "Added.", `failed` says the note did not land and asks whether to send it again, anything else says it is still working.
+  The note starts with "Correction from the person, this replaces what the story says:". When the story already states a different age or outfit, the sentence names it: "Lena Voss now wears dark green driver's coat worn open (replacing black driver's coat)." The note uses names, not pronouns. Graph Note decides where each sentence lands in the graph. The write remembers what it sent, keyed by the note id, for the receipt.
+- `receipt` returns `{ note_id, status, landed, not_landed, tell }`. Only when `status` is `applied` does it re-read the node and check each chosen value: its key words must appear in the story, and the value it replaces must be gone. The tell is built only from those lists ("Saved: thin scar on her chin. Not in the story yet: age early 30s and the outfit (dark green driver's coat worn open). Want me to send those again?"). `failed` says the note did not land and asks whether to send it again; anything else says it is still working. If the write is not in memory (the process restarted), the receipt says so and claims nothing.
 
 ## How to run it
 The chat calls the tool; there is no HTTP route of its own.
@@ -69,6 +69,8 @@ The steps the chat follows come back in `check` as `steps` (`FILL_STEPS` in `stu
 
 ## Errors and what they mean
 - `node_required` (check, write): no node was named.
+- `node_not_found` (check, write): the node could not be read by the given name or id, and no node has that exact name.
+- `node_ambiguous` (check, write): more than one node has that exact name.
 - `fields_required` (write): nothing was chosen to write.
 - `invalid_field` (write): a field the node type does not have.
 - `not_fillable` (write): the node is not a character, place or prop.
