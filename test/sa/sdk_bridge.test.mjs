@@ -82,6 +82,8 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   const r=await x.bridge(x.headers,{id:1,method:'tools/list'});
   const names=r.body.result.tools.map(t=>t.name);
   assert.ok(names.includes('story_atom_submit'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
+  assert.ok(names.includes('story_atom_states'),'CONFIRM STATES is served through the SDK');
+  assert.ok(names.includes('story_atom_workspace'),'the workspace aspect action is served through the SDK');
   const widget=r.body.result.tools.find(t=>t.name==='open_workspace');
   for(const name of ['story_atom_start','story_atom_add_source'])assert.deepEqual(r.body.result.tools.find(t=>t.name===name)._meta['openai/fileParams'],['file'],'SDK preserves host upload wiring for '+name);
   assert.ok(!widget.inputSchema.required?.includes('project_id'));
@@ -166,6 +168,18 @@ test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheu
  assert.ok(!JSON.stringify(r.body.result.structuredContent).includes('clean.png'));
  assert.equal(requests[0].init.headers['x-user-id'],x.u.id);
  assert.equal(JSON.parse(requests[0].init.body).project_id,x.p.id);
+});
+
+test('graph read with media unavailable still carries cast identities (decorated once, outside the media try)',async()=>{
+ const x=await fixture();
+ await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_test',name:'Test',kind:'characters',level:4,fields:{},time_points:[]});
+ const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async()=>{throw new Error('media down');}}});
+ const r=await bridge(x.headers,{id:1,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}});
+ const graph=r.body.result._meta.graph;
+ const cast=graph.nodes.find(n=>n.id==='character_test');
+ assert.equal(cast.props.identities.length,1);
+ assert.deepEqual([cast.props.identities[0].id,cast.props.identities[0].is_base],['character_test',true]);
+ assert.equal(cast.thumbnail_url,undefined);
 });
 
 test('navigator stream ticket stays widget-only and CSP allows only its configured origin',async()=>{

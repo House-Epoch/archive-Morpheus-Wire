@@ -3,7 +3,7 @@
 import { levelOf } from './level_dag.mjs';
 import { isTimePoint } from './ids.mjs';
 import { currentLinks } from './stale.mjs';
-import { loadGraph } from './validator.mjs';
+import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 
 export const MAX_NODES = 60;
@@ -11,6 +11,28 @@ export const MAX_SLICES = 24;
 const fail = code => { throw new Error(code); };
 const brief = n => ({ node: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, stale: Boolean(n.stale), time_points: (n.time_points || []).length });
 const slice = t => ({ time_point: t.id, order: t.order, text: t.text });
+const byId = (a, b) => (a.id < b.id ? -1 : 1);
+
+/**
+ * CAST LISTS (read projection, storage unchanged): a base cast node exposes identities[] = itself (is_base) followed by its
+ * age variants (identity_of), and each identity exposes states[] = the state nodes whose of_node is that identity.
+ * Icon and sheet come only from the identity's own non-state links; a state link never becomes an icon or a sheet.
+ * mediaOf(row) returns that row's current links; the default reads the stored node media.
+ */
+export function castIdentities(base, rows, mediaOf = row => currentLinks(row.media)) {
+  const entry = (row, is_base) => {
+    const links = mediaOf(row).filter(l => !l.stale && l.role !== 'state');
+    const sheet = links.find(l => l.role === 'sheet') ?? links.find(l => l.role === 'reference');
+    const icon = links.find(l => l.role === 'icon');
+    const states = rows.filter(r => r.kind === STATE_KIND && r.fields?.of_node === row.id).sort(byId).map(s => ({
+      id: s.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+      confirmed: s.fields?.confirmed === true, media_ids: mediaOf(s).filter(l => !l.stale).map(l => l.media_id),
+    }));
+    return { id: row.id, name: row.name ?? null, age: row.fields?.age ?? null, is_base, sheet_media_id: sheet?.media_id ?? null, icon_media_id: icon?.media_id ?? null, states };
+  };
+  const ages = rows.filter(r => r.kind === 'characters' && r.fields?.identity_of === base.id && r.id !== base.id).sort(byId);
+  return [entry(base, true), ...ages.map(r => entry(r, false))];
+}
 
 async function timePoints(store, project_id) {
   const tps = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
@@ -49,8 +71,10 @@ export async function readNode(store, project_id, id) {
   for(let i=0;i<childIds.length;i+=25)
     children.push(...(await store.list('sa_nodes',{project_id,id:childIds.slice(i,i+25)})).map(child=>child.id));
   const billing = n.kind === 'characters' ? (await castBilling(store, project_id)).find(b => b.node === id) : null;
+  const identities = n.kind === 'characters' && !n.fields?.identity_of ? castIdentities(n, await store.list('sa_nodes', { project_id })) : null;
   return {
-    project_id, node: { ...brief(n), retired:Boolean(n.fields?._retired), description: n.description, fields: n.fields, confidence: n.confidence, stale_reason: n.stale_reason, time_point_ids: n.time_points || [] },
+    project_id, node: { ...brief(n), retired:Boolean(n.fields?._retired), description: n.description, fields: n.fields, confidence: n.confidence, stale_reason: n.stale_reason, time_point_ids: n.time_points || [],
+      ...(identities ? { identities } : {}) },
     born_from: up.map(e => ({ node: e.parent_id, kind: e.parent_kind, status: e.status })),
     children: children.sort(),
     media: currentLinks(n.media).map(l => ({ media_id: l.media_id, role: l.role, workspace_id: l.workspace_id, time_point: l.time_point, stale: Boolean(l.stale) })),

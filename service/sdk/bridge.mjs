@@ -1,6 +1,6 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
-import {decorateGraphMedia} from './graph-media.mjs';
+import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -131,6 +131,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       media_status='ready';media_count=media.media.length;
       decorateGraphMedia(graph,media,workspaces,nodes,tps);
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
+    // the active workspace's shape applies even when media is unavailable (time points with no frame show it)
+    // cast identities are graph facts, not media: they apply whether or not the media handoff answered
+    decorateCastIdentities(graph,nodes);
+    applyAspectRatio(graph,workspaces.find(w=>w.id===project.current_workspace_id));
     return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});

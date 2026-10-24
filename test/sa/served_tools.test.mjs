@@ -25,7 +25,13 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
     const list = await sa.mcp(null, 'tools/list', {});
     const names = list.tools.map(t => t.name);
     for (const n of ['story_atom_start', 'story_atom_submit', 'story_atom_next', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
-      'story_atom_add_source', 'story_atom_change', 'story_atom_skill']) assert.ok(names.includes(n), n);
+      'story_atom_add_source', 'story_atom_change', 'story_atom_skill', 'story_atom_states', 'story_atom_workspace']) assert.ok(names.includes(n), n);
+    // CONFIRM STATES and the workspace aspect action are served with their actions and shape field
+    const states = list.tools.find(t => t.name === 'story_atom_states').inputSchema.properties.action.enum;
+    assert.deepEqual(['suggest', 'accept', 'decline'].filter(a => !states.includes(a)), []);
+    const workspace = list.tools.find(t => t.name === 'story_atom_workspace').inputSchema;
+    assert.ok(workspace.properties.action.enum.includes('aspect'));
+    assert.ok(workspace.properties.aspect_ratio, 'aspect_ratio is a served field');
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_start')._meta['openai/fileParams'], ['file']);
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_add_source')._meta['openai/fileParams'], ['file']);
     const r = await sa.mcp(null, 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true });
@@ -192,6 +198,10 @@ test('workspaces, flags and add_source → rehydrate through the served tools', 
     while (!job.done) job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: job.stage === 'extract' ? { time: [{ name: 'Story', time_points: [tp(1)] }] } : {} })).next;
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     assert.deepEqual([ws.id, ws.time_points], ['workspace_trailer', [tp(1)]]);
+    // F2: the person's shape goes in through the tool and comes back on read
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'aspect', workspace_id: ws.id, aspect_ratio: '9:16' })).aspect_ratio, '9:16');
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ws.id })).aspect_ratio, '9:16');
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'aspect', workspace_id: ws.id, aspect_ratio: '7:3' })).error.code, 'INVALID_WORKSPACE');
     assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'X', output: 'podcast' })).error.code, 'INVALID_WORKSPACE');
     assert.equal((await sa.call(nik.token, 'story_atom_projects', { action: 'open', project_id })).current_workspace_id, 'workspace_trailer');
     const flags = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ kind: 'review_finding', node: tp(1), message: 'Check the opening line.' }] });
