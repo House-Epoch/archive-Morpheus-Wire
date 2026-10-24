@@ -18,8 +18,9 @@ import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js'
 
 const TERMINAL = new Set(['ingested', 'provider_failed', 'cancelled']);
 const FRAME_ROUTE = 'frame_regenerate';
-// Routes that produce a clip of a board: the board must be approved before one starts.
-export const STORYBOARD_GATED_ROUTES = new Set(['clip']);
+// Routes that produce a new clip (provider tool generate_video, routes.js): the board must be approved before one starts.
+// clip_extend is the automatic dialogue extension of a clip; it is gated like the clip itself. Pinned by a test that walks ROUTES.
+export const STORYBOARD_GATED_ROUTES = new Set(['clip', 'clip_extend']);
 const round2 = n => Math.round(n * 100) / 100;
 const byItem = (a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0);
 
@@ -166,13 +167,16 @@ export async function approveStoryboard(ctx, { project_id, workspace_id, board }
 export async function assertStoryboardApproved(ctx, p) {
   if (!STORYBOARD_GATED_ROUTES.has(p.route)) return;
   const refuse = (reason) => coded('storyboard_not_approved', 409, { board: p.node ?? null, route: p.route, reason });
-  const state = p.workspace_id && p.node
-    ? await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id: p.project_id, workspace_id: p.workspace_id, board: p.node })
-    : null;
+  // One key on both sides: an approval is stored under (workspace_id, board) and read under the same pair. The clip is linked
+  // under its association, so an association that names another workspace or board is refused before anything is read.
+  const workspace_id = p.workspace_id ?? null, board = p.node ?? null;
+  if (!workspace_id || !board) throw refuse('not_approved');
+  if (p.association?.workspace_id != null && p.association.workspace_id !== workspace_id) throw refuse('workspace_mismatch');
+  if (p.association?.node != null && p.association.node !== board) throw refuse('board_mismatch');
+  const state = await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id: p.project_id, workspace_id, board });
   if (state?.approved !== true) throw refuse('not_approved');
-  // The approval covers this board only: the clip must not be made in another workspace, and every internal board input
-  // must be linked under the approved node as its board (a board approved here cannot feed a clip of another board).
-  if (p.association?.workspace_id && p.association.workspace_id !== p.workspace_id) throw refuse('workspace_mismatch');
+  // The approval covers this board only: every internal board input must be linked under the approved node as its board
+  // (a board approved here cannot feed a clip of another board).
   const boardInputs = [];
   for (const input of p.inputs ?? []) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: input.media_id });

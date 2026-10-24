@@ -11,7 +11,7 @@ import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields,
 import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
-import { assertStoryboardApproved } from './review.js';
+import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -257,6 +257,8 @@ export async function prepareProviderJob(ctx, p) {
       arguments: args, schema_hash: toolContractHash(tool),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+      // The board a gated clip was approved under: the automatic extension is gated on the same board later.
+      ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
       ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
     } });
   if (!waiting.length) return jobResult(job);
@@ -508,6 +510,9 @@ export async function checkClipDialogue(ctx, job, file) {
     return { outcome: 'flagged', struck: result.struck, missing: result.missing };
   }
   try {
+    // The extension is a clip of the same board: it starts only while that board is still approved (it bypasses prepare).
+    await assertStoryboardApproved(ctx, { project_id: job.project_id, workspace_id: job.workspace_id ?? null, route: 'clip_extend',
+      node: job.spec.board ?? null, association: job.spec.association, inputs: job.spec.inputs ?? [] });
     if (!ctx.trimTail) throw fail('trim_unavailable', 503);
     const tail = await ctx.trimTail(file.bytes, EXTEND_TAIL_SECONDS);
     const slot = await ctx.repo.media(ctx.owner, 'derive_clean_reserve', { project_id: job.project_id, of_media_id: file.media_id, kind: 'morpheus.clip_tail/v1',

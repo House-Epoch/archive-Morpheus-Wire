@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { safeError } from '../src/core/app.js';
-import { assertStoryboardApproved } from '../src/core/execution/review.js';
+import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from '../src/core/execution/review.js';
+import { ROUTES } from '../src/core/execution/routes.js';
 
 // The storyboard gate runs first in prepare: a clip for a board the person has not approved is refused before anything is
 // stored, submitted or priced. A context with only the wave read is enough: nothing past the gate is reached for a refusal.
@@ -59,4 +60,41 @@ test('an approved board feeds only its own clip: a board input must be linked un
   await assertStoryboardApproved(ctx, clip({ inputs: [{ role: 'image_references', media_id: 'media_board' }] }));
   await refusal({ node: OTHER, inputs: [{ role: 'image_references', media_id: 'media_board' }] }, 'board_input_not_of_board');
   await refusal({ association: { workspace_id: 'workspace_other' } }, 'workspace_mismatch');
+});
+
+// Every clip-making route is gated: a route whose provider tool makes a video (generate_video) must be in the gate's set.
+// clip_extend is the sibling that makes a new clip from a clip's tail; it is refused without an approved board too.
+test('every route that makes a video is gated (clip and clip_extend, pinned against the route table)', async () => {
+  const videoRoutes = Object.entries(ROUTES).filter(([, r]) => r.tool === 'generate_video').map(([name]) => name).sort();
+  assert.deepEqual(videoRoutes, ['clip', 'clip_extend']);
+  for (const name of videoRoutes) assert.ok(STORYBOARD_GATED_ROUTES.has(name), name);
+  const { ctx, reads } = ctxWith(false);
+  await assert.rejects(prepareProviderJob(ctx, { ...clipRequest, route: 'clip_extend' }), err => err.message === 'storyboard_not_approved' && err.details.reason === 'not_approved');
+  assert.deepEqual(reads, [['storyboard_read', { project_id: PROJECT, workspace_id: WS, board: BOARD }]], 'the extension reads the same board approval as the clip');
+});
+
+test('a missing approval refuses every gated route, including when the read returns nothing', async () => {
+  for (const route of STORYBOARD_GATED_ROUTES) {
+    const ctx = { owner: 'user_nik', repo: { wave: async () => undefined } };
+    await assert.rejects(assertStoryboardApproved(ctx, { project_id: PROJECT, workspace_id: WS, route, node: BOARD }), err => err.message === 'storyboard_not_approved' && err.details.reason === 'not_approved', route);
+  }
+});
+
+// An approval is stored under (workspace_id, board). Both the approval and the gate's read use that pair.
+test('an approval in workspace A does not unlock workspace B, nor another board of workspace A', async () => {
+  const WS_A = 'workspace_' + 'a'.repeat(24), WS_B = 'workspace_' + 'b'.repeat(24), OTHER_BOARD = 'time_block_' + 'o'.repeat(24);
+  const approvals = new Set([`${WS_A}|${BOARD}`]);
+  const ctx = { owner: 'user_nik', repo: { wave: async (owner, action, p) => {
+    assert.equal(action, 'storyboard_read');
+    return { approved: approvals.has(`${p.workspace_id}|${p.board}`) };
+  } } };
+  const clip = { project_id: PROJECT, route: 'clip', node: BOARD };
+  await assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_A });
+  await assert.rejects(assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_B }), err => err.message === 'storyboard_not_approved' && err.details.reason === 'not_approved');
+  await assert.rejects(assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_A, node: OTHER_BOARD }), err => err.message === 'storyboard_not_approved' && err.details.reason === 'not_approved');
+  // A clip from workspace B that names workspace A's approved board in its association is refused before the read.
+  await assert.rejects(assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_B, association: { workspace_id: WS_A, node: BOARD } }), err => err.details.reason === 'workspace_mismatch');
+  // The association's node is where the clip is linked: it must be the board that was approved.
+  await assert.rejects(assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_A, association: { node: OTHER_BOARD } }), err => err.message === 'storyboard_not_approved' && err.details.reason === 'board_mismatch');
+  await assertStoryboardApproved(ctx, { ...clip, workspace_id: WS_A, association: { workspace_id: WS_A, node: BOARD } });
 });
