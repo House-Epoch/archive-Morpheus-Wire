@@ -5,11 +5,13 @@
 //                  notes, interior|exterior) with every person and their actions stripped: the dollhouse has no people.
 //   identityFields: a cast identity's CHARACTER NAME, APPEARANCE, AGE, WARDROBE and NOTABLE MARK, mapped from existing fields.
 //   propSlice: a prop's NAME, DESCRIPTION, MATERIAL and DETAILS (appearance), people stripped.
+//   stateFields: a state's node, of_node (its base: cast identity, location, prop or wardrobe), confirmed and dropped.
 // graphFields is the one internal read (POST /internal/graph_fields) that Morpheus Wire calls for these.
 import { currentLinks } from './stale.mjs';
 import { getWorkspace } from './workspaces.mjs';
 import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
+import { STATE_KIND } from './validator.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -124,9 +126,19 @@ export async function propSlice(store, project_id, nodeId) {
 }
 
 /**
+ * A state node's confirmation, read from its fields the way states.mjs stateStatus does: confirmed and dropped are the two
+ * flags the person sets in the conversation (never a form field). Returns null when node is not a state.
+ */
+export async function stateFields(store, project_id, nodeId) {
+  const s = await store.get('sa_nodes', { project_id, id: nodeId });
+  if (!s || s.kind !== STATE_KIND) return null;
+  return { node: s.id, of_node: s.fields?.of_node ?? null, confirmed: s.fields?.confirmed === true, dropped: s.fields?.dropped === true };
+}
+
+/**
  * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
- * its contents (a location's tags) and its full location slice, a cast identity's fields, or a prop's slice. A node that is none
- * of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
+ * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, or a state's
+ * confirmation. A node that is none of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
  */
 export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
   const project = await getProject(store, project_id);
@@ -135,9 +147,11 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   const loc = await locationSlice(store, project_id, node);
   const who = loc ? null : await identityFields(store, project_id, node);
   const prop = loc || who ? null : await propSlice(store, project_id, node);
-  if (!loc && !who && !prop) throw new Error('NO_SUCH_NODE');
+  const state = loc || who || prop ? null : await stateFields(store, project_id, node);
+  if (!loc && !who && !prop && !state) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice });
   if (who) out.identity = who;
   if (prop) out.prop_slice = prop;
+  if (state) out.state = state;
   return out;
 }
