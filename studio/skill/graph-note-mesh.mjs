@@ -200,7 +200,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     const text = str(item?.text);
     if (!kind || !text.trim()) throw new Error('invalid_inbox_item');
     const s = this.state;
-    if (Object.values(s.receipts).filter(r => r.status === 'queued' || r.status === 'routed').length >= this.opt('inboxMax'))
+    if (Object.values(s.receipts).filter(r => r.status === 'queued' || r.status === 'routed' || r.status === 'applied_rippling').length >= this.opt('inboxMax'))
       throw Object.assign(new Error('inbox_full'), { code: 'inbox_full', status: 429 });
     const id = 'inbox_' + (++s.user_seq), seq = ++s.seq, at = now();
     s.postbox.push({ id, type: kind, seq, at, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), origin_notes: [id], direct: true, depth: 0, bounces: 0, hops: 0 });
@@ -287,14 +287,17 @@ export class GraphNoteMesh extends GraphNoteBase {
       this._refreshReceipt(r);
     }
   }
-  /** The receipt text follows its deliveries and ripples: rebuilt on every status change once the receipt is applied or failed. */
-  _refreshReceipt(r) { if (r.status === 'applied' || r.status === 'failed') r.receipt = this._receiptText(r); }
+  /** The receipt text follows its deliveries and ripples: rebuilt on every status change once the receipt is applied, failed or applied_rippling. */
+  _refreshReceipt(r) { if (r.status === 'applied' || r.status === 'failed' || r.status === 'applied_rippling') r.receipt = this._receiptText(r); }
   _receiptText(r) {
-    const failed = r.status === 'failed';
+    const failed = r.status === 'failed', rippling = r.status === 'applied_rippling';
     const done = r.deliveries.filter(d => d.status !== 'bounced');
     const rip = r.ripples.length ? ' Ripples: ' + r.ripples.map(x => `L${x.level} ${x.status}`).join(', ') + '.' : '';
+    const open = r.ripples.filter(d => d.status === 'queued' || d.status === 'running');
+    const waiting = open.length ? open.map(x => `L${x.level} ${x.status}`).join(', ') : 'changes not yet routed';
+    const tail = rippling ? ` Deliveries applied. Ripples still in flight: ${waiting}. Not applied yet.` : ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
     return `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
-      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
+      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + tail;
   }
   /**
    * One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap.
@@ -336,21 +339,31 @@ export class GraphNoteMesh extends GraphNoteBase {
     this._emit('delivered', { item: li.item, level, depth: li.depth, type });
     return li;
   }
-  /** A receipt is applied when every direct delivery is done and nothing that carries it is still on its way. */
+  /**
+   * The receipt status after its deliveries settle. Anything still carrying the receipt (a note or source, or a change report,
+   * ripple or correction on its way anywhere in the mesh) keeps it open. A direct item still on its way leaves the status alone.
+   * Once no direct item is pending and every delivery is settled: a failed delivery or ripple makes it 'failed' (final); a ripple
+   * still queued or running, or a change report not yet routed, makes it 'applied_rippling' (not final); otherwise 'applied'
+   * (final). Capped ripples count as final.
+   */
   _checkReceipts(ids) {
     const s = this.state;
-    const carries = (i, id) => i.direct && arr(i.origin_notes).includes(id);
+    const carrying = id => [...s.postbox, ...arr(s.postman), ...LEVELS.flatMap(L => [...s.inboxes[L], ...arr(s.running[L])])]
+      .filter(i => arr(i.origin_notes).includes(id));
     for (const id of uniq(ids)) {
       const r = s.receipts[id];
       if (!r || r.status === 'applied' || r.status === 'failed') continue;
-      if (s.postbox.some(i => carries(i, id)) || arr(s.postman).some(i => carries(i, id))) continue;
-      if (LEVELS.some(L => s.inboxes[L].some(i => carries(i, id)) || arr(s.running[L]).some(i => carries(i, id)))) continue;
+      const pending = carrying(id);
+      if (pending.some(i => i.direct)) continue;
       if (!r.deliveries.length || r.deliveries.some(d => d.status === 'queued' || d.status === 'running')) continue;
-      const failed = r.deliveries.some(d => d.status === 'failed');
-      r.status = failed ? 'failed' : 'applied';
-      r.applied_at = now();
+      const failed = r.deliveries.some(d => d.status === 'failed') || r.ripples.some(d => d.status === 'failed');
+      const rippling = pending.length > 0 || r.ripples.some(d => d.status === 'queued' || d.status === 'running');
+      const next = failed ? 'failed' : rippling ? 'applied_rippling' : 'applied';
+      if (next === r.status) continue;
+      r.status = next;
+      r.applied_at = next === 'applied_rippling' ? null : now();
       this._refreshReceipt(r);
-      this._emit('receipt_applied', { id, status: r.status });
+      this._emit(next === 'applied_rippling' ? 'receipt_rippling' : 'receipt_applied', { id, status: next });
     }
   }
 

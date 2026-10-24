@@ -54,7 +54,7 @@ All four go through `graphNoteFor(person, project)` (`server.mjs:402`), which ch
 - `text`: required for note, source, correction. Max `STUDIO_PREGRAPH_MAX_CHARS` on the route.
 - `name`: optional, for a source; kept to 200 characters (`graph-note-mesh.mjs:206`).
 - `id`: `inbox_N`, required for receipt.
-- Source items are read by Story Atom: the postman batch calls `story_atom_add_source` for a source without time points (`graph-note-mesh.mjs:423-425`, `graph-note.mjs:440-460`). The run is polled up to 60 times, 2 s apart (`graph-note.mjs:444`); it fails with `add_source produced no new time points` if none appear. A failed source is recorded as `source_failed` and its text is sent instead (`graph-note-mesh.mjs:424`).
+- Source items are read by Story Atom: the postman batch calls `story_atom_add_source` for a source without time points (`graph-note-mesh.mjs:436-438`, `graph-note.mjs:440-460`). The run is polled up to 60 times, 2 s apart (`graph-note.mjs:444`); it fails with `add_source produced no new time points` if none appear. A failed source is recorded as `source_failed` and its text is sent instead (`graph-note-mesh.mjs:437`).
 
 ## Outputs
 ### Status (mesh) — `GraphNoteMesh.status()`, `graph-note-mesh.mjs:216-228`
@@ -65,13 +65,13 @@ All four go through `graphNoteFor(person, project)` (`server.mjs:402`), which ch
 
 ### Receipt — `GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`
 `{ id, kind, seq, at, status, deliveries: [...], ripples: [...], applied_at, receipt: <text>, unplaced?: [...] }`
-- `status`: `queued` (on creation, `:207`) -> `routed` (first delivery, `:334`) -> `applied` or `failed` (`_checkReceipts`, `:350`). Also `failed` when the postman gives up on a batch (`:399`).
-- A delivery (`deliveries[]`): `{ id: 'dl_N', level, fragment, status, applied, at, pointer, via? }` (`:333`).
-- A ripple (`ripples[]`): `{ id, level, from_level, fragment, status, applied, at, depth, pointer }` (`:319`). `id` is `null` when the ripple is capped (`:312`).
-- Delivery status values in code: `queued` (`:333`), `running` (`:534`), `applied` (`:562`), `failed` (`:570`), `bounced` (`:613`). Ripple status values: `queued`, `running`, `applied`, `failed`, `capped` (`:312`).
-- `pointer` for a direct item: `{ item, part, of, spans }` (`:325`). `spans[k]` is `[start, end]` of fragment line k in the item text, or `null` if the line is not verbatim (`spansOf`, `:34-46`). For a ripple: `{ item, from_level }` (`:306`).
-- `unplaced: [{from_level, level, text}]` is set when an item was forwarded more than `hopsMax` times (`:586`).
-- `receipt` text is rebuilt once the receipt is applied or failed (`:291`, `:292-298`): "<Kind> inbox_N (seq, at) was routed to L.. . L<n> <status>: <applied text>. Ripples: .... Applied|Failed at <time>."
+- `status`: `queued` (on creation, `:207`) -> `routed` (first delivery, `:337`) -> `applied_rippling` (every delivery settled, a ripple or change report still in flight; not final) -> `applied` (every delivery and every ripple applied or capped; final). `failed` (final) is set as soon as the deliveries settle when a delivery or ripple has failed. The transitions are in `_checkReceipts` (`:349-368`). `failed` is also set when the postman gives up on a batch (`:412`).
+- A delivery (`deliveries[]`): `{ id: 'dl_N', level, fragment, status, applied, at, pointer, via? }` (`:336`).
+- A ripple (`ripples[]`): `{ id, level, from_level, fragment, status, applied, at, depth, pointer }` (`:322`). `id` is `null` when the ripple is capped (`:315`).
+- Delivery status values in code: `queued` (`:336`), `running` (`:547`), `applied` (`:575`), `failed` (`:583`), `bounced` (`:626`). Ripple status values: `queued`, `running`, `applied`, `failed`, `capped` (`:315`).
+- `pointer` for a direct item: `{ item, part, of, spans }` (`:328`). `spans[k]` is `[start, end]` of fragment line k in the item text, or `null` if the line is not verbatim (`spansOf`, `:34-46`). For a ripple: `{ item, from_level }` (`:309`).
+- `unplaced: [{from_level, level, text}]` is set when an item was forwarded more than `hopsMax` times (`:599`).
+- `receipt` text is rebuilt on every change to `applied_rippling`, `applied` or `failed` (`:291`, `:292-301`). A rippling receipt reads "Deliveries applied. Ripples still in flight: L5 running. Not applied yet." (or "changes not yet routed"); the others end "Applied at <time>." or "Failed at <time>.": "<Kind> inbox_N (seq, at) was routed to L.. . L<n> <status>: <applied text>. Ripples: .... Applied|Failed at <time>."
 
 ### note / source / correction
 `{ id }`, e.g. `inbox_3` (`graph-note-mesh.mjs:205-211`). Ids are per project (`user_seq`).
@@ -79,44 +79,44 @@ All four go through `graphNoteFor(person, project)` (`server.mjs:402`), which ch
 ### Errors (coded)
 - `invalid_request` (400): bad input, from `index.mjs:27` and `server.mjs:442`.
 - `unsupported_kind` (400): a correction on the sequential loop, `index.mjs:44`, `server.mjs:443`.
-- `inbox_full` (429): the open receipts (queued or routed) reach `inboxMax`; `graph-note-mesh.mjs:203-204`. The mesh's own error; it reaches HTTP as 429 through `error.status`.
+- `inbox_full` (429): the open receipts (queued, routed or applied_rippling) reach `inboxMax`; `graph-note-mesh.mjs:203-204`. The mesh's own error; it reaches HTTP as 429 through `error.status`.
 - `not_found` (404): unknown receipt id, `index.mjs:39`, `server.mjs:453`.
 
 ### Events
 Reported through `report({type: 'graph_note', event, ...})` (`graph-note.mjs:338`). Mesh events (all grep-verified):
 - Intake: `inbox_added {item, kind}` (`graph-note-mesh.mjs:209`).
-- Postman: `postman_start {items}` (`:422`); `postman_answer {run, call, deliveries, none}` (`:449`); `postman_failed {items, error}` (`:453`, `:459`); `postman_fallback {item, levels}` (`:465`); `postman_retry` or `postman_capped {items, tries, error}` (`:402`); `postman_done {items, deliveries}` (`:477`); `source_failed {item, error}` (`:424`); `change_settled {item, level}` (`:472`).
-- Routing: `delivered {item, level, depth, type}` (`:320`, `:336`); `capped {item, level, depth, origin_notes}` (`:313`); `bounced {item, level, to}` with `to` = `postman` or `L4_information` (`:617`, `:620`); `converted {level, to_level, kind, origin_notes}` (`:594`); `unplaced {level, to_level, origin_notes, text}` (`:587`).
-- Specialists: `specialist_start {level, items, running_levels}` (`:538`); `specialist_done {level, items, running_levels, added, updated, links}` (`:576`); `specialist_failed {level, error}` (`:571`); `change_report {level, changed, origin_notes}` (`:558`).
-- Receipts and settle: `receipt_applied {id, status}` (`:353`); `settled {}` (`:255`); `task_failed {task, error}` (`:250`).
+- Postman: `postman_start {items}` (`:435`); `postman_answer {run, call, deliveries, none}` (`:462`); `postman_failed {items, error}` (`:466`, `:472`); `postman_fallback {item, levels}` (`:478`); `postman_retry` or `postman_capped {items, tries, error}` (`:415`); `postman_done {items, deliveries}` (`:490`); `source_failed {item, error}` (`:437`); `change_settled {item, level}` (`:485`).
+- Routing: `delivered {item, level, depth, type}` (`:323`, `:339`); `capped {item, level, depth, origin_notes}` (`:316`); `bounced {item, level, to}` with `to` = `postman` or `L4_information` (`:630`, `:633`); `converted {level, to_level, kind, origin_notes}` (`:607`); `unplaced {level, to_level, origin_notes, text}` (`:600`).
+- Specialists: `specialist_start {level, items, running_levels}` (`:551`); `specialist_done {level, items, running_levels, added, updated, links}` (`:589`); `specialist_failed {level, error}` (`:584`); `change_report {level, changed, origin_notes}` (`:571`).
+- Receipts and settle: `receipt_applied {id, status}` (`:366`), `receipt_rippling {id, status}` when the status becomes `applied_rippling` (`:366`); `settled {}` (`:255`); `task_failed {task, error}` (`:250`).
 - The sequential loop uses different names (`level_start`, `level_done`, `inbox_failed`, `inbox_requeued`, `graph-note.mjs:619-755`).
 
 ## Design (mesh, the default)
 - Flow: postbox -> postman (`graph_note_postman`) -> six level inboxes -> specialists `graph_note_L1` .. `graph_note_L6`, running in parallel (`graph-note-mesh.mjs:1-9`, `_pump` at `:238-244`).
 - Postbox: user notes, sources and corrections, plus change reports and bounces from specialists (`_post`, `:273-278`).
-- Postman batch: the whole postbox is taken as one batch after a window of `postmanWindowMs` = 1500 ms (`:18`, `:373-374`). Each item is split per level and each fragment goes to each level it belongs to (`:468-473`, `_deliver` `:303-338`).
-- Postman re-send: an item with no delivery (change reports excepted) is re-sent once with `must_deliver` (`:454-461`). Still none: the item is delivered to every candidate level, `_fallbackLevels` (`:366-370`, `:462-466`). A hinted level (`hint_level`) is used alone.
-- Bounce: a specialist can bounce an item that is not its own (`:609-623`). The first bounce goes back to the postman. A second bounce becomes a correction for L4 information (`hint_level: 4`, `:619`). Full-pass and ripple items are not bounced (`:611`). In the postman's routing, a bounced item is never sent back to the bouncing level when another level exists (`:470`).
-- Write ownership: a specialist writes only nodes of its own level's kinds (`:626-630`, `:632-633`). Content it does not own is forwarded as a correction for the owning level (`_forward`, `:580-595`).
-- Ripples: after a specialist writes, it posts a `change_report` (`:556-559`). The postman delivers it to dependent levels as ripples (`_deliver`, `:305-321`). Caps: `rippleCap` = 2 per origin note per level (`:18`, `:308`); `rippleDepth` = 3 (`:309`). A full pass counts as one origin with cap 1 (`:308`). A ripple over the cap is recorded as `capped` on the receipt (`:311-315`).
+- Postman batch: the whole postbox is taken as one batch after a window of `postmanWindowMs` = 1500 ms (`:18`, `:386-387`). Each item is split per level and each fragment goes to each level it belongs to (`:481-486`, `_deliver` `:306-341`).
+- Postman re-send: an item with no delivery (change reports excepted) is re-sent once with `must_deliver` (`:467-474`). Still none: the item is delivered to every candidate level, `_fallbackLevels` (`:379-383`, `:475-479`). A hinted level (`hint_level`) is used alone.
+- Bounce: a specialist can bounce an item that is not its own (`:622-636`). The first bounce goes back to the postman. A second bounce becomes a correction for L4 information (`hint_level: 4`, `:632`). Full-pass and ripple items are not bounced (`:624`). In the postman's routing, a bounced item is never sent back to the bouncing level when another level exists (`:483`).
+- Write ownership: a specialist writes only nodes of its own level's kinds (`:639-643`, `:645-646`). Content it does not own is forwarded as a correction for the owning level (`_forward`, `:593-608`).
+- Ripples: after a specialist writes, it posts a `change_report` (`:569-572`). The postman delivers it to dependent levels as ripples (`_deliver`, `:308-324`). Caps: `rippleCap` = 2 per origin note per level (`:18`, `:311`); `rippleDepth` = 3 (`:312`). A full pass counts as one origin with cap 1 (`:311`). A ripple over the cap is recorded as `capped` on the receipt (`:314-318`).
 - Full pass: `start()` queues one `full_pass` item in each of the six inboxes (`:178-181`). For a level with more than `PART_SIZE` (120) nodes of one kind, the level is cut into parts of 120 per kind, one model call per part (`:513-527`, `graph-note.mjs:16`).
-- Latest note wins: `set_description` and `set_fields` replace the value (`graph-note-mesh.mjs:74-75`). `resolveReplacements` keeps the highest `seq` per field (`:108-123`). The node holds only the current value; no "Earlier version" line is written (`:673-678`; test `graph-note-mesh.test.mjs:386`). Earlier values stay in Story Atom's node versions (directive 57): INFERRED, the code does not read node versions.
-- Concurrency: model calls run in parallel. Specialist writes are serialized by one write lock, `_locked` (`:168`, used in `:552`). The postman's `add_source` runs outside that lock (`:423-425`).
-- Receipts: a receipt is applied when every direct delivery is done and no item carrying its id is still in the postbox, the postman, an inbox or a running batch (`_checkReceipts`, `:340-355`).
+- Latest note wins: `set_description` and `set_fields` replace the value (`graph-note-mesh.mjs:74-75`). `resolveReplacements` keeps the highest `seq` per field (`:108-123`). The node holds only the current value; no "Earlier version" line is written (`:686-691`; test `graph-note-mesh.test.mjs:386`). Earlier values stay in Story Atom's node versions (directive 57): INFERRED, the code does not read node versions.
+- Concurrency: model calls run in parallel. Specialist writes are serialized by one write lock, `_locked` (`:168`, used in `:565`). The postman's `add_source` runs outside that lock (`:436-438`).
+- Receipts: a receipt is `applied` only when no direct item carrying its id is pending, every delivery is settled, no item carrying its id is still in the postbox, the postman, an inbox or a running batch (a change report, ripple or correction counts too), and every ripple is applied or capped (capped counts as final). While a ripple or change report is still in flight it is `applied_rippling`. A failed delivery or ripple makes it `failed` once the deliveries settle (`_checkReceipts`, `:349-368`).
 
 ## Limits and knobs
 Defaults are `MESH_DEFAULTS` (`graph-note-mesh.mjs:18`); `config` can override each key.
 
 | Knob | Default | Where |
 |---|---|---|
-| `postmanWindowMs` (batch window) | 1500 ms | `:18`, `:373-374` |
-| `rippleCap` (per origin note per level) | 2 | `:18`, `:308` |
-| `rippleDepth` | 3 | `:18`, `:309` |
-| `postmanTries` (postman retry cap; then `failed`, receipt `failed`) | 3 | `:18`, `:389-401` |
-| `hopsMax` (forwards before `unplaced`) | 3 | `:18`, `:585` |
-| `inboxMax` (open receipts queued or routed; then throws `inbox_full`, 429) | 50 | `:18`, `:203-204` |
-| `timePointsPerNode` / `timePointsMax` (time points cited to a specialist) | 12 / 80 | `:18`, `:507` |
-| `graphNotePartSize` (nodes per kind per full-pass part) | 120 (`PART_SIZE`) | `graph-note.mjs:16`, `graph-note-mesh.mjs:514` |
+| `postmanWindowMs` (batch window) | 1500 ms | `:18`, `:386-387` |
+| `rippleCap` (per origin note per level) | 2 | `:18`, `:311` |
+| `rippleDepth` | 3 | `:18`, `:312` |
+| `postmanTries` (postman retry cap; then `failed`, receipt `failed`) | 3 | `:18`, `:402-414` |
+| `hopsMax` (forwards before `unplaced`) | 3 | `:18`, `:598` |
+| `inboxMax` (open receipts queued, routed or applied_rippling; then throws `inbox_full`, 429) | 50 | `:18`, `:203-204` |
+| `timePointsPerNode` / `timePointsMax` (time points cited to a specialist) | 12 / 80 | `:18`, `:520` |
+| `graphNotePartSize` (nodes per kind per full-pass part) | 120 (`PART_SIZE`) | `graph-note.mjs:16`, `graph-note-mesh.mjs:527` |
 | `effort` | `medium` | `:18`, `:264` |
 | `config.graphNoteEffort` (wins over `effort`) | server: env `GRAPH_NOTE_EFFORT`, default `medium` | `server.mjs:420` |
 | `GRAPH_NOTE_MODE` | `mesh`; `sequential` selects `GraphNoteLoop` | `server.mjs:399` |
@@ -133,10 +133,10 @@ Retries on a model call (`_askModel`, `graph-note.mjs:395-410`): one retry on a 
 
 | Call (stage) | Prompt (Tier 1) | Caller | Scope |
 |---|---|---|---|
-| `graph_note_postman` | `studio/skill/prompts/graph_note_postman.md` + level map | `_postmanBatch`, `:429-452` | once per batch, plus one re-send for missing deliveries |
-| `graph_note_L1` .. `graph_note_L6` | `studio/skill/prompts/graph_note_specialist.md` with `{{LEVEL}}` and `{{LEVEL_NAME}}` filled (`graph-note-mesh.mjs:86`) | `_runSpecialist`, `:547-551` | one call per body: one for an item batch, one per part for a full pass |
+| `graph_note_postman` | `studio/skill/prompts/graph_note_postman.md` + level map | `_postmanBatch`, `:442-465` | once per batch, plus one re-send for missing deliveries |
+| `graph_note_L1` .. `graph_note_L6` | `studio/skill/prompts/graph_note_specialist.md` with `{{LEVEL}}` and `{{LEVEL_NAME}}` filled (`graph-note-mesh.mjs:86`) | `_runSpecialist`, `:560-564` | one call per body: one for an item batch, one per part for a full pass |
 
-- Each specialist and postman call is a tiered call with Tier 1 static per call type (`meshTier1s`, `:91-95`), Tier 2 the roster (`meshRoster`, `:97-100`), Tier 3 the batch view (`_itemsView` `:482-492`, `_affectedBody` `:494-511`, `_fullBodies` `:513-527`).
+- Each specialist and postman call is a tiered call with Tier 1 static per call type (`meshTier1s`, `:91-95`), Tier 2 the roster (`meshRoster`, `:97-100`), Tier 3 the batch view (`_itemsView` `:495-505`, `_affectedBody` `:507-524`, `_fullBodies` `:526-540`).
 - Legacy prompts `graph_note_level.md` and `graph_note_inbox.md` are used by the sequential loop only (`graph-note.mjs:133`, `:138`).
 - The Tier 1 texts are loaded by `loadPrompt` (`skill/schema.mjs:321`).
 
@@ -146,14 +146,14 @@ Retries on a model call (`_askModel`, `graph-note.mjs:395-410`): one retry on a 
 - On load (`_load`, `:148-162`): a level batch that was running goes back to the front of its inbox; the postman's batch goes back to the postbox; receipts' `running` deliveries become `queued`.
 - Resume on its own (added): after the restore, `_load` pumps the restored work when any is pending (`if (this._hasWork()) this._pump()`, `graph-note-mesh.mjs:161`). Pending work means the postbox or a level inbox (ripples are inbox items). A state with nothing pending is not pumped. The first-time full pass and the retry of failed batches still need `start()`.
 - Where the resume happens: the mesh object is built on the first route call for that project (`server.mjs:402-421`). So after a process restart, the work resumes on the first request for that project (any of the four routes). There is no boot-time scan, because building the mesh needs the person's Story Atom session (`server.mjs:408`, `:415`). A boot-time sweep would need a stored session, which the code does not keep. This is a limit, reported to the lead.
-- `start()` after the first time: failed batches are requeued once each (`retried` flag, `:183-190`); failed postman batches are restored with fresh try counts (`_restorePostmanItems`, `:411-418`). `start()` ends with `_pump()` (`:192`).
+- `start()` after the first time: failed batches are requeued once each (`retried` flag, `:183-190`); failed postman batches are restored with fresh try counts (`_restorePostmanItems`, `:424-431`). `start()` ends with `_pump()` (`:192`).
 - `settled` is emitted once the queue empties (`:255`).
 
 ## How to verify
 - Settled: `status().settled === true`, which means no task in flight, postbox length 0 and all six inboxes length 0 (`graph-note-mesh.mjs:220`). Also check `running_levels` is empty and `postman.running` is false.
-- Applied: `receipt(id).status === 'applied'`; every delivery is `applied` or `bounced`; `applied_at` is set; `receipt` text ends "Applied at ..." (`:291`, `:297`). A `failed` receipt lists the failing deliveries; see `failed[]` in the status.
-- Events to watch: `receipt_applied`, `settled`, `specialist_failed`, `postman_capped`, `task_failed`.
-- Tests (no live model needed): `node --test "studio/skills/**/*.test.mjs"`, `node --test "studio/skill/*.test.mjs"` and `node --test "studio/*.test.mjs"`, with `STAGE2_SA_ROOT` set. Mesh behaviour is covered by `studio/skill/graph-note-mesh.test.mjs` (27 tests, e.g. settle at line 92, latest note wins at 186, restart at 304, postman retry cap at 532, resume-on-load and `inbox_full` after line 556). Entry contract: `studio/skills/graph-note/index.test.mjs` (16 tests, including `unsupported_kind` and the descriptor output).
+- Applied: `receipt(id).status === 'applied'`; every delivery is `applied` or `bounced`; every ripple is `applied` or `capped`; `applied_at` is set; `receipt` text ends "Applied at ..." (`:291`, `:292-301`). A receipt in `applied_rippling` is not done yet: wait for `settled`, or for `receipt_applied` for that id. A `failed` receipt lists the failing deliveries; see `failed[]` in the status.
+- Events to watch: `receipt_applied`, `receipt_rippling`, `settled`, `specialist_failed`, `postman_capped`, `task_failed`.
+- Tests (no live model needed): `node --test "studio/skills/**/*.test.mjs"`, `node --test "studio/skill/*.test.mjs"` and `node --test "studio/*.test.mjs"`, with `STAGE2_SA_ROOT` set. Mesh behaviour is covered by `studio/skill/graph-note-mesh.test.mjs` (29 tests, e.g. settle at line 92, latest note wins at 186, restart at 304, postman retry cap at 532, resume-on-load and `inbox_full` after line 556). Entry contract: `studio/skills/graph-note/index.test.mjs` (17 tests, including `unsupported_kind`, the descriptor output and `applied_rippling`). Receipt status tests: `graph-note-mesh.test.mjs` (the two receipt tests at the end of the file: rippling while a ripple runs, applied once it is done; a capped ripple is final).
 - Not covered by a test: the HTTP status mapping through `server.mjs` (429, 400). It is by code reading only (`server.mjs:163-165`, `:443`); the server was not started.
 - Live proof of a real run (model calls, Story Atom writes, receipts) is not included in this skill; it needs the running app and was not run here.
 

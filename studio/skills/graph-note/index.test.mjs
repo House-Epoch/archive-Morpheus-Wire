@@ -102,3 +102,8 @@ test('descriptor output lists the receipt pointer, unplaced and the ripple statu
   for (const word of ['pointer', 'spans', 'unplaced', 'capped', 'bounced', 'unsupported_kind', 'inbox_full', 'settled'])
     assert.ok(GRAPH_NOTE.output.includes(word), 'output mentions ' + word);
 });
+
+test('descriptor output names the applied_rippling receipt status and its meaning', () => {
+  assert.ok(GRAPH_NOTE.output.includes('applied_rippling'));
+  assert.ok(GRAPH_NOTE.output.includes('(not final)'));
+});

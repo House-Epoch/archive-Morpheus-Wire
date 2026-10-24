@@ -17,9 +17,9 @@ export const GRAPH_NOTE = {
     additionalProperties: false,
   },
   output: 'start/resume/status: the mesh status { project, mode: "mesh", started, running, settled, running_levels, max_parallel, postman: {running, items}, postbox: [{id, type}], inboxes: {L1..L6: [{item, type, depth, delivery?}]}, completed, failed: [{level, at, error, items}], receipts, runs, last_error }. '
-    + 'settled = no task in flight and an empty postbox and inboxes. '
+    + 'settled = no task in flight and an empty postbox and inboxes. applied_rippling = every delivery applied, a ripple still queued or running (not final); applied = every delivery and every ripple applied or capped; failed = a delivery or ripple failed. '
     + 'note/source/correction: { id } of the inbox item (inbox_N). A correction is refused with code unsupported_kind on a loop without receipt() (sequential mode). A full inbox throws code inbox_full (HTTP 429). '
-    + 'receipt: { id, kind, seq, at, status: queued|routed|applied|failed, deliveries: [{id, level, fragment, status: queued|running|applied|failed|bounced, applied, at, pointer, via?}], ripples: [{id, level, from_level, fragment, status: queued|running|applied|failed|capped, applied, at, depth, pointer}], applied_at, receipt (text), unplaced?: [{from_level, level, text}] }. '
+    + 'receipt: { id, kind, seq, at, status: queued|routed|applied_rippling|applied|failed, deliveries: [{id, level, fragment, status: queued|running|applied|failed|bounced, applied, at, pointer, via?}], ripples: [{id, level, from_level, fragment, status: queued|running|applied|failed|capped, applied, at, depth, pointer}], applied_at, receipt (text), unplaced?: [{from_level, level, text}] }. '
     + 'pointer: direct items {item, part, of, spans} (spans: [start, end] per fragment line in the item text, or null); ripples {item, from_level}. A capped ripple has id null. '
 };
 

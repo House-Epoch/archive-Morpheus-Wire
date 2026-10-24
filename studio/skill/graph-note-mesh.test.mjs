@@ -601,3 +601,61 @@ test('inbox_full: a full inbox throws code inbox_full with HTTP status 429; the 
   await t.mesh.idle();
   assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
 });
+
+test('receipt: deliveries applied with a ripple still running is applied_rippling, not applied; applied once the ripple is done', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  let release; const gate = new Promise(r => { release = r; });
+  let startedL5; const l5Started = new Promise(r => { startedL5 = r; });
+  const t = make({ sa,
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost', about: i.changed.map(c => c.id), why: 'goals depend on characters' }], none: [] };
+      return settle(body);
+    },
+    level: async L => {
+      if (L === 4) return { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] };
+      if (L === 5) { await gate; return {}; }
+      return {};
+    } });
+  t.mesh.report = e => { t.events.push(e); if (e.event === 'specialist_start' && e.level === 5) startedL5(); };
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await l5Started;
+  const mid = t.mesh.receipt('inbox_1');
+  assert.equal(mid.status, 'applied_rippling');
+  assert.equal(mid.applied_at, null);
+  assert.ok(mid.deliveries.every(d => d.status === 'applied'), 'the direct delivery is applied');
+  assert.deepEqual(mid.ripples.map(x => [x.level, x.status]), [[5, 'running']]);
+  assert.match(mid.receipt, /Ripples still in flight: L5 running/);
+  assert.equal(ev(t, 'receipt_applied').length, 0, 'no applied event while the ripple runs');
+  assert.ok(ev(t, 'receipt_rippling').length >= 1);
+  release();
+  await t.mesh.idle();
+  const done = t.mesh.receipt('inbox_1');
+  assert.equal(done.status, 'applied');
+  assert.deepEqual(done.ripples.map(x => [x.level, x.status]), [[5, 'applied']]);
+  assert.match(done.receipt, /Applied at /);
+  const l5start = t.events.indexOf(ev(t, 'specialist_start').find(e => e.level === 5));
+  assert.ok(t.events.indexOf(ev(t, 'receipt_applied')[0]) > l5start, 'applied only after the ripple ran');
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('receipt: a capped ripple counts as final, the receipt is applied', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa, config: { ...CONFIG, rippleCap: 0 },
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost', about: [mara], why: 'w' }], none: [] };
+      return settle(body);
+    },
+    level: async L => (L === 4 ? { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await t.mesh.idle();
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.ripples.map(x => [x.level, x.status]), [[5, 'capped']]);
+  assert.ok(!/still in flight/.test(r.receipt));
+});
