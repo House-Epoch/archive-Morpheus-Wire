@@ -33,8 +33,10 @@ export async function raiseFlag(store, { project_id, source = 'system', kind, no
   if (!FLAG_SOURCES.includes(source)) throw new Error('UNKNOWN_FLAG_SOURCE');
   if (!project_id) throw new Error('FLAG_NEEDS_PROJECT');
   for (let attempt = 0; attempt < 5; attempt++) {
-    const existing = await store.list('sa_flags', { project_id });
-    const next = existing.reduce((m, f) => Math.max(m, Number(f.id.slice(5)) || 0), 0) + 1;
+    // the highest id only (ids are zero-padded, so the descending top row is the largest): reading every flag of the
+    // project on each raise made a save that raises one notice per node quadratic
+    const [top] = await store.list('sa_flags', { project_id }, { order: 'id.desc', limit: 1 });
+    const next = (top ? Number(top.id.slice(5)) || 0 : 0) + 1;
     try {
       return await store.insert('sa_flags', { project_id, id: flagId(next), source, kind, node, message: String(message), status: 'open', resolved_at: null });
     } catch (e) { if (e.message !== 'CONFLICT') throw e; }   // a concurrent flag took the number; count again
@@ -44,8 +46,9 @@ export async function raiseFlag(store, { project_id, source = 'system', kind, no
 
 // the same open flag (kind + node + message) is not raised twice, e.g. when the validator re-runs over a project
 export async function raiseFlagOnce(store, flag) {
-  const open = await store.list('sa_flags', { project_id: flag.project_id, status: 'open', kind: flag.kind });
-  const same = open.find(f => (f.node ?? null) === (flag.node ?? null) && f.message === String(flag.message));
+  // the node is part of the query: a save raising one notice per node would otherwise read every open flag of the kind each time
+  const open = await store.list('sa_flags', { project_id: flag.project_id, status: 'open', kind: flag.kind, node: flag.node ?? null });
+  const same = open.find(f => f.message === String(flag.message));
   return same || raiseFlag(store, flag);
 }
 
