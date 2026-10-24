@@ -156,3 +156,25 @@ test('board input order works without a location and with no props',()=>{
   assert.deepEqual(P.boardInputOrder({template:'T', cast:['C1']}), {images:['T','C1'], style_sentence:''});
   assert.throws(()=>P.boardInputOrder({cast:['C1']}), /board_template_required/);
 });
+
+// AGE VARIANT (MEDIA_LOCKED §3): an edit of image 1 (the base sheet), the same cells and crops, the same person at the age.
+test('age variant: an edit of image 1 with the same cells as the cast sheet, the person at the age, and no style image', () => {
+  const s = P.identityVariantPrompt({ ...castFields, age: '70', style_line: 'Graphic noir, muted teal.' });
+  assert.equal(s, ['Edit image 1. Image 1 is the finished character reference sheet of EVAN MERCER at their base age. Repaint the SAME person at age 70 into the same cells: keep every grid line, cell, crop and position exactly as in image 1, and change only the apparent age.',
+    'Character: mid-40s, short dark hair. Age 70. Wearing grey suit.', ...CAST_CELLS, CAST_TAIL,
+    'Keep the art style, palette and rendering of image 1 exactly. Graphic noir, muted teal.'].join('\n'));
+  assert.ok(!s.includes('image 2') && !s.includes('image 3'), 'image 1 is the only image');
+});
+
+test('age variant: the notable mark goes to the strip, as on the cast sheet, and "none" is no mark', () => {
+  const s = P.identityVariantPrompt({ ...castFields, age: '70', mark: 'scar across left eyebrow' });
+  assert.ok(s.includes('\nReplace the bottom-right strip with one close-up of scar across left eyebrow.\n'));
+  assert.equal(P.identityVariantPrompt({ ...castFields, age: '70', mark: 'none' }), P.identityVariantPrompt({ ...castFields, age: '70' }));
+});
+
+// LOCATION STATE (MEDIA_LOCKED §4): physical change only, an edit of the base top-down, no time of day.
+test('location state: an edit of image 1 (the base top-down) that changes only the physical state, with no time of day', () => {
+  const s = P.locationStatePrompt({ name: 'THE LAST LIGHT BAR', state: 'bar shutters nailed closed' });
+  assert.equal(s, 'Edit image 1. Image 1 is the top-down dollhouse cutaway of THE LAST LIGHT BAR. Change only the physical state of the space: bar shutters nailed closed. Keep the layout, walls, objects and placement exactly as in image 1, seen from exactly 90 degrees above. Physical change only: no change of time of day, light, weather or people. No labels, plain white surround.');
+  assert.ok(!s.includes('image 2'));
+});

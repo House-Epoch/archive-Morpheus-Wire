@@ -115,6 +115,17 @@ export const LOCATION_FINAL_PROMPT = 'Edit image 2. Keep the dollhouse cutaway e
 export const LOCATION_FINAL_INPUTS = Object.freeze(['perspective', 'draft']);
 export function locationFinalPrompt() { return LOCATION_FINAL_PROMPT; }
 
+// LOCATION STATE (MEDIA_LOCKED §4, Nano Banana 2.1): "States: physical change only, edit of base top-down, pinned to time
+// points. Time of day is NOT a state." Image 1 = the base top-down (the only image). The prompt names the physical change and
+// forbids any other change, time of day included. INFERRED: the wording is composed from the §4 rule and the step 3 sentence.
+export function locationStatePrompt({ name, state }) {
+  return join(`Edit image 1. Image 1 is the top-down dollhouse cutaway of ${clean(name)}.`,
+    `Change only the physical state of the space: ${clean(state)}.`,
+    'Keep the layout, walls, objects and placement exactly as in image 1, seen from exactly 90 degrees above.',
+    'Physical change only: no change of time of day, light, weather or people.',
+    'No labels, plain white surround.');
+}
+
 // Round 2 (Nik): NO automatic drift analysis or fallback. The person may choose to keep step 1 as the top-down; that is an
 // explicit link (preset-links.js keepDraftAsTopdown), never a computed choice.
 
@@ -133,20 +144,41 @@ export function gridShape(n) {
 // own photo) is sent, and goes straight after the character line.
 const CAST_MARK_SENTENCE = 'Replace the bottom-right strip with one close-up of';
 const CAST_PHOTO_LINE = 'Match the person in image 3 exactly.';
+// The cell lines of the reference sheet, shared by the cast sheet and its age variants (the same cells, the same crops).
+const SHEET_CELLS = [
+  'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
+  'Cell B (middle): full-body BACK view, same pose and same scale as A.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell D (top-right strip): close-up of both eyes.',
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
+];
+const SHEET_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
-  const notable = clean(mark) && clean(mark) !== 'none' ? clean(mark) : null;
+  const notable = notableMark(mark);
   return [
     `Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, ${clean(name)}, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.`,
     `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
     photo && CAST_PHOTO_LINE,
-    'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
-    'Cell B (middle): full-body BACK view, same pose and same scale as A.',
-    'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
-    'Cell D (top-right strip): close-up of both eyes.',
-    'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
+    ...SHEET_CELLS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
-    'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.',
+    SHEET_TAIL,
     `Match the art style, palette and rendering of image 2 exactly. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
+}
+
+// AGE VARIANT (MEDIA_LOCKED §3, Nano Banana 2.1): an EDIT of the identity's base sheet (image 1 = the base, the only image),
+// its own full sheet with the same cells and crops, the same person at the variant's age. No style image: image 1 carries the
+// look, so the STYLE LINE is text and the match line refers to image 1. INFERRED: the wording follows the cast sentences.
+export function identityVariantPrompt({ style_line, name, appearance, age, wardrobe, mark }) {
+  const notable = notableMark(mark);
+  return [
+    `Edit image 1. Image 1 is the finished character reference sheet of ${clean(name)} at their base age. Repaint the SAME person at age ${clean(age)} into the same cells: keep every grid line, cell, crop and position exactly as in image 1, and change only the apparent age.`,
+    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    ...SHEET_CELLS,
+    notable && `${CAST_MARK_SENTENCE} ${notable}.`,
+    SHEET_TAIL,
+    `Keep the art style, palette and rendering of image 1 exactly. ${clean(style_line)}`,
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 
