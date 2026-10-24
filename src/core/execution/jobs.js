@@ -1,6 +1,6 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf } from './routes.js';
+import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
@@ -170,22 +170,38 @@ const needsCheckFlagged = new Set();
 // The fallback route on the same inputs: the job's own params (prompt, medias, ratio) with the route's fallback model and args.
 const fallbackArguments = job => ({ ...job.spec.arguments, params: { ...(job.spec.arguments.params || {}), ...providerArguments(job.spec.route, {}, { fallback: true }).arguments.params } });
 
-// A re-submission of the same frozen job (04, 03 retry once): the approval is the original item's, so the new job is
-// approved by the store (prepare_retry) and submitted through the same gate as any approved job. A job that is itself a
-// retry never retries again, so a chain is at most two submissions. Any refusal leaves the retry cancelled.
-async function resubmit(ctx, p, job, reason, args) {
+// 03 price rule (Lead decision): a fallback is covered by the original approval only when its route-table price is at most
+// the approved item's price. Both are priced on the arguments each job would submit. An unknown price is not covered.
+export function fallbackPrices(job, args) {
+  return { approved: tablePrice(job.spec.arguments.params || {}), fallback: tablePrice(args.params || {}) };
+}
+const isCovered = ({ approved, fallback }) => approved !== null && fallback !== null && fallback <= approved;
+
+// A re-submission of the same frozen job (04, 03 retry once). The store creates the retry approved when the original approval
+// covers it, otherwise prepared (waiting for a fresh APPROVE). Only an approved retry is submitted, through the same gate as
+// any approved job. A job that is itself a retry never retries again, so a chain is at most two submissions. Returns
+// { retry, submitted } with submitted null while the retry waits. Throws when an approved retry cannot be submitted.
+async function resubmit(ctx, p, job, reason, args, covered) {
   if (job.retry_of) throw Object.assign(fail('retry_exhausted', 409), { details: { job_id: job.job_id } });
-  const retry = await execute(ctx, 'prepare_retry', { project_id: p.project_id, retry_of: job.job_id, reason, idempotency_key: 'retry-' + job.job_id,
+  const retry = await execute(ctx, 'prepare_retry', { project_id: p.project_id, retry_of: job.job_id, reason, covered, idempotency_key: 'retry-' + job.job_id,
     spec: { ...job.spec, arguments: args } });
-  if (retry.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { job_id: retry.job_id } });
+  if (retry.state !== 'approved') return { retry, submitted: null };
+  // An uncovered retry must never stay approved: the queue would submit it at the higher price without a new APPROVE.
+  if (!covered) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { job_id: retry.job_id } });
+  }
+  let submitted;
   try {
-    const submitted = await executeProviderJob(ctx, { project_id: p.project_id, job_id: retry.job_id, expected_version: retry.version });
-    return { ...submitted, data: { ...submitted.data, retry_of: job.job_id, retry_reason: reason },
-      summary: `Job ${job.job_id} was re-submitted as ${retry.job_id} (${reason}). Collect the new job.` };
+    submitted = await executeProviderJob(ctx, { project_id: p.project_id, job_id: retry.job_id, expected_version: retry.version });
   } catch (error) {
     await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
     throw error;
   }
+  // The original is closed once its retry is submitted, so a later collect of it cannot run its checks or fallback again.
+  await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'superseded_by_retry' });
+  return { retry, submitted: { ...submitted, data: { ...submitted.data, retry_of: job.job_id, retry_reason: reason },
+    summary: `Job ${job.job_id} was re-submitted as ${retry.job_id} (${reason}). Collect the new job.` } };
 }
 
 // 16: the provider still runs after 15 minutes: needs_check, one flag, nothing else. Before that the job keeps polling.
@@ -201,25 +217,54 @@ async function stillRunning(ctx, job, statuses, running) {
   return { ...jobResult(job, { ...provider, state: 'needs_check' }), summary: 'The provider has not finished after 15 minutes. Flagged for a check; nothing was resubmitted.' };
 }
 
+// The aspect ratio the job asked for (spec params aspect_ratio "W:H" gives W/H). Absent, 'auto' or malformed: no ratio check.
+export function expectedRatio(job) {
+  const m = /^(\d+):(\d+)$/.exec(job.spec.arguments?.params?.aspect_ratio ?? '');
+  return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+}
+
 // 03/04: a definite provider failure (never an unknown submit outcome) gets the route's fallback once, on the same inputs.
-// If the fallback cannot start, or this job is already a retry, the job fails and is flagged.
+// A fallback the approval does not cover (priced above the approved item, or the approval has lapsed) is prepared and
+// waits for a fresh APPROVE, with one flag that says why. If the fallback cannot start, or this job is already a retry,
+// the job fails and is flagged.
 async function failedAtProvider(ctx, p, job, code) {
   const route = routeOf(job.spec.route);
+  let waiting = null;
   if (!job.retry_of && route?.fallback) {
-    try { return await resubmit(ctx, p, job, 'fallback', fallbackArguments(job)); }
-    catch { /* the fallback did not start: the failure stands */ }
+    const args = fallbackArguments(job);
+    const prices = fallbackPrices(job, args);
+    const covered = isCovered(prices);
+    try {
+      const { retry, submitted } = await resubmit(ctx, p, job, 'fallback', args, covered);
+      if (submitted) return submitted;
+      waiting = { retry, prices, covered };
+    } catch { /* the fallback did not start: the failure stands */ }
   }
   const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+  if (waiting) {
+    await flagKind(ctx, failed, 'provider_failure', fallbackWaitingMessage(job, code, waiting));
+    return { ...jobResult(failed, { fallback_job_id: waiting.retry.job_id, fallback_state: waiting.retry.state }),
+      summary: `Job ${job.job_id} failed at the provider. Its fallback ${waiting.retry.job_id} is prepared and waits for a fresh APPROVE.` };
+  }
   await flagFailure(ctx, failed, code);
   return jobResult(failed);
+}
+function fallbackWaitingMessage(job, code, { prices, covered }) {
+  const why = covered ? 'the original approval has lapsed'
+    : prices.approved === null || prices.fallback === null ? 'its price cannot be checked against the approved item'
+      : 'the fallback costs ' + prices.fallback + ' credits, above the approved item at ' + prices.approved;
+  return 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Its fallback was prepared, not submitted: '
+    + why + '. Nothing was linked; a fresh APPROVE is needed to run the fallback.';
 }
 
 // 03 AUTO CHECKS: an output that fails its checks is never stored. It is retried ONCE with the same frozen spec (the
 // output arrived, so the submit outcome is known); a retry that fails its checks too is flagged and stops.
 async function failedChecks(ctx, p, job, problems) {
   const found = problems.map(x => x?.code ?? x).join(', ');
-  try { return await resubmit(ctx, p, job, 'auto_check', job.spec.arguments); }
-  catch { /* no retry left or it could not start: stop below */ }
+  try {
+    const { submitted } = await resubmit(ctx, p, job, 'auto_check', job.spec.arguments, true);
+    if (submitted) return submitted;
+  } catch { /* no retry left or it could not start: stop below */ }
   const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'auto_check_failed' });
   await flagKind(ctx, failed, 'auto_check_failed', 'The output of job ' + job.job_id + ' failed its checks (' + found + ') and was not stored.');
   return jobResult(failed);
@@ -259,7 +304,8 @@ export async function collectProviderJob(ctx, p) {
   const kind = expectedKind(job.spec.tool);
   // Every output is downloaded and checked before anything is stored: one failed check holds the whole job back.
   const downloads = [];
-  for (const out of outputs) downloads.push({ out, file: await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind }) });
+  const expectRatio = expectedRatio(job);
+  for (const out of outputs) downloads.push({ out, file: await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind, expectRatio }) });
   const problems = downloads.flatMap(({ file }) => file.problems ?? []);
   if (problems.length) return failedChecks(ctx, p, job, problems);
   const media = [], links = [], files = [];

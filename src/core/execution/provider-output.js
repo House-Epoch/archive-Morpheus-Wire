@@ -169,11 +169,12 @@ export function verifyOutput(bytes, contentType, expectedKind = null, maxBytes =
     width: dims?.width ?? null, height: dims?.height ?? null, problems };
 }
 
-export async function fetchProviderOutput(text, { hosts, expectedKind = null, lookup, request } = {}) {
+// expectRatio (width / height) comes from the job's aspect ratio; null means no ratio check.
+export async function fetchProviderOutput(text, { hosts, expectedKind = null, expectRatio = null, lookup, request } = {}) {
   const vetted = await vetOutputUrl(text, { hosts, lookup });
   const { bytes, contentType } = await download(vetted, { request });
   const verified = verifyOutput(bytes, contentType, expectedKind);
-  const image = verified.mime.startsWith('image/') ? await checkImage(bytes) : null;
+  const image = verified.mime.startsWith('image/') ? await checkImage(bytes, { expectRatio }) : null;
   return { bytes, ...verified, ...(image ? { width: image.width, height: image.height, problems: image.problems } : {}),
     source_host: vetted.url.hostname };
 }

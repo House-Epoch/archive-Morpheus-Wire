@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import sharp from 'sharp';
+import { safeError } from '../src/core/app.js';
+import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
+import { fetchProviderOutput } from '../src/core/execution/provider-output.js';
 import { ROUTES, SEEDREAM, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { toolContractHash } from '../src/core/execution/provider-session.js';
 
@@ -32,7 +37,8 @@ const jobFor = (route, { state = 'response_received', retry_of = null, at = T0, 
 };
 
 // One harness: a store of jobs, a provider session whose poll answers statusOf(providerJobId), and a flag recorder.
-function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs, retryState = 'approved', now = T0 } = {}) {
+// ignoreCovered simulates a store that approves an uncovered fallback; the job code must still refuse to submit it.
+function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs, retryState = 'approved', ignoreCovered = false, now = T0 } = {}) {
   const store = new Map(jobs.map(j => [j.job_id, j]));
   const h = { store, calls: [], flags: [], submitted: [], now };
   const view = j => ({ ...j, outputs: [], inputs_bound: [] });
@@ -52,8 +58,10 @@ function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs,
       const next = { ...j, state: 'provider_failed', error_code: p.error_code, version: j.version + 1 }; store.set(j.job_id, next); return view(next);
     }
     if (action === 'prepare_retry') {
+      // As the store does: an uncovered retry (the fallback costs more) waits prepared for a fresh APPROVE.
+      const state = p.covered === false && !ignoreCovered ? 'prepared' : retryState;
       const retry = { ...jobFor(p.spec.route, { at: h.now, arguments: p.spec.arguments }), job_id: 'job_' + randomUUID().replaceAll('-', ''),
-        state: retryState, retry_of: p.retry_of, spec: p.spec, version: 1, response: null };
+        state, retry_of: p.retry_of, spec: p.spec, version: 1, response: null };
       store.set(retry.job_id, retry); return view(retry);
     }
     if (action === 'cancel') { const j = need(p.job_id); if (!['prepared', 'approved'].includes(j.state)) throw Object.assign(new Error('invalid_state'), { status: 409 }); const next = { ...j, state: 'cancelled' }; store.set(j.job_id, next); return view(next); }
@@ -179,7 +187,8 @@ test('auto check: an output with problems is never stored and the same frozen sp
   assert.equal(called(h, 'claim').length, 1);
   assert.equal(called(h, 'claim')[0].p.job_id !== job.job_id, true, 'the submission is the retry job');
   assert.equal(h.flags.length, 0, 'no flag while the retry runs');
-  assert.equal(h.store.get(job.job_id).state, 'response_received', 'the original is not failed here');
+  assert.equal(h.store.get(job.job_id).state, 'provider_failed', 'the original is closed as superseded by its retry');
+  assert.equal(h.store.get(job.job_id).error_code, 'superseded_by_retry');
 });
 
 test('auto check: a retry whose output fails its checks too is flagged auto_check_failed and stops', async () => {
@@ -277,4 +286,115 @@ test('fallback: when the fallback cannot start, the original fails and is flagge
   assert.equal(called(h, 'claim').length, 0, 'nothing submitted without approval');
   assert.equal(out.data.state, 'provider_failed');
   assert.equal(h.flags[0].kind, 'provider_failure');
+});
+
+// --------------------------------------------------------------- integration: the ratio reaches the output check (provider-output)
+// The real fetchProviderOutput with a fake HTTPS GET and a real PNG, wired the way app.js wires ctx.outputs.
+const servedBody = bytes => (_url, _options, callback) => {
+  const req = new EventEmitter();
+  req.destroy = () => {};
+  req.end = () => { const res = new PassThrough(); res.statusCode = 200; res.headers = { 'content-type': 'image/png' }; callback(res); res.end(bytes); };
+  return req;
+};
+const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+const providerOutputs = bytes => (provider, url, o) => fetchProviderOutput(url, { ...o, hosts: ['.higgsfield.ai'], lookup, request: servedBody(bytes) });
+const noisyPng = (w, h) => sharp({ create: { width: w, height: h, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 60 } } }).png().toBuffer();
+
+test('ratio: the job aspect (W:H) becomes W/H, and null when absent or auto', () => {
+  const at = aspect => jobFor('identity_variant', { arguments: { params: { model: NANO, aspect_ratio: aspect, prompt: PROMPT } } });
+  assert.equal(expectedRatio(at('16:9')), 16 / 9);
+  assert.equal(expectedRatio(at('9:16')), 9 / 16);
+  assert.equal(expectedRatio(at('auto')), null);
+  assert.equal(expectedRatio(jobFor('identity_variant', { arguments: { params: { model: NANO, prompt: PROMPT } } })), null);
+});
+
+test('ratio: a 16:9 job whose provider image is 1:1 fails the ratio check, is never stored, and gets its one automatic retry', async () => {
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000b' });
+  const h = harness({ jobs: [job], statusOf: () => done, outputs: providerOutputs(await noisyPng(64, 64)) });
+  const out = await collect(h, job);
+  assert.equal(called(h, 'prepare_retry')[0].p.reason, 'auto_check');
+  assert.equal(called(h, 'claim').length, 1, 'the retry is submitted');
+  assert.equal(out.data.retry_of, job.job_id);
+  assert.equal(called(h, 'ingest_reserve').length, 0, 'the 1:1 image is never stored');
+});
+
+test('ratio: a 16:9 job whose provider image is 16:9 is stored, with no retry', async () => {
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000c' });
+  const h = harness({ jobs: [job], statusOf: () => done, outputs: providerOutputs(await noisyPng(160, 90)) });
+  await assert.rejects(collect(h, job), /unknown_action/); // the fake store stops at ingest_reserve: the image got that far
+  assert.equal(called(h, 'ingest_reserve').length, 1);
+  assert.equal(called(h, 'prepare_retry').length, 0);
+});
+
+// --------------------------------------------------------------- fallback price rule (Lead decision)
+test('fallback price: a fallback priced at or below the approved item runs once, covered by the original approval', async () => {
+  // identity_variant: Nano Banana at 1.5 credits; its GPT medium fallback is 0.5.
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000d' });
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
+  const out = await collect(h, job);
+  assert.equal(called(h, 'prepare_retry')[0].p.covered, true);
+  assert.equal(called(h, 'claim').length, 1, 'the covered fallback is submitted');
+  assert.equal(out.data.retry_reason, 'fallback');
+  assert.equal(h.flags.length, 0);
+});
+
+// A medium-quality GPT comic page (0.5 credits) whose Nano Banana fallback costs 1.5: the fallback costs more.
+const costlierFallback = (providerId) => jobFor('comic_page', { providerId,
+  arguments: { params: { model: GPT, variant: 'flare', quality: 'medium', aspect_ratio: '2:3', prompt: PROMPT } } });
+
+test('fallback price: after a covered fallback is submitted, collecting the original again neither re-runs it nor flags it', async () => {
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000011' });
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
+  await collect(h, job);
+  const again = await collect(h, job);
+  assert.equal(called(h, 'prepare_retry').length, 1, 'no second retry');
+  assert.equal(called(h, 'claim').length, 1, 'the fallback was submitted once');
+  assert.equal(again.data.state, 'provider_failed');
+  assert.equal(h.flags.length, 0);
+});
+
+test('fallback price: a fallback priced above the approved item is prepared, not submitted, and flagged for a fresh APPROVE', async () => {
+  const job = costlierFallback('a0000000-0000-4000-8000-00000000000e');
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
+  const out = await collect(h, job);
+  assert.equal(called(h, 'prepare_retry')[0].p.covered, false);
+  assert.equal(called(h, 'claim').length, 0, 'nothing is submitted');
+  assert.equal(h.submitted.length, 0, 'no provider submission');
+  const fallback = h.store.get(out.data.fallback_job_id);
+  assert.equal(fallback.state, 'prepared');
+  assert.equal(fallback.spec.arguments.params.model, NANO);
+  assert.equal(out.data.state, 'provider_failed');
+  assert.equal(h.store.get(job.job_id).state, 'provider_failed');
+  assert.equal(h.flags.length, 1);
+  assert.equal(h.flags[0].kind, 'provider_failure');
+  assert.match(h.flags[0].message, /costs 1\.5 credits, above the approved item at 0\.5/);
+  assert.match(h.flags[0].message, /fresh APPROVE/);
+});
+
+test('fallback price: a fallback whose price the table cannot give is not covered, so it waits for APPROVE', async () => {
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000f',
+    arguments: { params: { model: 'unknown_model', aspect_ratio: '16:9', prompt: PROMPT } } });
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
+  const out = await collect(h, job);
+  assert.equal(called(h, 'prepare_retry')[0].p.covered, false);
+  assert.equal(called(h, 'claim').length, 0);
+  assert.equal(h.store.get(out.data.fallback_job_id).state, 'prepared');
+  assert.match(h.flags[0].message, /cannot be checked against the approved item/);
+});
+
+test('fallback price: a store that approves an uncovered fallback is cancelled and never submitted', async () => {
+  const job = costlierFallback('a0000000-0000-4000-8000-000000000010');
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider, ignoreCovered: true });
+  const out = await collect(h, job);
+  assert.equal(called(h, 'claim').length, 0, 'the higher-priced fallback never reaches the provider');
+  assert.equal(called(h, 'cancel').length, 1);
+  assert.equal([...h.store.values()].find(j => j.retry_of === job.job_id).state, 'cancelled');
+  assert.equal(out.data.state, 'provider_failed');
+  assert.equal(h.flags[0].kind, 'provider_failure');
+});
+
+// --------------------------------------------------------------- coded messages reach the person (app.js PUBLIC_ERRORS)
+test('safeError: the four job and upload codes reach the person as their coded message; other failures stay generic', () => {
+  for (const code of ['upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check']) assert.equal(safeError(new Error(code)), code);
+  assert.equal(safeError(new Error('some_internal_detail')), 'Operation failed; retry or reconnect.');
 });
