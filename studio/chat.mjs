@@ -5,11 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SKILLS, modelTools, runTool } from './tools.mjs';
 
-/** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name. A missing folder adds nothing. */
+/** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name, YAML frontmatter removed. A missing folder adds nothing. */
 export function loadSkillNotes(dir) {
   let names;
   try { names = readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return ''; }
-  return names.map(f => readFileSync(path.join(dir, f), 'utf8').trim()).filter(Boolean).join('\n\n');
+  return names.map(f => readFileSync(path.join(dir, f), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim()).filter(Boolean).join('\n\n');
 }
 const STORY_SKILL_NOTES = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
 

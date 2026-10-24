@@ -41,7 +41,7 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Start building the graph (scenes, characters, places) for a script. Call it when the person pastes or attaches a script for a new project, or asks to build or start the graph of a project that has no graph yet. Do not call it for a new scene added to a built graph, or for a note or correction about one. Use attached: true for the script the person attached in this chat. Use name and text together for a pasted script. Use project_id for an existing project. The build waits for the person to press Approve on the card; you cannot approve it. Then tell the person the "tell" text.',
+    description: 'Builds the graph of a new project\'s script (not a new scene or a note). attached: true for the script attached here; name + text for a pasted script; project_id for an existing project. Waits for the person to press Approve; you cannot approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
     async handler(ctx, a) {
       let args;

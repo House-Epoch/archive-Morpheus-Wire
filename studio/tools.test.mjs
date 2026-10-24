@@ -88,7 +88,8 @@ test('skill tools: every chat skill tool is in TOOLS, and a skill tool replaces 
   const skill = [{ name: 'a', v: 2 }];
   assert.deepEqual(mergeToolLists(base, skill), [{ name: 'b', v: 1 }, { name: 'a', v: 2 }]);
   assert.deepEqual(mergeToolLists(base, []), base);
-  for (const removed of ['add_source', 'build_graph', 'build_graph_status']) assert.equal(TOOLS.some(t => t.name === removed), false, removed);
+  const names = TOOLS.map(t => t.name);
+  assert.equal(new Set(names).size, names.length, 'no tool name is listed twice');
 });
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {

@@ -35,11 +35,8 @@ function receiptTell(status) {
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: "Graph Note: the person's story details and corrections for a project whose graph is built. "
-      + 'Use action note with text = their words, unchanged. Pick kind correction when they say the graph is wrong ("That\'s wrong, the bathroom is in Julie\'s house", "no, Rosa is not Julie\'s cousin"); '
-      + 'pick kind note (the default) for a new detail ("Rosa is Julie\'s cousin"). '
-      + 'Use receipt with the id from a note to learn whether it is in the story yet. Use status for overall progress, start to begin growing the story. '
-      + 'Not for new scenes or pages (use add_source).',
+    description: "Story details and corrections for a built graph. note: their words unchanged, kind correction if the graph is wrong, else note. "
+      + 'receipt (id), status, start. Not for new scenes (add_source).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: the person\'s words, unchanged.' },

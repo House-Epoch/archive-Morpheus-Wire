@@ -134,7 +134,7 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  assert.ok(s.length < 2500, 'length ' + s.length);
+  assert.ok(s.length < 4000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);

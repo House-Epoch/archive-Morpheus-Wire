@@ -105,13 +105,7 @@ const ACTIONS = { suggest, confirm, status, cancel };
 
 export const TOOLS = [{
   name: 'add_source',
-  description: 'Adds new pages or a new scene to a project that already has a graph, in steps the person confirms in the chat. '
-    + 'Triggers: "I wrote a new scene", "here\'s an extra page", "I added a scene between X and Y", or pasted pages that are new to a project with a graph. '
-    + 'Not for a first script (use pre-graph) and not for a correction or a fact about existing text (use graph note). '
-    + 'action suggest: reads where the new pages fit and returns the placement with its reason; it writes NOTHING. Pass text, or attached: true for the attached script. Then tell the person the placement and wait for their answer. '
-    + 'action confirm: pass after, the time point the person agreed to (the suggested one, or the spot they named). Call confirm ONLY after the person explicitly agreed in the chat. '
-    + 'If suggest or confirm answers busy (retry: true), tell the person its tell line, wait a moment, and call the same action again with the same arguments. '
-    + 'action status: check progress until it is done. action cancel: stop an add that is running.',
+  description: 'Adds new pages or a new scene to a project with a graph, in steps the person confirms. Triggers: "I wrote a new scene". suggest writes NOTHING; confirm ONLY after the person explicitly agreed; status; cancel.',
   params: obj({
     action: { type: 'string', enum: ['suggest', 'confirm', 'status', 'cancel'], description: 'suggest, confirm, status or cancel.' },
     project_id: PID_NOTE,
