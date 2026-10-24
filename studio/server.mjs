@@ -30,6 +30,7 @@ import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { ATTACHMENT_ID } from './attachments.mjs';
 import { mediaTools } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
@@ -169,7 +170,8 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
-app.use(express.json({ limit: '2mb' })); // room for a 600k-character attached script
+// Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
+app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && req.is('application/json') }));
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
@@ -594,6 +596,30 @@ function chatCtx(person, project) {
 }
 const projectParam = value => { if (typeof value !== 'string' || !PROJECT_RE.test(value)) throw fail(400, 'invalid_project'); return value; };
 
+// Chat attachments (studio/attachments.mjs): one raw file per request. Auth runs before any body byte is read.
+const attachmentBody = express.raw({ type: () => true, limit: '25mb' });
+app.post('/studio-api/attachments',
+  async (req, res, next) => { try { req.person = await personFor(req); next(); } catch (error) { res.status(error.status || 500).json({ error: error.message }); } },
+  (req, res, next) => attachmentBody(req, res, error => {
+    if (!error) return next();
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'attachment_too_large' });
+    res.status(400).json({ error: 'invalid_attachment' });
+  }),
+  route(async (req, res) => {
+    const project = projectParam(String(req.query.project || ''));
+    const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    res.json(await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes }));
+  }));
+app.get('/studio-api/attachments/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(String(req.query.project || ''));
+  const file = ATTACHMENT_ID.test(req.params.id) ? await store.getAttachment(person.id, project, req.params.id) : null;
+  if (!file) throw fail(404, 'attachment_not_found');
+  res.set({ 'Content-Type': file.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(file.bytes);
+}));
+
 app.post('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
   if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
@@ -602,12 +628,21 @@ app.post('/studio-api/chat', route(async (req, res) => {
   let text = body.text;
   if (typeof text !== 'string' && Array.isArray(body.messages)) text = [...body.messages].reverse().find(m => m?.role === 'user')?.content;
   if (body.source !== undefined && typeof text !== 'string') text = '';
-  if (typeof text !== 'string' || (!text.trim() && body.source === undefined)) throw fail(400, 'invalid_request');
+  // Optional files: ids from POST /studio-api/attachments, each checked for this person and project below.
+  const fileIds = body.files ?? [];
+  if (!Array.isArray(fileIds) || fileIds.length > 8 || fileIds.some(id => typeof id !== 'string')) throw fail(400, 'invalid_request');
+  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
+  const files = [];
+  for (const id of new Set(fileIds)) {
+    const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+    if (!file) throw fail(400, 'attachment_missing');
+    files.push({ id, ...file });
+  }
   // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
   const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
-  text = text.trim() || (attachment ? 'Here is my script.' : text);
+  text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
   const key = person.id + ':' + project;
   if (chatBusy.has(key)) throw fail(409, 'chat_busy');
   const stop = new AbortController();
@@ -619,7 +654,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

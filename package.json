@@ -25,6 +25,7 @@
     "gpt-tokenizer": "^4.1.0",
     "motion": "^14.6.0",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "^6.4.299",
     "pixi.js": "^8.22.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

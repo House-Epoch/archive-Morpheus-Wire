@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { createFileStore, createMemoryStore } from './store.mjs';
+import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { ATTACHMENT_ID, turnContent } from './attachments.mjs';
+
+const P = 'project_julie_opening';
+const person = { id: 'u1', email: 'x@example.invalid' };
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const PNG = Buffer.from(PNG_B64, 'base64');
+
+const pdfBytes = async text => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([400, 200]);
+  page.drawText(text, { x: 40, y: 120, size: 24, font: await pdf.embedFont(StandardFonts.Helvetica) });
+  return Buffer.from(await pdf.save());
+};
+
+/** Runs one turn with the given files; returns the messages the model received on its first call, and the store. */
+async function turn(store, { text, files = [], script = [{ text: 'Got it.', calls: [] }] }) {
+  const seen = [];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift() || { text: '', calls: [] }; };
+  await runChatTurn({ person, project: P, store, ctx: {}, text, files, callModel, model: 'grok-test', record: async () => undefined });
+  return seen;
+}
+const lastUser = messages => [...messages].reverse().find(m => m.role === 'user');
+
+for (const kind of ['file', 'memory']) {
+  test(kind + ' store: attachment put and get, owner only, never trusts the name for paths', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-att-'));
+    try {
+      const store = kind === 'file' ? createFileStore(dir) : createMemoryStore();
+      const made = await store.putAttachment('u1', P, { name: '../../escape.png', type: 'image/png', bytes: PNG });
+      assert.match(made.id, ATTACHMENT_ID);
+      assert.deepEqual({ name: made.name, type: made.type, size: made.size, kind: made.kind }, { name: '../../escape.png', type: 'image/png', size: PNG.length, kind: 'image' });
+      const got = await store.getAttachment('u1', P, made.id);
+      assert.equal(got.type, 'image/png');
+      assert.equal(got.size, PNG.length);
+      assert.deepEqual(Buffer.from(got.bytes), PNG);
+      assert.equal(await store.getAttachment('u2', P, made.id), null, 'another person never reads it');
+      assert.equal(await store.getAttachment('u1', 'project_other', made.id), null, 'another project never reads it');
+      assert.equal(await store.getAttachment('u1', P, '../att_0000000000000000'), null);
+      assert.equal(await store.getAttachment('u1', P, 'att_' + '0'.repeat(16)), null);
+      await assert.rejects(store.putAttachment('u1', P, { name: 'x.exe', type: 'application/x-msdownload', bytes: PNG }), { status: 415, message: 'attachment_type' });
+      await assert.rejects(store.putAttachment('u1', P, { name: 'x.png', type: 'image/png', bytes: Buffer.alloc(25 * 1024 * 1024 + 1) }), { status: 413, message: 'attachment_too_large' });
+      await assert.rejects(store.putAttachment('u1', P, { name: '   ', type: 'image/png', bytes: PNG }), { status: 400, message: 'invalid_name' });
+      await assert.rejects(store.putAttachment('../u', P, { name: 'x.png', type: 'image/png', bytes: PNG }), { status: 400, message: 'invalid_user' });
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+}
+
+test('chat turn with an image: the model gets an image_url part, the stored entry has no bytes', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'shot.png', type: 'image/png', bytes: PNG });
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  const seen = await turn(store, { text: 'What is in this image?', files });
+  const content = lastUser(seen[0]).content;
+  assert.equal(content[0].type, 'text');
+  assert.equal(content[0].text, 'What is in this image?');
+  assert.equal(content[1].type, 'image_url');
+  assert.equal(content[1].image_url.url, 'data:image/png;base64,' + PNG_B64);
+  const entries = await store.readChat('u1', P);
+  assert.deepEqual(entries[0].files, [{ id: made.id, name: 'shot.png', type: 'image/png', size: PNG.length, kind: 'image' }]);
+  assert.ok(!JSON.stringify(entries).includes(PNG_B64), 'no base64 in the persisted chat');
+  assert.equal(entries[0].files[0].bytes, undefined);
+});
+
+test('history rebuild: later turns never resend image bytes, only a note', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'shot.png', type: 'image/png', bytes: PNG });
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  await turn(store, { text: 'What is in this image?', files });
+  const later = await turn(store, { text: 'And the colours?' });
+  const messages = later[0];
+  assert.ok(!JSON.stringify(messages).includes(PNG_B64), 'no base64 in the second turn');
+  const earlier = messages.filter(m => m.role === 'user')[0];
+  assert.equal(earlier.content, `What is in this image?\n\n[Earlier image "shot.png" (${made.id})]`);
+  assert.equal(lastUser(messages).content, 'And the colours?');
+  assert.equal(buildModelHistory(await store.readChat('u1', P)).filter(m => m.role === 'user')[0].content, earlier.content);
+});
+
+test('chat turn with a PDF: the extracted text reaches the model; an unreadable PDF is noted', async () => {
+  const store = createMemoryStore();
+  const good = await store.putAttachment('u1', P, { name: 'brief.pdf', type: 'application/pdf', bytes: await pdfBytes('MORPHEUS PDF PROOF') });
+  const bad = await store.putAttachment('u1', P, { name: 'broken.pdf', type: 'application/pdf', bytes: Buffer.from('not a pdf at all') });
+  const files = [];
+  for (const f of [good, bad]) files.push({ id: f.id, ...(await store.getAttachment('u1', P, f.id)) });
+  const seen = await turn(store, { text: 'Read the brief.', files });
+  const content = lastUser(seen[0]).content;
+  assert.equal(typeof content, 'string', 'PDFs add text, no image parts');
+  assert.match(content, /\[Attached PDF "brief\.pdf": [^\]]*MORPHEUS PDF PROOF/);
+  assert.match(content, /\[Attached PDF "broken\.pdf" could not be read\]/);
+});
+
+test('chat turn with an audio note: the model gets the note, the Studio keeps the file', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'note.mp3', type: 'audio/mpeg', bytes: Buffer.from('ID3fake') }); // 7 bytes
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  const seen = await turn(store, { text: 'Listen.', files });
+  assert.equal(lastUser(seen[0]).content, `Listen.\n\n[Attached audio "note.mp3" (id ${made.id}, audio/mpeg, 7 bytes). The Studio holds the file.]`);
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries[0].files[0].kind, 'audio');
+});
+
+test('turnContent: a text-only turn stays a plain string; transcript exposes files on user turns', async () => {
+  assert.equal(await turnContent('hello', []), 'hello');
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'shot.png', type: 'image/png', bytes: PNG });
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  await turn(store, { text: 'Look.', files });
+  const messages = transcript(await store.readChat('u1', P));
+  assert.deepEqual(messages[0].files, [{ id: made.id, name: 'shot.png', type: 'image/png', size: PNG.length, kind: 'image' }]);
+  assert.equal(messages[0].content, 'Look.');
+});

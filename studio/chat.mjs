@@ -1,6 +1,7 @@
 // The Studio chat: the compact system prompt, stored conversation state, the tool loop, and the xAI streaming caller.
 import { randomUUID } from 'node:crypto';
 import { SKILLS, modelTools, runTool } from './tools.mjs';
+import { attachmentRef, turnContent } from './attachments.mjs';
 
 export function SYSTEM(project, skillNames = []) {
   return [
@@ -27,8 +28,11 @@ const defang = body => String(body).replace(/<(\s*\/?\s*)tool_output/gi, '<$1too
 const wrapOutput = body => OUTPUT_OPEN + defang(body) + OUTPUT_CLOSE;
 const unwrapOutput = content => String(content ?? '').replace(/^<tool_output>\n?/, '').replace(/\n?<\/tool_output>$/, '');
 
-/** Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired. */
-export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 1500 } = {}) {
+/**
+ * Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired.
+ * `live` is the user entry of the running turn; it gets `liveContent` (its images and PDF text). Earlier files shrink to a note.
+ */
+export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 1500, live = null, liveContent = null } = {}) {
   let list = (entries || []).filter(e => e && ['user', 'assistant', 'tool'].includes(e.role)).slice(-maxEntries);
   const firstUser = list.findIndex(e => e.role === 'user');
   if (firstUser < 0) return [];
@@ -43,7 +47,11 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
   const out = [];
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
-    if (e.role === 'user') { out.push({ role: 'user', content: String(e.content ?? '') }); continue; }
+    if (e.role === 'user') {
+      const earlier = (e.files || []).map(f => `[Earlier ${f.kind} "${f.name}" (${f.id})]`);
+      out.push({ role: 'user', content: e === live ? liveContent : [String(e.content ?? ''), ...earlier].filter(Boolean).join('\n\n') });
+      continue;
+    }
     if (e.role === 'tool') continue; // an orphan tool result is dropped; matched ones are emitted with their call
     const calls = Array.isArray(e.tool_calls) ? e.tool_calls : [];
     if (!calls.length) { out.push({ role: 'assistant', content: String(e.content ?? '') }); continue; }
@@ -63,16 +71,18 @@ const dataObject = data => (data && typeof data === 'object' ? data : null);
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
  */
-export async function runChatTurn({ person, project, text, attachment = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
   // An attached script is held by the store; the model reads one note about it, never the text itself.
   const note = attachment ? `[Attached script "${attachment.name}", ${attachment.words} words. The Studio holds the exact text: pass attached: true to add_source or build_graph instead of copying it.]` : '';
-  const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), at: new Date().toISOString() };
+  // Files persist as references only (never bytes); their model content is built once for this turn, below.
+  const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
+  const liveContent = await turnContent(userEntry.content, files);
   let turns = 0;
 
   for (let turn = 0; turn < maxTurns; turn++) {
@@ -80,7 +90,7 @@ export async function runChatTurn({ person, project, text, attachment = null, st
     const started = Date.now();
     let r;
     try {
-      r = await callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames) }, ...buildModelHistory(entries)], tools: modelTools(), signal, onText: d => send('text', { delta: d }) });
+      r = await callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames) }, ...buildModelHistory(entries, { live: userEntry, liveContent })], tools: modelTools(), signal, onText: d => send('text', { delta: d }) });
     } catch (error) {
       if (signal?.aborted) break;
       send('error', { message: String(error?.message || error).slice(0, 300) });
@@ -112,7 +122,10 @@ export function transcript(entries, { runStatus } = {}) {
   const out = [];
   let current = null; // the assistant message being merged
   for (const e of entries || []) {
-    if (e?.role === 'user') { out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}) }); current = null; continue; }
+    if (e?.role === 'user') {
+      out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}), ...(e.files?.length ? { files: e.files.map(attachmentRef) } : {}) });
+      current = null; continue;
+    }
     if (e?.role === 'assistant') {
       if (!current) { current = { role: 'assistant', content: '', tools: [], segments: [] }; out.push(current); }
       if (e.content) { current.content += (current.content ? '\n\n' : '') + e.content; current.segments.push({ text: e.content }); }
