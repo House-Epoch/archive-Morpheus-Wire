@@ -30,7 +30,7 @@ Turns a project's source text into its minimum viable graph (MVG). Step one is T
 - What changes in the graph: Time Graph writes time points, characters, locations and props through Story Atom. Binding writes:
   - identity links: `born_from` for characters, `same_as` for other kinds;
   - time-scoped `refers_to` links for resolved mentions, with an evidence line on the mention node;
-  - location parents (`parent`, one per place);
+  - location parents (`parent`);
   - owners `spoken_by`, `done_by`, `involves`, `worn_by`;
   - time-of-day readings.
 - What the caller gets back: `preGraph()` resolves to `{ project, mvg, done, status, result }` (`index.mjs:34`).
@@ -49,6 +49,31 @@ POST /studio-api/pregraph
 
 The route starts the run at once (`server.mjs:351-354`, `startPregraph` default `approved = true`, `server.mjs:265`). Poll `GET /studio-api/pregraph/:id` (`server.mjs:375`) for status and the last events. The chat path calls `startPregraph` with `approved: false` (`server.mjs:469`). It waits for `POST /studio-api/pregraph/:id/approve` (`server.mjs:378`), and an unapproved run lapses after 30 minutes (`server.mjs:251`). `DELETE /studio-api/pregraph/:id` (`server.mjs:386`) aborts a run.
 
+## Conversation-driven operation
+For the chat agent. The person never sees the route, the run or the level names. You run this skill from what they say.
+
+**Triggers**
+- "Here's my script", or a script pasted or attached for a new project.
+- "Build the graph" or "start the graph" for an existing project that has no MVG yet.
+- Not this skill: a new scene added to a project that already has an MVG (add-source), and any note or correction about a built graph (graph note).
+
+**The call**
+- Chat tool `build_graph` (`studio/tools.mjs:228`) is the only chat tool that starts this skill. It takes these fields from the conversation:
+  - Script attached in this chat: `attached: true`. `name` is optional; the attachment's name is used when it is missing (`tools.mjs:233-235`).
+  - Pasted script for a new project: `name` (1 to 160 characters) and `text` (the script as pasted), required together (`tools.mjs:236-238`, error `name_and_text_required`).
+  - Existing project: `project_id` only (`tools.mjs:239`).
+- The chat starts the run unapproved (`tools.mjs:240` calls `ctx.startPregraph`, which is `server.mjs:468-469` with `approved: false`). `build_graph` returns `run_id`, `project_id` and `status: awaiting_approval` (`tools.mjs:241`). Nothing runs until the person presses Approve on the card (`POST /studio-api/pregraph/:id/approve`, `server.mjs:378`). An unapproved run expires after 30 minutes (`server.mjs:251`).
+- Progress: `build_graph_status` with that `run_id` (`tools.mjs:245-254`). Its `status` is the run status described under Outputs.
+
+**What to tell the user** (plain words; no run ids, project ids, levels or file names)
+- Start (after `awaiting_approval`): "Your script is ready. Press Approve on the card to build the graph for <name>."
+- Running: "The graph for <name> is being built. I'll tell you when it's ready." Then stay quiet until the status changes; do not narrate steps.
+- Done (`done`): "The graph for <name> is ready." Offer to look up characters or places with `graph_find`.
+- Decision needed (`stopped`, `blocked`, `needs_repair`): "The build stopped before it finished. Do you want me to try again?" A retry is `build_graph` with `project_id`, and it needs a new Approve.
+- Expired: "The approval window closed, so nothing was built. Do you want me to ask again?"
+
+**Background work stays silent.** The Investigator, ripples, binding rounds and the graph note autostart after the MVG (`server.mjs:337-338`) are never narrated to the person. Tell them only the statuses above.
+
 ## What runs inside
 Each step below names the model and reasoning effort it uses.
 
@@ -64,12 +89,10 @@ Each step below names the model and reasoning effort it uses.
    - Row `R1` is emitted after the writes.
 
    **Location pyramid (v4b), all in the same Round 1 calls:**
-   - *Name cleanup in code, no model call.* `canonicalKey` (`binding.mjs:1022`) case-folds the name, removes an `INT.`/`EXT.` prefix and a `- NIGHT`-style time-of-day suffix, and trims punctuation. Non-slash names with the same key form one family (`nameFamilies`, `binding.mjs:1049`). The fullest name is canonical; the others are written as same_as. A slash name `A / B` makes B a child of candidate parent A.
-   - *Slash and possessive name evidence.* `nameEvidenceOf` (`binding.mjs:916`) matches the parent part of a slash name or a possessive name to existing places. A slash-named place is never a container.
-   - *Node-chain evidence.* A possessive parent such as "JULIE'S BATHROOM" in "Julie's House" counts only with a node chain, built in code (`chainFor`, `binding.mjs:932`).
+   - *Name evidence.* `nameEvidenceOf` (`binding.mjs:916`) finds existing places that match the parent part of a slash name (`A / B`) or a possessive name.
+   - *Node-chain evidence.* `chainFor` (`binding.mjs:932`) builds the node chain for a possessive parent, such as "JULIE'S BATHROOM" in "Julie's House".
    - *Context window.* `locationEvidence` (`binding.mjs:1001`) gives each location its `context` (`contextAt`, `binding.mjs:969`) and a `wide` window. `NARROW` is 150 words, about 200 tokens (`binding.mjs:851`). `WIDE` is 300 words, about 400 tokens (`binding.mjs:852`). It is used only where the narrow window names no other place. Mention calls get the same window (`locationWindow`, `mentions.mjs:103`).
-   - *Sub-places are children.* `splitSubPlaces` (`binding.mjs:1084`) with `isSubPlace` (`binding.mjs:1038`) and `SUB_PLACE_WORDS` (`binding.mjs:1030`) moves a same_as proposal into a `part_of` parent candidate when one place is a part of the other (booth, kitchen, stairs and similar). The sub-place is never merged as same_as.
-   - *Exactly one parent.* `planPyramid` (`binding.mjs:1112`) ranks candidates per place by votes, then evidence words. The first candidate with verbatim evidence, a resolvable parent and no cycle wins. The rest are kept as text on the node. A place that already has a parent keeps it. No self-parent or cycle (`planPyramid`, `binding.mjs:1168`). A new parent place is created only when its name is in the time-point text (`parentEnv`, `binding.mjs:1194`).
+   - *Parents.* Location parent links are written after the wave by `writeLocationParents` (`binding.mjs:1260`).
 
 3. **Binding Round 2 (`runRound2`, `binding.mjs:1578`).** One pass, also at effort `high`:
    - *Dialogue and action* (`stretchRow`, `binding.mjs:1451`): stretches of 40 time points (`STRETCH`, `binding.mjs:16`), each doubled and tie-broken. Prompts `binding_dialogue.md` and `binding_action.md`.
@@ -81,21 +104,21 @@ Each step below names the model and reasoning effort it uses.
 
 5. **Closeout.** Empty submits walk Story Atom's cursor with no model call (`pregraph.mjs:647-656`). Story Atom's remaining jobs (cleanup, l5_pass, living stage) then run one `gpt-6-luna` call each at effort `repairEffort` = `high`, max 32768 tokens (`pregraph.mjs:662-666`, `CONFIG.repairMaxTokens` at `pregraph.mjs:40`). These run after the MVG and are not part of it.
 
-Binding has no loops. There is one Round 1 and one Round 2. The only retry inside binding is a call that does not parse, retried up to 3 times (`ATTEMPTS`, `binding.mjs:22`). Binding never sends a retire, delete, remove, rename or split form (`FORBIDDEN`, `binding.mjs:380`).
+Binding has no loops. There is one Round 1 and one Round 2. The only retry inside binding is a call that does not parse, retried up to 3 times (`ATTEMPTS`, `binding.mjs:22`).
 
 ### Mentions (pronouns and vague descriptions)
-- A mention is resolved only when `refers_to` names a named node of the same kind, the evidence is non-empty and `status` is not `unresolved` (`writeMentions`, `mentions.mjs:163`).
-- A resolved mention gets a time-scoped `refers_to` link and an evidence notes line. A mention node whose every time point refers to one identity is absorbed: `born_from` for characters, `same_as` for other kinds.
+- A resolved mention gets a time-scoped `refers_to` link and an evidence notes line (`writeMentions`, `mentions.mjs:163`). A mention node whose every time point refers to one identity is absorbed: `born_from` for characters, `same_as` for other kinds.
 - A mention still open after Round 1 is not given a field. It gets a notes line instead (`markUnresolved`, `mentions.mjs:242-250`):
   - `unresolved: true (time points: ...)` for every kind;
   - for characters also `role: extra (background character at ...; the text does not show who this is)`. The field is `role` and the value is `extra`. Only the value `extra` is used; a character that is not proven is never marked as a main character.
 
 ## Rules it keeps
-- **Evidence only.** A link needs a verbatim quote in the cited moment or a neighbour (`planPyramid` calls the `evidenceIn` check, `binding.mjs:1157`). A quote window must name the child (`namesIn` check, `binding.mjs:1159`).
-- **One writer per project.** One active run per person (`pregraphActive`, `server.mjs:246`; a second start gets 409 `pregraph_already_running`, `server.mjs:271`). Story Atom is the single graph store, and the run writes through its forms only.
-- **No invented nodes.** A parent place is created only when its name is in the time-point text (`binding.mjs:1194`). Mentions with no evidence become text, never links.
-- **Extras tagged `role: extra`.** Open character mentions are marked as above; they are not removed.
-- **Nothing dropped.** Nothing is deleted, renamed or split (`FORBIDDEN`, `binding.mjs:380`). Anything that does not fit a field lands as notes text on the node. Losing parent candidates stay as text.
+- **Prompts guide, code never gates.** Nothing the model writes is refused, held, dropped or rewritten. The prompts decide the links, parents and mentions; the code writes what they return.
+- **Evidence only.** Every link carries the verbatim evidence the prompt returns, on the node or in its notes line.
+- **One writer per level.** Pre-graph writes the time, character, location and prop levels of the MVG through Story Atom forms only. One active run per person (`pregraphActive`, `server.mjs:246`; a second start gets 409 `pregraph_already_running`, `server.mjs:271`).
+- **Latest note wins.** Pre-graph writes the first graph. Later changes come through Graph Notes, and the latest value replaces the earlier one.
+- **Extras tagged `role: extra`.** Open character mentions are marked `role: extra` as described above; they are not removed.
+- **Users fix mistakes with Graph Notes.** Pre-graph does not edit a built graph. A wrong link or name is fixed with a Graph Note (see `graph-note/SKILL.md`).
 
 ## Errors and what they mean
 Coded errors from this skill and its route:
@@ -105,7 +128,7 @@ Coded errors from this skill and its route:
 - 409 `pregraph_already_running` (`server.mjs:271`): the person has an active run.
 - 413 `source_too_long` (`server.mjs:281`, `server.mjs:288`): the source is over `STUDIO_PREGRAPH_MAX_WORDS` (default 60000) or `STUDIO_PREGRAPH_MAX_CHARS` (default 600000). An existing project is estimated at 25 words per time point.
 - Status `failed` (`server.mjs:341-342`): a thrown error that was not guarded. The first `readGraph` in Round 1 and `runStage2Mode` itself are examples.
-- Status `blocked` (`pregraph.mjs:553`, `:570`, `:595`): a Stage 1 job names unknown time points, or a submit is refused.
+- Status `blocked` (`pregraph.mjs:553`, `:570`, `:595`): a Stage 1 job names unknown time points, or a submit returns an error.
 - Status `expired`: an unapproved run lapsed after 30 minutes (`server.mjs:251`).
 - `binding_error` (record, `binding.mjs:512-514`): a binding step threw. The step is logged and the run continues with an empty result.
 - `graph_note_autostart_failed` (`server.mjs:338`): the Graph Note autostart failed after `mvg`.

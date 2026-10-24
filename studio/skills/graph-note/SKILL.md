@@ -29,18 +29,17 @@ After the minimum viable graph (MVG) exists, the graph grows level by level thro
 - Source items: for a `source` with no time points, the postman calls `story_atom_add_source` (`graph-note-mesh.mjs:436-438`). The run is polled up to 60 times, 2 seconds apart (`graph-note.mjs:444`). If no new time points appear, the source is recorded as `source_failed` and its text is sent instead (`graph-note-mesh.mjs:437`).
 
 ## Outputs
-- **Graph changes.** Level specialists add, update and link nodes of their own level through Story Atom. Ripples (changes to other levels that follow from a write) only link or update existing nodes.
+- **Graph changes.** Level specialists add, update and link nodes of their own level through Story Atom. Ripples (changes to other levels that follow from a write) are tracked on the receipt (`ripples[]`).
 - **`start`, `resume`, `status`** return the mesh status: `{ project, mode: 'mesh', started, running, settled, running_levels, max_parallel, postman: {running, items}, postbox, inboxes: {L1..L6}, completed, failed, receipts, runs, last_error }` (`GraphNoteMesh.status()`, `graph-note-mesh.mjs:216-228`).
   - `running` means at least one task is in flight (`graph-note-mesh.mjs:220`).
   - `settled` means no task in flight, an empty postbox and empty inboxes (`:220`, `_hasWork` at `:170`).
 - **`note`, `source`, `correction`** return `{ id }`, for example `inbox_3`. Ids are per project (`graph-note-mesh.mjs:205-211`).
-- **`receipt`** returns `{ id, kind, seq, at, status, deliveries, ripples, applied_at, receipt, held?, unplaced? }` (`GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`).
+- **`receipt`** returns `{ id, kind, seq, at, status, deliveries, ripples, applied_at, receipt, unplaced? }` (`GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`).
   - `status`: `queued` -> `routed` -> `applied_rippling` -> `applied` (final), or `failed` (final). The transitions are in `_checkReceipts` (`graph-note-mesh.mjs:350-368`).
   - `deliveries[]`: `{ id: 'dl_N', level, fragment, status, applied, at, pointer, via? }`. Status values: `queued`, `running`, `applied`, `failed`, `bounced`.
   - `ripples[]`: `{ id, level, from_level, fragment, status, applied, at, depth, pointer }`. Status values: `queued`, `running`, `applied`, `failed`, `capped`. A capped ripple has `id: null`.
   - `pointer`: for a direct item `{ item, part, of, spans }`, where `spans[k]` is `[start, end]` of fragment line k in the item text, or null if not verbatim (`spansOf`, `graph-note-mesh.mjs:34-46`). For a ripple `{ item, from_level }`.
   - `unplaced: [{from_level, level, text}]` is set when an item has been forwarded more than `hopsMax` times (`graph-note-mesh.mjs:599`).
-  - `held`: ripple content that was not written (see Rules).
 
 ## How to run it
 One entry call: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Over HTTP (`studio/server.mjs`):
@@ -54,6 +53,29 @@ GET  /studio-api/graph-note/project_example/receipt/inbox_3
 - `POST /studio-api/graph-note/:project/start` (`server.mjs:427`), `GET /studio-api/graph-note/:project` (`server.mjs:433`, status only, does not start), `POST /studio-api/graph-note/:project/inbox` (`server.mjs:439`), `GET /studio-api/graph-note/:project/receipt/:id` (`server.mjs:448`).
 - The status view is the status object plus the last 30 events in mesh mode (`server.mjs:426`).
 - `start` and `resume` are idempotent (`graph-note-mesh.mjs:174`).
+
+## Conversation-driven operation
+For the chat agent. Read this before you answer any note, correction or detail about the story. The person never sees the route, the mesh or the levels.
+
+**Triggers**
+- A detail the person adds, such as "Rosa is Julie's cousin".
+- A correction, such as "That's wrong, the bathroom is in Julie's house".
+- Any other correction or detail about the story, characters, places, relationships or tone, for a project that already has an MVG.
+- Not this skill: a new scene or new pages for an existing graph (add-source, the third Story Atom skill).
+
+**The call (what the chat agent does today)**
+- No chat tool sends a note or correction to this skill. The chat tool registry has no graph-note entry (`studio/tools.mjs`; `build_graph` at `:228` is the only graph-building tool).
+- The chat can read the graph with `graph_find`, `graph_node`, `graph_window` and `graph_flags` (`studio/tools.mjs:203-226`).
+- `add_source` calls `story_atom_add_source` (`studio/tools.mjs:198`) and does not call this skill. Do not use it to record a note.
+- The HTTP route exists, and the chat does not call it: `POST /studio-api/graph-note/:project/inbox` with body `{ "kind": "note" | "correction" | "source", "text": "..." }` (`studio/server.mjs:439-447`). Receipts are read at `GET /studio-api/graph-note/:project/receipt/:id` (`server.mjs:448`).
+- Target entry for a future chat wiring, not built: `graphNote(loop, { action, text, name, id })` (`studio/skills/graph-note/index.mjs:30`). `action` is `note` for a detail or `correction` for "that's wrong"; `text` is the person's words unchanged; `project_id` is the open project.
+
+**What to tell the user**
+- Today, for a detail or correction: "I can't record that in the graph from this chat yet." Then check the graph with `graph_find` or `graph_node` and tell the person what it currently shows, in plain words.
+- Once wired, start: "Got it, I'm adding that to the story." Done (receipt status `applied`): "Added." Failed (`failed`): "That didn't land. Do you want me to send it again?"
+- Decisions: this skill asks the person nothing. Ask only when the person must choose between two versions you can show them.
+
+**Background work stays silent.** The Investigator (background repair watcher inside this skill), ripples, the postman and the level specialists are never narrated. The person hears only the receipt outcomes above.
 
 ## What runs inside
 - **Postbox and postman.** Notes, sources, corrections, change reports and bounces go into the postbox (`_post`, `graph-note-mesh.mjs:273-278`). The postman takes the whole postbox as one batch after a 1500 ms window (`postmanWindowMs`, `graph-note-mesh.mjs:18`, `:386-387`). Each item is split per level and each fragment goes to each level it belongs to (`_deliver`, `graph-note-mesh.mjs:307`).
@@ -75,13 +97,13 @@ GET  /studio-api/graph-note/project_example/receipt/inbox_3
 Investigator section: supplied by the Repair Lead (storyatom-loop-investigator), merged at final merge.
 
 ## Rules it keeps
-- **Evidence only.** A specialist writes what the note and the time-point text support. Ripples never invent: a ripple may only link or update existing nodes. Its creates, and any write marked inferred, are held and never written (`graph-note-mesh.mjs:621-629`, `:664`). A held item is listed on the receipt as `held` (`:627`).
-- **One writer per level.** A specialist writes only nodes of its own level's kinds (`graph-note-mesh.mjs:639-646`). Other content is forwarded to its owner (`_forward`, `:594-608`).
+- **Prompts guide, code never gates.** Nothing the model writes is refused, held, dropped or rewritten. The postman and the level specialists decide where content goes and what it says; the code records what they return.
+- **Evidence only.** A specialist writes what the note and the time-point text say. The receipt's `pointer` shows where each fragment sits in the item text (`spans`).
+- **One writer per level.** A specialist writes only nodes of its own level's kinds. Content for another level is forwarded to its owner (`_forward`, `graph-note-mesh.mjs:594`). One active mesh per project; the route rejects a different person's access (`graphNoteFor`, `server.mjs:402-405`).
 - **Latest note wins.** A replaced description or field value overwrites the node's value (`set_description` and `set_fields`, `graph-note-mesh.mjs:74-75`). `resolveReplacements` keeps the highest `seq` per field (`graph-note-mesh.mjs:108`). No "Earlier version" line is written (`graph-note-mesh.mjs:10`). Earlier values stay in Story Atom's node versions (directive 57). That is inferred: this code does not read node versions.
 - **Extras tagged `role: extra`.** This skill does not add extras. Pre-graph's `role: extra` markings on background characters are kept as they are.
-- **No invented nodes.** See the ripple rule above.
-- **Nothing dropped.** Every item gets a receipt. Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times are recorded as `unplaced` on the receipt (`graph-note-mesh.mjs:599`). Inbox capacity is `inboxMax` (50): above it a new item is refused with `inbox_full`, not dropped silently.
-- **One active mesh per project.** The route holds one mesh per project and rejects a different person's access (`graphNoteFor`, `server.mjs:402-405`).
+- **Users fix mistakes with Graph Notes.** A correction is sent as a Graph Note (`action: correction`) and gets its own receipt, the same as any note.
+- **Every item gets a receipt.** Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times are recorded as `unplaced` on the receipt (`graph-note-mesh.mjs:599`).
 - **Autostart.** After pre-graph reports `mvg` in binding mode, the server starts the mesh unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337-338`).
 
 ## Errors and what they mean
