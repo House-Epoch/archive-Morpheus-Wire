@@ -1,8 +1,9 @@
 // Stage 2 prompt loader. Node built-ins only.
 // Resolves {{sa:...}} placeholders against the Cloud Story Atom prompts
 // (read-only code root) and {{KEY}} placeholders against caller vars.
+import { DEFAULT_SA_ROOT } from '../sa-root.mjs';
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const NEVER_RETIRE = 'NEVER RETIRE OR REMOVE SOURCE NODES (client directive 13j: nothing referred to in the source is ever removed): never retire, delete, merge away or drop a node that comes from the source, whatever it is (a duplicate, an alias, a nickname, a fragment, a different reference to the same thing, or something you think was misfiled). Keep the node and attach it under its identity, as in SAME IDENTITY (pointing at the full-name canonical node); correct a wrong type or field by updating the node, never by retiring it. node_retire is only for a node YOU wrote in error that has no source evidence (no time points from the source); if the node has source evidence, do not retire it.';
@@ -10,7 +11,7 @@ export const NEVER_RETIRE = 'NEVER RETIRE OR REMOVE SOURCE NODES (client directi
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export function saRoot() {
-  return process.env.STAGE2_SA_ROOT || resolvePath(HERE, '../../../wt-sa');
+  return process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT;
 }
 
 // cleanup.md line N (1-based) that is allowed, with the words it must start with.

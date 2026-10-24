@@ -4,11 +4,30 @@ export type ToolResult = { content?: { type: string; text?: string }[]; structur
 
 const auth = (token: string) => ({ Authorization: 'Bearer ' + token });
 
+/** The Studio's API is not on this site: it answered with something other than its own JSON (the SPA shell) or said so. */
+export class StudioUnavailable extends Error {
+  readonly code = 'studio_unavailable';
+  constructor() { super('studio_unavailable'); this.name = 'StudioUnavailable'; }
+}
+export const isStudioUnavailable = (e: unknown): e is StudioUnavailable => e instanceof StudioUnavailable;
+export const isJsonAnswer = (r: Response) => (r.headers.get('content-type') || '').toLowerCase().includes('application/json');
+
+/**
+ * Reads a Studio API answer. Anything that is not JSON (the site's HTML shell, a proxy page) or a 503 saying the Studio
+ * is unavailable throws StudioUnavailable, never data; any other failed answer throws its JSON error message.
+ */
+export async function studioAnswer<T>(r: Response, fallback: string): Promise<T> {
+  if (!isJsonAnswer(r)) throw new StudioUnavailable();
+  const body = await r.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+  if (body.error === 'studio_unavailable') throw new StudioUnavailable();
+  if (!r.ok) throw Error(body.error || fallback);
+  return body as T;
+}
+
 /** Calls one of a service's own tools; a tool-level error becomes a thrown Error with the service's message. */
 export async function callTool<T = Record<string, unknown>>(token: string, service: Service, name: string, args: Record<string, unknown> = {}) {
   const r = await fetch('/studio-api/call', { method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ service, name, args }) });
-  const body = await r.json().catch(() => ({})) as ToolResult & { error?: string };
-  if (!r.ok) throw Error(body.error || 'The Studio service did not answer.');
+  const body = await studioAnswer<ToolResult>(r, 'The Studio service did not answer.');
   if (body.isError) throw Error(body.content?.map(c => c.text).join(' ') || 'The tool failed.');
   return { data: (body.structuredContent ?? {}) as T, meta: body._meta ?? {}, text: body.content?.map(c => c.text ?? '').join('\n') ?? '' };
 }
@@ -37,10 +56,9 @@ export async function readEvents(url: string, init: RequestInit & { token: strin
 async function readFrames(url: string, init: RequestInit & { token: string }, onEvent: (event: string, data: unknown) => void, signal: AbortSignal, touch: () => void) {
   const { token, ...rest } = init;
   const r = await fetch(url, { ...rest, headers: { ...(rest.headers || {}), ...auth(token) }, signal, cache: 'no-store' });
-  if (!r.ok || !r.body) {
-    const body = await r.json().catch(() => ({})) as { error?: string };
-    throw Error(body.error || 'The stream did not open.');
-  }
+  if (!r.ok) await studioAnswer(r, 'The stream did not open.');
+  // A 200 that is not an event stream is the site's page, not the Studio: never parse it as events.
+  if (!r.body || !(r.headers.get('content-type') || '').toLowerCase().includes('text/event-stream')) throw new StudioUnavailable();
   const reader = r.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -73,7 +91,5 @@ export async function studio<T>(token: string, path: string, init: RequestInit =
   const headers: Record<string, string> = { ...auth(token) };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch('/studio-api' + path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) }, cache: 'no-store' });
-  const body = await r.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
-  if (!r.ok) throw Error(body.error || 'The Studio did not answer.');
-  return body as T;
+  return studioAnswer<T>(r, 'The Studio did not answer.');
 }

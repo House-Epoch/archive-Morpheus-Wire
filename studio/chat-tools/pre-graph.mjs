@@ -1,13 +1,17 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
+import { createHash } from 'node:crypto';
 import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
+// A resumable run keeps its id: build_graph with run_id relaunches that same run (studio/run-journal.mjs).
+const RESUME_ID = { type: 'string', pattern: '^pg_[0-9a-f-]{36}$', maxLength: 80 };
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
-  awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
-  running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
+  awaiting_approval: name => `Your story is ready. Press Approve on the card to build the graph for ${name}.`,
+  running: name => `The graph for ${name} is being built. Meanwhile, let's work on the details.`,
   done: name => `The graph for ${name} is ready.`,
+  interrupted: () => 'The build was interrupted before it finished. Do you want me to resume it?',
   stopped: () => 'The build stopped before it finished. Do you want me to try again?',
   blocked: () => 'The build stopped before it finished. Do you want me to try again?',
   needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
@@ -50,6 +54,18 @@ async function buildOpenProject(ctx, a, source) {
   };
 }
 
+/**
+ * A build is already running for this person (one at a time, any project): no second run starts. The same story (this project, or the
+ * same text) is already being built; anything else waits for that build to finish.
+ */
+function alreadyBuilding(ctx, a, active, sent) {
+  const target = a.project_id ?? ctx.project ?? null;
+  const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'));
+  return same
+    ? { status: 'already_building', tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
+}
+
 /** A pasted script shorter than this is an idea or a sketch, not a story: the agent writes the treatment with the person first. */
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
@@ -67,15 +83,23 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE }),
+    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
     async handler(ctx, a) {
+      // A run_id resumes that run under the same id: no new project, no Approve (the person approved it when it first started).
+      if (a.run_id !== undefined) {
+        const r = await ctx.resumePregraph(a.run_id);
+        return { run_id: r.id, project_id: r.project, status: r.status, tell: TELL.running('this project') };
+      }
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
         return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
       }
       // A chat file (attachment_id) is read whole from the Studio; an attached script comes from the paste or the newest document file.
       const source = a.attachment_id ? await attachmentById(ctx, a.attachment_id) : a.attached ? await attachedSource(ctx) : null;
+      // One build per person: while one is awaiting approval or running, no run starts (checked before anything is created).
+      const active = ctx.activeBuild?.() ?? null;
+      if (active) return alreadyBuilding(ctx, a, active, source ? source.text : a.text);
       let args;
       if (ctx.project && (source || a.text !== undefined)) return buildOpenProject(ctx, a, source);
       if (source) {

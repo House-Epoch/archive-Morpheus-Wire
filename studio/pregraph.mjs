@@ -22,7 +22,7 @@ import { headingOnly } from './skill/places.mjs';
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 export const CONFIG = {
-  provider: env.PREGRAPH_PROVIDER === 'openai' ? 'openai' : 'replicate',
+  provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Directive 8: gpt-6-luna for both. repairModel / repairEffort keep their old names (the server reports them) but
   // mean Story Atom's remaining jobs after Stage 1 (cleanup, l5_pass, living stage), at high effort.
   stage1Model: env.PREGRAPH_STAGE1_MODEL || 'gpt-6-luna',
@@ -38,11 +38,11 @@ export const CONFIG = {
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
-  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 16),
+  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 1000),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
-  stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 2)),
+  stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
   // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
   // Per time point; a batched call gets stage1MaxTokens x its time points.
   stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),
@@ -639,7 +639,7 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
  * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
  * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null, checkpoint }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -718,6 +718,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
   const placeOf = p => (p ? { place: { placed: p.placed.length, unplaced: p.unplaced.length, failed: p.failed.length, written: p.written } } : {});
   let job = await next();
   let summary = null, place = null;
+  // A resumed run whose first job is already past Stage 1 (Story Atom's cursor is ahead): Stage 1 does not run again.
+  if (done(job) || (job.stage && job.stage !== 'extract')) report({ type: 'stage1_skipped', stage: job.stage ?? null });
   const ownersSeen = [], presenceSeen = [];
 
   // add-source (scope) and the job is not extract: the place of each new time point, read from its own text, before Binding.
@@ -870,7 +872,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();
     report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}) });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
     await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
     // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.

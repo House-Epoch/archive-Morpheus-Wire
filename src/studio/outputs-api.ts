@@ -1,4 +1,5 @@
 // Typed calls to the operator's output endpoints (the Comic export), as the signed-in person.
+import { isJsonAnswer, StudioUnavailable } from './api';
 
 export type OutputKind = 'film' | 'trailer' | 'social' | 'music_video' | 'comic';
 export type OutputWorkspace = { id: string; name: string; output: OutputKind };
@@ -16,12 +17,14 @@ const headers = (token: string): Record<string, string> => ({ Authorization: 'Be
 
 async function fail(r: Response): Promise<never> {
   const body = await r.json().catch(() => ({})) as { error?: string };
+  if (!isJsonAnswer(r) || body.error === 'studio_unavailable') throw new StudioUnavailable();
   throw new ApiError(r.status, body.error || 'That did not go through.');
 }
 
 export async function getJson<T>(token: string, path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(base + path, { headers: headers(token), signal, cache: 'no-store' });
   if (!r.ok) return fail(r);
+  if (!isJsonAnswer(r)) throw new StudioUnavailable();
   return await r.json() as T;
 }
 

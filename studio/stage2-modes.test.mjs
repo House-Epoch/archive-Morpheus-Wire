@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { DEFAULT_SA_ROOT } from './sa-root.mjs';
 import { STAGE2_MODES, saLib, readOnly, withPass, callJob, runRound, runStage2Mode } from './stage2-modes.mjs';
 
-const SA_ROOT = process.env.STAGE2_SA_ROOT || fileURLToPath(new URL('../../wt-sa', import.meta.url));
+const SA_ROOT = process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT;
 const CONFIG = { provider: 'test', repairModel: 'm-test', repairEffort: 'low', repairMaxTokens: 1000, stage2Rounds: 2 };
 
 function fakeStore() {

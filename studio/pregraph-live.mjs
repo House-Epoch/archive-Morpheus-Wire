@@ -23,7 +23,7 @@ export async function storyAtom(jwt) {
   const token = (await r.json()).access_token;
   let session, seq = 0;
   const rpc = async (method, params) => {
-    const res = await fetch(env.STORY_ATOM_ORIGIN.replace(/\/+$/, '') + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+    const res = await fetch((env.STORY_ATOM_ORIGIN || 'http://localhost:3216').replace(/\/+$/, '') + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', ...(session ? { 'Mcp-Session-Id': session } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: ++seq, method, params }) });
     session = res.headers.get('mcp-session-id') || session;
