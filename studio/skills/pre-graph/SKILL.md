@@ -49,6 +49,31 @@ POST /studio-api/pregraph
 
 The route starts the run at once (`server.mjs:351-354`, `startPregraph` default `approved = true`, `server.mjs:265`). Poll `GET /studio-api/pregraph/:id` (`server.mjs:375`) for status and the last events. The chat path calls `startPregraph` with `approved: false` (`server.mjs:469`). It waits for `POST /studio-api/pregraph/:id/approve` (`server.mjs:378`), and an unapproved run lapses after 30 minutes (`server.mjs:251`). `DELETE /studio-api/pregraph/:id` (`server.mjs:386`) aborts a run.
 
+## Conversation-driven operation
+For the chat agent. The person never sees the route, the run or the level names. You run this skill from what they say.
+
+**Triggers**
+- "Here's my script", or a script pasted or attached for a new project.
+- "Build the graph" or "start the graph" for an existing project that has no MVG yet.
+- Not this skill: a new scene added to a project that already has an MVG (add-source), and any note or correction about a built graph (graph note).
+
+**The call**
+- Chat tool `build_graph` (`studio/tools.mjs:228`) is the only chat tool that starts this skill. It takes these fields from the conversation:
+  - Script attached in this chat: `attached: true`. `name` is optional; the attachment's name is used when it is missing (`tools.mjs:233-235`).
+  - Pasted script for a new project: `name` (1 to 160 characters) and `text` (the script as pasted), required together (`tools.mjs:236-238`, error `name_and_text_required`).
+  - Existing project: `project_id` only (`tools.mjs:239`).
+- The chat starts the run unapproved (`tools.mjs:240` calls `ctx.startPregraph`, which is `server.mjs:468-469` with `approved: false`). `build_graph` returns `run_id`, `project_id` and `status: awaiting_approval` (`tools.mjs:241`). Nothing runs until the person presses Approve on the card (`POST /studio-api/pregraph/:id/approve`, `server.mjs:378`). An unapproved run expires after 30 minutes (`server.mjs:251`).
+- Progress: `build_graph_status` with that `run_id` (`tools.mjs:245-254`). Its `status` is the run status described under Outputs.
+
+**What to tell the user** (plain words; no run ids, project ids, levels or file names)
+- Start (after `awaiting_approval`): "Your script is ready. Press Approve on the card to build the graph for <name>."
+- Running: "The graph for <name> is being built. I'll tell you when it's ready." Then stay quiet until the status changes; do not narrate steps.
+- Done (`done`): "The graph for <name> is ready." Offer to look up characters or places with `graph_find`.
+- Decision needed (`stopped`, `blocked`, `needs_repair`): "The build stopped before it finished. Do you want me to try again?" A retry is `build_graph` with `project_id`, and it needs a new Approve.
+- Expired: "The approval window closed, so nothing was built. Do you want me to ask again?"
+
+**Background work stays silent.** The Investigator, ripples, binding rounds and the graph note autostart after the MVG (`server.mjs:337-338`) are never narrated to the person. Tell them only the statuses above.
+
 ## What runs inside
 Each step below names the model and reasoning effort it uses.
 

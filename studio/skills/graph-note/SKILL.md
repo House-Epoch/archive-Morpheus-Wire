@@ -55,6 +55,29 @@ GET  /studio-api/graph-note/project_example/receipt/inbox_3
 - The status view is the status object plus the last 30 events in mesh mode (`server.mjs:426`).
 - `start` and `resume` are idempotent (`graph-note-mesh.mjs:174`).
 
+## Conversation-driven operation
+For the chat agent. Read this before you answer any note, correction or detail about the story. The person never sees the route, the mesh or the levels.
+
+**Triggers**
+- A detail the person adds, such as "Rosa is Julie's cousin".
+- A correction, such as "That's wrong, the bathroom is in Julie's house".
+- Any other correction or detail about the story, characters, places, relationships or tone, for a project that already has an MVG.
+- Not this skill: a new scene or new pages for an existing graph (add-source, the third Story Atom skill).
+
+**The call (what the chat agent does today)**
+- No chat tool sends a note or correction to this skill. The chat tool registry has no graph-note entry (`studio/tools.mjs`; `build_graph` at `:228` is the only graph-building tool).
+- The chat can read the graph with `graph_find`, `graph_node`, `graph_window` and `graph_flags` (`studio/tools.mjs:203-226`).
+- `add_source` calls `story_atom_add_source` (`studio/tools.mjs:198`) and does not call this skill. Do not use it to record a note.
+- The HTTP route exists, and the chat does not call it: `POST /studio-api/graph-note/:project/inbox` with body `{ "kind": "note" | "correction" | "source", "text": "..." }` (`studio/server.mjs:439-447`). Receipts are read at `GET /studio-api/graph-note/:project/receipt/:id` (`server.mjs:448`).
+- Target entry for a future chat wiring, not built: `graphNote(loop, { action, text, name, id })` (`studio/skills/graph-note/index.mjs:30`). `action` is `note` for a detail or `correction` for "that's wrong"; `text` is the person's words unchanged; `project_id` is the open project.
+
+**What to tell the user**
+- Today, for a detail or correction: "I can't record that in the graph from this chat yet." Then check the graph with `graph_find` or `graph_node` and tell the person what it currently shows, in plain words.
+- Once wired, start: "Got it, I'm adding that to the story." Done (receipt status `applied`): "Added." Failed (`failed`): "That didn't land. Do you want me to send it again?"
+- Decisions: this skill asks the person nothing. Ask only when the person must choose between two versions you can show them.
+
+**Background work stays silent.** The Investigator (background repair watcher inside this skill), ripples, the postman and the level specialists are never narrated. The person hears only the receipt outcomes above.
+
 ## What runs inside
 - **Postbox and postman.** Notes, sources, corrections, change reports and bounces go into the postbox (`_post`, `graph-note-mesh.mjs:273-278`). The postman takes the whole postbox as one batch after a 1500 ms window (`postmanWindowMs`, `graph-note-mesh.mjs:18`, `:386-387`). Each item is split per level and each fragment goes to each level it belongs to (`_deliver`, `graph-note-mesh.mjs:307`).
   - Model: `gpt-6-luna` (`config.repairModel` = env `PREGRAPH_REPAIR_MODEL`, default `gpt-6-luna`, `pregraph.mjs:27`; used by every mesh call through `graph-note.mjs:399`).
