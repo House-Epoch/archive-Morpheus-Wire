@@ -103,11 +103,14 @@ export const TOOLS = [
       name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.') }, ['project_id', 'action']) },
   { name: 'story_atom_states', annotations: WRITE,
     description: 'CONFIRM STATES: the gate before any state picture is generated. list: each cast\'s suggested, confirmed and dropped states. ' +
-      'Read the suggested states out in plain words ("I\'m noticing these changes, I recommend these states"); the person confirms, swaps, adds or drops. ' +
+      'suggest (after the pre-graph is complete): the possible states, each with a summary, confidence and whether it is stated or inferred. Read them out in plain words ("I\'m noticing these changes, I recommend these states"). ' +
+      'accept takes suggestion indexes (1-based, as listed) or keys and makes each a confirmed state; decline makes each a dropped state (history, never generated). ' +
       'confirm / drop take state ids (drop keeps the state as history, never generated). add creates a state from the person\'s own words; swap replaces one state\'s differences. ' +
-      'Never generate or confirm a state the person did not choose. Never read ids aloud: say the cast member\'s name and the change.',
+      'Never generate or confirm a state the person did not choose. Never read ids or keys aloud: say the cast member\'s name and the change.',
     inputSchema: obj({ project_id: project,
-      action: { type: 'string', enum: ['list', 'confirm', 'drop', 'add', 'swap'] },
+      action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] },
+      suggestions: { type: 'array', items: { type: ['integer', 'string'] }, description: 'For accept and decline: suggestion indexes (1-based) or keys, from suggest.' },
+      decide: { type: 'boolean', description: 'For suggest, accept and decline: run DECIDE (one model call per cast with triggers, cached). Default true.' },
       states: { type: 'array', items: { type: 'string' }, description: 'State ids to confirm or drop.' },
       state: s('State id, for swap.'),
       of_node: s('Cast member, location, prop or wardrobe id, for add.'),
@@ -245,7 +248,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_states': {
       await owned();
       return statesAction(store, { project_id: a.project_id, user, action: a.action, states: a.states, state: a.state, of_node: a.of_node,
-        differences: a.differences, time_points: a.time_points });
+        differences: a.differences, time_points: a.time_points, suggestions: a.suggestions, decide: a.decide, callModel: deps.callModel });
     }
     case 'story_atom_flags': {
       await owned();

@@ -8,6 +8,7 @@ import { createNode, updateNodeMerged } from './nodes.mjs';
 import { NOTES_DESCRIPTION, noteLine, mergeNotes, replaceNotesText } from './notes.mjs';
 import { raiseFlag } from './flags.mjs';
 import { stateId } from './ids.mjs';
+import { assertMature, suggestStates, suggestionView, pickSuggestions, readSuggestions } from './state-suggest.mjs';
 
 export const STATE_FIELDS = Object.freeze({
   of_node: { type: 'ref', kinds: STATE_BASE_KINDS, required: true, description: 'The cast member, location, prop or wardrobe this state changes (its base).' },
@@ -129,23 +130,47 @@ async function setChoice(store, project_id, nodes, choice) {
   return nodes.map(n => n.id);
 }
 
-// the STATE FORM writes the state (add: a new node; swap: an edit of a known node), then the person's choice is recorded
-async function chooseAfterForm(store, project_id, written_by, entry) {
+// the STATE FORM writes the state (add: a new node; swap: an edit of a known node; accept / decline: a suggestion), then the
+// person's choice is recorded: confirmed (generated) or dropped (history, never generated)
+async function chooseAfterForm(store, project_id, written_by, entry, status = 'confirmed') {
   const r = await submitStateForm(store, { project_id, entries: [entry], written_by });
   const w = r.written[0];
   if (!w) throw new Error('STATE_NOT_WRITTEN');
-  await setChoice(store, project_id, [await stateNode(store, project_id, w.node)], { confirmed: true, dropped: false });
-  return { state: w.node, status: 'confirmed', created: w.created, ...(r.flags.length ? { flags: r.flags } : {}) };
+  const choice = status === 'dropped' ? { confirmed: false, dropped: true } : { confirmed: true, dropped: false };
+  await setChoice(store, project_id, [await stateNode(store, project_id, w.node)], choice);
+  return { state: w.node, status, created: w.created, ...(r.flags.length ? { flags: r.flags } : {}) };
+}
+
+const SUGGEST_HOW = 'Read these out in plain words, one cast member at a time: the summary, and whether each change is stated or inferred. ' +
+  'Say "I\'m noticing these changes, I recommend these states." The person accepts (generated), declines (kept as dropped) or adds. ' +
+  'Pick by index or key; never read the index or the key aloud.';
+const INFERRED_DIFFERENCES = 'a change the setting suggests (inferred)';
+
+// accept / decline: every pick is checked before any write, then each chosen suggestion becomes a state through the STATE FORM,
+// pinned to its time point ids. accept confirms it; decline records it as dropped, so the same change is not suggested again.
+async function takeSuggestions(store, { project_id, user, picks, decide, callModel, status }) {
+  const chosen = pickSuggestions(await readSuggestions(store, project_id, { decide, callModel }), picks);
+  const out = [];
+  for (const s of chosen) {
+    out.push(await chooseAfterForm(store, project_id, user, { of_node: s.cast, differences: s.look ?? INFERRED_DIFFERENCES, time_points: s.time_points }, status));
+  }
+  return out;
 }
 
 /**
  * story_atom_states: the CONFIRM STATES gate. list shows each cast's states; confirm / drop take state ids (drop keeps the
  * state as history, never generated); add creates a state from the person's words through the STATE FORM; swap replaces
- * one state's differences through the STATE FORM. Every write returns the current list for the chat to read back.
+ * one state's differences through the STATE FORM. suggest reads the flagged possible states (after the pre-graph is complete);
+ * accept / decline take suggestion indexes or keys. Every write returns the current list for the chat to read back.
  */
-export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null }) {
+export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null,
+  suggestions = [], decide = true, callModel = null }) {
   const ids = Array.isArray(states) ? states : [states];
-  let changed = [];
+  let changed = [], view = null, flags = null;
+  const suggestAgain = async () => {
+    const r = await suggestStates(store, project_id, { decide, callModel });
+    view = suggestionView(r.suggestions); flags = r.flags;
+  };
   switch (action) {
     case 'list': break;
     case 'confirm':
@@ -171,8 +196,23 @@ export async function statesAction(store, { project_id, user, action, states = [
       changed = [await chooseAfterForm(store, project_id, user, { node: state, differences, ...(Array.isArray(time_points) && time_points.length ? { time_points } : {}) })];
       break;
     }
+    case 'suggest': {
+      await assertMature(store, project_id);
+      await suggestAgain();
+      break;
+    }
+    case 'accept':
+    case 'decline': {
+      await assertMature(store, project_id);
+      const picks = Array.isArray(suggestions) ? suggestions : [suggestions];
+      if (!picks.length || picks.some(p => p === null || p === undefined || p === '')) throw new Error('NO_SUGGESTIONS');
+      changed = await takeSuggestions(store, { project_id, user, picks, decide, callModel, status: action === 'accept' ? 'confirmed' : 'dropped' });
+      await suggestAgain();   // the flag closes for any cast with nothing left to suggest
+      break;
+    }
     default: throw new Error('UNKNOWN_ACTION');
   }
   const current = await listStates(store, project_id);
-  return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how };
+  return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how,
+    ...(view ? { suggestions: view, flags, suggest_how: SUGGEST_HOW } : {}) };
 }

@@ -1,17 +1,24 @@
-// STATE SUGGESTIONS - STEP 1 CONFIRM STATES (spec 413:2401, PROPOSED · HOW STATES ARE DETECTED). Deterministic: no model call.
+// STATE SUGGESTIONS - STEP 1 CONFIRM STATES (spec 413:2401, PROPOSED · HOW STATES ARE DETECTED, DECIDED · STATES ARE TOUCHED LAST).
 // Per cast, in story order, it reads the stated appearance at each time point and the actions that touch the cast's body
 // or clothes, then marks triggers:
 //   A stated appearance differs from the stated look in effect      B an action touches body or clothes
 //   C setting jump: time-skip words in the time point, or a new location after a gap of >= 3 time points from the cast
 //   D age differs from the base age: an identity candidate (age variant), never a state
-// A possible state scores the sum of its distinct hint weights, capped at 1. Score >= 0.5 is flagged. Identical stated
-// looks merge into one suggestion with every time point it shows (reuse). Nothing here changes the graph; the one write
-// is the state_evidence flag, raised once per cast and refreshed in place while open.
-import { raiseStateEvidence } from './flags.mjs';
+// DECIDE (optional, one model call per cast that has triggers): at each trigger the model answers SAME | NEW | BACK TO an
+// earlier look, given only that cast's evidence and trigger points. Its answers are cached on the cast node
+// (fields.state_decide) under a hash of that input, so a re-read or an accept never calls the model again for unchanged evidence.
+// A possible state scores the sum of its distinct hint weights, capped at 1. Score >= 0.5 is flagged. Identical looks merge
+// into one suggestion with every time point it shows. A suggestion whose time points a confirmed or dropped state already
+// covers is not suggested again. The graph is not changed here: the writes are the cache and the state_evidence flag.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { raiseStateEvidence, answerFlag } from './flags.mjs';
 
 export const STATE_THRESHOLD = 0.5;
 export const SETTING_GAP = 3;
 export const HINT_WEIGHT = Object.freeze({ A: 0.5, B: 0.4, C: 0.2, D: 0.5 });
+export const DECIDE_ANSWERS = Object.freeze(['SAME', 'NEW', 'BACK TO']);
+const DECIDE_PROMPT = readFileSync(new URL('../../skill/prompts/decide_states.md', import.meta.url), 'utf8').trim();
 
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const BODY_WORDS = ['takes off', 'puts on', 'changes', 'dresses', 'undresses', 'removes', 'wears', 'injur', 'bleed', 'wound',
@@ -48,13 +55,14 @@ export async function statedLooks(store, project_id, node_id) {
 }
 
 async function readContext(store, project_id) {
-  const [tps, casts, actions, locations] = await Promise.all([
+  const [tps, casts, actions, locations, states] = await Promise.all([
     store.list('sa_time_points', { project_id }, { order: 'order.asc' }),
     store.list('sa_nodes', { project_id, kind: 'characters' }),
     store.list('sa_nodes', { project_id, kind: 'action' }),
     store.list('sa_nodes', { project_id, kind: 'locations' }),
+    store.list('sa_nodes', { project_id, kind: 'state' }),
   ]);
-  return { tps: new Map(tps.map(t => [t.id, t])), casts, actions, locations };
+  return { tps: new Map(tps.map(t => [t.id, t])), casts, actions, locations, states };
 }
 
 // an action is linked to the cast at a time point by a done_by / involves fact that cites that time point
@@ -69,19 +77,18 @@ function newLocation(ctx, p, prev) {
   return now.size > 0 && [...now].some(id => !before.has(id));
 }
 
-// one suggestion from the points and hints that make it
-function suggestion(cast, kind, { hints, points, look, stated }) {
-  const ordered = [...points].sort((a, b) => a.order - b.order);
-  const uniq = [...new Map(hints.map(h => [`${h.type}|${h.time_point}|${h.detail}`, h])).values()];
-  const types = new Set(uniq.map(h => h.type));
-  const score = round2(Math.min(1, [...types].reduce((sum, t) => sum + HINT_WEIGHT[t], 0)));
-  return { cast: cast.id, cast_name: cast.name, kind, look, stated, from_time_point: ordered[0].id, to_time_point: ordered.at(-1).id,
-    time_points: ordered.map(p => p.id), hints: uniq, score, flagged: kind === 'state' && score >= STATE_THRESHOLD };
+// the cast's ordered evidence (DECIDE input): its stated look and the body or clothes actions linked to it, per time point.
+// The script text is not part of it.
+function evidenceFor(cast, ctx, looks) {
+  return (cast.time_points || []).map(id => ctx.tps.get(id)).filter(Boolean).sort((a, b) => a.order - b.order).map(p => ({
+    time_point: p.id, order: p.order, appearance: looks.get(p.id) ?? null,
+    actions: ctx.actions.filter(a => touches(a, cast.id, p.id) && BODY_RE.test(actionText(a))).map(a => ({ action: a.id, text: actionText(a) })),
+  }));
 }
 
-// Walks the cast's appearances in story order. A candidate starts at every point with an A, B or C hint and runs to the
-// next candidate. Its look is the stated look at that point, or none (inferred) when the point states no look.
-function suggestForCast(cast, ctx, looks) {
+// Walks the cast's appearances in story order. Trigger segments start at every point with an A, B or C hint and run to the
+// next trigger. A segment's look is the stated look at its trigger point, or none (inferred) when that point states no look.
+function candidatesForCast(cast, ctx, looks) {
   const pts = (cast.time_points || []).map(id => ctx.tps.get(id)).filter(Boolean).sort((a, b) => a.order - b.order);
   const segments = [], rows = [];
   let baseKey = null, baseAge = null, effective = null, prev = null, current = null;
@@ -96,58 +103,137 @@ function suggestForCast(cast, ctx, looks) {
     if (stated && baseKey === null) baseKey = stated.key;   // the first stated look is the base identity, not a change
     if (stated && baseAge === null && stated.age !== null) baseAge = stated.age;
     if (hints.some(h => h.type !== 'D')) {
-      current = { key: stated ? stated.key : `inferred:${p.id}`, look: stated?.look ?? null, stated: !!stated,
-        skipped: !!stated && stated.key === baseKey, hints, points: [p] };
+      current = { key: stated ? stated.key : `inferred:${p.id}`, look: stated?.look ?? null, stated: !!stated, hints, points: [p],
+        trigger: p.id, decision: null, back_to: null, dropped: false };
       segments.push(current);
     } else if (current) current.points.push(p);
     rows.push({ p, age: stated?.age ?? null });
     if (stated) effective = stated;
     prev = p;
   }
-  // identical stated looks collapse into one state; returning to the base look needs no state (the identity covers it)
+  return { segments, rows, baseKey, baseAge };
+}
+
+const triggerOf = (s, ctx) => ({ time_point: s.trigger, order: ctx.tps.get(s.trigger).order, triggers: [...new Set(s.hints.map(h => h.type))],
+  details: [...new Set(s.hints.map(h => h.detail))], stated_look: s.stated ? s.look : null });
+
+const normAnswer = a => { const s = String(a ?? '').trim().toUpperCase().replace(/[\s_-]+/g, ' '); return DECIDE_ANSWERS.includes(s) ? s : null; };
+
+// model output: {decisions: [{time_point, answer, look, back_to}]}. Unknown time points are ignored; a bad answer is refused.
+function parseAnswers(raw, triggers) {
+  if (!Array.isArray(raw?.decisions)) throw new Error('DECIDE_BAD_OUTPUT');
+  const ids = new Set(triggers.map(t => t.time_point));
+  const out = {};
+  for (const d of raw.decisions) {
+    if (!ids.has(d?.time_point)) continue;
+    const answer = normAnswer(d.answer);
+    if (!answer) throw new Error('DECIDE_BAD_OUTPUT');
+    out[d.time_point] = { answer, back_to: typeof d.back_to === 'string' ? d.back_to : null,
+      look: typeof d.look === 'string' && d.look.trim() ? d.look.trim() : null };
+  }
+  return out;
+}
+
+// SAME drops the trigger. NEW keeps it; an inferred trigger takes the model's description. BACK TO takes the stated look of an
+// earlier time point, so the trigger merges into that state. A C-only trigger with no stated look is always NEW (inferred).
+function applyDecision(s, got, looks, ctx) {
+  const onlyC = !s.stated && s.hints.every(h => h.type === 'C');
+  const a = onlyC ? { answer: 'NEW', look: got?.look ?? null } : (got ?? { answer: 'NEW', look: null });
+  if (a.answer === 'SAME') { s.dropped = true; s.decision = 'SAME'; return; }
+  s.decision = 'NEW';
+  if (a.answer === 'BACK TO') {
+    const earlier = a.back_to ? ctx.tps.get(a.back_to) : null, at = ctx.tps.get(s.trigger);
+    const look = earlier && at && earlier.order < at.order ? looks.get(a.back_to) : undefined;
+    if (look) { const sp = splitLook(look); Object.assign(s, { key: sp.key, look: sp.look, stated: true, decision: 'BACK TO', back_to: a.back_to }); return; }
+  }
+  if (!s.stated) s.look = a.look;
+}
+
+// DECIDE for one cast: one model call (none when the cached answers match this evidence), then the answers are applied.
+async function decideCast(store, project_id, cast, ctx, looks, cand, callModel) {
+  if (!cand.segments.length) return;
+  const input = { cast: { id: cast.id, name: cast.name }, evidence: evidenceFor(cast, ctx, looks),
+    trigger_points: cand.segments.map(s => triggerOf(s, ctx)) };
+  const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  let answers = cast.fields?.state_decide?.hash === hash ? cast.fields.state_decide.answers : null;
+  if (!answers) {
+    if (typeof callModel !== 'function') throw new Error('NO_MODEL_CALL');
+    answers = parseAnswers(await callModel({ task: 'decide_states', system: DECIDE_PROMPT, input }), input.trigger_points);
+    await store.update('sa_nodes', { project_id, id: cast.id }, { fields: { ...cast.fields, state_decide: { hash, answers } } });
+  }
+  for (const s of cand.segments) applyDecision(s, answers[s.trigger], looks, ctx);
+}
+
+// one suggestion from the points and hints that make it
+function suggestion(cast, kind, { hints, points, look, stated, decision = null, back_to = null }) {
+  const ordered = [...points].sort((a, b) => a.order - b.order);
+  const uniq = [...new Map(hints.map(h => [`${h.type}|${h.time_point}|${h.detail}`, h])).values()];
+  const types = new Set(uniq.map(h => h.type));
+  const score = round2(Math.min(1, [...types].reduce((sum, t) => sum + HINT_WEIGHT[t], 0)));
+  const from = ordered[0].id;
+  return { cast: cast.id, cast_name: cast.name, kind, key: `${kind}:${cast.id}:${from}`, look, stated, from_time_point: from,
+    to_time_point: ordered.at(-1).id, time_points: ordered.map(p => p.id), hints: uniq, score, flagged: kind === 'state' && score >= STATE_THRESHOLD,
+    decision, back_to };
+}
+
+// the state suggestions of one cast (identical looks merged, covered ones dropped) and its age-variant identities
+function suggestionsForCast(cast, ctx, cand) {
   const groups = new Map();
-  for (const s of segments) {
-    if (s.skipped) continue;
-    const g = groups.get(s.key) || { look: s.look, stated: s.stated, hints: [], points: new Map() };
+  for (const s of cand.segments) {
+    if (s.dropped || s.key === cand.baseKey) continue;   // returning to the base look needs no state (the identity covers it)
+    const g = groups.get(s.key) || { look: null, stated: false, hints: [], points: new Map(), decision: null, back_to: null };
     groups.set(s.key, g);
+    g.look = g.look ?? s.look;
+    g.stated = g.stated || s.stated;
     g.hints.push(...s.hints);
     for (const p of s.points) g.points.set(p.id, p);
+    if (s.decision === 'BACK TO' || !g.decision) g.decision = s.decision;
+    g.back_to = g.back_to ?? s.back_to;
   }
-  const states = [...groups.values()].map(g => suggestion(cast, 'state', { hints: g.hints, points: [...g.points.values()], look: g.look, stated: g.stated }));
+  const states = [...groups.values()].map(g => suggestion(cast, 'state', { hints: g.hints, points: [...g.points.values()], look: g.look,
+    stated: g.stated, decision: g.decision, back_to: g.back_to }));
+  const covered = new Set(ctx.states.filter(n => n.fields?.of_node === cast.id && (n.fields?.confirmed === true || n.fields?.dropped === true))
+    .flatMap(n => n.time_points || []));
+  const open = states.filter(s => !s.time_points.every(t => covered.has(t)));
   // D: age differs from the base age -> identity candidate (age variant), never a state
   const ages = new Map();
-  for (const r of rows) if (r.age !== null && baseAge !== null && r.age !== baseAge) {
+  for (const r of cand.rows) if (r.age !== null && cand.baseAge !== null && r.age !== cand.baseAge) {
     const g = ages.get(r.age) || { hints: [], points: [] };
     ages.set(r.age, g);
     g.points.push(r.p);
-    g.hints.push(hint('D', r.p, `age ${r.age} (base ${baseAge})`));
+    g.hints.push(hint('D', r.p, `age ${r.age} (base ${cand.baseAge})`));
   }
   const identities = [...ages].map(([age, g]) => suggestion(cast, 'identity', { hints: g.hints, points: g.points, look: `age ${age}`, stated: true }));
-  return [...states, ...identities];
+  return [...open, ...identities];
 }
 
-async function readSuggestions(store, project_id, { cast = null } = {}) {
+export async function readSuggestions(store, project_id, { cast = null, decide = false, callModel = null } = {}) {
   const ctx = await readContext(store, project_id);
   const only = cast === null || cast === undefined ? null : new Set([cast].flat());
   const out = [];
   for (const c of ctx.casts) {
     if (only && !only.has(c.id)) continue;
-    out.push(...suggestForCast(c, ctx, await statedLooks(store, project_id, c.id)));
+    const looks = await statedLooks(store, project_id, c.id);
+    const cand = candidatesForCast(c, ctx, looks);
+    if (decide) await decideCast(store, project_id, c, ctx, looks, cand, callModel);
+    out.push(...suggestionsForCast(c, ctx, cand));
   }
   const order = s => ctx.tps.get(s.from_time_point)?.order ?? 0;
   const rank = s => (s.kind === 'state' ? 0 : 2) + (s.stated ? 0 : 1);
   return out.sort((a, b) => rank(a) - rank(b) || order(a) - order(b) || a.cast.localeCompare(b.cast));
 }
 
-/** The suggestions for the project (or the given cast ids), read-only. States first, stated before inferred. */
+/** The suggestions for the project (or the given cast ids), read-only, deterministic (no DECIDE). States first, stated before inferred. */
 export const listStateSuggestions = (store, project_id) => readSuggestions(store, project_id);
 
 /**
  * Computes the suggestions and raises the state_evidence flag once per cast that has a state at or above the threshold.
- * returns {suggestions, flags: [{cast, action, flag}]}; action is raised | updated | unchanged | dismissed.
+ * A cast with an open flag and nothing left at the threshold has its flag resolved (the loop closes after accept or decline).
+ * decide: true runs DECIDE (callModel required unless its answers are cached). returns {suggestions, flags}; a flag action is
+ * raised | updated | unchanged | dismissed | resolved.
  */
-export async function suggestStates(store, project_id, { cast = null } = {}) {
-  const suggestions = await readSuggestions(store, project_id, { cast });
+export async function suggestStates(store, project_id, { cast = null, decide = false, callModel = null } = {}) {
+  const suggestions = await readSuggestions(store, project_id, { cast, decide, callModel });
   const flags = [];
   const byCast = new Map();
   for (const s of suggestions) if (s.flagged) byCast.set(s.cast, [...(byCast.get(s.cast) || []), s]);
@@ -158,5 +244,42 @@ export async function suggestStates(store, project_id, { cast = null } = {}) {
     const r = await raiseStateEvidence(store, { project_id, node: cast_id, message });
     flags.push({ cast: cast_id, action: r.action, flag: r.flag?.id ?? null });
   }
+  const scope = cast === null || cast === undefined ? null : new Set([cast].flat());
+  const open = await store.list('sa_flags', { project_id, kind: 'state_evidence', status: 'open' }, { order: 'id.asc' });
+  for (const f of open) {
+    if (byCast.has(f.node) || (scope && !scope.has(f.node))) continue;
+    await answerFlag(store, project_id, f.id, 'yes');
+    flags.push({ cast: f.node, action: 'resolved', flag: f.id });
+  }
   return { suggestions, flags };
+}
+
+/** The chat gate: suggestions and the states they lead to are only read once the pre-graph is complete (the living stage). */
+export async function assertMature(store, project_id) {
+  const project = await store.get('sa_projects', { id: project_id });
+  if (!project?.living_stage_completed_at) throw new Error('GRAPH_NOT_MATURE');
+}
+
+const summaryOf = s => s.kind === 'identity'
+  ? `${s.cast_name || 'Cast member'}: ${s.look} (age variant, not a state)`
+  : `${s.cast_name || 'Cast member'}: ${s.look ?? 'a change the setting suggests'} (${s.stated ? 'stated' : 'inferred'}, ${Math.round(s.score * 100)}% confidence)`;
+
+/** The plain fields the chat reads out. index is 1-based and follows this order; key is stable for the same evidence. */
+export function suggestionView(list) {
+  return list.map((s, i) => ({ index: i + 1, key: s.key, kind: s.kind, cast: s.cast, cast_name: s.cast_name, look: s.look,
+    stated: s.stated, basis: s.stated ? 'stated' : 'inferred', confidence: s.score, flagged: s.flagged, time_points: s.time_points,
+    hints: [...new Set(s.hints.map(h => h.type))], decision: s.decision, back_to: s.back_to, summary: summaryOf(s) }));
+}
+
+/** Resolves picks (1-based index or key) to suggestions. Refuses the whole batch when one pick is unknown or not a state. */
+export function pickSuggestions(list, picks) {
+  const out = [];
+  for (const p of picks) {
+    const idx = Number(p);
+    const hit = String(p).trim() !== '' && Number.isInteger(idx) ? list[idx - 1] : list.find(s => s.key === p);
+    if (!hit) throw new Error('NO_SUCH_SUGGESTION');
+    if (hit.kind !== 'state') throw new Error('NOT_A_STATE');
+    if (!out.includes(hit)) out.push(hit);
+  }
+  return out;
 }
