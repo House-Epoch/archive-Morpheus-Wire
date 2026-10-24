@@ -139,7 +139,7 @@ test('a note is split into two levels, applied, and gets a receipt', async () =>
   assert.ok(allEmpty(t.mesh.status()));
 });
 
-test('a correction replaces a description; the script version stays as text in the notes', async () => {
+test('a correction replaces a description; the node holds only the current value and no notes line is written', async () => {
   const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
   const mara = sa.g.nodes[0].id;
   const t = make({ sa,
@@ -149,7 +149,8 @@ test('a correction replaces a description; the script version stays as text in t
   await t.mesh.idle();
   const n = sa.node('Mara');
   assert.equal(n.description, 'A doctor.');
-  assert.match(n.fields.notes, /^Earlier version \(script, before Graph Note\): A pilot\.$/m);
+  assert.equal(n.fields.notes, undefined, 'a replace writes no notes line');
+  assert.doesNotMatch(JSON.stringify(sa.calls.filter(c => c.name === 'story_atom_change').map(c => c.args)), /Earlier version|"notes"/);
   assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
   assert.equal(t.mesh.status().receipts[0].kind, 'correction');
 });
@@ -182,7 +183,7 @@ test('a change at one level is delivered to a dependent level, which re-fires; t
   assert.ok(allEmpty(t.mesh.status())); assert.equal(ev(t, 'settled').length, 1);
 });
 
-test('mind change: two contradicting notes, the latest wins, the earlier is kept as text (separate batches and one batch)', async () => {
+test('mind change: two contradicting notes, the latest wins, no Earlier version line on the node (separate batches and one batch)', async () => {
   // separate batches
   {
     const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
@@ -194,9 +195,8 @@ test('mind change: two contradicting notes, the latest wins, the earlier is kept
     await t.mesh.inbox({ kind: 'note', text: 'No, Mara has black hair.' }); await t.mesh.idle();
     const n = sa.node('Mara'), at1 = t.mesh.receipt('inbox_1').at;
     assert.equal(n.description, 'Black hair.');
-    const lines = n.fields.notes.split('\n');
-    assert.ok(lines.includes('Earlier version (script, before Graph Note): A pilot.'), lines.join(' | '));
-    assert.ok(lines.includes(`Earlier version (inbox_1, ${at1}): Red hair.`), lines.join(' | '));
+    assert.equal(n.fields.notes, undefined, 'no notes line for either replacement');
+    assert.ok(t.mesh.receipt('inbox_1') && at1, 'receipt of the first note still exists');
   }
   // one batch (both notes inside the postman window): the higher seq wins inside one reply
   {
@@ -216,7 +216,7 @@ test('mind change: two contradicting notes, the latest wins, the earlier is kept
     await t.mesh.idle();
     const n = sa.node('Mara'), at1 = t.mesh.receipt('inbox_1').at;
     assert.equal(n.description, 'Black hair.');
-    assert.ok(n.fields.notes.split('\n').includes(`Earlier version (inbox_1, ${at1}): Red hair.`), n.fields.notes);
+    assert.equal(n.fields.notes, undefined, 'no notes line for the replaced value');
     assert.equal(t.mesh.receipt('inbox_1').status, 'applied'); assert.equal(t.mesh.receipt('inbox_2').status, 'applied');
   }
 });
@@ -373,13 +373,29 @@ test('tier 1 is static per call type, schema first; tier 2 is the roster with le
   assert.deepEqual(postmanFormat(defs).required, ['deliveries', 'none']);
 });
 
-test('resolveReplacements: highest seq wins; a newer value already set keeps; everything replaced is text', () => {
+test('resolveReplacements: highest seq wins; a newer value already set keeps; replaced values are not returned as notes lines (directive 57)', () => {
   const node = { description: 'Old.', fields: { appearance: 'tall' } };
   const r = resolveReplacements(node, [{ field: 'description', value: 'A.', seq: 3, label: 'inbox_1', at: 't1' }, { field: 'description', value: 'B.', seq: 5, label: 'inbox_2', at: 't2' }, { field: 'appearance', value: 'short', seq: 5, label: 'inbox_2', at: 't2' }]);
   assert.deepEqual(r.set, { description: 'B.', appearance: 'short' });
-  assert.deepEqual(r.lines, ['Earlier version (inbox_1, t1): A.', 'Earlier version (script, before Graph Note): Old.', 'Earlier version (script, before Graph Note): appearance: tall']);
+  assert.equal('lines' in r, false, 'no notes lines are built any more');
+  assert.deepEqual(r.prov, { description: { seq: 5, label: 'inbox_2', at: 't2', item: undefined }, appearance: { seq: 5, label: 'inbox_2', at: 't2', item: undefined } });
   const k = resolveReplacements(node, [{ field: 'description', value: 'Older.', seq: 2, label: 'inbox_1', at: 't1' }], { description: { seq: 4, label: 'inbox_2', at: 't2' } });
-  assert.deepEqual(k.set, {}); assert.deepEqual(k.lines, ['Earlier version (inbox_1, t1): Older.']);
+  assert.deepEqual(k.set, {}); assert.equal('lines' in k, false);
+});
+
+test('a replace writes no notes line: two replacements of one field leave the node with the current value only (directive 57)', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa,
+    postman: body => ({ deliveries: body.items.filter(i => i.type !== 'change_report').map(i => ({ item: i.item, level: 4, fragment: i.text, about: [mara], why: 'w' })),
+      none: body.items.filter(i => i.type === 'change_report').map(i => ({ item: i.item, why: 'settled' })) }),
+    level: (L, body) => L !== 4 ? {} : { update: body.items.map(i => ({ node: mara, item: i.item, set_description: i.fragment.includes('first') ? 'Middle.' : 'Last.', set_fields: null, add_description: null, add_born_from: [], fields: null, inferred: false, based_on: [] })) } });
+  await t.mesh.inbox({ kind: 'correction', text: 'Mara is first.' }); await t.mesh.idle();
+  await t.mesh.inbox({ kind: 'correction', text: 'Mara is last.' }); await t.mesh.idle();
+  const n = sa.node('Mara');
+  assert.equal(n.description, 'Last.');
+  assert.equal(n.fields.notes, undefined);
+  for (const c of sa.calls.filter(x => x.name === 'story_atom_change')) for (const list of Object.values(c.args.forms)) for (const e of list) assert.equal('notes' in e, false, JSON.stringify(e));
 });
 
 test('inbox validation and limits', async () => {
