@@ -106,6 +106,7 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
             </>
           ) : (
             <>
+              <p className="cc-note">{chosen.about}</p>
               <ol className="cc-steps">
                 <li>{chosen.name} opens its own sign-in page.</li>
                 <li>Approve Morpheus Wire, then you come straight back here.</li>

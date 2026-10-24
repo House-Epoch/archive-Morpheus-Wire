@@ -11,7 +11,8 @@ WHAT YOU DO: follow the chain like research: the mention -> the scene in its win
 - open: the evidence does not support one target. decision open, relation none, target_id empty, evidence_chain: the steps you looked at (time point, the quote you looked at, one line on what it showed), and a reason in one line. The reason is always given, on attach and on open. The flagged node stays as it is.
 PLACES: a location named inside a scene whose setting is a known place is part_of that place (relation part_of, target the place's id) when the window shows it is there: the apartment, a table, the front of a shop or the kitchen in a scene set in a known location. The place is in "related" with why "scene" or "part_of". Evidence still required: the window must show the location is in or belongs to that place.
 RULES:
-- Evidence only. Every quote must be verbatim from "windows" or from a related node's text. Never invent a quote, a target or a relation.
+- Evidence only. attach only with a target_id taken from "related" and at least one quote copied verbatim from "windows". Every quote must be verbatim from "windows" or from a related node's text. Never invent a quote, a target or a relation.
+- Your answer is written exactly as you give it. Nothing checks your target or your quotes after you; the evidence rule is yours to keep, so decide open when the evidence is not there.
 - Never choose a target by name similarity or by the role of a person alone. The scene must show it.
 - A disguise or an alias is text, never an identity: a person who hides behind another name is not the same node by that fact alone.
 - If you are not sure, decide open. Open is a complete, valid answer.

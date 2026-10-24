@@ -235,13 +235,13 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   // Team accounts also see the people count.
   const page = route.split('?')[0];
   const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null, storyAtom: config.storyAtom ?? null } : null;
-  // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last), for every account.
+  // Studio, Connectors, Download, Brand files, Settings, then Sign out (SiteMenu adds it last), for every account.
   const items: MenuItem[] = [
     { key: 'studio', label: 'Studio', testId: 'nav-studio' },
-    { key: 'settings', label: 'Settings', testId: 'nav-settings' },
-    { key: '', label: 'Download', testId: 'nav-download' },
     ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
+    { key: '', label: 'Download', testId: 'nav-download' },
     { key: 'branding', label: 'Brand files', testId: 'nav-branding' },
+    { key: 'settings', label: 'Settings', testId: 'nav-settings' },
   ];
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
