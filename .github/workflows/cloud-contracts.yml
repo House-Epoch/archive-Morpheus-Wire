@@ -1,0 +1,28 @@
+name: Cloud contracts
+on:
+  push:
+    branches: [main, 'luna/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: cloud-contracts-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Archive exact tracked source for reproducible verification
+        run: git archive --format=tar.gz --output=cloud-source.tar.gz HEAD
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cloud-source-${{ github.sha }}
+          path: cloud-source.tar.gz
+          retention-days: 3
+      - name: Test on Node 24 without deployment or provider credentials
+        run: docker run --rm -v "$PWD:/work" -w /work node:24-bookworm-slim sh -c 'npm ci --ignore-scripts && npm test'
