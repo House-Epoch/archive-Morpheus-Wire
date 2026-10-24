@@ -135,7 +135,8 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  assert.ok(s.length < 4500, 'length ' + s.length);
+  // Budget raised from 4500 to 6000 for the story-first note (W17); measured 5959 with the story skill notes.
+  assert.ok(s.length < 6000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
@@ -164,7 +165,8 @@ test('SYSTEM states the direct-call rule: the skill tool comes first, no read_sk
   assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
-  assert.match(s, /New script: build_graph\./);
+  assert.match(s, /New full script or an approved treatment: build_graph\./);
+  assert.match(s, /Story first: with no story yet \(an idea, a song, a few sentences\), never build;/);
   assert.match(s, /read_skill only explains how things work\./);
   assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
 });

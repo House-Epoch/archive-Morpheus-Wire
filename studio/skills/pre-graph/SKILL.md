@@ -54,13 +54,15 @@ For the chat agent. The person never sees the route, the run or the level names.
 
 **Triggers**
 - "Here's my script", or a script pasted or attached for a new project.
+- "Story first": an idea, a title, a mood, a song or audio, or a few sentences with no story yet. The chat agent writes the treatment with the person first (`studio/chat-skills/story-first.md`): feedback, revision, then approval ("yes build it", "approved"). Only then `build_graph` with the approved treatment as `text` and its title as `name`.
 - "Build the graph" or "start the graph" for an existing project that has no MVG yet.
 - Not this skill: a new scene added to a project that already has an MVG (add-source), and any note or correction about a built graph (graph note).
 
 **The call**
 - Chat tool `build_graph` (`studio/chat-tools/pre-graph.mjs`) is the only chat tool that starts this skill. It takes these fields from the conversation:
   - Script attached in this chat: `attached: true`. `name` is optional; the attachment's name is used when it is missing.
-  - Pasted script for a new project: `name` (1 to 160 characters) and `text` (the script as pasted), required together. Missing one fails with `name_and_text_required`.
+  - Pasted script or approved treatment for a new project: `name` (1 to 160 characters) and `text` (as pasted or approved), required together. Missing one fails with `name_and_text_required`.
+  - `text` under 150 words (an idea, not a story) is never built: the call returns `status: needs_treatment`, `tell: null` and starts no run. Write the treatment with the person first.
   - Existing project: `project_id` only, or nothing when a project is open.
 - The chat starts the run unapproved (`ctx.startPregraph` with `approved: false`, `server.mjs:579-580`). `build_graph` returns `run_id`, `project_id`, `status: awaiting_approval` and `tell`. Nothing runs until the person presses Approve on the card (`POST /studio-api/pregraph/:id/approve`, `server.mjs:389`). An unapproved run expires after 30 minutes (`server.mjs:261`). The model has no approve field and cannot press it.
 - Progress: `build_graph_status` with that `run_id` returns `status`, `counts` (only what the run carries) and `tell`. Its `status` is the run status described under Outputs.
@@ -72,6 +74,7 @@ For the chat agent. The person never sees the route, the run or the level names.
 - Decision needed (`stopped`, `blocked`, `needs_repair`, `stage1_done`, `failed`): "The build stopped before it finished. Do you want me to try again?" A retry is `build_graph` with `project_id`, and it needs a new Approve.
 - Expired: "The approval window closed, so nothing was built. Do you want me to ask again?"
 - Declined (`declined`): "The build was declined, so nothing was built."
+- Too short (`needs_treatment`, `tell` is null): say nothing about a build. Write the treatment with the person (`story-first`), then build only after their approval.
 
 **Background work stays silent.** The Investigator, ripples, binding rounds and the graph note autostart after the MVG (`server.mjs:348-349`) are never narrated to the person. Tell them only the statuses above.
 

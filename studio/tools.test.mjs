@@ -56,7 +56,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
-  assert.ok(json.length < 9000, 'model tools are ' + json.length + ' chars');
+  // Cap raised from 9000 to 10000: merge of media tools + story skill tools, lead decision.
+  assert.ok(json.length < 10000, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
 

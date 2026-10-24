@@ -4,6 +4,11 @@ import { TOOLS } from './pre-graph.mjs';
 
 const tool = name => TOOLS.find(t => t.name === name);
 
+/** A full treatment: 200 words, over the 150-word gate. */
+const TREATMENT = 'Julie waits in the kitchen while the rain keeps falling. '.repeat(20).trim();
+/** A two-sentence idea: far under the gate. */
+const IDEA = 'A woman waits for someone who never comes. It rains all night.';
+
 /** A fake chat ctx: records the calls the tools make and returns canned Story Atom-side answers. */
 function fakeCtx({ project = null, source = null, views = {}, overviews = {} } = {}) {
   const calls = { start: [], view: [], sa: [] };
@@ -30,8 +35,8 @@ function fakeCtx({ project = null, source = null, views = {}, overviews = {} } =
 
 test('new project from pasted text starts unapproved and asks for Approve', async () => {
   const ctx = fakeCtx();
-  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: 'INT. KITCHEN - NIGHT. Julie waits.' });
-  assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: 'INT. KITCHEN - NIGHT. Julie waits.' }]);
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: TREATMENT }]);
   assert.deepEqual(ctx.calls.sa, []);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
@@ -40,11 +45,11 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
 
 test('open empty project + pasted script: the script goes into that project and it builds there, no new project', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { project_id: 'project_open', time_points: 0 } } });
-  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: 'INT. BAR - NIGHT. Mara waits for Tom.' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: TREATMENT });
   assert.deepEqual(ctx.calls.sa, [
     { name: 'story_atom_projects', args: { action: 'open', project_id: 'project_open' } },
   ]);
-  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', text: 'INT. BAR - NIGHT. Mara waits for Tom.', name: 'Mara and Tom' }]);
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', text: TREATMENT, name: 'Mara and Tom' }]);
   assert.deepEqual(out, {
     run_id: 'run_abc',
     project_id: 'project_open',
@@ -65,7 +70,7 @@ test('open empty project + attached script: the attached text is the project\'s 
 
 test('open project that already has time points is not rebuilt: the model is told to add a scene instead', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 14 } } });
-  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: 'A second script.' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: TREATMENT });
   assert.deepEqual(out, {
     status: 'has_graph',
     tell: 'This project already has a story. Shall I add these pages as a new scene instead?',
@@ -76,7 +81,7 @@ test('open project that already has time points is not rebuilt: the model is tol
 
 test('open project whose time-point count cannot be read is refused, nothing is added or built', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: {} } });
-  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', text: 'Some script.' }), /project_state_unknown/);
+  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT }), /project_state_unknown/);
   assert.deepEqual(ctx.calls.sa.map(c => c.name), ['story_atom_projects']);
   assert.deepEqual(ctx.calls.start, []);
 });
@@ -84,8 +89,38 @@ test('open project whose time-point count cannot be read is refused, nothing is 
 test('name without text, or text without name, is refused before any run starts', async () => {
   const ctx = fakeCtx();
   await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie' }), /name_and_text_required/);
-  await assert.rejects(tool('build_graph').handler(ctx, { text: 'Some script' }), /name_and_text_required/);
+  await assert.rejects(tool('build_graph').handler(ctx, { text: TREATMENT }), /name_and_text_required/);
   assert.deepEqual(ctx.calls.start, []);
+});
+
+test('a two-sentence idea is not built: needs_treatment, no run, no Story Atom call', async () => {
+  const ctx = fakeCtx();
+  const out = await tool('build_graph').handler(ctx, { name: 'Rain', text: IDEA });
+  assert.deepEqual(out, {
+    status: 'needs_treatment',
+    tell: null,
+    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
+  });
+  assert.deepEqual(ctx.calls.start, []);
+  assert.deepEqual(ctx.calls.sa, []);
+});
+
+test('an idea with a project open is not built either: the gate applies with or without a project', async () => {
+  const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 0 } } });
+  const out = await tool('build_graph').handler(ctx, { text: IDEA });
+  assert.equal(out.status, 'needs_treatment');
+  assert.deepEqual(ctx.calls.start, []);
+  assert.deepEqual(ctx.calls.sa, []);
+});
+
+test('the gate counts words split on whitespace: 149 words is refused, 150 words is built', async () => {
+  const words = n => Array.from({ length: n }, (_, i) => 'word' + i).join('\n  ');
+  const short = fakeCtx();
+  assert.equal((await tool('build_graph').handler(short, { name: 'Edge', text: words(149) })).status, 'needs_treatment');
+  assert.deepEqual(short.calls.start, []);
+  const exact = fakeCtx();
+  assert.equal((await tool('build_graph').handler(exact, { name: 'Edge', text: words(150) })).status, 'awaiting_approval');
+  assert.equal(exact.calls.start.length, 1);
 });
 
 test('attached: true with no project open is refused: an attachment belongs to the open project', async () => {

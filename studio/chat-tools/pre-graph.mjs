@@ -50,6 +50,10 @@ async function buildOpenProject(ctx, a) {
   };
 }
 
+/** A pasted script shorter than this is an idea or a sketch, not a story: the agent writes the treatment with the person first. */
+const MIN_WORDS = 150;
+const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
+
 function tellOf(status, name, counts) {
   const say = TELL[status] ?? TELL.running;
   if (status !== 'done' || !Object.keys(counts).length) return say(name);
@@ -63,9 +67,13 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script (not a scene or note). Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
+    description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
     async handler(ctx, a) {
+      // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
+      if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
+        return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
+      }
       let args;
       if (ctx.project && (a.attached || a.text !== undefined)) return buildOpenProject(ctx, a);
       if (a.attached) {

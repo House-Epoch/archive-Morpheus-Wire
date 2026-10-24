@@ -1,6 +1,7 @@
-# Build the graph (pre-graph)
+# Build the graph (pre-graph): no story yet or only an idea? Write the treatment first (story-first).
 
-- New script: call build_graph at once, with no read_skill first. Then say its "tell" text ONCE and end the turn; it asks the person to press Approve on the card.
+- New full script or approved treatment: call build_graph at once, with no read_skill first. Then say its "tell" text ONCE and end the turn; it asks the person to press Approve on the card.
+- needs_treatment: nothing started. Write the treatment first (story-first).
 - build_graph_status: at most once per turn, only when the person asks; never call it again because the answer was "still running".
 - Waiting: do nothing until the person says they approved, then call build_graph_status with the run_id.
 - Progress: only when asked; call build_graph_status and say its "tell" text.
