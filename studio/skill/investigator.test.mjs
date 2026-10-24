@@ -154,7 +154,7 @@ test('one call per flag, all in flight at once, under the concurrency cap', asyn
   capped.stop();
 });
 
-test('every flag closes in one pass: attach with a verbatim quote, open, an invented quote (open), and a failed call (error)', async () => {
+test('every flag closes in one pass: attach with a verbatim quote, open, an attach written as given (invented quote, target not checked), and a failed call (error)', async () => {
   const sa = fakeSA({ nodes: NODES.filter(n => ['character_rosa', 'character_the_man', 'character_a_customer', 'location_a_motel', 'character_throws'].includes(n.id)) });
   const t = makeAsk();
   const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, defs });
@@ -167,11 +167,14 @@ test('every flag closes in one pass: attach with a verbatim quote, open, an inve
   assert.equal(byId.character_the_man.target, 'character_rosa');
   assert.equal(byId.character_the_man.relation, 'refers_to');
   assert.equal(byId.character_a_customer.decision, 'open');
-  assert.equal(byId.location_a_motel.decision, 'open', 'an invented quote does not attach');
-  assert.match(byId.location_a_motel.reason, /verbatim|open|nothing|x/);
+  // directive 69: the model's attach is written as given - no verbatim check, no target check, no rewrite to open
+  assert.equal(byId.location_a_motel.decision, 'attach', 'the model attach is written as given');
+  assert.equal(byId.location_a_motel.relation, 'part_of');
+  assert.equal(byId.location_a_motel.target, 'character_rosa');
+  assert.equal(byId.location_a_motel.steps[0].verified, false, 'verified is recorded info only');
   assert.equal(byId.character_throws.decision, 'error');
-  assert.equal(inv.counts.attach, 1);
-  assert.equal(inv.counts.open, 2);
+  assert.equal(inv.counts.attach, 2);
+  assert.equal(inv.counts.open, 1);
   assert.equal(inv.counts.error, 1);
   assert.equal(t.asks.filter(a => a.who === 'investigator').length, 4, 'exactly one call per flag, no retries');
   inv.stop();
@@ -199,6 +202,47 @@ test('corrections reach the postbox with the owning level as hint_level, and a r
   const marks = sa.calls.filter(c => c.name === 'story_atom_change').flatMap(c => JSON.stringify(c.args).match(/"node":"character_the_man"[^}]*investigated: true/g) ?? []);
   assert.equal(marks.length, 1, 'the owning level wrote the investigated line on the flagged node in its own change');
   inv.stop();
+});
+
+test('directive 69: a model attach with a target outside the related set and a quote that is not in the windows is written as an attach, with its relation, target and evidence', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'location_a_motel') });
+  const corrections = [];
+  const mesh = { correction: async c => { corrections.push(c); } };
+  const answer = { decision: 'attach', relation: 'part_of', target_id: 'character_not_related', evidence_chain: [
+    { time_point: 'time_point_0002', quote: 'words that are nowhere in the source', step: 'invented' },
+    { time_point: 'time_point_0003', quote: 'The man in the jacket said that Rosa should leave', step: 'verbatim' }], reason: 'the model says so' };
+  const t = makeAsk();
+  const ask = async args => (args.system.includes(INVESTIGATOR_MARK) ? reply(answer) : t.ask(args));
+  const inv = new Investigator({ project: 'project_x', client: sa, ask, config: CONFIG, mesh, defs });
+  await inv.start();
+  await inv.idle();
+  inv.stop();
+  const f = inv.flags.get('location_a_motel');
+  assert.equal(f.decision, 'attach');
+  assert.equal(f.relation, 'part_of');
+  assert.equal(f.target, 'character_not_related', 'the target is written as given, even though it is not in the related list');
+  assert.equal(f.steps.length, 2, 'every step is kept');
+  assert.deepEqual(f.steps.map(s => s.verified), [false, true], 'verified is recorded per step, never used to decide');
+  assert.equal(corrections.length, 1);
+  assert.match(corrections[0].text, /part_of character_not_related/);
+  assert.match(corrections[0].text, /nowhere in the source/, 'the full evidence chain is in the correction');
+  assert.deepEqual(corrections[0].about, ['location_a_motel', 'character_not_related']);
+});
+
+test('directive 69: an answer that cannot be parsed is a call error (the flag closes with the error, nothing is written)', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'location_a_motel') });
+  const corrections = [];
+  const mesh = { correction: async c => { corrections.push(c); } };
+  const t = makeAsk();
+  const ask = async args => (args.system.includes(INVESTIGATOR_MARK) ? { text: '"just a string, not an object"', input: 1, output: 1 } : t.ask(args));
+  const inv = new Investigator({ project: 'project_x', client: sa, ask, config: CONFIG, mesh, defs });
+  await inv.start();
+  await inv.idle();
+  inv.stop();
+  const f = inv.flags.get('location_a_motel');
+  assert.equal(f.decision, 'error');
+  assert.equal(inv.counts.closed, 1);
+  assert.equal(corrections.length, 0, 'no correction is written for a call error');
 });
 
 test('the watcher does not block the mesh: a note settles while investigator calls are still pending', async () => {
