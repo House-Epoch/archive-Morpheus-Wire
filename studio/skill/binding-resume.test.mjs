@@ -282,3 +282,37 @@ test('runStage2Mode forwards the checkpoint to runBinding', async () => {
   await runStage2Mode({ ...r.ctx, mode: 'binding' });
   assert.deepEqual(cp.log, [...passKeys(1), 'binding.done']);
 });
+
+test('(e) one row fails in run 1: the round stops with no write and nothing stored for that row; resume makes exactly that row\'s calls', async () => {
+  const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
+  // the locations row fails: its record (the model call log row) throws once, so the guard gives the fallback for that row only
+  let failLocations = true;
+  const r = run(sa, a.ask, cp);
+  const base = r.ctx.record;
+  r.ctx.record = async rec => {
+    if (failLocations && rec.kind === 'model' && rec.stage === 'binding_1_locations') { failLocations = false; throw new Error('record down'); }
+    return base(rec);
+  };
+  await assert.rejects(r.go(), /binding round 1 \(pass 1\) incomplete: locs failed/);
+  assert.equal(a.count('locations'), 1, 'run 1 made the locations call once');
+  assert.equal(changeCalls(sa), 0, 'the failed round wrote nothing');
+  assert.equal(cp.get('binding.done'), undefined);
+  assert.equal(cp.get('binding.p1.r1.done'), undefined);
+  assert.deepEqual(Object.keys(cp.get('binding.p1.r1.answers')).sort(), ['charMentions', 'chars', 'locMentions', 'props', 'tod']);
+
+  const a2 = fakeAsk(fullRespond), r2 = run(sa, a2.ask, cp);
+  const out = await r2.go();
+  assert.ok(out.round1 && out.round2);
+  // pass 1 round 1: locations is the only missing row; the stored rows are reused. pass 2 and pass 1 round 2 run as usual.
+  assert.equal(a2.count('locations'), 2, 'locations: pass 1 (missing row) and pass 2');
+  assert.equal(a2.count('characters'), 1, 'characters: pass 2 only');
+  assert.equal(a2.count('props'), 1, 'props: pass 2 only');
+  assert.equal(a2.count('time_of_day'), 1, 'time_of_day: pass 2 only');
+  assert.equal(a2.count('dialogue'), 2);
+  assert.equal(a2.count('action'), 2);
+  assert.equal(a2.count('wardrobe'), 2);
+  assert.equal(a2.log.length, 11);
+  assert.ok(r2.reports.some(e => e.type === 'step_skipped' && e.key === 'binding.p1.r1.answers' && e.rows.length === 5));
+  assert.equal(r2.records.filter(x => x.kind === 'binding_error').length, 0);
+  assert.equal(cp.get('binding.done') !== undefined, true);
+});

@@ -1478,15 +1478,28 @@ function unpackJson(x) {
   if (keys.length === 1 && keys[0] === '__set') return new Set(x.__set.map(unpackJson));
   return Object.fromEntries(keys.map(k => [k, unpackJson(x[k])]));
 }
-/** A model wave: its answers come from the checkpoint when they are set (no model call), else it runs and they are stored. null when aborted. */
-async function wave(ctx, key, run) {
-  const saved = ctx.checkpoint?.get(key);
-  if (saved !== undefined) ctx.report?.({ type: 'step_skipped', key });
-  const rows = saved !== undefined ? unpackJson(saved) : await run();
+/** A row that failed: its guard gave the fallback (stats.error or error: true). A failed row is never stored. */
+const failedRow = r => r?.stats?.error === true || r?.error === true;
+/**
+ * A model wave: specs = {name: () => row} run in parallel. Rows already stored under key are reused with no model call; only the
+ * missing rows run, and the good ones are stored (a failed row is not, so a resume runs it again). Returns {rows, failed} with
+ * failed = the names of the rows that failed; null when aborted.
+ */
+async function wave(ctx, key, specs) {
+  const saved = ctx.checkpoint?.get(key) ?? {};
+  const names = Object.keys(specs);
+  const have = names.filter(n => saved[n] !== undefined);
+  if (have.length) ctx.report?.({ type: 'step_skipped', key, rows: have });
+  const rows = Object.fromEntries(have.map(n => [n, unpackJson(saved[n])]));
+  const missing = names.filter(n => saved[n] === undefined);
+  const ran = await Promise.all(missing.map(n => specs[n]()));
+  missing.forEach((n, i) => { rows[n] = ran[i]; });
   if (ctx.signal?.aborted) return null;
-  if (saved === undefined) await ctx.checkpoint?.set(key, packJson(rows));
-  return rows;
+  if (missing.length) await ctx.checkpoint?.set(key, packJson(Object.fromEntries(names.filter(n => !failedRow(rows[n])).map(n => [n, rows[n]]))));
+  return { rows, failed: names.filter(n => failedRow(rows[n])) };
 }
+/** A round with a failed row is not finished: its write steps do not run, its .done key is not set, and runBinding stops (resume redoes the failed rows). */
+const incompleteRound = (round, pass, failed) => new Error(`binding round ${round} (pass ${pass}) incomplete: ${failed.join(', ')} failed; resume the run to redo only those rows`);
 /** One write step: skipped when its key is set; else it runs under guard and its key is set only when it did not throw. */
 async function step(ctx, key, label, fn, failed = undefined) {
   if (ctx.checkpoint?.get(key) !== undefined) { ctx.report?.({ type: 'step_skipped', key }); return SKIPPED; }
@@ -1517,19 +1530,17 @@ async function runRound1(ctx, pass) {
   const out = {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
-  const rows = await wave(ctx, rkey(pass, 1, 'answers'), async () => {
-    const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
-      guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
-      guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
-      guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
-      guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
-      guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
-      guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
-    ]);
-    return { chars, locs, props, tod, charMentions, locMentions };
+  const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
+    chars: () => guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
+    locs: () => guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
+    props: () => guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
+    tod: () => guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
+    charMentions: () => guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
+    locMentions: () => guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   });
-  if (!rows) return out;
-  const { chars, locs, props, tod, charMentions, locMentions } = rows;
+  if (!wv) return out;
+  if (wv.failed.length) return { ...out, incomplete: wv.failed };
+  const { chars, locs, props, tod, charMentions, locMentions } = wv.rows;
   for (const row of [chars, locs, props, tod]) row.groups = scopedGroups(ctx, g, row.groups);
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
   // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
@@ -1772,16 +1783,14 @@ async function runRound2(ctx, pass) {
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g), canon = canonicalMap(g);
   const out = {};
-  const rows = await wave(ctx, rkey(pass, 2, 'answers'), async () => {
-    const [dlg, act, ward] = await Promise.all([
-      guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
-      guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
-      guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
-    ]);
-    return { dlg, act, ward };
+  const wv = await wave(ctx, rkey(pass, 2, 'answers'), {
+    dlg: () => guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
+    act: () => guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
+    ward: () => guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
   });
-  if (!rows) return out;
-  const { dlg, act, ward } = rows;
+  if (!wv) return out;
+  if (wv.failed.length) return { ...out, incomplete: wv.failed };
+  const { dlg, act, ward } = wv.rows;
 
   const w = tail => rkey(pass, 2, 'w.' + tail);
   // level updates first (a level update must land in an earlier call than the semantic facts of the same node)
@@ -1845,6 +1854,7 @@ export async function runBinding(input) {
     prev = await row({ loop: pass === 1 ? 'R1' : `R1.${pass}`, round: 1, label: `Binding Round 1 (groups + mentions + parents)${tag}`, before: prev?.counts, wall_ms: now - t,
       extra: { pass, mentions: round1.mentions ?? null, parents: round1.parents ?? null } }) ?? prev;
     t = now;
+    if (round1.incomplete) throw incompleteRound(1, pass, round1.incomplete);
     if (r1.fresh) await markDone(ctx, k1, round1);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
     const k2 = rkey(pass, 2, 'done');
@@ -1853,6 +1863,7 @@ export async function runBinding(input) {
     now = Date.now(); ms.round2 += now - t;
     prev = await row({ loop: pass === 1 ? 'R2' : `R2.${pass}`, round: 2, label: `Binding Round 2 (dialogue, action, wardrobe owners)${tag}`, before: prev?.counts, wall_ms: now - t, extra: { pass } }) ?? prev;
     t = now;
+    if (round2.incomplete) throw incompleteRound(2, pass, round2.incomplete);
     if (r2.fresh) await markDone(ctx, k2, round2);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
   }
