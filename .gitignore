@@ -5,3 +5,6 @@ dist/
 supabase/.temp/
 logs/
 .data-loop/
+
+# Local operator data for proof runs (not commits)
+.data-repair/

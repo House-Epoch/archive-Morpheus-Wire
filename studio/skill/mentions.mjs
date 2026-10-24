@@ -30,7 +30,8 @@ export const WINDOW = { before: 4, after: 1, words: 150 };   // ~200 tokens of s
 const PLACE_POINTERS = ['here', 'there', 'inside', 'outside', 'upstairs', 'downstairs', 'this', 'that', 'everywhere', 'somewhere', 'nowhere'];
 const POINTER_WORDS = new Set([...PRONOUNS, ...PLACE_POINTERS]);
 const DETERMINERS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'some', 'another', 'one', 'every', 'each', 'all', 'any', 'his', 'her', 'their', 'my', 'your', 'our', 'its', 'no', 'other']);
-const BARE_TITLES = new Set(['commander', 'master', 'madame', 'madam', 'mistress', 'merchant', 'officer', 'captain', 'general', 'marshal', 'magistrate', 'lord', 'lady', 'sir',
+// Descriptors that are not names even when capitalised in ALL CAPS ('An older MAN'): 'man', 'woman' and the like.
+const BARE_TITLES = new Set(['man', 'men', 'woman', 'women', 'boy', 'girl', 'guy', 'kid', 'child', 'commander', 'master', 'madame', 'madam', 'mistress', 'merchant', 'officer', 'captain', 'general', 'marshal', 'magistrate', 'lord', 'lady', 'sir',
   'doctor', 'dr', 'mr', 'mrs', 'ms', 'miss', 'elder', 'sister', 'brother', 'aunt', 'auntie', 'uncle', 'father', 'mother', 'teacher', 'boss', 'chief', 'young', 'old']);
 
 /** 'pronoun' | 'vague' | null (a name). See the DETECTOR note above. */
