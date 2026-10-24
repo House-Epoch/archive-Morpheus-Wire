@@ -318,11 +318,11 @@ export async function submitJob(store, args) {
 
 const submitJobBody = (store, args) => locked(args?.project_id, () => submitLocked(store, args));
 
-async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system', all_windows = false, batch_time_points }) {
+async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system', all_windows = false, batch_time_points, name_merge }) {
   const cur = await currentJob(store, project_id);
   const batch = all_windows ? (cur.extract_windows?.flat().map(t => t.id) ?? []) : Array.isArray(batch_time_points) ? batch_time_points : null;
   if (batch && typeof job === 'string' && job.startsWith('extract_')) {
-    if (cur.stage === 'extract') return submitBatch(store, { project_id, cur, job, forms, written_by, batch });
+    if (cur.stage === 'extract') return submitBatch(store, { project_id, cur, job, forms, written_by, batch, name_merge });
     // the extract stage already closed: a replayed batch is answered, never written again
     return { accepted: true, already_applied: true, batch: true, saved: 0, written: 0, rejected: [], rejected_kinds: [], next: await issueJob(store, project_id, { includeLast: false }) };
   }
@@ -374,17 +374,21 @@ async function submitWindow(store, { project_id, cur, job, forms, written_by }) 
 }
 
 // BATCH SAVE (Time Graph saving): a submit carries the forms for any set of extract time points (batch_time_points; all_windows
-// = every pending one) and is written NOW, reconciled against the graph so a name an earlier batch made lands on that node.
+// = every pending one) and is written NOW.
 // The time points get done marks (graph_pass.extract_done); when every pending time point is done the cursor moves past
 // the stage. A replay of a batch whose time points are all done writes nothing, so a lost answer can be resubmitted at once.
-async function submitBatch(store, { project_id, cur, job, forms, written_by, batch }) {
+async function submitBatch(store, { project_id, cur, job, forms, written_by, batch, name_merge }) {
   const p = passOf(await getProject(store, project_id));
   // pending = the stage's time points not done yet (currentJob leaves done ones out of the windows)
   const done = new Set(p.extract_done || []), pending = new Set(cur.extract_windows.flat().map(t => t.id)), of = done.size + pending.size;
   const fresh = [...new Set(batch)].filter(id => pending.has(id));
   if (!fresh.length) return { accepted: true, already_applied: true, batch: true, saved: 0, written: 0, rejected: [], rejected_kinds: [],
     progress: { done: done.size, of }, next: await issueJob(store, project_id, { includeLast: false }) };
-  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: reconcileWindow(forms, await loadGraph(store, project_id)), written_by }));
+  // HOLD (Luna, 2026-10-24): names are only a hint until Nik decides, so a batch is written as given: an entry that names
+  // a node already in the graph creates its own node unless it references the id (the Studio does that from known_nodes,
+  // as before). SA_EXTRACT_NAME_MERGE=1 (or name_merge) folds same-kind same-name entries onto the existing node instead.
+  const merge = name_merge ?? process.env.SA_EXTRACT_NAME_MERGE === '1';
+  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: merge ? reconcileWindow(forms, await loadGraph(store, project_id)) : forms, written_by }));
   for (const id of fresh) done.add(id);
   const left = pending.size - fresh.length;
   if (left) p.extract_done = [...done];

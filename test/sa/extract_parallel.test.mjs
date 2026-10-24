@@ -127,7 +127,7 @@ test('bulk: one all_windows submit writes every window once, reconciled, and mov
   const forms = { characters: [{ name: 'Mei', time_points: [tp(1)] }, { name: 'mei', time_points: [tp(9)] }],
     locations: [{ name: 'Lu Xian Pavilion', time_points: [tp(2), tp(6)] }],
     time_point: [{ time_point: tp(1), cast: ['Mei'], location: 'Lu Xian Pavilion' }, { time_point: tp(9), cast: ['Mei'] }] };
-  const r = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  const r = await submitJob(store, { project_id, job: job.job, forms, all_windows: true, name_merge: true });
   assert.deepEqual([r.accepted, r.batch, r.saved, r.progress], [true, true, 12, { done: 12, of: 12 }]);
   assert.deepEqual(r.rejected, []);
   assert.equal(r.next.stage, 'cleanup');
@@ -135,7 +135,7 @@ test('bulk: one all_windows submit writes every window once, reconciled, and mov
   const mei = [...graph.nodes.values()].filter(n => n.kind === 'characters');
   assert.deepEqual(mei.map(n => [n.id, n.time_points]), [['character_mei', [tp(1), tp(9)]]]);
   // a lost-answer resubmit of the same bulk is answered from the receipt, never written twice
-  const again = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  const again = await submitJob(store, { project_id, job: job.job, forms, all_windows: true, name_merge: true });
   assert.deepEqual([again.accepted, again.already_applied, again.written], [true, true, 0]);
   assert.equal([...(await loadGraph(store, project_id)).nodes.values()].filter(n => n.kind === 'characters').length, 1);
 });
@@ -159,11 +159,14 @@ test('batch save: any set of time points, written at once, visible before the st
   const replay = await submitJob(store, { project_id, job: job.job, forms: ann(tp(7), tp(3)), batch_time_points: [tp(7), tp(3)] });
   assert.deepEqual([replay.accepted, replay.already_applied, replay.written], [true, true, 0]);
   const rest = [1, 2, 4, 5, 6, 8, 9, 10].map(tp);
-  const b2 = await submitJob(store, { project_id, job: b1.next.job, forms: ann(...rest), batch_time_points: rest });
+  // the caller references the node batch 1 made by its id (the Studio does this from known_nodes)
+  const known = b1.next.forms.characters.known_nodes.find(n => n.name === 'Ann');
+  const forms2 = ann(...rest); forms2.characters[0].node = known.node;
+  const b2 = await submitJob(store, { project_id, job: b1.next.job, forms: forms2, batch_time_points: rest });
   assert.deepEqual([b2.saved, b2.progress, b2.next.stage], [8, { done: 10, of: 10 }, 'cleanup']);
   graph = await loadGraph(store, project_id);
   const chars = [...graph.nodes.values()].filter(n => n.kind === 'characters');
-  assert.deepEqual(chars.map(n => [n.id, n.time_points.length]), [['character_ann', 10]], 'the second batch lands on the node the first one made');
+  assert.deepEqual(chars.map(n => n.id), ['character_ann'], 'a reference by id lands on the node the first batch made');
   const late = await submitJob(store, { project_id, job: job.job, forms: ann(tp(1)), batch_time_points: [tp(1)] });
   assert.deepEqual([late.accepted, late.already_applied, late.written], [true, true, 0]);
 });
@@ -173,10 +176,19 @@ test('batch save: concurrent batches serialize and every time point is written o
   const job = await issueJob(store, project_id);
   const groups = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].map(g => g.map(tp));
   const replies = await Promise.all(groups.map(ids => submitJob(store, { project_id, job: job.job, batch_time_points: ids,
-    forms: { characters: [{ name: 'Ann', time_points: ids }], props: [{ name: 'Fan ' + ids[0], time_points: ids }] } })));
+    name_merge: true, forms: { characters: [{ name: 'Ann', time_points: ids }], props: [{ name: 'Fan ' + ids[0], time_points: ids }] } })));
   assert.ok(replies.every(r => r.accepted && r.saved === 3));
   assert.equal(replies.filter(r => r.next.stage === 'cleanup').length, 1);
   const graph = await loadGraph(store, project_id);
   assert.deepEqual([...graph.nodes.values()].filter(n => n.kind === 'characters').map(n => n.time_points.length), [9]);
   assert.equal([...graph.nodes.values()].filter(n => n.kind === 'props').length, 3);
+});
+
+test('HOLD: by default a batch never merges by name alone; the same bare name in a later batch is its own node', async () => {
+  const { store, project_id } = await projectWithTimePoints(4);
+  const job = await issueJob(store, project_id);
+  await submitJob(store, { project_id, job: job.job, forms: { characters: [{ name: 'Ann', time_points: [tp(1)] }] }, batch_time_points: [tp(1), tp(2)] });
+  await submitJob(store, { project_id, job: job.job, forms: { characters: [{ name: 'Ann', time_points: [tp(3)] }] }, batch_time_points: [tp(3), tp(4)] });
+  const ids = [...(await loadGraph(store, project_id)).nodes.values()].filter(n => n.kind === 'characters').map(n => n.id).sort();
+  assert.deepEqual(ids, ['character_ann', 'character_ann_2'], 'binding decides on evidence; extract does not fuse by name');
 });
