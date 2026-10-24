@@ -119,6 +119,8 @@ export function oauthRoutes(app, repo, config) {
 
   app.post(['/oauth/token', '/token'], async (req, res) => {
     const p = tokenBody.parse(req.body);
+    // Shared-token mode: Story Atom owns the tokens, so no local grant is honored and the client re-signs in.
+    if (config.sharedToken) { rejected('token', 'invalid_grant', { grant_type: p.grant_type }); return res.status(400).json({ error: 'invalid_grant' }); }
     if (p.resource !== undefined && !sameResource(p.resource)) return res.status(400).json({ error: 'invalid_target' });
     if (p.grant_type === 'authorization_code' && (!p.code || !p.redirect_uri || !p.code_verifier)) return res.status(400).json({ error: 'invalid_request' });
     if (p.grant_type === 'refresh_token' && !p.refresh_token) return res.status(400).json({ error: 'invalid_request' });

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createApp } from '../src/core/app.js';
 import { challenge, nonce } from '../src/core/db.js';
-import { sdkService, stack } from './stack.js';
+import { fakeStoryAtom } from './fake-story-atom.js';
+import { mcpService, sdkService, stack } from './stack.js';
 
 const json = async (url, options = {}) => {
   const r = await fetch(url, { redirect: 'manual', ...options, headers: { 'content-type': 'application/json', ...(options.headers || {}) } });
@@ -79,4 +81,37 @@ test('consent once, then the early exit: same client, same access, no second con
     const replay = await form({ grant_type: 'refresh_token', client_id: client, refresh_token: tokens.body.refresh_token });
     assert.deepEqual([replay.status, replay.body.error], [400, 'invalid_grant']);
   } finally { await s.close(); }
+});
+
+test('shared-token mode: the local token endpoint refuses grants so stale clients re-sign in; non-shared mode still refreshes', async t => {
+  const s = await stack(); t.after(s.close);
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  // The same database behind a second app in shared-token mode (Story Atom configured).
+  const shared = createApp({ env: { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token }, service: mcpService, repo: s.repo });
+  const sharedServer = await new Promise(r => { const server = shared.listen(0, '127.0.0.1', () => r(server)); });
+  t.after(() => new Promise(r => sharedServer.close(r)));
+  const sharedUrl = 'http://127.0.0.1:' + sharedServer.address().port;
+  const form = (base, body) => fetch(base + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) }).then(async r => ({ status: r.status, body: await r.json() }));
+
+  const redirect = 'http://localhost:7777/oauth/callback';
+  const client = (await json(s.url + '/register', { method: 'POST', body: JSON.stringify({ client_name: 'grok', redirect_uris: [redirect] }) })).body.client_id;
+  const verifier = nonce();
+  const request = await authorize(s, client, verifier, redirect);
+  const consent = (await json(s.url + '/oauth/consent', { method: 'POST', headers: { ...home, authorization: 'Bearer session-0' }, body: JSON.stringify({ request, decision: 'allow' }) })).body;
+  const code = new URL(consent.redirect).searchParams.get('code');
+
+  const refused = await form(sharedUrl, { grant_type: 'authorization_code', client_id: client, code, redirect_uri: redirect, code_verifier: verifier, resource: 'https://plugin.test/mcp' });
+  assert.deepEqual([refused.status, refused.body], [400, { error: 'invalid_grant' }]);
+
+  // The refusal did not spend the code: the local exchange still issues tokens.
+  const tokens = await form(s.url, { grant_type: 'authorization_code', client_id: client, code, redirect_uri: redirect, code_verifier: verifier, resource: 'https://plugin.test/mcp' });
+  assert.equal(tokens.status, 200);
+  const refreshed = await form(s.url, { grant_type: 'refresh_token', client_id: client, refresh_token: tokens.body.refresh_token });
+  assert.equal(refreshed.status, 200);
+
+  // A stale client in shared mode is refused with no tokens issued, and its refresh token stays unspent.
+  const stale = await form(sharedUrl, { grant_type: 'refresh_token', client_id: client, refresh_token: refreshed.body.refresh_token });
+  assert.deepEqual([stale.status, stale.body], [400, { error: 'invalid_grant' }]);
+  const still = await form(s.url, { grant_type: 'refresh_token', client_id: client, refresh_token: refreshed.body.refresh_token });
+  assert.equal(still.status, 200);
 });
