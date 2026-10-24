@@ -5,7 +5,7 @@
 import { splitEntry, looseEntry, submitForm, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
 import { loadGraph, STATE_KIND, STATE_BASE_KINDS } from './validator.mjs';
 import { createNode, updateNodeMerged } from './nodes.mjs';
-import { NOTES_DESCRIPTION, noteLine, mergeNotes } from './notes.mjs';
+import { NOTES_DESCRIPTION, noteLine, mergeNotes, replaceNotesText } from './notes.mjs';
 import { raiseFlag } from './flags.mjs';
 import { stateId } from './ids.mjs';
 
@@ -58,13 +58,17 @@ export async function submitStateForm(store, { project_id, entries, written_by =
     const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
     const edges = [{ parent_id: ofNode, parent_kind: base.kind, status: 'resolved' }];
     const name = `${base.name}: ${differences}`;
+    // opt-in replace (change entries): replace_notes === true with a notes string makes that text the whole notes
+    const replace = e0.replace_notes === true && typeof values.notes === 'string';
     let node, stale = [], rebased, created = !current;
     if (current) {
       const r = await updateNodeMerged(store, { project_id, id, written_by, expected_version: e0.expected_version, edges,
         build: cur => {
-          const notes = mergeNotes(cur.fields?.notes, noteLines).text;
+          const notes = replace ? replaceNotesText(values.notes, lines) : mergeNotes(cur.fields?.notes, noteLines).text;
+          const fields = { ...cur.fields, of_node: ofNode, differences };
+          if (replace) delete fields.notes;
           const patch = { time_points: values.time_points ?? cur.time_points ?? [], name, level: base.level,
-            fields: { ...cur.fields, of_node: ofNode, differences, ...(notes ? { notes } : {}) } };
+            fields: { ...fields, ...(notes ? { notes } : {}) } };
           if ('confidence' in values) patch.confidence = values.confidence;
           return patch;
         } });
