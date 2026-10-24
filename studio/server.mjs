@@ -23,6 +23,7 @@ import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs'
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { graphNote } from './skills/graph-note/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
+import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
@@ -391,8 +392,11 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
 
-// Graph Note loop (studio/skill/graph-note.mjs): one per project, grows the graph level by level after the minimum viable graph.
-// Same allowlist and project ownership as the pregraph; state lives in FILE_DIR/graph-note/<project>.json so a restart resumes.
+// Graph Note (directive 55): one per project, grows the graph after the minimum viable graph. Default: GraphNoteMesh
+// (studio/skill/graph-note-mesh.mjs), a postman plus six parallel level specialists, medium effort, no cost rows (55g); state in
+// FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level, cost rows,
+// state in FILE_DIR/graph-note/<project>.json). Same allowlist and project ownership as the pregraph; a restart resumes.
+const GRAPH_NOTE_MODE = env.GRAPH_NOTE_MODE === 'sequential' ? 'sequential' : 'mesh';
 const graphNotes = new Map();
 const graphNoteEvents = new Map();
 async function graphNoteFor(person, project) {
@@ -406,16 +410,20 @@ async function graphNoteFor(person, project) {
   if ((Number(opened.time_points) || 0) * 25 > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
   const live = livePerson(person);
   const events = [];
-  const report = e => { events.push({ at: new Date().toISOString(), ...e }); if (events.length > 60) events.shift(); };
+  const keep = GRAPH_NOTE_MODE === 'mesh' ? 400 : 60;
+  const report = e => { events.push({ at: new Date().toISOString(), ...e }); if (events.length > keep) events.shift(); };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report }) };
-  const config = { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' };
-  const loop = new GraphNoteLoop({ project, client, ask: callModel, config, report, record: entry => recordCost({ user: person.id, ...entry }),
-    store: fileStateStore(path.join(path.dirname(COSTS), 'graph-note'), project) });
+  const dir = path.join(path.dirname(COSTS), 'graph-note');
+  const loop = GRAPH_NOTE_MODE === 'sequential'
+    ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' }, report,
+      record: entry => recordCost({ user: person.id, ...entry }), store: fileStateStore(dir, project) })
+    : new GraphNoteMesh({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium' }, report,
+      store: fileStateStore(dir, project + '.mesh') });   // no record: the mesh writes no cost rows (directive 55g)
   graphNotes.set(project, { user: person.id, loop });
   graphNoteEvents.set(project, events);
   return loop;
 }
-const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNoteEvents.get(project) || []).slice(-8) });
+const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNoteEvents.get(project) || []).slice(GRAPH_NOTE_MODE === 'mesh' ? -30 : -8) });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
@@ -431,10 +439,17 @@ app.get('/studio-api/graph-note/:project', route(async (req, res) => {
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
   const person = await personFor(req);
   const { kind, text, name } = req.body || {};
-  if (!['note', 'source'].includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (!(GRAPH_NOTE_MODE === 'mesh' ? ['note', 'source', 'correction'] : ['note', 'source']).includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
   if (text.length > PREGRAPH_MAX_CHARS) throw fail(413, 'source_too_long');
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   res.json(await graphNote(loop, { action: kind, text, name }));
+}));
+app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!/^inbox_\d+$/.test(String(req.params.id))) throw fail(400, 'invalid_request');
+  const loop = await graphNoteFor(person, projectParam(req.params.project));
+  try { res.json(await graphNote(loop, { action: 'receipt', id: req.params.id })); }
+  catch (e) { if (e?.code === 'not_found') throw fail(404, 'not_found'); if (e?.code === 'invalid_request') throw fail(400, 'invalid_request'); throw e; }
 }));
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project

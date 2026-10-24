@@ -1,38 +1,69 @@
 ---
 name: graph-note
-description: Grows a project graph after the MVG, level by level (L1-L6), with an inbox for notes and added sources.
+description: Grows a project graph after the MVG with a postman and six parallel level specialists (L1-L6, medium effort); accepts notes, added sources and corrections, and returns a receipt for each.
 type: skill
 status: active
-tags: [studio, graph-note, story-atom]
+tags: [studio, graph-note, story-atom, postman, level-specialists, directive-55]
 relatedTo: [pre-graph]
 ---
 
 # graph-note
 
 ## Purpose
-After the MVG, one gpt-6-luna extra-high agent grows the graph through six levels (`LEVEL_NAMES`): L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression. Levels run sequentially; each level is written against Story Atom's schema. A thin wrapper over `GraphNoteLoop` (`studio/skill/graph-note.mjs`).
+After the minimum viable graph (MVG) exists, the graph is grown level by level through the six levels (`LEVEL_NAMES`): L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression. User notes, added sources and corrections arrive at any time and each gets a receipt. A thin wrapper (`studio/skills/graph-note/index.mjs`) over `GraphNoteMesh` (`studio/skill/graph-note-mesh.mjs`, directive 55); it also works with the sequential `GraphNoteLoop` (`studio/skill/graph-note.mjs`), which has no `receipt()`.
 
-## Entry point
-- Function: `graphNote(loop, { action, text, name })` in `studio/skills/graph-note/index.mjs`. Descriptor: `GRAPH_NOTE`. `start`/`resume` run `loop.start()`; `status` awaits `loop.ready` then `loop.status()`; `note`/`source` call `loop.inbox(...)` and return `{id}`. Bad input throws Error code `invalid_request`.
-- Routes: `POST /studio-api/graph-note/:project/start`; `GET /studio-api/graph-note/:project`; `POST /studio-api/graph-note/:project/inbox` with `{kind: 'note'|'source', text, name?}`.
+## Design
+- Flow: postbox -> postman (`graph_note_postman`) -> six level inboxes -> specialists `graph_note_L1` .. `graph_note_L6`, running in parallel.
+- Postbox: user notes, sources and corrections, plus change reports and bounces from the specialists. The postman takes the whole postbox as one batch (after a short window), splits each item per level and delivers each fragment to every level it belongs to. If the postman names no level for an item (other than a change report), it is re-sent once, then delivered to every candidate level (`postman_fallback`).
+- One watcher per level: when a level inbox has items and its specialist is idle, the specialist takes all items as one batch; when it finishes and the inbox has items it fires again; empty inbox = idle.
+- Write ownership: only the specialist of a level writes nodes of that level's kinds. Links may point to any level. Content it cannot own (another level's node, nothing to attach to) is forwarded as a correction for the owning level (`converted`); after `hopsMax` forwards it is kept on the receipt as `unplaced` and never written by a non-owner.
+- Ripples: after writing, a specialist posts a `change_report` to the postman, which delivers ripples to the levels that depend on the change. A ripple obeys `rippleCap` (default 2) per origin note per level and `rippleDepth` (default 3); the full pass ripples once per level. A ripple over the limit is recorded on the receipt as `capped`.
+- Bounce: a specialist may bounce an item that does not belong to its level. The first bounce goes back to the postman (never back to the bouncing level when other levels exist); a second bounce becomes a correction for L4 information. Full-pass and ripple items are not bounced.
+- Latest note wins: `set_description` / `set_fields` replace a value; the replaced or losing value is kept in the node's notes as "Earlier version (<script | inbox_N>, <at>): <old value>". Nothing is deleted or dropped.
+- Concurrency: model calls run in parallel; the Story Atom write phase of each batch is serialized by one write lock, so specialists never race on node versions.
+- No cost rows (directive 55g): operational events only, through `report()`.
+
+## Entry points
+- Function: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Descriptor: `GRAPH_NOTE`. `start`/`resume` run `loop.start()`; `status` awaits `loop.ready` then `loop.status()`; `note`/`source`/`correction` call `loop.inbox({kind, text, name?})` and return `{id}`; `receipt` requires `id` matching `/^inbox_\d+$/`, awaits `loop.ready`, and returns `loop.receipt(id)`. Errors: Error code `invalid_request` for bad input or a loop without `receipt()`; code `not_found` for an unknown receipt id.
+- Routes: `POST /studio-api/graph-note/:project/start`; `GET /studio-api/graph-note/:project`; `POST /studio-api/graph-note/:project/inbox` with `{kind: 'note'|'source'|'correction', text, name?}`; `GET /studio-api/graph-note/:project/receipt/:id`.
 
 ## Inputs
-`project_id`, `action` (start | resume | status | note | source), `text` (required for note/source), `name` (optional, for source). The route also caps `text` at the pregraph character limit (413).
+`project_id`, `action` (start | resume | status | note | source | correction | receipt), `text` (required for note/source/correction), `name` (optional, for source), `id` (receipt id `inbox_N`, required for receipt). The inbox route also caps `text` at the pregraph character limit (413).
 
 ## Outputs
-Status: `{ project, running, current_level, queue[], completed[], failed[], inbox[] (text cut to 300 chars), runs, last_error }`; the route adds the latest 8 `events`. note/source: `{ id }` like `inbox_3`.
+Status (mesh): `{ project, mode: 'mesh', started, running, settled, running_levels[], max_parallel, postman: {running, items[]}, postbox: [{id, type}], inboxes: {L1..L6: [{item, type, depth, delivery?}]}, completed[], failed[], receipts[], runs, last_error }`. `settled` is true when no task runs and no postbox or inbox has items. `failed` entries list their item ids.
 
-## Inbox semantics
-An item jumps ahead of the queue and is applied at the next level boundary. Affected levels are re-queued. An added source is placed from existing evidence; inferences are marked. Up to 50 pending items (`inbox_full` beyond).
+note / source / correction: `{ id }` like `inbox_3`.
 
-## Persistence and resume
-State is saved with `fileStateStore` at `FILE_DIR/graph-note/<project>.json`. After a restart the running level goes back to the front of the queue; `start`/`resume` re-queues failed levels. Completed levels never re-run. `start` is idempotent.
+Receipt: `{ id, kind, seq, at, status: queued|routed|applied|failed, deliveries: [{id, level, fragment, status, applied, at}], ripples: [{id, level, from_level, fragment, status, applied, at, depth}], applied_at, receipt }`. Delivery and ripple status values seen in code: queued, running, applied, failed, bounced, capped (ripples). `receipt` is a plain-text summary written when the status becomes applied or failed. A receipt may also carry `unplaced: [{from_level, level, text}]`.
 
-## Writes policy
-Nothing dropped. Differently named personas are not identity-linked; the grouping lands as text on both nodes.
+## Events
+Reported through `report()` as `{ type: 'graph_note', event, ... }`:
+- `inbox_added {item, kind}`
+- `postman_start {items}`; `postman_done {items, deliveries}`; `postman_failed {items, error}`; `postman_fallback {item, levels}`; `source_failed {item, error}`
+- `delivered {item, level, depth, type}`; `capped {item, level, depth, origin_notes}`
+- `bounced {item, level, to}` with `to` = `postman` or `L4_information`
+- `converted {level, to_level, kind, origin_notes}`; `unplaced {level, to_level, origin_notes, text}`
+- `specialist_start {level, items, running_levels}`; `specialist_done {level, items, running_levels, added, updated, links}`; `specialist_failed {level, error}`
+- `change_report {level, changed, origin_notes}`; `change_settled {item, level}`
+- `receipt_applied {id, status}`; `settled {}`; `task_failed {task, error}`
+
+## Config knobs
+Defaults (`MESH_DEFAULTS`) can be overridden through `config`:
+- `postmanWindowMs` 1500 (batch window of the postman)
+- `rippleCap` 2 (ripples per origin note per level); `rippleDepth` 3
+- `effort` 'medium'; `config.graphNoteEffort` takes precedence (the server sets it from env `GRAPH_NOTE_EFFORT`)
+- `inboxMax` 50 (open receipts, queued or routed; `inbox_full` beyond)
+- `timePointsPerNode` 12, `timePointsMax` 80 (time points cited to a specialist)
+- `hopsMax` 3 (forwards before an item is kept as `unplaced`)
+- `graphNotePartSize` = `PART_SIZE` 120 (nodes per kind per full-pass part)
+- `GRAPH_NOTE_MODE=sequential` selects the old `GraphNoteLoop` (a server-side choice; the mesh code does not read it).
+
+## Persistence
+State is saved with `fileStateStore` at `FILE_DIR/graph-note/<project>.mesh.json`. After a restart a running level batch goes back to the front of its inbox and the postman batch back to the postbox; running deliveries return to queued. `start()` is idempotent: the first call queues a full pass into all six inboxes, later calls re-queue failed batches (once each).
 
 ## Prompts
-`studio/skill/prompts/graph_note_level.md`, `studio/skill/prompts/graph_note_inbox.md`.
+`studio/skill/prompts/graph_note_postman.md`, `studio/skill/prompts/graph_note_specialist.md` (`{{LEVEL}}` and `{{LEVEL_NAME}}` filled per level). Legacy for sequential mode: `graph_note_level.md`, `graph_note_inbox.md`.
 
 ## How Chat Lead wires it
-A chat tool calls the routes above (or `graphNote()` with a loop from the server) for start/status, and posts the person's remarks or pasted sources to the inbox as `note`/`source`. It runs after pre-graph reports `mvg` (autostart is on by default).
+A chat tool calls the routes above (or `graphNote()` with a loop from the server) for start/status, posts the person's remarks, pasted sources or corrections to the inbox as `note`/`source`/`correction`, keeps the returned `inbox_N` id, and reads the receipt to tell the person where the item landed and whether it was applied. It runs after pre-graph reports `mvg` (autostart is on by default).
