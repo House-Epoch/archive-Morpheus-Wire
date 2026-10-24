@@ -13,7 +13,8 @@ type Providers = ProviderState & { payer: PayerId };
 
 export const refreshWallet = () => window.dispatchEvent(new Event('studio:wallet'));
 
-const num = (n: number) => String(Number(n.toFixed(2)));
+/** A missing or non-numeric amount shows as a dash; it never reaches toFixed. */
+const num = (n: number) => Number.isFinite(n) ? String(Number(n.toFixed(2))) : '—';
 const when = (at: number | string) => {
   const d = new Date(typeof at === 'number' && at < 1e12 ? at * 1000 : at);
   return isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

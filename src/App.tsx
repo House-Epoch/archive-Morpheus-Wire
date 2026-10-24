@@ -382,7 +382,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   if (page === 'studio' || page.startsWith('studio/')) {
     // Only a well-formed project id opens a room: it reaches the operator's instructions.
     const id = page.startsWith('studio/') ? decodeURIComponent(page.slice(7)) : null;
-    return <StudioPage token={token!} project={id && /^project_[a-z0-9_]{1,160}$/.test(id) ? id : null} onGo={go} />;
+    return <StudioPage token={token!} project={id && /^project_[a-z0-9_]{1,160}$/.test(id) ? id : null} onGo={go} onSignOut={signOut} />;
   }
 
   // Settings: the account, the terms accepted (as written), the downloads.

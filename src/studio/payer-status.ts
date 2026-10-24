@@ -5,7 +5,8 @@ export type ProviderState = { available: boolean; providers: MediaState[] };
 
 export const PAYER_NAMES: Record<PayerId, string> = { wallet: 'Morpheus Wallet', higgsfield: 'Higgsfield', runway: 'Runway' };
 
-export const fmt = (n: number) => Number(n.toFixed(2)).toLocaleString();
+/** A missing or non-numeric amount shows as a dash; it never reaches toFixed. */
+export const fmt = (n: number) => Number.isFinite(n) ? Number(n.toFixed(2)).toLocaleString() : '—';
 
 /** The status line for one payer: the wallet's balance, or a provider's connection and credits. */
 export function payerStatus(id: PayerId, wallet: { balance: number } | null, prov: ProviderState | null): string {
