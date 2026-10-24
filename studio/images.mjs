@@ -54,7 +54,7 @@ const MSG = {
 };
 
 export function createImages({
-  dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {},
+  dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {}, upload = null,
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
 }) {
@@ -87,6 +87,7 @@ export function createImages({
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
     estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null,
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
+    media_id: r.media_id || null, media_error: r.media_error || null,
   });
 
   async function load(user, id) {
@@ -197,9 +198,15 @@ export function createImages({
     } catch { saved = null; }
     await wallet.settle(rec.user, rec.hold_id, price);
     await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: price });
-    return finish(rec, 'done', saved ? null : MSG.unsaved, {
-      credits_spent: price, file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
-    });
+    const extra = { credits_spent: price, file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null };
+    // Storing in Morpheus Wire runs after the charge and never changes the job's status: a failure is recorded as media_error.
+    if (saved && upload) {
+      try {
+        const stored = await upload(people.get(rec.id), rec.project_id, { bytes: saved.bytes, mime_type: saved.type, filename: rec.id + saved.ext, idempotency_key: 'image-upload-' + rec.id });
+        extra.media_id = stored.media_id;
+      } catch (error) { extra.media_error = error?.message || 'upload_failed'; }
+    }
+    return finish(rec, 'done', saved ? null : MSG.unsaved, extra);
   }
 
   return {

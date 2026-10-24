@@ -2,6 +2,7 @@
 // export (studio/comic.mjs). Media rows come from Morpheus Wire's list_media; which workspace and role a media item
 // belongs to comes from its node links (list_node_media on each of the workspace's time points). Delivery links are
 // private and last 300 seconds, so files are downloaded to a local cache by media id and links are fetched fresh.
+import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +11,9 @@ import { pipeline } from 'node:stream/promises';
 
 const MEDIA_ID = /^media_[0-9a-f]{32}$/;
 export const isMediaId = id => typeof id === 'string' && MEDIA_ID.test(id);
+const UPLOAD_MIME = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/ogg'];
+const UPLOAD_MAX = 52428800;
+const UPLOAD_FILENAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
 /**
  * A caller for Morpheus media tools on the person's own surface: the SDK service's morpheus_<name> tools (what the
@@ -105,6 +109,62 @@ export async function deliveryLink(tools, project, media_id) {
   const url = d.url || result?._meta?.delivery_url || result?._meta?.url;
   if (!url) throw Object.assign(new Error('delivery_unavailable'), { status: 502 });
   return { url, mime_type: d.mime_type ?? null, expires_at: Date.now() + (Number(d.expires_in) || 300) * 1000 };
+}
+
+const coded = (code, status, cause) => Object.assign(new Error(code), { status, ...(cause ? { cause } : {}) });
+// Morpheus Wire refuses the upload tools on a Studio session (APP_ONLY, or the media scope is missing): mediaTools says
+// "is not available" for a tool it does not list, and the server answers "unknown_tool" or "This connection lacks media:...".
+const MEDIA_REFUSED = /is not available|unknown_tool|lacks .*media:/;
+const stepFailed = (code, cause) => MEDIA_REFUSED.test(cause?.message || '') ? coded('media_upload_unavailable', 503, cause) : coded(code, 502, cause);
+
+/**
+ * Store bytes as a Morpheus Wire media item: reserve_media_upload, PUT the bytes to the signed upload URL that the reserve
+ * result carries in _meta.upload ({ path, token, signedUrl }), then finalize_media_upload. Resolves { media_id, width, height }
+ * (width and height null unless the finalize result or the image header gives them). Each step fails with its own code.
+ * tools is mediaTools(person, mcp); fetchImpl is injectable for tests.
+ */
+export async function uploadMedia(tools, project, { bytes, mime_type, filename, idempotency_key = 'media-upload-' + randomUUID() }, { fetchImpl = fetch } = {}) {
+  if (typeof project !== 'string' || !project) throw coded('upload_invalid', 400);
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > UPLOAD_MAX) throw coded('upload_invalid', 400);
+  if (!UPLOAD_MIME.includes(mime_type) || !UPLOAD_FILENAME.test(filename || '') || filename.includes('..')) throw coded('upload_invalid', 400);
+  let reserved;
+  try { reserved = await tools.call('reserve_media_upload', { project_id: project, idempotency_key: idempotency_key + ':reserve', filename, mime_type, size: bytes.length }); }
+  catch (cause) { throw stepFailed('upload_reserve_failed', cause); }
+  const media_id = data(reserved).media_id;
+  if (!isMediaId(media_id)) throw coded('upload_reserve_failed', 502);
+  const target = reserved?._meta?.upload;
+  if (typeof target?.signedUrl !== 'string' || !target.signedUrl) throw coded('upload_capability_missing', 502);
+  let put;
+  try { put = await fetchImpl(target.signedUrl, { method: 'PUT', headers: { 'Content-Type': mime_type }, body: bytes, signal: AbortSignal.timeout(120000) }); }
+  catch (cause) { throw coded('upload_put_failed', 502, cause); }
+  if (!put.ok) throw Object.assign(coded('upload_put_failed', 502), { upload_status: put.status });
+  let final;
+  try { final = data(await tools.call('finalize_media_upload', { project_id: project, idempotency_key: idempotency_key + ':finalize', media_id })); }
+  catch (cause) { throw stepFailed('upload_finalize_failed', cause); }
+  if (final.status !== undefined && final.status !== 'ready') throw coded('upload_not_ready', 409);
+  const size = imageSize(bytes) || {};
+  return { media_id, width: Number(final.width) || size.width || null, height: Number(final.height) || size.height || null };
+}
+
+// Pixel size from an image header (PNG, JPEG, WebP); null for anything else, such as video or audio.
+export function imageSize(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString('ascii', 12, 16) === 'IHDR') return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const marker = b[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+    return null;
+  }
+  if (b.length > 30 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+    const chunk = b.toString('ascii', 12, 16);
+    if (chunk === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+    if (chunk === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+    if (chunk === 'VP8L') { const v = b.readUInt32LE(21); return { width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 }; }
+  }
+  return null;
 }
 
 const EXT = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };

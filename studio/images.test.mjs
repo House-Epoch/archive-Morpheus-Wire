@@ -265,3 +265,55 @@ test('with the real wallet: approve -> hold 5, settle 0.5; nsfw -> everything re
   assert.deepEqual([s.balance, s.available, s.held], [99.5, 99.5, 0]);
   assert.equal((await blocked.images.get('u1', w.image_id)).status, 'failed');
 });
+
+test('approved image is stored in Morpheus Wire: media_id on the done job, charge unchanged', async () => {
+  const calls = [];
+  const upload = async (person, project, file) => { calls.push({ person, project, file }); return { media_id: 'media_' + 'd'.repeat(32), width: 1, height: 1 }; };
+  const { wallet, images } = await setup({ extra: { upload } });
+  const v = await images.request('u1', base);
+  assert.equal(v.media_id, null);
+  await images.approve('u1', v.image_id, { person: 'p1' });
+  await images.jobOf(v.image_id);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.error, null);
+  assert.equal(done.media_id, 'media_' + 'd'.repeat(32));
+  assert.equal(done.media_error, null);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].person, 'p1');
+  assert.equal(calls[0].project, 'project_one');
+  assert.equal(calls[0].file.mime_type, 'image/png');
+  assert.equal(calls[0].file.filename, v.image_id + '.png');
+  assert.equal(calls[0].file.idempotency_key, 'image-upload-' + v.image_id);
+  assert.ok(calls[0].file.bytes.equals(PNG));
+});
+
+test('a failed Morpheus Wire upload leaves the job done with media_error and the local file kept', async () => {
+  const upload = async () => { throw Object.assign(new Error('upload_put_failed'), { status: 502 }); };
+  const { wallet, images } = await setup({ extra: { upload } });
+  const v = await images.request('u1', base);
+  await images.approve('u1', v.image_id, { person: 'p1' });
+  await images.jobOf(v.image_id);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.error, null);
+  assert.equal(done.media_id, null);
+  assert.equal(done.media_error, 'upload_put_failed');
+  assert.equal(done.has_file, true);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.deepEqual(wallet.calls.release, []);
+  const f = await images.filePath('u1', v.image_id);
+  assert.deepEqual(await readFile(f.path), PNG);
+});
+
+test('without an upload dependency the job has no media_id and no media_error', async () => {
+  const { images } = await setup();
+  const v = await images.request('u1', base);
+  await images.approve('u1', v.image_id, { person: 'p1' });
+  await images.jobOf(v.image_id);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.media_id, null);
+  assert.equal(done.media_error, null);
+});
