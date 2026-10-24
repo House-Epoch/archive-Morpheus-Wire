@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECK_GUARD, FAIL_GUARD, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CHECK_GUARD, FAIL_GUARD, FINAL_REPLY, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -68,12 +68,61 @@ test('runChatTurn: abort stops the loop without error and keeps entries', async 
   assert.match(hist.at(-1).content, /interrupted/);
 });
 
-test('runChatTurn: maxTurns bounds the loop', async () => {
+test('runChatTurn: maxTurns bounds the loop, then one no-tools call writes the reply', async () => {
   const store = createMemoryStore();
   let n = 0;
-  const callModel = async () => { n++; return { text: '', calls: [toolCall('c' + n, 'projects', { action: 'list' })] }; };
+  const finals = [];
+  const callModel = async ({ tools }) => {
+    if (!tools.length) { finals.push(tools); return { text: 'Here is what I have. Which one is right?', calls: [], usage: {} }; }
+    n++; return { text: '', calls: [toolCall('c' + n, 'projects', { action: 'list' })] };
+  };
   await runChatTurn({ person, project: P, text: 'go', store, ctx: mkCtx(store), callModel, model: 'm', maxTurns: 3 });
   assert.equal(n, 3);
+  assert.equal(finals.length, 1);
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries.at(-1).role, 'assistant');
+  assert.equal(entries.at(-1).content, 'Here is what I have. Which one is right?');
+});
+
+test('runChatTurn: a model that calls tools every time still ends the turn with a reply that ends in one question', async () => {
+  const store = createMemoryStore();
+  const toolSets = [];
+  const callModel = async ({ tools }) => {
+    toolSets.push(tools.length);
+    if (tools.length) return { text: '', calls: [toolCall('g' + toolSets.length, 'graph_find', { query: 'Mr. Grant' })], usage: {} };
+    return { text: 'I looked up Mr. Grant. Is he the bakery owner?', calls: [], usage: {} };
+  };
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx: mkCtx(store), callModel, model: 'm', maxTurns: 4 });
+  assert.equal(toolSets.at(-1), 0, 'the last call has no tools');
+  const entries = await store.readChat('u1', P);
+  const last = entries.at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.ok(last.content.length > 0, 'the turn does not end empty');
+  assert.ok(oneQuestion(last.content), last.content);
+});
+
+test('runChatTurn: a reply that is empty with no tool calls gets the no-tools call, and its one-question guard applies', async () => {
+  const store = createMemoryStore();
+  const script = [
+    { text: '', calls: [], usage: {} },
+    { text: 'Done for now. Which scene next?', calls: [], usage: {} },
+  ];
+  const seen = [];
+  const callModel = async ({ messages, tools }) => { seen.push({ tools, last: messages.at(-1) }); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].tools, []);
+  assert.deepEqual(seen[1].last, { role: 'system', content: FINAL_REPLY });
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries.at(-1).content, 'Done for now. Which scene next?');
+});
+
+test('runChatTurn: no final call after an abort or a model error', async () => {
+  const store = createMemoryStore();
+  let calls = 0;
+  const callModel = async () => { calls++; throw new Error('boom'); };
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm' });
+  assert.equal(calls, 1);
 });
 
 test('buildModelHistory: starts at user, truncates old tool output, repairs dangling calls', () => {
@@ -386,9 +435,9 @@ test('persona: every reply ends with exactly one specific question; the loop and
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Changes: say a change is made, sent or saved only from a tool result this turn\./);
-  assert.match(s, /Rename, merge, nest, link, unlink, retire or move: load graph-edit, run it at once\./);
+  assert.match(s, /Rename, merge, nest, link, unlink, retire, move, or "X is not a character \/ is really Y": graph-edit, run once, no graph_note or cover\./);
   assert.match(s, /Looks, ages, other story details: graph_note \(kind correction if wrong\)\./);
-  assert.match(s, /If no tool can make it, say plainly it cannot be done yet\./);
+  assert.match(s, /If no tool can make it, say so\./);
 });
 
 test('promise guard: a promised change with no tool call gets one extra call with the guard message, which calls graph_note', async () => {
