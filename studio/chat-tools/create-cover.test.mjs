@@ -383,7 +383,8 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(m.written, []);
   assert.deepEqual(m.ask, []);
   assert.equal(ctx.notes.length, 0);
-  assert.match(m.tell, /^The story's look is held, not saved yet/);
+  assert.equal(m.tell, 'The story\'s look is noted, not saved yet; it waits for your story to be ready.');
+  assert.doesNotMatch(m.tell, /graph|held|\d/i);
   assert.doesNotMatch(m.tell, /Saved/);
   assert.equal((await ctx.store.readHeld('u1', P)).length, 1, 'the look stays held until its node exists');
   // Once the node exists, the next match writes it.

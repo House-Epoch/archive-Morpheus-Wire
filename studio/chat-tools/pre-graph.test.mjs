@@ -188,7 +188,7 @@ test('status mapping: each run status gets its plain sentence', async () => {
   }
 });
 
-test('done reports the counts the status carries', async () => {
+test('done reports the counts in the structured result, never in the tell', async () => {
   const ctx = fakeCtx({
     views: {
       run_2: { run_id: 'run_2', project_id: 'project_x', name: 'Julie', status: 'done', counts: { characters: 4, places: 3 }, result: { time_points: 12 } },
@@ -196,7 +196,8 @@ test('done reports the counts the status carries', async () => {
   });
   const out = await tool('build_graph_status').handler(ctx, { run_id: 'run_2' });
   assert.deepEqual(out.counts, { scenes: 12, characters: 4, places: 3 });
-  assert.equal(out.tell, 'Your story for Julie is ready. It has 12 scenes, 4 characters, 3 places.');
+  assert.equal(out.tell, 'Your story for Julie is ready.');
+  assert.doesNotMatch(out.tell, /\d/);
 });
 
 test('done with no counts in the status says only that it is ready', async () => {
@@ -421,7 +422,7 @@ test('a held resume: build_graph_status says Continue building, not Approve', as
   assert.equal(out.tell, 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.');
 });
 
-test('no tell the person can see says "graph", whatever the status, the offer or the start', async () => {
+test('no tell the person can see says "graph" or carries a digit, whatever the status, the offer or the start', async () => {
   const statuses = ['running', 'done', 'interrupted', 'stopped', 'blocked', 'needs_repair', 'stage1_done', 'failed', 'expired', 'declined', 'awaiting_approval'];
   const views = Object.fromEntries(statuses.map(status => [`r_${status}`, { run_id: `r_${status}`, project_id: 'project_x', name: 'Julie', status, counts: { scenes: 3, characters: 1, places: 2 }, awaiting_resume: status === 'awaiting_approval' }]));
   const ctx = fakeCtx({ views, overviews: { project_x: { time_points: 12, living_stage_complete: false } } });
@@ -431,6 +432,9 @@ test('no tell the person can see says "graph", whatever the status, the offer or
   tells.push((await tool('build_graph').handler(fakeCtx({ project: 'project_830', overviews: { project_830: { time_points: 830, living_stage_complete: false } } }), {})).tell);
   tells.push((await tool('build_graph').handler(fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 14 } } }), { name: 'Julie', text: TREATMENT })).tell);
   tells.push((await tool('build_graph').handler(fakeCtx({ project: 'project_done', overviews: { project_done: { time_points: 830, living_stage_complete: true } } }), { name: 'Julie', text: TREATMENT })).tell);
-  for (const tell of tells.filter(Boolean)) assert.doesNotMatch(tell, /graph/i, tell);
+  for (const tell of tells.filter(Boolean)) {
+    assert.doesNotMatch(tell, /graph/i, tell);
+    assert.doesNotMatch(tell, /\d/, tell);
+  }
   assert.ok(tells.filter(Boolean).length >= 15);
 });

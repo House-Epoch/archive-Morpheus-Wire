@@ -101,14 +101,10 @@ async function expiredTell(ctx, project) {
   return Number(overview.time_points) > 0 ? TELL.expiredBuilt() : TELL.expired();
 }
 
-function tellOf(status, name, counts) {
+// The tell is words only: counts travel in the structured result (counts), never in the sentence the person reads.
+function tellOf(status, name) {
   const say = TELL[status] ?? TELL.running;
-  if (status !== 'done' || !Object.keys(counts).length) return say(name);
-  const parts = [];
-  if (counts.scenes !== undefined) parts.push(`${counts.scenes} scenes`);
-  if (counts.characters !== undefined) parts.push(`${counts.characters} characters`);
-  if (counts.places !== undefined) parts.push(`${counts.places} places`);
-  return `${say(name)} It has ${parts.join(', ')}.`;
+  return say(name);
 }
 
 export const TOOLS = [
@@ -173,7 +169,7 @@ export const TOOLS = [
         status,
         counts,
         tell: status === 'expired' ? await expiredTell(ctx, project_id)
-          : v.awaiting_resume && status === 'awaiting_approval' ? TELL.resumeReady() : tellOf(status, name, counts),
+          : v.awaiting_resume && status === 'awaiting_approval' ? TELL.resumeReady() : tellOf(status, name),
       };
     },
   },

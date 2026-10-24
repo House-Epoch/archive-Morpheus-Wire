@@ -224,7 +224,7 @@ async function match(ctx, project, a) {
   const names = [...new Set(written.map(w => w.name))];
   const parts = [];
   if (names.length) parts.push(`Saved what you told me about ${words(names)}.`);
-  if (waiting.length) parts.push('The story\'s look is held, not saved yet; the graph has no place for it yet.');
+  if (waiting.length) parts.push('The story\'s look is noted, not saved yet; it waits for your story to be ready.');
   if (ask.length) parts.push(askTell(ask[0]));
   else if (failed.length) parts.push(`Some of it did not land yet: ${words([...new Set(failed.map(f => f.name))])}. Want me to send it again?`);
   return { written, ask, missing, failed, refused, waiting, tell: parts.length ? parts.join(' ') : null };
