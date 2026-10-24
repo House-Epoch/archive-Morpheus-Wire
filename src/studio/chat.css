@@ -105,3 +105,6 @@
 /* Neutral variant of the failed-reply card (no reply yet). */
 .st-msg.st-failed.is-neutral { border-color: rgba(155, 170, 255, 0.2); background: rgba(155, 170, 255, 0.06); color: rgba(214, 226, 255, 0.92); }
 .st-msg.st-failed.is-neutral .st-failed-sub { color: rgba(190, 204, 240, 0.78); }
+
+/* Approve card: the line with the spinner while a build starts or runs (card styles only). */
+.st-approve .st-approve-wait { display: flex; align-items: center; gap: 8px; }

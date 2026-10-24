@@ -1,12 +1,13 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
+import { createHash } from 'node:crypto';
 import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
-  awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
-  running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
+  awaiting_approval: name => `Your story is ready. Press Approve on the card to build the graph for ${name}.`,
+  running: name => `The graph for ${name} is being built. Meanwhile, let's work on the details.`,
   done: name => `The graph for ${name} is ready.`,
   stopped: () => 'The build stopped before it finished. Do you want me to try again?',
   blocked: () => 'The build stopped before it finished. Do you want me to try again?',
@@ -50,6 +51,18 @@ async function buildOpenProject(ctx, a, source) {
   };
 }
 
+/**
+ * A build is already running for this person (one at a time, any project): no second run starts. The same story (this project, or the
+ * same text) is already being built; anything else waits for that build to finish.
+ */
+function alreadyBuilding(ctx, a, active, sent) {
+  const target = a.project_id ?? ctx.project ?? null;
+  const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'));
+  return same
+    ? { status: 'already_building', tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
+}
+
 /** A pasted script shorter than this is an idea or a sketch, not a story: the agent writes the treatment with the person first. */
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
@@ -76,6 +89,9 @@ export const TOOLS = [
       }
       // A chat file (attachment_id) is read whole from the Studio; an attached script comes from the paste or the newest document file.
       const source = a.attachment_id ? await attachmentById(ctx, a.attachment_id) : a.attached ? await attachedSource(ctx) : null;
+      // One build per person: while one is awaiting approval or running, no run starts (checked before anything is created).
+      const active = ctx.activeBuild?.() ?? null;
+      if (active) return alreadyBuilding(ctx, a, active, source ? source.text : a.text);
       let args;
       if (ctx.project && (source || a.text !== undefined)) return buildOpenProject(ctx, a, source);
       if (source) {

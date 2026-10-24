@@ -22,12 +22,12 @@ export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 const LABELS: Record<string, [string, string]> = {
   projects: ['Checking your projects', 'Checked your projects'],
   add_source: ['Working on your scene', 'Worked on your scene'],
-  graph_note: ['Working on your note', 'Worked on your note'],
-  graph_find: ['Looking through your story', 'Looked through your story'],
+  graph_note: ['Working on your note', 'Noted'],
+  graph_find: ['Looking through your story', 'Read your story'],
   graph_node: ['Looking through your story', 'Read part of your story'],
   graph_window: ['Looking through your story', 'Read part of your story'],
   graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Getting your script ready', 'Script ready for Approve'],
+  build_graph: ['Getting ready', 'Ready to approve'],
   build_graph_status: ['Checking the build', 'Checked the build'],
   workspace: ['Checking what you have made', 'Checked what you have made'],
   media: ['Checking your images and video', 'Checked your images and video'],
@@ -56,6 +56,14 @@ export function addText(m: Message, delta: string): Message {
   else segments.push({ text: delta });
   return { ...m, content: m.content + delta, segments };
 }
+/** Swaps the streamed end of the reply (`from`) for the server's checked text; nothing changes when the reply does not end with it. */
+export function replaceText(m: Message, from: string, to: string): Message {
+  if (!from || !m.content.endsWith(from)) return m;
+  const segments = [...(m.segments ?? [])];
+  const last = segments[segments.length - 1];
+  if (last && typeof last.text === 'string' && last.text.endsWith(from)) segments[segments.length - 1] = { text: last.text.slice(0, last.text.length - from.length) + to };
+  return { ...m, content: m.content.slice(0, m.content.length - from.length) + to, segments };
+}
 export function addTool(m: Message, tool: ToolChip): Message {
   const segments = [...(m.segments ?? [])];
   const last = segments[segments.length - 1];
@@ -75,12 +83,12 @@ const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.
 
 function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 'failed' | 'rest' }) {
   const shown = ids.map(id => tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && (only === 'failed' ? t.state === 'failed' : only === 'rest' ? t.state !== 'failed' : true));
-  const groups: { text: string; state: ToolChip['state']; n: number }[] = [];
+  const groups: { text: string; state: ToolChip['state'] }[] = [];
   for (const t of shown) {
     const text = chipText(t);
     const g = groups.find(x => x.text === text);
-    if (!g) groups.push({ text, state: t.state, n: 1 });
-    else { g.n++; if (t.state === 'running') g.state = 'running'; }
+    if (!g) groups.push({ text, state: t.state });
+    else if (t.state === 'running') g.state = 'running';
   }
   if (!groups.length) return null;
   return (
@@ -88,7 +96,7 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
       {groups.map(g => (
         <span key={g.text} className={'st-tool is-' + g.state} title="">
           <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : ''}</i>
-          {g.text}{g.n > 1 ? ' · ' + g.n : ''}
+          {g.text}
         </span>
       ))}
     </div>
@@ -153,7 +161,7 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
   const firstFold = segments.findIndex((s, i) => !!s.tools || isLead(s, i));
   const fold = finished && firstFold >= 0;
   const action = [...counted].reverse().find(t => name_is_action(t.name));
-  const summary = action ? chipText(action) : 'Looked through your story';
+  const summary = action ? chipText(action) : 'Read your story';
   const answerText = plain(segments.filter((s, i) => typeof s.text === 'string' && !isLead(s, i)).map(s => s.text).join('\n\n'));
   const answer = (s: ChatSegment, i: number) => (
     <div key={i} className={'st-answer' + (lastText > 0 && segments.slice(0, i).some(x => typeof x.text === 'string' && x.text.trim()) ? ' is-after-lead' : '')}><AssistantText text={s.text ?? ''} projectId={projectId} projectName={projectName} /></div>
@@ -169,7 +177,6 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
                   <summary>
                     <svg className="st-activity-ok" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
                     <span>{summary}</span>
-                    {counted.length > 1 ? <span className="st-activity-n">{' · ' + counted.length + ' steps'}</span> : null}
                     <svg className="st-activity-chev" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M4 2.5L7.5 6 4 9.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   </summary>
                   <div className="st-activity-body">

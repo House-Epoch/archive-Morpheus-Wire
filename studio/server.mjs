@@ -18,6 +18,7 @@ import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
@@ -33,9 +34,11 @@ import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
 import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
+import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
+import { recordEvent, seenList } from './pregraph-record.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -331,7 +334,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -377,7 +380,7 @@ function launchPregraph(person, state) {
   state.stop = stop;
   const live = livePerson(person);
   const record = entry => recordCost({ user: person.id, ...entry });
-  const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+  const report = e => recordEvent(state, e);
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
     .then(({ result: r }) => {
@@ -390,12 +393,12 @@ function launchPregraph(person, state) {
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
-/** A run as its owner sees it: status, counts and the latest events. */
+/** A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped). */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8) };
+  const { stop: _stop, launch: _launch, source: _source, seen: _seen, ...shown } = state;
+  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen) };
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -498,6 +501,8 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    activeBuild: () => activeBuildOf(pregraphs, person.id),
+    builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {
@@ -508,6 +513,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
   };
 }
 
@@ -573,7 +579,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
@@ -752,6 +758,11 @@ app.post('/studio-api/images/:id/decline', route(async (req, res) => {
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
   await sendImageFile(res, file);
+}));
+app.get('/studio-api/explore/:id', route(async (req, res) => {
+  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  if (!file) throw fail(404, 'not_found');
+  await sendImageFile(res, { path: file, contentType: 'image/png' });
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
