@@ -283,18 +283,41 @@ test('runStage2Mode forwards the checkpoint to runBinding', async () => {
   assert.deepEqual(cp.log, [...passKeys(1), 'binding.done']);
 });
 
-test('(e) one row fails in run 1: the round stops with no write and nothing stored for that row; resume makes exactly that row\'s calls', async () => {
-  const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
-  // the locations row fails: its record (the model call log row) throws once, so the guard gives the fallback for that row only
-  let failLocations = true;
-  const r = run(sa, a.ask, cp);
+// the locations row's model call is logged through record; a failing record gives that row the guard fallback (stats.error)
+function failLocationsCalls(r, times) {
   const base = r.ctx.record;
+  let left = times;
   r.ctx.record = async rec => {
-    if (failLocations && rec.kind === 'model' && rec.stage === 'binding_1_locations') { failLocations = false; throw new Error('record down'); }
+    if (left > 0 && rec.kind === 'model' && rec.stage === 'binding_1_locations') { left--; throw new Error('record down'); }
     return base(rec);
   };
+}
+
+test('(e1) a row that fails once then succeeds: the round completes in one run with exactly one extra call for that row', async () => {
+  const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
+  const r = run(sa, a.ask, cp);
+  failLocationsCalls(r, 1);
+  const out = await r.go();
+  assert.ok(out.round1 && out.round2);
+  // locations: pass 1 twice (the failed try and its retry), pass 2 once. Every other row ran once per pass as usual.
+  assert.equal(a.count('locations'), 3, 'locations: pass 1 failed try + retry, and pass 2');
+  assert.equal(a.count('characters'), 2);
+  assert.equal(a.count('props'), 2);
+  assert.equal(a.count('time_of_day'), 2);
+  assert.equal(a.log.length, 15, 'the 14 calls of a full run plus one extra');
+  assert.equal(r.records.filter(x => x.kind === 'binding_error').length, 1, 'the failed try is recorded as an error');
+  assert.equal(cp.get('binding.done') !== undefined, true);
+  assert.ok(changeCalls(sa) > 0);
+});
+
+test('(e2) a row that always fails: the round throws after 1 + 2 calls for that row; the good rows are stored; resume reruns only that row', async () => {
+  const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
+  // the locations row fails on every try of run 1
+  const r = run(sa, a.ask, cp);
+  failLocationsCalls(r, Infinity);
   await assert.rejects(r.go(), /binding round 1 \(pass 1\) incomplete: locs failed/);
-  assert.equal(a.count('locations'), 1, 'run 1 made the locations call once');
+  assert.equal(a.count('locations'), 3, 'run 1 made the locations call 1 + 2 retries, then stopped');
+  assert.equal(a.count('characters'), 1, 'the other rows ran once, not again');
   assert.equal(changeCalls(sa), 0, 'the failed round wrote nothing');
   assert.equal(cp.get('binding.done'), undefined);
   assert.equal(cp.get('binding.p1.r1.done'), undefined);

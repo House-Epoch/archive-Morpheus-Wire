@@ -1480,10 +1480,13 @@ function unpackJson(x) {
 }
 /** A row that failed: its guard gave the fallback (stats.error or error: true). A failed row is never stored. */
 const failedRow = r => r?.stats?.error === true || r?.error === true;
+/** Re-runs of a failed row in this process after its first try (config.bindingRowRetries, default 2). */
+const retriesOf = ctx => Math.max(0, Math.floor(Number(ctx.config?.bindingRowRetries ?? 2)) || 0);
 /**
  * A model wave: specs = {name: () => row} run in parallel. Rows already stored under key are reused with no model call; only the
- * missing rows run, and the good ones are stored (a failed row is not, so a resume runs it again). Returns {rows, failed} with
- * failed = the names of the rows that failed; null when aborted.
+ * missing rows run. A failed row is run again in this process, only that row, up to retriesOf(ctx) times. After each attempt the
+ * good rows are stored (a failed row is not, so a resume runs it again). Returns {rows, failed} with failed = the names of the rows
+ * still failing after the retries; null when aborted.
  */
 async function wave(ctx, key, specs) {
   const saved = ctx.checkpoint?.get(key) ?? {};
@@ -1491,12 +1494,16 @@ async function wave(ctx, key, specs) {
   const have = names.filter(n => saved[n] !== undefined);
   if (have.length) ctx.report?.({ type: 'step_skipped', key, rows: have });
   const rows = Object.fromEntries(have.map(n => [n, unpackJson(saved[n])]));
-  const missing = names.filter(n => saved[n] === undefined);
-  const ran = await Promise.all(missing.map(n => specs[n]()));
-  missing.forEach((n, i) => { rows[n] = ran[i]; });
-  if (ctx.signal?.aborted) return null;
-  if (missing.length) await ctx.checkpoint?.set(key, packJson(Object.fromEntries(names.filter(n => !failedRow(rows[n])).map(n => [n, rows[n]]))));
-  return { rows, failed: names.filter(n => failedRow(rows[n])) };
+  let todo = names.filter(n => saved[n] === undefined);
+  for (let attempt = 0; todo.length && attempt <= retriesOf(ctx); attempt++) {
+    const ran = await Promise.all(todo.map(n => specs[n]()));
+    todo.forEach((n, i) => { rows[n] = ran[i]; });
+    if (ctx.signal?.aborted) return null;
+    const good = names.filter(n => rows[n] !== undefined && !failedRow(rows[n]));
+    if (good.length > have.length) await ctx.checkpoint?.set(key, packJson(Object.fromEntries(good.map(n => [n, rows[n]]))));
+    todo = todo.filter(n => failedRow(rows[n]));
+  }
+  return { rows, failed: todo };
 }
 /** A round with a failed row is not finished: its write steps do not run, its .done key is not set, and runBinding stops (resume redoes the failed rows). */
 const incompleteRound = (round, pass, failed) => new Error(`binding round ${round} (pass ${pass}) incomplete: ${failed.join(', ')} failed; resume the run to redo only those rows`);
