@@ -152,7 +152,7 @@ test('runPregraph: repeated dialogue = one node each; same character in two time
     if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true, last_submit: { written: 3, rejected: [{ kind: 'dialogue', reason: 'BAD' }] } }); }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', stage1Batch: 1, callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
   const rows = [];
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.done, true);
@@ -176,7 +176,7 @@ test('runPregraph: stage1Only stops after the extract jobs; a refused extract su
     if (name === 'story_atom_submit') { at++; return refuse ? { isError: true, content: [{ text: 'bad' }] } : sc({ accepted: true }); }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', callModel: async () => ({ text: '{"characters":["Ann"]}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{"characters":["Ann"]}', input: 1, output: 1 }) };
   const ok = await runPregraph({ client, project: 'p', stage1Only: true, config });
   assert.equal(ok.stage1_done, true);
   assert.equal(ok.stage1.calls, 1);
@@ -193,7 +193,7 @@ test('runPregraph: a refused Story Atom job submit is recorded as given and neve
     if (name === 'story_atom_submit') { submits.push(a); return { isError: true, content: [{ text: 'FORMS_MUST_BE_AN_OBJECT' }] }; }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
   const rows = [];
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.blocked, true);
@@ -215,7 +215,7 @@ const recoveryRun = async (nexts, submitReplies) => {
     if (name === 'story_atom_submit') { submits.push(a); const x = submitReplies[Math.min(s++, submitReplies.length - 1)]; if (x instanceof Error) throw x; return x; }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', recoverWaitMs: 30, recoverLostWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', recoverWaitMs: 30, recoverLostWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
   const r = await runPregraph({ client, project: 'p', report: e => events.push(e), record: e => rows.push(e), config });
   return { r, submits, events, rows };
 };
@@ -277,7 +277,7 @@ test('runPregraph: a Stage 2 mode after Stage 1 is looked up in stage2-modes.mjs
     if (name === 'story_atom_next') return sc(job);
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
   await assert.rejects(runPregraph({ client, project: 'p', stage2Mode: 'nope', config }), /unknown stage2_mode/);
   assert.deepEqual(names, ['story_atom_next'], 'no submit and no change call');
 });

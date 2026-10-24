@@ -1,5 +1,5 @@
 // Studio operator: the web Studio's chat and project calls, run as the signed-in person against the live cloud services.
-//   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3100; Vite proxies /studio-api here)
+//   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3106; Vite proxies /studio-api here)
 // The person's homepage session is verified with Supabase, exchanged at the homepage's /oauth/session for a Story Atom
 // token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Grok (xAI) is the chat operator; it uses the Studio's
 // own tool registry (studio/tools.mjs) and a compact prompt, and loads the services' skills on demand (read_skill).
@@ -42,15 +42,15 @@ import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 
 const env = process.env;
-const PORT = Number(env.STUDIO_PORT) || 3100;
+const PORT = Number(env.STUDIO_PORT) || 3106;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
 const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
 const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
-const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data', 'studio-costs.jsonl');
+const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
 // whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
-const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
 for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'MORPHEUS_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
 // Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
 const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
