@@ -142,15 +142,15 @@ const ACTIONS = { suggest, confirm, status, cancel };
 
 export const TOOLS = [{
   name: 'add_source',
-  description: 'Adds new pages or a new scene to a project with a graph, in steps the person confirms. Triggers: "I wrote a new scene". suggest writes NOTHING; confirm ONLY after the person explicitly agreed; status; cancel.',
+  description: 'New pages or a scene for a built graph. Triggers: "I wrote a new scene". suggest writes NOTHING; confirm ONLY after the person explicitly agreed; status; cancel.',
   params: obj({
-    action: { type: 'string', enum: ['suggest', 'confirm', 'status', 'cancel'], description: 'suggest, confirm, status or cancel.' },
+    action: { type: 'string', enum: ['suggest', 'confirm', 'status', 'cancel'] },
     project_id: PID_NOTE,
-    text: { type: 'string', minLength: 1, maxLength: 600000, description: 'The new pages only (suggest).' },
+    text: { type: 'string', minLength: 1, maxLength: 600000, description: 'New pages only (suggest).' },
     attached: ATTACHED,
     attachment_id: ATTACHMENT,
-    name: { type: 'string', maxLength: 200, description: 'A short name for the new pages (optional).' },
-    after: { type: 'string', minLength: 1, maxLength: 200, description: 'The time point the person confirmed (confirm only).' },
+    name: { type: 'string', maxLength: 200 },
+    after: { type: 'string', minLength: 1, maxLength: 200, description: 'Time point the person confirmed (confirm).' },
   }, ['action']),
   async handler(ctx, a) {
     const fn = ACTIONS[a.action];

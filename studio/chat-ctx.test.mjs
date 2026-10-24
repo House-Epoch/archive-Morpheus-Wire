@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createSkillOps, skillToolCtx } from './skill-ops.mjs';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
+import { createHash } from 'node:crypto';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'allowed@example.invalid' };
@@ -116,4 +118,58 @@ test('the chat ctx surfaces the operation\'s own errors unchanged', async () => 
   const ctx = skillToolCtx(realOps(), person);
   await assert.rejects(ctx.graphNote.status('bad'), { status: 400, message: 'invalid_project' });
   await assert.rejects(ctx.addSource.suggest(P, {}), { status: 400, message: 'text_required' });
+});
+
+// The pregraphs Map as server.mjs keeps it: a run carries its source only until the run ends (source is then deleted).
+const runs = () => new Map([
+  ['pg_old', { id: 'pg_old', user: 'u1', project: P, status: 'done', source_hash: 'h_old', requested: '2026-10-24T09:00:00.000Z', started: '2026-10-24T09:00:05.000Z', finished: '2026-10-24T09:30:00.000Z', source: 'THE SCRIPT', stop: { abort() {} }, launch: () => {} }],
+  ['pg_live', { id: 'pg_live', user: 'u1', project: P, status: 'running', source_hash: 'h_live', requested: '2026-10-24T10:00:00.000Z', started: '2026-10-24T10:00:02.000Z', finished: null, source: 'THE SCRIPT', stop: { abort() {} }, launch: () => {} }],
+  ['pg_other', { id: 'pg_other', user: 'u1', project: 'project_other', status: 'awaiting_approval', source_hash: null, requested: '2026-10-24T10:30:00.000Z', started: null, finished: null }],
+  ['pg_stranger', { id: 'pg_stranger', user: 'u2', project: P, status: 'running', source_hash: 'h_x', requested: '2026-10-24T10:40:00.000Z', started: null, finished: null }],
+]);
+
+test('activeBuildOf: the live run of one person (awaiting approval or running), never a finished run or another user run', () => {
+  const b = activeBuildOf(runs(), 'u1');
+  assert.ok(b);
+  assert.equal(b.run_id, 'pg_live');
+  assert.equal(b.project, P);
+  assert.equal(b.status, 'running');
+  assert.equal(b.source_hash, 'h_live');
+  assert.deepEqual(Object.keys(b).sort(), ['project', 'requested', 'run_id', 'source_hash', 'started', 'status']);
+  assert.equal(activeBuildOf(new Map(), 'u1'), null);
+  const only = new Map([['pg_done', { id: 'pg_done', user: 'u1', project: P, status: 'done', source_hash: 'h' }]]);
+  assert.equal(activeBuildOf(only, 'u1'), null);
+  assert.equal(activeBuildOf(runs(), 'u3'), null);
+});
+
+test('activeBuildOf: an awaiting-approval run counts as a build', () => {
+  const m = new Map([['pg_wait', { id: 'pg_wait', user: 'u1', project: P, status: 'awaiting_approval', source_hash: 'h', requested: '2026-10-24T11:00:00.000Z' }]]);
+  assert.equal(activeBuildOf(m, 'u1').status, 'awaiting_approval');
+});
+
+test('buildsOf: one user runs for one project, newest first, with no source or handles', () => {
+  const list = buildsOf(runs(), 'u1', P);
+  assert.deepEqual(list.map(b => b.run_id), ['pg_live', 'pg_old']);
+  assert.deepEqual(Object.keys(list[1]).sort(), ['finished', 'requested', 'run_id', 'source_hash', 'started', 'status']);
+  assert.equal(JSON.stringify(list).includes('THE SCRIPT'), false);
+  assert.equal(list.some(b => 'stop' in b || 'launch' in b || 'source' in b), false);
+  assert.deepEqual(buildsOf(runs(), 'u1', 'project_none'), []);
+  assert.deepEqual(buildsOf(runs(), 'u3', P), []);
+});
+
+test('sourceHashOf: sha256 hex of the text, null without text', () => {
+  const text = 'INT. KITCHEN - NIGHT\nJulie talks.';
+  assert.equal(sourceHashOf(text), createHash('sha256').update(text).digest('hex'));
+  assert.match(sourceHashOf(text), /^[0-9a-f]{64}$/);
+  assert.equal(sourceHashOf(''), null);
+  assert.equal(sourceHashOf(null), null);
+  assert.equal(sourceHashOf(undefined), null);
+});
+
+test('a run keeps its source_hash after its source is deleted at the end of the run', () => {
+  const m = runs();
+  const run = m.get('pg_live');
+  delete run.source;
+  assert.equal(activeBuildOf(m, 'u1').source_hash, 'h_live');
+  assert.equal(buildsOf(m, 'u1', P).find(b => b.run_id === 'pg_live').source_hash, 'h_live');
 });
