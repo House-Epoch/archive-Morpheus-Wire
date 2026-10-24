@@ -22,7 +22,7 @@ import { headingOnly } from './skill/places.mjs';
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 export const CONFIG = {
-  provider: env.PREGRAPH_PROVIDER === 'openai' ? 'openai' : 'replicate',
+  provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Directive 8: gpt-6-luna for both. repairModel / repairEffort keep their old names (the server reports them) but
   // mean Story Atom's remaining jobs after Stage 1 (cleanup, l5_pass, living stage), at high effort.
   stage1Model: env.PREGRAPH_STAGE1_MODEL || 'gpt-6-luna',
@@ -38,11 +38,11 @@ export const CONFIG = {
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
-  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 16),
+  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 1000),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
-  stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 2)),
+  stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
   // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
   // Per time point; a batched call gets stage1MaxTokens x its time points.
   stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),

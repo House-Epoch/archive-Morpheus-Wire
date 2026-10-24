@@ -121,7 +121,7 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
     if (!media.pages.length) throw fail(404, 'no_pages');
     media.pages = applyOrder(media.pages, await store?.getComicOrder(person.id, project, workspace));
     // Per person: a cached page is only ever served back to someone whose own delivery lookup fetched it.
-    const dir = path.resolve(HP, env.FILE_DIR || '.data', 'comic-cache', person.id, project);
+    const dir = path.resolve(HP, env.FILE_DIR || '.data-loop', 'comic-cache', person.id, project);
     // Sequential: pages are large and links are short-lived but refreshed per download by cachedFile.
     const files = [];
     for (const p of media.pages) files.push({ file: await cachedFile(tools, project, p.media_id, dir, p.mime_type) });

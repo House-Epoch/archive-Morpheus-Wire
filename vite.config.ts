@@ -20,7 +20,7 @@ return {
     port: 5180,
     proxy: toLive
       ? {
-        '/api': toLive, '/oauth': toLive, '/studio-api': 'http://localhost:' + (process.env.STUDIO_PORT || 3100),
+        '/api': toLive, '/oauth': toLive, '/studio-api': 'http://localhost:' + (process.env.STUDIO_PORT || 3106),
         // The cloud MCP service allows browser calls only from the live homepage origin, so the Connectors page reaches
         // it through this same-origin proxy (src/CloudConnectors.tsx uses /cloud-mcp in studio mode only).
         '/cloud-mcp': {

@@ -12,13 +12,14 @@
 //   Tier 3  last message = the call's own input (changes since the snapshot, source slice, conversation notes). Never cached.
 // prompt_cache_key = call type + hash(Tier 1) + hash(Tier 2).
 // Every call also sends response_format json_schema (strict) generated from the same definitions.
+import { DEFAULT_SA_ROOT } from '../sa-root.mjs';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-const DEFAULT_SA_ROOT = fileURLToPath(new URL('../../../wt-sa', import.meta.url));
+
 const arr = v => Array.isArray(v) ? v : [];
 const uniq = list => [...new Set(list)];
 
