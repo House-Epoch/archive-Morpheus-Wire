@@ -7,7 +7,7 @@ import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
-  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
+  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands, parentEnv, capWords, PARENT_WORDS,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
@@ -78,7 +78,7 @@ function fakeSA({ tps, nodes, parents = {} }) {
 // the call type is the prefix of the prompt_cache_key (callType_tier1hash_tier2hash)
 function typeOf(cacheKey) {
   const callType = cacheKey.replace(/_[0-9a-f]{8}_[0-9a-f]{8}$/, '');
-  const m = /^binding_(tiebreak|reconcile)_(.+)$/.exec(callType);
+  const m = /^binding_(tiebreak|reconcile|parents)_(.+)$/.exec(callType);
   return m ? `${m[1]}:${m[2]}` : callType.replace(/^binding_/, '');
 }
 
@@ -148,6 +148,7 @@ function fullRespond({ type, body }) {
   switch (type) {
     case 'characters': return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
     case 'locations': return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
+    case 'parents:locations': return { parents: [] };
     case 'props': return { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] };
     case 'time_of_day': return {
       changes: [{ from: 'time_point_0001', reading: 'night', evidence: 'NIGHT' }, { from: 'time_point_0008', reading: 'morning', evidence: 'Morning' }],
@@ -517,7 +518,7 @@ test('pickCanonical and canonicalMap', () => {
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
   // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls (characters, locations)
-  assert.equal(Object.keys(p).length, 20);
+  assert.equal(Object.keys(p).length, 21);
   assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
   assert.deepEqual(p, bindingTier1s(defs));
   for (const [name, text] of Object.entries(p)) {
@@ -965,8 +966,10 @@ test('mention parents: the first answer of each asked location mention with a pa
 
 test('location answer forms carry PARENTS (grouping and tie-break); mention form carries parent only for locations', () => {
   const tier1 = bindingTier1s(defs);
-  assert.match(tier1.binding_locations, /"parents"/);
-  assert.match(tier1.binding_tiebreak_locations, /"parents"/);
+  assert.doesNotMatch(tier1.binding_locations, /"parents"/);   // v4c: the parents come in their own call
+  assert.doesNotMatch(tier1.binding_tiebreak_locations, /"parents"/);
+  assert.match(tier1.binding_parents_locations, /"parents"/);
+  assert.match(tier1.binding_parents_locations, /at most 25 words/);
   assert.doesNotMatch(tier1.binding_reconcile_locations, /"parents"/);
   assert.match(tier1.binding_mentions_locations, /"parent_evidence"/);
   assert.doesNotMatch(tier1.binding_mentions_characters, /"parent_evidence"/);
@@ -1017,8 +1020,8 @@ test('writer: a quote whose window does not name the place stays text; one that 
 
 test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
   const sa = scenario();
-  const respond = x => (x.type === 'locations'
-    ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
+  const respond = x => (x.type === 'parents:locations'
+    ? { parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
     : fullRespond(x));
   const r = run(sa, fakeAsk(respond).ask);
   const out = await r.go();
@@ -1217,4 +1220,33 @@ test('one parent and the cycle guard hold with a name-evidence parent (directive
   ], env);
   assert.equal(loop.winners.length, 1);
   assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
+});
+
+// ---- v4c: the parent claim resolves by id or canonical key; a quote is one short line; the parents come in their own calls (same wave)
+const PARENT_PARTS_FOR_TEST = 3;
+test("claim check: a claimed parent JULIE'S HOUSE resolves to the existing node (name case, scene wording) instead of being refused", () => {
+  const g = evGraph({ house: { name: "JULIE'S HOUSE", at: ['tp8'] }, bath: { name: "JULIE'S BATHROOM", at: ['tp9'] }, other: { name: "INT. JULIE'S HOUSE - NIGHT", at: ['tp3'] } });
+  const env = parentEnv(g);
+  assert.deepEqual(env.resolve("JULIE'S HOUSE", { node: 'bath', parent: "JULIE'S HOUSE", evidence: '' }, 'tp9'), { id: 'house' });
+  assert.deepEqual(env.resolve('house', { node: 'bath', parent: 'house', evidence: '' }, 'tp9'), { id: 'house' });
+  assert.deepEqual(env.resolve("Julie's House", { node: 'bath', parent: "Julie's House", evidence: '' }, 'tp9'), { id: 'house' }, 'the case of the name does not matter');
+});
+
+test('a link quote is one short line: at most 25 words, the cut is still a verbatim prefix', () => {
+  const long = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ');
+  assert.equal(capWords(long).split(' ').length, PARENT_WORDS);
+  assert.equal(capWords(long), long.split(' ').slice(0, PARENT_WORDS).join(' '));
+  assert.equal(capWords(''), '');
+});
+
+test('parents come in their own calls in the same Round 1 wave: the grouping call has no parents, the parents calls carry the places', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask);
+  await r.go();
+  const groupingCalls = a.log.filter(l => l.type === 'locations');
+  const parentCalls = a.log.filter(l => l.type === 'parents:locations');
+  assert.ok(groupingCalls.length >= 1 && parentCalls.length >= 1, 'both kinds of call were made');
+  assert.ok(parentCalls.length <= PARENT_PARTS_FOR_TEST, 'at most three parents calls');
+  assert.ok(parentCalls.every(c => c.body.nodes.length >= 1), 'each parents call carries places');
 });

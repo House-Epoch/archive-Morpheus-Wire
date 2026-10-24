@@ -43,11 +43,13 @@ const MENTION_SCHEMA = {
   locations: { kinds: ['locations'], relations: ['refers_to'] },
 };
 // Directive 59: the place a location sits inside (the parent field), from the Round 1 location grouping and mention calls.
-export const PARENT_DESC = 'the place this one sits inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it';
+export const PARENT_QUOTE = 'one quote of at most 25 words that shows it sits inside the parent, or the name part (name_evidence) or the node chain line that backs it; empty when none';
+export const PARENT_WORDS = 25, PARENT_PARTS = 3;   // the parents of all places: this many calls in parallel, one quote of PARENT_WORDS words at most
+export const PARENT_DESC ='the place this one sits inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it';
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile|mentions)_)?(.+)$/.exec(callType);
+  const m = /^binding_(?:(tiebreak|reconcile|mentions|parents)_)?(.+)$/.exec(callType);
   if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
@@ -75,6 +77,8 @@ export function answerFormat(defs, callType, ids = null) {
     evidence: S.str('the exact source words that show it sits inside that place, or the name part (name_evidence) when the parent is one of its name matches; empty when none'), time_point: tp('time point id where the evidence is'),
   });
   if (variant === 'reconcile') return S.obj({ groups: groups() });
+  // W59C v4c: the parents of places come in their own calls (same wave as the grouping), one short quote per link
+  if (variant === 'parents') return S.obj({ parents: S.arr(S.obj({ node: own(), parent: S.nstr(PARENT_DESC), evidence: S.str(PARENT_QUOTE), time_point: tp('time point id where the evidence is') })) });
   if (variant === 'mentions') return S.obj({
     mentions: S.arr(S.obj({
       node: own(), time_point: tp('time point id of this mention'),
@@ -85,7 +89,7 @@ export function answerFormat(defs, callType, ids = null) {
     })),
   });
   switch (kind) {
-    case 'locations': return S.obj({ groups: groups(), parents: S.arr(parentItem(), 'PARENTS: one entry per location that sits inside another place; [] when none') });
+    case 'locations': return S.obj({ groups: groups() });   // parents: the parents call (variant 'parents')
     case 'characters': case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
       const reading = () => S.enum(defs.timeOfDay, 'time of day reading');
@@ -113,7 +117,7 @@ export function tier1For(defs, callType) {
   const cache = tier1Cache.get(defs);
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
-    const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+    const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant === 'parents' ? `binding_parents_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
     cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
@@ -123,6 +127,7 @@ const callTypesOf = () => [
   ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
   ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
+  `binding_parents_locations`,
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -626,12 +631,36 @@ const kindRow = async (ctx, g, ev, kind) => {
     round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id)),
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
-      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
+      // v4c: the grouping call gets the plain evidence; the parents come in their own calls (parentsRow)
+      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) } };
     },
-    itemKeys: kind === 'locations' ? ['parents'] : [],
   });
   return { ...row, groups: [...fam.groups, ...row.groups] };
 };
+
+const splitEven = (list, k) => {
+  const size = Math.max(1, Math.ceil(list.length / k));
+  return Array.from({ length: Math.min(k, Math.ceil(list.length / size)) }, (_, i) => list.slice(i * size, (i + 1) * size));
+};
+export const capWords = s => String(s ?? '').split(/\s+/).filter(Boolean).slice(0, PARENT_WORDS).join(' ');
+
+/**
+ * v4c: the parents of every location, in PARENT_PARTS calls in parallel (the same wave as the grouping, no extra loop). Each call sees its
+ * part of the places with the evidence of each; each link's quote is cut to PARENT_WORDS words (still verbatim, so the claim check holds).
+ */
+async function parentsRow(ctx, g, ev) {
+  const nodes = g.byKind('locations');
+  if (!nodes.length) return { parents: [], calls: 0 };
+  const locEv = locationEvidence(g, ev, canonicalMap(g));
+  const parts = splitEven(nodes, PARENT_PARTS);
+  const results = await Promise.all(parts.map((part, i) => callBinding(ctx, {
+    round: 1, kind: 'locations', job: `locations_parents${i + 1}`, variant: 'parents', body: { nodes: part.map(n => locEv(n.id)) },
+  })));
+  const parents = results.flatMap(d => (Array.isArray(d?.parents) ? d.parents : []))
+    .filter(p => p && typeof p.node === 'string')
+    .map(p => ({ node: p.node, parent: p.parent, time_point: p.time_point, evidence: capWords(p.evidence) }));
+  return { parents, calls: parts.length, answered: results.filter(Boolean).length };
+}
 
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
@@ -1243,6 +1272,10 @@ export function parentEnv(g) {
       const byName = uniq(locs.filter(n => nameKey(n.name) === nameKey(t)).map(n => canon(n.id)));
       if (byName.length === 1) return { id: byName[0] };
       if (byName.length > 1) return null;
+      // v4c: the same name family (canonical key: case, scene wording and time of day stripped) names the same existing place
+      const ck = canonicalKey(t);
+      const byKey = ck ? uniq(locs.filter(n => canonicalKey(n.name) === ck).map(n => canon(n.id))) : [];
+      if (byKey.length === 1) return { id: byKey[0] };
       const tk = tokenKey(t);
       const byTokens = uniq(locs.filter(n => tk && tokenKey(n.name) === tk).map(n => canon(n.id)));
       if (byTokens.length === 1) return { id: byTokens[0] };
@@ -1265,6 +1298,13 @@ export async function writeLocationParents(ctx, cands) {
   let g = await readGraph(ctx);
   const plan = planPyramid(cands, parentEnv(g));
   stats.places = new Set(cands.map(c => c.node)).size;
+  // v4c diagnostics: the code-built candidates (possessive chains, same_as-to-part_of) and what the claim check did with them
+  const coded = c => !!c.via;
+  stats.coded = {
+    candidates: cands.filter(coded).length,
+    winners: plan.winners.filter(w => coded(w.cand)).map(w => [w.place, w.parent.id ?? w.parent.name]),
+    losers: plan.losers.filter(l => coded(l.cand)).map(l => [l.place, l.reason]),
+  };
 
   const newNames = uniq(plan.winners.filter(w => w.parent.name).map(w => w.parent.name));
   const newIds = new Map();
@@ -1335,13 +1375,14 @@ async function runRound1(ctx) {
   const out = {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
-  const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
+  const [chars, locs, props, tod, charMentions, locMentions, locParents] = await Promise.all([
     guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
     guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
     guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
     guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
     guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
     guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
+    guard(ctx, 'location parents', () => parentsRow(ctx, g, ev), { parents: [], calls: 0, error: true }),
   ]);
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
@@ -1351,7 +1392,8 @@ async function runRound1(ctx) {
   out.name_families = familyStats(g);
   out.sub_places = sub.parents.length;
   // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
+  const parentCands = [...(locParents.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
+  out.location_parents = { calls: locParents.calls, answered: locParents.answered, candidates: locParents.parents?.length ?? 0 };
 
   let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
