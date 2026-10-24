@@ -1,5 +1,6 @@
 import {createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import {ownedProject} from '../sa/projects.mjs';
+import {writeBusy,writeSeqOf} from '../sa/pass.mjs';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
 const edgeKey = e => JSON.stringify([e.source,e.target,e.kind||'']);
 const delta = (before,after,key) => {
@@ -25,6 +26,9 @@ export function verifyStreamTicket(secret,token,now=Date.now()) {
 }
 export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.now}) {
   const hubs=new Map();let timer,running=false;
+  // A save is several store transactions (and its records reach the base tables after them): a read while one is in
+  // flight can hold some of its time points without their nodes. Such a project is not read or sent until it settles.
+  const saving=project=>writeBusy(project)||store.busy?.(project)===true;
   const emit=(client,event,data)=>{
     if(client.res.destroyed||client.res.writableLength>1024*1024){client.res.destroy();return;}
     client.res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
@@ -35,7 +39,10 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
     h.loading=(async()=>{
       try {
         await ownedProject(store,h.user,h.project);
+        const seq=writeSeqOf(h.project);
         const graph=(await getGraph(h.user,h.project))._meta.graph,newHash=hash(graph);
+        // the read overlapped a save (one in flight, or one that started while reading): send nothing from it; the next tick reads again
+        if(saving(h.project)||writeSeqOf(h.project)!==seq)return;
         if(newHash!==h.hash){
           const event=h.graph?'patch':'snapshot',data=h.graph?{base:h.hash,revision:newHash,...graphPatch(h.graph,graph)}:{revision:newHash,graph};
           h.graph=graph;h.hash=newHash;
@@ -59,7 +66,7 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         for(const c of [...h.clients])if(c.exp<=now()){emit(c,'renew',{});c.res.end();h.clients.delete(c);}
         if(!h.clients.size)return;
         const revision=revisions.get(h.project)||'0';
-        if(h.revision!==revision||now()-h.refreshed>=30000)await update(h,revision);
+        if(!saving(h.project)&&(h.revision!==revision||now()-h.refreshed>=30000))await update(h,revision);
         if(now()-h.heartbeat>=10000){h.heartbeat=now();for(const c of h.clients)if(!c.res.writableEnded)c.res.write(': heartbeat\n\n');}
       }));
     }catch{for(const h of hubs.values())for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}}
@@ -80,7 +87,7 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store, no-transform','access-control-allow-origin':'*','x-accel-buffering':'no','connection':'keep-alive'});
     res.flushHeaders?.();
     if(h.graph)emit(client,'snapshot',{revision:h.hash,graph:h.graph});
-    if(!h.graph)await update(h,undefined);
+    if(!h.graph&&!saving(h.project))await update(h,undefined);
     schedule();
   }
   return {handle,tick,notify(){if(hubs.size&&!running){clearTimeout(timer);timer=setTimeout(tick,50);timer.unref?.();}},close(){clearTimeout(timer);for(const h of hubs.values())for(const c of h.clients)c.res.end();hubs.clear();clearTimeout(timer);}};

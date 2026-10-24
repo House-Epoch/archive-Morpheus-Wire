@@ -255,7 +255,15 @@ async function mergeWindows(store, { project_id, cur }) {
 
 // One writer per project inside this process: parallel window submits stage one at a time and only one merge runs.
 const locks = new Map();
+// Submits for one project run one at a time, and one submit is several store transactions. writeSeq counts the submits
+// that started for a project; writeBusy is true while one is queued or running. A reader between two of its transactions
+// would see a part-written save, so graph-stream waits for writeBusy and drops any read that spans a change of writeSeq.
+const writeSeq = new Map();
+export const writeBusy = key => locks.has(key);
+export const writeSeqOf = key => writeSeq.get(key) ?? 0;
+
 async function locked(key, fn) {
+  writeSeq.set(key, writeSeqOf(key) + 1);
   const prev = locks.get(key) ?? Promise.resolve();
   let release; const mine = new Promise(r => { release = r; });
   const tail = prev.then(() => mine);

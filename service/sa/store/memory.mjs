@@ -20,6 +20,18 @@ export function createMemoryStore({ onChange } = {}) {
     return r;
   };
 
+  // Rows matching where, by reference (no copy): filter, sort, limit. list() copies what it returns; the commit store uses
+  // this so a read that keeps a few rows of a large table (e.g. the newest flag) does not copy all of them first.
+  const refsOf = (table, where, { order, limit, includeRetired = false } = {}) => {
+    let out = [...tableOf(table).values()].filter(r => matches(r, where) && visibleRow(table, r, includeRetired));
+    if (order) {
+      const [col, dir = 'asc'] = order.split('.');
+      out.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
+    }
+    if (limit) out = out.slice(0, limit);
+    return out;
+  };
+
   return {
     kind: 'memory',
     async insert(table, row) {
@@ -39,13 +51,7 @@ export function createMemoryStore({ onChange } = {}) {
     },
     async list(table, where = {}, { order, limit, columns, includeRetired=false } = {}) {
       if (columns && (table!=='sa_sources' || !Array.isArray(columns) || !columns.length || columns.some(c=>typeof c!=='string'||!/^[a-z_][a-z0-9_]*$/.test(c)))) throw new Error('STORE_INVALID_COLUMNS');
-      let out = [...tableOf(table).values()].filter(r => matches(r, where)&&visibleRow(table,r,includeRetired));
-      if (order) {
-        const [col, dir = 'asc'] = order.split('.');
-        out.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
-      }
-      if (limit) out = out.slice(0, limit);
-      return out.map(row=>clone(columns ? Object.fromEntries(columns.map(c=>[c,row[c]])) : row));
+      return refsOf(table, where, { order, limit, includeRetired }).map(row=>clone(columns ? Object.fromEntries(columns.map(c=>[c,row[c]])) : row));
     },
     async update(table, key, patch, match = {}) {
       const rows = tableOf(table), id = k(table, key), cur = rows.get(id);
@@ -102,6 +108,10 @@ export function createMemoryStore({ onChange } = {}) {
       const store = tableOf(table);
       if (row === null || row === undefined) store.delete(keyString);
       else store.set(keyString, clone(row));
+    },
+    // Live rows matching where (same rules as list), by reference: the caller must not mutate them or keep them past its call.
+    _refs(table, where = {}, opts = {}) {
+      return refsOf(table, where, opts);
     },
     // Clones of every raw row of the table, unfiltered (retired rows included).
     _rows(table) {

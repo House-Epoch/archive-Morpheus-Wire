@@ -437,6 +437,12 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     commit: true,
     onCommit: null,
 
+    // True while a durable write of project p is queued or its records are still being applied to the base tables.
+    busy(p) {
+      const st = proj.get(p);
+      return !!st && !!(st.writing || st.applying || st.queue.length || st.pending.length);
+    },
+
     async transaction(p, fn) {
       if (!isOn(p)) return fn();
       if (als.getStore()?.project_id === p) return fn();
@@ -467,7 +473,9 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       const p = where?.[idCol(table)];
       if (typeof p === 'string') {
         if (!enabled(p)) return base.list(table, where, opts);
-        return readProject(p, async e => finalize(table, await e.store.list(table, where, { includeRetired: true }), o));
+        // filter, sort and limit on references, then copy only what is returned (a copy of every row per read made
+        // each read O(table) in clones)
+        return readProject(p, async e => structuredClone(finalize(table, e.store._refs(table, where, { includeRetired: true }), o)));
       }
       return overlayList(table, where, o);
     },
