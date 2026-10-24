@@ -1,0 +1,92 @@
+{
+  "_comment": "Real event stream of one full Story Atom build (project_loop_lead_full_skill_julie_run_3). Source: _loop/logs/full3.log, one line per poll showing the newest run event; each distinct line (content and time) kept once, in order. The log does not hold every event: stage1 batch/wave events, windows_done, binding_loop and binding_loops_done were not recorded there.",
+  "source": "_loop/logs/full3.log",
+  "events": [
+    {
+      "at": "2026-10-23T21:54:50.652Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:54:54.754Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:54:59.067Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:55:02.471Z",
+      "type": "stage1",
+      "windows": 172,
+      "calls": 86,
+      "batch": 2,
+      "parallel": 86
+    },
+    {
+      "at": "2026-10-23T21:55:17.264Z",
+      "type": "progress",
+      "job": "extract_time_point_0033",
+      "stage": "stage1",
+      "time_points": 40,
+      "flagged": 1,
+      "jobs": 5
+    },
+    {
+      "at": "2026-10-23T21:55:22.394Z",
+      "type": "time_graph_presence",
+      "nodes_extended": 37,
+      "time_points_added": 275,
+      "unresolved": 0,
+      "written": 37,
+      "rejected": 0,
+      "ms": 525
+    },
+    {
+      "at": "2026-10-23T21:55:24.420Z",
+      "type": "stage2_mode",
+      "mode": "binding"
+    },
+    {
+      "at": "2026-10-23T21:57:18.849Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 1,
+      "phase": "time_of_day",
+      "written": 170,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:59:45.511Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 2,
+      "phase": "levels",
+      "written": 7,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:59:48.098Z",
+      "type": "mvg",
+      "project": "project_loop_lead_full_skill_julie_run_3",
+      "ms_round1": 114430,
+      "ms_round2": 149247,
+      "ms_total": 263677
+    },
+    {
+      "at": "2026-10-23T21:59:53.411Z",
+      "type": "done",
+      "story_atom_stage": "satisfied",
+      "validator": {
+        "missing_born_from": 586
+      },
+      "time_points": 172,
+      "flagged": 1,
+      "jobs": 22
+    }
+  ]
+}

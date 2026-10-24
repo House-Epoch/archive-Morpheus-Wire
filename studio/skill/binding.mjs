@@ -12,7 +12,7 @@ import {
 } from './schema.mjs';
 // mentions.mjs imports this module too (a cycle with no top-level use on either side): mentionClass judges a name as a mention or a place
 import { mentionClass as mentionClassOf } from './mentions.mjs';
-import { bestName, bestMember } from './names.mjs';
+import { bestName, bestMember, shortFormGroups } from './names.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 
@@ -714,7 +714,7 @@ const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
-  const fam = kind === 'locations' ? nameFamilies(g) : { groups: [], drop: new Set() };
+  const fam = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
@@ -1181,6 +1181,23 @@ export function nameFamilies(g) {
     groups.push({ canonical, members, evidence: `same place after name cleanup (key "${key}")` });
     const keep = pickCanonical({ canonical, members }, g.nodes);
     for (const id of members) if (id !== keep) drop.add(id);
+  }
+  return { groups, drop };
+}
+
+/**
+ * Short-form characters (names.mjs shortFormGroups): one group per short form family, no model call. Canonical = bestName of the
+ * member names; the members that are not the canonical node are left out of the round 1 character list, so the model sees one node.
+ */
+export function shortFormFamilies(g) {
+  const nodes = g.byKind('characters').filter(n => !castMention(n.name));
+  const groups = [], drop = new Set();
+  for (const ids of shortFormGroups(nodes.map(n => ({ id: n.id, name: n.name })))) {
+    const { names, counts } = namesOf(g.nodes, ids);
+    const canonical = bestName(names, counts);
+    groups.push({ canonical, members: ids, evidence: 'short form of the full name' });
+    const keep = pickCanonical({ canonical, members: ids }, g.nodes);
+    for (const id of ids) if (id !== keep) drop.add(id);
   }
   return { groups, drop };
 }
