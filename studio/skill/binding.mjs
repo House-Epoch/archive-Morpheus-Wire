@@ -1191,7 +1191,7 @@ export function pyramidDepths(parentOf) {
 }
 
 /** The env of planPyramid over one graph read (places = canonical location nodes, mention nodes included). */
-function parentEnv(g) {
+export function parentEnv(g) {
   const canon = canonicalMap(g);
   const locs = g.byKind('locations');
   const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? canon(id) : null);
