@@ -556,6 +556,66 @@ export async function stage1Windows({ text, report = () => {}, record = async ()
 }
 export const stage1TimePoints = stage1Windows;
 
+// The source text of some time points, in story order (story_atom_source, at most 96 per call).
+const sourceOfIds = async (client, project, ids) => {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 96) for (const s of jobOf(await client.call('story_atom_source', { project_id: project, time_points: ids.slice(i, i + 96) })).source ?? []) out.push(s);
+  return out.sort((a, b) => a.order - b.order);
+};
+
+/**
+ * add-source, the job is not at extract: the place of each scope time point, read from its own text. A point inserted between
+ * existing ones sits below Story Atom's extract cursor, so Stage 1 never reads it. Here the Stage 1 call (same prompt, model,
+ * effort and record as stage1Call) reads each point's place, and only `location` is written, through story_atom_change with the
+ * time point form (the way Binding writes time_of_day). A point whose text names no place keeps location null: no carry from a
+ * neighbour, and the form's suggested place is never used. A place that is not a node yet is written as a location node in the
+ * same change, because the time point form refers to nodes by id or name. Returns {placed, unplaced, failed, written, rejected, error?}.
+ */
+export async function placeScope({ client, project, scope, config = CONFIG, signal, record = async () => {}, report = () => {}, context = null }) {
+  const texts = await sourceOfIds(client, project, [...scope]);
+  const graph = jobOf(await client.call('story_atom_graph', { project_id: project }));
+  const known = { locations: (graph.nodes ?? []).filter(n => n.kind === 'locations' && !n.retired).map(n => ({ node: n.id, name: n.name })) };
+  const batches = batchesOf(texts, config.stage1Batch ?? 1), rows = [], failed = [];
+  await pool(batches, limitOf(config, batches.length), async b => {
+    if (signal?.aborted) return;
+    const call = await stage1Call({ tps: b, config, signal, record, context });
+    if (call.error) failed.push(...b.map(t => t.time_point));
+    rows.push(...call.rows);
+  });
+  if (signal?.aborted) return { placed: [], unplaced: [], failed, written: 0, rejected: [], aborted: true };
+  const order = texts.map(t => t.time_point);
+  rows.sort((a, b) => order.indexOf(a.time_point) - order.indexOf(b.time_point));
+  const tpEntries = [], newLocs = new Map();
+  for (const row of rows) {
+    const f = stage1Forms(row.answer, row.time_point, known, ['time_point', 'locations'], null);
+    const hit = (f.time_point ?? []).find(e => e.location);
+    if (!hit) continue;
+    tpEntries.push({ time_point: row.time_point, location: hit.location });
+    for (const l of f.locations ?? []) {
+      const seen = newLocs.get(normName(l.name));
+      if (seen) seen.time_points = [...new Set([...seen.time_points, ...l.time_points])];
+      else newLocs.set(normName(l.name), { ...l });
+    }
+  }
+  const placed = tpEntries.map(e => e.time_point), unplaced = order.filter(id => !placed.includes(id));
+  const forms = {};
+  if (newLocs.size) forms.locations = [...newLocs.values()];
+  if (tpEntries.length) forms.time_point = tpEntries;
+  let written = 0, rejected = [], error = null;
+  if (tpEntries.length) {
+    try {
+      const reply = await client.call('story_atom_change', { project_id: project, forms });
+      const sc = reply?.structuredContent ?? {};
+      written = sc.written ?? 0;
+      rejected = [...(Array.isArray(sc.rejected) ? sc.rejected : []), ...(Array.isArray(sc.rejected_kinds) ? sc.rejected_kinds : [])];
+      if (reply?.isError) error = String(reply.content?.[0]?.text ?? 'refused').slice(0, 600);
+    } catch (e) { error = String(e.message).slice(0, 600); }
+  }
+  await record({ kind: 'place_change', stage: 'place', project, sent: { time_point: tpEntries.length, locations: newLocs.size }, placed, unplaced, failed, written, rejected: rejected.length, ...(error ? { error } : {}) });
+  report({ type: 'place', placed: placed.length, unplaced: unplaced.length, failed: failed.length });
+  return { placed, unplaced, failed, written, rejected, ...(error ? { error } : {}) };
+}
+
 /**
  * Runs a project's pregraph. `client.call(name, args)` calls Story Atom as the person. `report(event)` gets progress;
  * `record(entry)` gets every model call for the cost log. Ends `done` once Story Atom's pass is through its living
@@ -620,9 +680,19 @@ export async function runPregraph({ client, project, report = () => {}, record =
     return result({ blocked: true, job: job.job, reason }, summary);
   };
 
+  // The place summary of a scoped run (null when the run had no place step).
+  const placeOf = p => (p ? { place: { placed: p.placed.length, unplaced: p.unplaced.length, failed: p.failed.length, written: p.written } } : {});
   let job = await next();
-  let summary = null;
+  let summary = null, place = null;
   const ownersSeen = [], presenceSeen = [];
+
+  // add-source (scope) and the job is not extract: the place of each new time point, read from its own text, before Binding.
+  if (scope && !done(job) && job.stage !== 'extract') {
+    try { place = await placeScope({ client, project, scope, config, signal, record, report, context }); }
+    catch (error) { report({ type: 'blocked', job: job.job, reason: error.message }); return result({ blocked: true, job: job.job, reason: error.message }); }
+    if (aborted()) return result({ stopped: true });
+    if (place.error) { const reason = 'place write refused: ' + place.error; report({ type: 'blocked', job: job.job, reason }); return result({ blocked: true, job: job.job, reason }); }
+  }
 
   if (!done(job) && job.stage === 'extract') {
     // ---- Stage 1 ------------------------------------------------------------------------------------------------
@@ -708,7 +778,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
   }
   try { await writePresence({ client, project, presence: presenceSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
-  if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
+  if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true, ...placeOf(place) }, summary); }
 
   const mode = stage2Mode ?? config.stage2Mode ?? 'binding';
   if (mode !== 'cloud' && !done(job)) {
@@ -766,5 +836,5 @@ export async function runPregraph({ client, project, report = () => {}, record =
   for (const p of job.validation?.problems ?? []) validator[p.kind] = (validator[p.kind] || 0) + 1;
   const info = { story_atom_stage: done(job) ? 'satisfied' : job.stage, validator };
   report({ type: 'done', ...info, ...tally });
-  return result({ done: true, ...info }, summary);
+  return result({ done: true, ...info, ...placeOf(place) }, summary);
 }
