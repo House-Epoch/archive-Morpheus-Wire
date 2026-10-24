@@ -1,135 +1,78 @@
 ---
 name: morpheus-director-boards
-description: Pick the cut, then direct one six-cell 4K Director Board per block of the cut - timed shots, top-down map, character sheets, environment, props and lighting - each inspected against six tests, tuned at most once, and its ending carried into the next.
+description: Generate the storyboards of a workspace - one board per six consecutive time points of one location, made in one 21:9 generation from the shot layout sheet, the reference sheets and the STYLE LINE sentence - review each frame, and act on the FRAME REVIEW decisions.
 ---
 
-# Director Boards
+# Storyboards
 
-A Director Board is one 16:9 4K image that is the full production spec of one clip: six timed anchoring frames, a
-top-down map with character and camera positions, character turnarounds and expressions, the environment, the props and
-the lighting. Together the boards cover every moment of the cut, in order, with no gaps. The video skill renders one
-clip per board, led by the board, so a weak board is a weak clip.
+A storyboard is six film frames for six consecutive time points of the workspace (one time point = one frame = 5
+seconds). The person says "storyboard"; never say "director board" to them. Code composes the internal director board
+(5040×2160) from the six frames for the video stage; the person only ever sees the six frames.
 
-Read the unabridged doctrine before planning the first board of a project: `get_stage_doctrine` with
-`stage: "frames"` (every page). It holds the Director Board specification, its map notation and the frame director's
-full role, thinking and emit packs. Desktop commands in it (`request_approval`, the CLI) are reference only; the cloud
-tools below replace them.
+## Boards (deterministic, code)
 
-## 1. Pick the cut
+- One board per six workspace time points, in the workspace's own running order.
+- ONE LOCATION PER BOARD: when the six time points cross a location change, the board is split at the change, so a board
+  may hold fewer than six time points. Sublocations do not split a board; they stay on their parent location's board.
+- The cast sheet of a board holds only the cast appearing in that board's time points, at most nine, dropping the lowest
+  billing first.
 
-The cut is which story points become film, and for how long.
+Story Atom lists each board that needs making in the workspace's `required_media` (slot `storyboard`). `plan_boards` (code,
+free) groups the workspace's time points into boards by these rules; use it, never group by hand.
 
-1. Agree the running time with the person (`duration_seconds`; for a music video, the song's length).
-2. Choose the points: for a trailer or short, the strongest moments; for a full telling, every point in story order.
-   Show the list (point id, title) and get a yes.
-3. `set_cut` with `moments` (point ids, kept in story order) and `duration_seconds`. Without a duration each moment gets
-   5 seconds.
-4. Read the returned blocks. Each block is one board and one clip: consecutive moments that share a place and a lane, up
-   to 30 seconds, with `board_id` (`board_01`, …), `cids` and `duration_ms`. A clip needs a whole number of seconds from
-   4 to 30; if a block is shorter or not whole, change the moments or the duration and set the cut again.
-5. `complete_stage` with `stage: "cut"`, `approved_by_user: true` once the person accepts the blocks.
+## Inputs, in order (04 media wiring)
 
-## 2. Direct one board
+1. The SHOT LAYOUT SHEET (code-built 3×2, 3024×1296): each cell holds only that time point's graph details.
+2. The location sheet (the dollhouse top-down first, then the perspective icon and sub-locations).
+3. The cast sheet (billing order; a state at the time point replaces its identity crops).
+4. The prop sheet (each prop's cell at the time point).
+The inputs are, in order: 1 the layout sheet (the template), then the cast sheet, the location sheet and the prop sheet.
+The style is a sentence, never an image.
 
-Boards are made in cut order, one at a time, because each board opens from what the previous board was seen to end on.
+**The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
+frame's verbatim text and dialogue, one per cell, in order). Send `graph: {style_line}` and the frames in `dissect`; a
+prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 21:9
+(3024×1296), dissected by code into six frames (1008×648, trimmed to 1008×567, upscaled to 1088×612). Reference sheets
+are stitched from the TAGGED copies of the references.
 
-For `board_NN`:
+## Run
 
-1. **Gather.** `vault_at_time` on each of its points: who is there and in which wardrobe, which props in which mode, the
-   place and its sublocations, ambience, colour, movement and every dialogue line. Read the previous board's
-   inspection (`list_node_media` on its first point, role `director_board`: `association_meta.end_state_observation`).
-2. **Direct the six frames.** The board always has six anchoring frames: S01 establishing, S02 approach or movement,
-   S03 dialogue or action part 1, S04 escalation or shift, S05 climax or dialogue part 2, S06 reaction or landing. For each,
-   write a `shots[]` entry:
+1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board. Show it as
+   storyboard FRAMES: each item's `frames` (its time points) × `credits_per_frame`, never as boards. Then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
+2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
+   its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
+   cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
+   the STYLE LINE (a sentence, carried in the prompt). It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
+   ready for the provider request. `generation_inputs` remains a media-id list for existing consumers.
+3. Prepare each board with `prepare_provider_job` (`route: "storyboard"`, the `wave_id` and `item_key`, `inputs` =
+   `provider_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
+   `{kind: "storyboard", board: {node, time_points: [{time_point, verbatim, dialogue: [{speaker, line}]}], cast: [the sidebar
+   crops in billing order], location_topdown}}`. Follow `morpheus_provider_execution`.
+4. Collect each board until it is `ingested`. Code then cuts the six frames, links each to its own time point
+   (snap-back) and composes the internal director board (linked to the board node, slot `director_board`). Review every frame against its time point's graph details before the
+   person sees it (`morpheus_visual_review_and_refinement`); raise a flag with `raise_flag` for anything that contradicts
+   the graph.
+5. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
+   - **↻ regenerate**: fires when they press CONFIRM DECISIONS; that press is the approval. The frame's regenerate job
+     (`route: "frame_regenerate"`, `inputs` = `provider_inputs` from `compose_board_sheets` with `layout: "single"` and that one time point) is
+     approved by the press itself, which reaches Morpheus Wire through Story Atom. When the new frame is stored,
+     `compose_director_board` repopulates the board from its current frames.
+   - **✎ edit**: the FRAME EDIT conversation follows; the edit is a `frame_edit` job with the frame as image 1.
+   - **keep**.
+   The decisions are recorded with `frame_flag` (`time_point`, `value`: regenerate, edit or keep) and handed to Story
+   Atom. You never approve a regenerate yourself.
+6. When every frame is kept, the storyboard is approved and its output generation (video or comic pages) is queued. The internal
+   director board is that output's first input; it is never shown, previewed or linked to the person. Redoing a whole scene reruns its grid.
 
-   | Field | What to write |
-   |---|---|
-   | `action` | the present-tense action at this instant, from the point (required) |
-   | `size` | `extreme_wide`, `wide`, `full`, `medium`, `close`, `extreme_close` or `detail` |
-   | `angle` | eye level, low, high, overhead, three-quarter, over-the-shoulder |
-   | `movement` | static, slow push-in, tracking with the action, pan, crane down, dolly out |
-   | `positions` | map positions: `A1`, `A2`… per character (letters follow the cast order), `C1`–`C6` cameras |
-   | `continuity` | each visible person's wardrobe state and each prop's state at this frame |
-   | `shot.lens_intent` | perspective in words (natural, compressed, wide and close); never an invented lens number |
-   | `shot.camera_height` | seated eye height, knee height, high on the stair |
-   | `shot.camera_axis` | which side of the action the camera holds; keep it across the six frames |
-   | `shot.composition` | where each subject sits in frame: left of frame, centre, foreground, background |
-   | `shot.focus` | what the eye lands on |
-   | `shot.performance` | visible expression and pose at this instant |
-   | `shot.motion_phase` | the instant inside the movement: before the reach, mid-stride, at impact |
-   | `renderer_prompt` | optional: the exact words for this cell when the generic cell line is not enough |
+## Never
 
-   Rules for the six frames:
-   - Positions are frame-relative ("left of frame", "enters frame right"), never a character's own left or right.
-   - One continuous scene: nobody crosses the room between frames without an action that moves them, and props and
-     architecture never move on their own.
-   - Open S01 from the previous board's observed ending unless the story cuts away (a new place, a time jump).
-   - Vary size and angle when the beat calls for it (a two-shot, then a close-up, then an over-the-shoulder answer)
-     while keeping eyelines and geography.
-   - Every dialogue line in the block appears in the frame where it is spoken, word for word, with its speaker.
-   - Never invent canon: no new people, props, wounds or lines the graph does not hold.
-3. **Plan.** `plan_board` with `project_id`, `board_id`, `look` (the moodboard look) and the six `shots`. It assembles the
-   full prompt (style sentence, the Director Board preset verbatim, the fixed layout, the six frames, map, sheets,
-   environment, props, lighting, global constraints and every story moment with its timecode) and the inputs: each
-   person in the wardrobe the moment calls for, each prop and its modes, each place with its sublocations and tour,
-   and the STYLE REFERENCE last. If it is refused, `details.missing` names the plates to make first.
-4. **Render.** One job on the `director_board` route: GPT Image 2.5 Flare, quality high, 4K, 16:9, 4.25 credits (Nano
-   Banana 2.1 at 4K, 3 credits, if it fails). **Budget first:** all the boards of the cut belong to the `frames` wave.
-   Before the first board, `estimate_wave` with `wave: "frames"`, show the person the boards and credits,
-   `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, tell the person
-   "Board NN: one 4K Director Board covering S01–S06 over X seconds", then prepare and submit through
-   `morpheus_provider_execution` (`get_skill`) with `wave_id` and the plan's `prepare.item_key`: it is admitted at once.
-   The plan's `prepare.medias` go as `inputs` and its `association` goes with the job. A tune is a new attempt on the
-   same item and draws on the same ceiling.
-5. **Collect without linking.** `collect_provider_job` with `link: false`. The service polls Higgsfield read-only and,
-   once the board is finished, stores its verified bytes as private project media; the result's `assets` holds the
-   board's `asset_id`. While it says the job is still rendering, collect again after `poll_after_seconds`. Never upload
-   the board by hand or ask the person to: it is linked only after inspection, below.
+- Never mix two locations on one board, and never put more than nine cast on a cast sheet.
+- Never send the style as an image: it is a sentence in the storyboard prompt, built by the service.
+- Never show the person the internal director board, a tagged copy or the layout sheet.
+- Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
 
-## 3. Inspect, tune once, accept
 
-Open the stored board (inline workspace, or `get_media_delivery` with its `asset_id`) and look at the image itself. Judge it against the six tests
-the plan returns:
+## Saved-wave approval options
 
-| Test | Passes when |
-|---|---|
-| `story_continuity` | the six frames are one coherent sequence of this block's points, in order |
-| `spatial_consistency` | every frame's positions match the top-down map |
-| `character_consistency` | each person matches their plate and wears the state the moment calls for |
-| `camera_consistency` | camera positions and moves are physically plausible and match the map's cones and arrows |
-| `environmental_consistency` | architecture and props are stable across frames |
-| `instruction_completeness` | a viewer can reconstruct the intended action, dialogue included |
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
 
-A convincing-looking board can still have wrong labels, contradictory geometry or reversed arrows. Check, do not assume.
-
-- **All six pass:** accept it with `link_node_media`, the stored `asset_id` and the plan's `association`:
-  `role: "director_board"`, `targets` = every point of the block, each with `association_meta` = `board_id`,
-  `inspection_passed: true` and `end_state_observation` (who is where at S06, facing which way, in which wardrobe,
-  holding what, and the light). That observation is the next board's opening memory. Link only after inspection; the cloud now keeps visual outputs unlinked during collection, even when `link: true` is supplied. Then
-  `verify_workspace`.
-- **A failure one edit can fix** (a wrong wardrobe in one cell, a missing prop, a reversed arrow): one tune. Prepare one
-  job on the `director_board` route with the stored board as the only input (`inputs: [{ role: "image_references",
-  asset_id: <the board> }]`, the same `association`) and a prompt that names exactly what stays and the one change:
-  "Edit image 1. Keep every panel, label, position and the layout identical. Change only: in S04 Ren wears the borrowed
-  oilskin, not the wool coat." The service sends the board to Higgsfield as the job that made it. Collect it with
-  `link: false` and inspect again.
-- **Still failing, or a failure no single edit fixes** (wrong story order, broken geography): stop and tell the person
-  what failed and why, and offer a remake with changed `shots`. Never loop renders.
-
-Failed boards stay in history; only the accepted board is linked as current.
-
-## 4. Done
-
-When every block of the cut has a current, inspected board, show the boards in order and get the person's approval.
-Then `complete_stage` with `stage: "frames"`, `approved_by_user: true` and `expected_stage_version`.
-
-Feedback after approval goes into that board's `shots` or the graph, then that board alone is remade and inspected; a
-remade board makes its clip stale.
-
-## Comics
-
-For a comic, frames become pages: `plan_page` with the rendered frame asset ids in story order, the beat ids, a page
-`layout` and the lettered `balloons` (panel, speaker, line), on the `comic_page` route (GPT Image 2.5 Flare, 2:3).
-
-## Timed speech carried into video
-Before rendering a board, assign each selected graph dialogue line a speaker CID and visual reference name, exact text, vocal tone/delivery, and proposed start/end within the board duration. Include this timecoded speech schedule in the structured board specification and map each line to the corresponding S01–S06 anchor frame. The board caption should show speaker and text at the shot where speech happens; don't rely on the image model's typography as authoritative timing. Use the same unaltered speech schedule during subsequent `plan_clip` prompting. Flag timings too short for delivery or mismatched with shot choreography. Spoken on-screen dialogue is for native video audio, never separately generated VO.

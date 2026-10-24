@@ -1,27 +1,73 @@
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, compileProjectPrompt, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
-import { EXECUTION_SOURCE } from '../execution/media-style.js';
+import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
+import { ROUTES } from '../execution/routes.js';
+import { coded, waveItemRequest } from '../execution/waves.js';
+import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
+import { role } from './schemas.js';
 
-const project = { project_id: z.uuid() };
-const job = { ...project, job_id: z.uuid() };
+const project = { project_id: projectId };
+const job = { ...project, job_id: jobId };
 const version = { expected_version: z.number().int().positive() };
-const prompt = { ...project, preset: z.string().max(12000).default(''), details: z.string().min(1).max(32000) };
 const provider = z.enum(['higgsfield', 'runway']);
-// A plan's prepare.medias entry: the provider role and the Morpheus asset it carries (the plan's input label is ignored).
-const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), asset_id: z.uuid(), input: z.string().max(40).optional() });
-// A plan's association: role plus cid (and scope) or targets, with association_meta. Checked again by the service.
-const association = z.object({ role: z.enum(['reference', 'thumbnail', 'shot_render', 'style_guide', 'audio_track', 'director_board', 'board_cell']),
-  cid: z.string().min(1).max(160).optional(), scope: z.string().max(40).nullable().optional(),
-  targets: z.array(z.record(z.string(), z.unknown())).min(1).max(30).optional(), association_meta: z.record(z.string(), z.unknown()).optional(),
-  is_primary_thumbnail: z.boolean().optional(), sort_order: z.number().int().optional() }).strict().refine(a => a.cid || a.targets, 'cid or targets is required');
+// A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
+const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
+// An input: the provider medias role and the Morpheus media item it carries. A reference, icon, state, sheet or style reference
+// names the node it is linked under (node); it is sent as its name-tagged copy, stamped when the job is dispatched.
+// step names an input of a preset route (location_final: perspective = image 1, draft = image 2; location_icon: draft;
+// cast_turnaround: style = image 2 (the STYLE REFERENCE, required), photo = image 3 (the person's own photo, optional)).
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, node: nodeId.optional(), step: z.enum(['draft', 'perspective', 'style', 'base', 'photo']).optional() }).strict();
+// The graph fields a preset route builds its prompt from (the caller gives fields, never the prompt). Unset STYLE LINE and
+// CONTENTS are read from Story Atom. A cast uses appearance, age, wardrobe and mark; a prop uses look.
+const graphFields = z.object({ name: z.string().trim().min(1).max(100).optional(), look: z.string().max(2000).optional(), mark: z.string().max(200).optional(),
+  appearance: z.string().max(2000).optional(), age: z.string().max(100).optional(), wardrobe: z.string().max(2000).optional(),
+  contents: z.array(z.string().max(200)).max(50).optional(), lighting: z.string().max(200).optional(), states: z.array(z.string().max(200)).max(35).optional(),
+  style_line: z.string().max(2000).optional(),
+  // The full Story Atom location slice (node, description, sub-locations, props, fixtures, layout notes, interior|exterior).
+  // Built into CONTENTS tags by code with all people and cast and their actions stripped (presets.js locationContentsTags).
+  location_slice: z.record(z.string(), z.unknown()).optional() }).strict();
+// Where the stored result lands: link_media fields, frozen with the job (01 §3; time_point is the snap-back).
+const target = z.object({ node: nodeId, time_point: timePoint.optional() }).strict();
+const association = z.object({ role, node: nodeId.optional(), targets: z.array(target).min(1).max(30).optional(), slot: slotId.optional(),
+  workspace_id: workspaceId.optional(), time_point: timePoint.optional(), rebase: z.boolean().optional(), label: z.string().max(100).optional(),
+  association_meta: z.record(z.string(), z.unknown()).optional() }).strict().refine(a => Boolean(a.node) !== Boolean(a.targets), 'node or targets is required');
+// A clip's time points and their dialogue lines, in clip order: what the Whisper check compares (03).
+// What a generation is cut into after it is stored (04 OUTPUT + DISSECT). A storyboard freezes its board: the time points
+// in cell order with their verbatim source and dialogue (the director board's text bands), the sidebar cast in billing order
+// (media ids of their crops) and the location top-down.
+const crop = mediaId.optional();
+const dissect = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('turnaround'), mark: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
+  z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
+    time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
+      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(6),
+    cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
+    location_topdown: crop }).strict() }).strict(),
+]);
+const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
+// The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
+// priced params are the item's; the inputs (template, style reference, parent sheet, chained images) and the prompt fields come
+// from the graph. Only the wave, the item key and the provider are named; nothing here submits a job.
+async function prepareWaveItem(ctx, p) {
+  const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
+  if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
+  if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
+  const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  const graph = await itemGraph(ctx, p, request);
+  // The prompt field is the provider's default: a wave item never names its own.
+  return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+}
+// The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
+// stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
+const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
+async function itemGraph(ctx, p, request) {
+  const answer = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+  return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
+}
 export const executionTools = [
-  { ...read, name: 'compile_media_prompt', title: 'Compile canonical media prompt',
-    description: 'Build a prompt from the persisted project style, lane preset and authored details using the Electron resolver. Does not call a generator.',
-    input: z.object(prompt).strict(),
-    run: async (ctx, p) => { const c = await compileProjectPrompt(ctx, p); return { data: { project_id: p.project_id, path: 'compiled-media-prompt.txt', content: c.prompt, style_prefix: c.style, source: EXECUTION_SOURCE }, render: 'document', summary: 'Compiled the project style, preset and subject in canonical order.' }; } },
   { ...read, name: 'list_provider_tools', title: 'Read connected provider tools', openWorld: true,
     description: 'Read the connected Higgsfield or Runway MCP tool catalog without executing provider tools. Tool schemas are available by exact name.',
     input: z.object({ provider, offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).strict(),
@@ -34,27 +80,38 @@ export const executionTools = [
         schema_hash: toolContractHash(t), offset: p.offset, content: json.slice(p.offset, p.offset + p.length), total_characters: json.length,
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
-    description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
-      'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. ' +
-      'inputs (a plan\'s prepare.medias: role and Morpheus asset_id, in order) fill the provider medias list; the service carries each asset to the provider at dispatch. ' +
-      'association (the plan\'s association) is where the stored result is linked. With wave_id and item_key (the plan\'s prepare.item_key) a job inside an approved wave is admitted at once ' +
-      'and reserves that item\'s credits; otherwise it waits for its own approval through the confirmed browser-session API. Does not submit paid work.',
-    input: z.object({ ...prompt, provider, stage: z.enum(['moodboard','references','cover','frames','video']), tool: z.string().min(1).max(128),
-      prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('prompt'), arguments: z.record(z.string(), z.unknown()).default({}),
-      allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]), association: association.optional(),
-      wave_id: z.uuid().optional(), item_key: z.string().regex(/^[a-z_]+(:[A-Za-z0-9_.-]+){0,4}$/).optional(),
+    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes) for a free-form edit. ' +
+      'Wave items use prepare_wave_item, which takes the route, inputs and fields from the approved wave and the graph; a wave item given here is still checked against the wave. ' +
+      'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, appearance, age, wardrobe, mark, look, states, contents, lighting, style_line; ' +
+      'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); the service adds the template as image 1; ' +
+      'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
+      '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media; a tag-role input (reference, icon, state, sheet, style_ref) must name its node, and the name-tagged copy is what is sent. ' +
+      'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
+      'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
+      '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). Does not submit paid work.',
+    input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider, tool: z.string().min(1).max(128),
+      prompt: z.string().min(1).max(32000).optional(), graph: graphFields.optional(), node: nodeId.optional(), parent_node: nodeId.optional(), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
+      arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
+      association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
+      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
+      wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
+  { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
+    description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
+      'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +
+      'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. Does not submit paid work.',
+    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: provider.default('higgsfield'), idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
-    description: 'Read the durable job state. The inspector receives the frozen manifest and raw provider receipt privately in metadata. response_received does not mean an asset is ready.',
+    description: 'Read the durable job state. response_received does not mean media is ready.',
     input: z.object(job).strict(), run: readProviderJob },
   { ...write, name: 'execute_provider_job', title: 'Submit an approved provider job once', openWorld: true,
-    description: 'Submit one unexpired, creator-approved frozen request. Rechecks source and provider schema, then carries the job\'s input assets to the provider (reusing the provider job that made an asset, else importing a five-minute signed URL; no credits) and submits once. ' +
-      'Never resubmits a claimed job; timeout/crash outcomes require reconciliation. Does not complete a production stage.',
+    description: 'Submit one unexpired, approved frozen request (the queue runner does this on its own). Refused while Story Atom is unreachable: nothing new starts then. ' +
+      'Never resubmits a claimed job; timeout/crash outcomes require reconciliation.',
     input: z.object({ ...job, ...version }).strict(), run: executeProviderJob },
   { ...write, name: 'collect_provider_job', title: 'Collect and store a provider result', openWorld: true,
-    description: 'For a job in response_received: read the provider\'s job status with its read-only status tool (no spend, no approval), and when it is finished download each result from an allowed provider origin, ' +
-      'verify type, size and SHA-256, store it as private project media and link it with the job\'s association (link false leaves linking for after inspection). Returns running with poll_after_seconds while the provider works. ' +
-      'Called on an ingested job with link true, links the stored result. Does not complete a production stage.',
+    description: 'For a job in response_received: read the provider\'s job status (no spend), download and verify each result, store it and link it with the job\'s association; ' +
+      'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
+      'Returns running with poll_after_seconds while the provider works.',
     input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
   { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
@@ -63,6 +120,6 @@ export const executionTools = [
     description: 'Mark an abandoned dispatch as needing reconciliation after its lease expires. Never reruns it or assumes the provider failed.',
     input: z.object(job).strict(), run: recoverProviderJob },
   { ...read, name: 'get_execution_updates', title: 'Read committed execution updates', widget: true,
-    description: 'Owner-scoped replayable events for SDK hydration. Poll with the last applied next_seq; follow has_more. No public stream and no provider submission.',
+    description: 'Owner-scoped replayable job events for widget hydration. Poll with the last applied next_seq; follow has_more.',
     input: z.object({ ...project, after_seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0), limit: z.number().int().min(1).max(100).default(50) }).strict(), run: executionUpdates },
 ];

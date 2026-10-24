@@ -1,64 +1,76 @@
 ---
 name: morpheus-audio-and-assembly
-description: Make the creator's song the A1 pacing track, plan narration as a VO track on ElevenLabs, choose which clips keep their own sound, and assemble the current cut into the final film.
+description: Make the creator's song the A1 pacing track of a workspace, choose which clips keep their own sound, make voiceover from an approved script through APPROVE, and assemble the workspace's clips into the delivered film.
 ---
 
 # Audio and assembly
 
-The film has three sound layers: each clip's native sound (what is on screen, and on-screen lines), the master song
-(track A1) and the voiceover (track VO). This skill sets the last two and assembles the cut.
+A workspace's film has three sound layers: each clip's native sound (what is on screen, and the dialogue), the master
+song (track A1) and the voiceover (track VO). This skill sets the last two and assembles the workspace. Audio applies to
+video outputs only; a comic or a still output has none.
 
 ## Master song (A1)
 
-Use when the piece has a song (a music video, a trailer cut to music). Set it before the cut, because the song is the
-pacing spine: blocks and board lengths follow its bars.
+Use when the piece has a song (a music video, a trailer cut to music). Set it early, because the song is the pacing
+spine.
 
-1. The person uploads the song (`reserve_media_upload`, `finalize_media_upload`; mp3, wav or ogg, inline workspace
-   only). The song is the creator's own file, so it is uploaded; generated audio never is.
-2. Agree its tempo and meter: `bpm` and `beats_per_bar` (4 unless the person says otherwise). Ask; do not guess a tempo.
-3. `set_master_audio` with `asset_id`, `duration_sec`, `bpm`, `beats_per_bar` and an `idempotency_key`. It links the song
-   as `audio_track` A1 on the root span and saves bar-aligned blocks of about 30 seconds in `story/audio.json`.
-4. Use those blocks when choosing the cut: `set_cut` with `duration_seconds` = the song's length, so each board block
-   lands on bar lines.
+1. Import the person's MP3, WAV or OGG recording with `import_audio`, using the actual host upload interface and the owned
+   project/workspace. Its ready receipt measures duration and returns the media ID. The service cannot read a host-local path;
+   pass a path only when the host parameter explicitly accepts one. Otherwise pass the actual uploaded-file object.
+2. Use known tempo and meter: `bpm` and `beats_per_bar`. Never guess either. When unknown, omit both and set A1 with
+   `timing_status: tempo_required`; obtain them before claiming bar-aligned pacing. Do not silently impose 120 BPM or 4 beats.
+3. `set_master_audio` with `project_id`, `workspace_id`, `media_id`, `duration_sec`, `bpm`, `beats_per_bar` and an
+   `idempotency_key`. It keeps the song as the workspace's A1 with bar-aligned blocks of about 30 seconds and links it to
+   the workspace node as its `audio_track` (handed to Story Atom).
+4. Read `get_workspace_audio` to verify the saved recording and timing. A proposed lyric treatment is not a verified transcript.
 
 ## Which clips keep their own sound
 
 By default every clip plays its native sound under the music and voiceover. When a clip should play silent under the
-song (a montage, a performance cut to the track), `set_clip_audio` with `muted` = those clip ids (`clip_01`…). An empty
-list unmutes all. This is an edit choice; it never re-renders anything.
+song (a montage, a performance cut to the track), `set_clip_audio` with `project_id`, `workspace_id`, `muted` = those
+clips' media ids and an `idempotency_key`. An empty list unmutes all. It is an edit choice; nothing re-renders.
 
 ## Voiceover (VO)
 
 Use only when the piece needs narration or off-screen speech.
 
-1. Write the script with the person, from the graph: dialogue notes marked off screen, or narration they approve.
-   Every line exact; at most 40 lines of 600 characters.
-2. Choose voices. Higgsfield's `list_voices` names the preset voices; play or describe them and let the person pick one per
-   speaker. Record the chosen `voice_id` on each line.
-3. Timing: either every line has a `start_sec` (and then a `dialogue_id`, a `moment_id` and a voice) or none does.
-4. `plan_voiceover` with the `lines`. It returns one provider request per line in `prepare`: tool `generate_audio`,
-   model `text2speech_v2`, `variant: elevenlabs`, `voice_type: preset`, the line's `voice_id`, and the line itself as the
-   prompt (no picture style is added to speech). Fallback: `seed_audio`.
-5. Narration is part of the `output` wave: estimate it with `voiceover_lines` = the number of lines (with the clips, or
-   on its own once they are done) and render each line with `wave_id` and its `item_key` (`vo:1`, `vo:2`...).
-   Tell the person "N narration lines on ElevenLabs in voice X", then prepare and submit each line through
-   `morpheus_provider_execution` (`get_skill`). Speech is text only: no `inputs`. The voiceover plan carries no
-   `association`, so give each line's job its own: `{ role: "audio_track", cid: <the line's dialogue note, or the root
-   span>, association_meta: { track: "VO" } }`. It is frozen with the job, so the person approves where the line lands.
-6. `collect_provider_job` for each line until it is `ingested`: the service stores the verified audio and links it with
-   that association. Never upload a generated line by hand or ask the person to. On an `association_error`, link the
-   stored `asset_id` with `link_node_media` and the same association.
+1. Write the script with the person from the graph (narration they approve, or dialogue marked off screen). The approved
+   script is the only source; never invent lines.
+2. Each line is one item on the `voiceover` route: Higgsfield `text2speech_v2` with the ElevenLabs engine
+   (`variant: "elevenlabs"`), a preset voice the person picked (`list_voices`), 0.15 credits a line.
+3. `estimate_wave` with `wave: "output"` lists the lines Story Atom marks as required; show it and
+   `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation. Then prepare each line with
+   `prepare_provider_job` (`route: "voiceover"`, the line as the prompt, `association`: `role: "voiceover"`, the time
+   point or workspace node it belongs to), as `morpheus_provider_execution` describes.
 
 ## Assembly
 
-1. `get_project_state`: the video stage must be complete. Every block of the cut needs a current, inspected
-   `shot_render`; a stale or missing clip blocks assembly. Name the blocks that are missing.
-2. The assembly is the clips in cut order, with A1 under them, VO over them, and each clip's own sound unless muted.
-3. The cloud service does not stitch or mix video yet. The final film is assembled outside it (the desktop app, an editor,
-   or a later Morpheus worker) and uploaded. Say so; never describe timing data, a plan or a receipt as a finished film.
-4. Upload the final film and link it with `link_node_media`: `role: "shot_render"` on the root span.
-5. Show it, get the person's approval, then `complete_stage` with `stage: "assembly"`, `approved_by_user: true`,
-   `evidence.asset_id` = the final film and `expected_stage_version`.
+Assembly is a Morpheus Wire code job, not a prompt: the workspace's kept clips in cut order, A1 under them, VO over them,
+each clip's sound unless muted. The editor stitches and renders only; it never edits motion graphics, and every material
+stays downloadable at any time.
 
-## Separation of dialogue from external audio
-Speech by characters in the shot is generated by the video model as **native dialogue** from the timecoded script and accepted Director Board. Do not run TTS/VO for those lines. The separate audio skill is for requested **narration**, deliberate off-screen voiceover, music/songs and final mixing/assembly, with the creator's permission. Distinguish voiceover from off-camera dialogue that is still part of the scene: scene dialogue stays native unless the creator directs otherwise. Keep each audio track and its timing as a separate authoritative assembly layer; do not double voices.
+`start_assembly` with `project_id`, `workspace_id`, `clips` = the kept clips' media ids in cut order, `voiceovers` =
+`[{media_id, at_seconds}]` for the approved lines, `frame` (16:9, 9:16 or 1:1, the workspace output) and an
+`idempotency_key`. It freezes A1 and muted clips, returns a durable running receipt, renders one MP4 on the service and links it
+to the workspace (role `assembly`). Follow `read_assembly` with the same project, workspace and key until ready, then deliver
+the returned media ID. On a lost response read this receipt before retrying. Only failed/interrupted receipts permit the
+returned same-key retry. A busy service has not queued a render; retry after the current render finishes. Inputs are bounded
+to 128 MiB and a render has a four-minute execution limit. It is not paid. If it fails, say so plainly and offer the
+clips, song and voiceover lines as downloads (`get_media_delivery`, clean copies).
+
+## Done
+
+Audio is done when A1 (if any) is set, the muted clips are chosen, and every approved voiceover line is stored and linked.
+The film is delivered when the assembled file is stored and offered for download; it is never final, the editor can
+always reopen it.
+
+## Never
+
+- Never force music or narration into a silent or comic output.
+- Never generate a voice line that the person did not approve in the script.
+- Never present a plan or a receipt as audio.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

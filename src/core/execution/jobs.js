@@ -1,47 +1,52 @@
 import { providerById } from '../providers.js';
-import { composeGenerationPrompt, defaultMediaStyleForScope, EXECUTION_SOURCE, resolveMediaStylePrefix } from './media-style.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { VIDEO_MODELS, VIDEO_RESOLUTION } from './plates.js';
+import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
+import { afterLink, generationInput } from './links.js';
+import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
+import { dissectAfterIngest } from '../compose/service.js';
+import { propGridShape } from '../compose/dissect.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill } from '../prompts/route-prompts.js';
+import { locationContentsTags } from '../prompts/presets.js';
+import { presetAssociation } from './preset-links.js';
+import { castTemplateMediaId } from '../compose/cast-template.js';
+import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
+
+// Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
+// a prop grid and a storyboard say what their cells are when they are prepared.
+export const TURNAROUND_ROUTES = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']);
+const dissectFor = p => p.dissect ?? (TURNAROUND_ROUTES.has(p.route) ? { kind: 'turnaround' } : null);
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
-const execute = (ctx, action, p) => ctx.repo.execution(ctx.token, ctx.resource, action, p);
+const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
 const providerFor = id => providerById(id) || (() => { throw fail('invalid_request'); })();
 const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_dispatch_disabled', 503); };
+// Story Atom down (07): nothing new starts while it is unreachable; running jobs still finish and their results are held.
+const storyAtomUp = ctx => { if (ctx.storyAtom?.isDown()) throw fail('story_atom_unavailable', 503); };
 
 export function jobView(job) {
   return {
-    kind: 'morpheus.provider_job/v1', job_id: job.id, project_id: job.project_id, version: job.version,
-    state: job.state, provider: job.spec.provider, stage: job.spec.stage, tool: job.spec.tool,
-    manifest_hash: job.manifest_hash, source_commit: job.spec.source_commit,
-    story_revision: job.spec.story_revision, source_current: job.source_current,
+    kind: 'morpheus.provider_job/v2', job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
+    // A prepared job whose parent image is not stored yet reads as waiting_parent (the store keeps it 'prepared', never approvable to run).
+    state: job.spec.waiting_parent && job.state === 'prepared' ? 'waiting_parent' : job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
+    waiting_parent: job.spec.waiting_parent?.missing ?? null,
+    output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
-    inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, asset_id, source }) => ({ ordinal, role, asset_id, source })),
-    association: job.spec.association || null,
-    wave_id: job.wave_id || null, item_key: job.item_key || null, reserved_credits: job.reserved_credits ?? null,
-    // A transport response is NOT an asset or a stage completion. Only ingested outputs are persisted media.
-    asset_persisted: (job.outputs || []).some(o => o.status === 'ready'),
-    assets: (job.outputs || []).filter(o => o.status === 'ready').map(o => ({ asset_id: o.asset_id, mime_type: o.mime_type, size: o.size, sha256: o.sha256 })),
-    stage_completed: false,
+    inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
+    association: job.spec.association || null, wave_id: job.wave_id || null, item_key: job.item_key || null,
+    // A transport response is NOT media. Only ingested outputs are persisted.
+    media_persisted: (job.outputs || []).some(o => o.status === 'ready'),
+    media: (job.outputs || []).filter(o => o.status === 'ready').map(o => ({ media_id: o.media_id, mime_type: o.mime_type, size: o.size, sha256: o.sha256 })),
   };
 }
 export const jobResult = (job, extra = {}) => ({ data: { ...jobView(job), ...extra },
   meta: { 'mw/execution': { ...job, owner_user_id: undefined, lease_id: undefined } },
-  summary: `Provider job ${job.id}: ${job.state}. No production stage has been marked complete.` });
+  summary: `Provider job ${job.job_id}: ${job.state}.` });
 
 export async function providerTools(ctx, provider) {
-  return ctx.providers.session(providerFor(provider), ctx.identity.owner, session => session.tools());
-}
-export async function compileProjectPrompt(ctx, p) {
-  const project = await ctx.ws.gateway('open_project', { project_id: p.project_id });
-  const doc = await ctx.ws.readAll(p.project_id, 'source_files/onboarding_config.json');
-  const onboarding = JSON.parse(doc.content);
-  // The manifest's mediaStyle is the live choice (a root-span media_style note sets it); the onboarding copy is the first one.
-  const style = resolveMediaStylePrefix(onboarding.mediaStylePrefix || onboarding.media_style_prefix,
-    project.manifest.mediaStyle || onboarding.mediaStyle || defaultMediaStyleForScope(project.manifest.scope));
-  return { project, style, prompt: composeGenerationPrompt(style, p.preset, p.details) };
+  return ctx.providers.session(providerFor(provider), ctx.owner, session => session.tools());
 }
 // One level of a JSON schema: the named property, also inside an object branch of anyOf/oneOf (Higgsfield's params is
 // "an object or a string").
@@ -54,14 +59,30 @@ export function promptSchema(schema, field) {
   return s;
 }
 // Writes value at a dotted path, copying each object on the way so the caller's arguments are not changed.
-function setPath(args, field, value) {
+export function setPath(args, field, value) {
   const keys = field.split('.'), out = { ...args };
   let at = out;
   for (const key of keys.slice(0, -1)) { at[key] = at[key] && typeof at[key] === 'object' && !Array.isArray(at[key]) ? { ...at[key] } : {}; at = at[key]; }
   at[keys.at(-1)] = value;
   return out;
 }
-const AUDIO_TOOL = /audio|speech|voice|tts/i;
+// 04 route table: the model and the aspect ratio belong to the route. A caller may leave them out (the route's own are
+// applied); any other value is refused with route_mismatch. A route marked aspect: 'workspace' takes any workspace ratio.
+export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
+export function routeArguments(name, route, args, promptField) {
+  if (!String(promptField).startsWith('params.')) return args;
+  const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
+  const ratio = route.args?.aspect_ratio;
+  const fields = [];
+  if (params.model !== undefined && params.model !== route.model) fields.push('model');
+  if (params.aspect_ratio !== undefined) {
+    const allowed = route.aspect === 'workspace' ? WORKSPACE_RATIOS.includes(params.aspect_ratio) : params.aspect_ratio === ratio;
+    if (!allowed) fields.push('aspect_ratio');
+  }
+  if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
+  const aspect = params.aspect_ratio ?? ratio;
+  return { ...args, params: { ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+}
 const VIDEO_TOOL = /video/i;
 // Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
 export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {}) {
@@ -70,11 +91,6 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
   const isVideo = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
   if (!isVideo || !container || typeof container !== 'object') return args;
   const at = key => [...path, key].join('.');
-  // Kling Omni Edit has no resolution; its tier is mode (std, pro, 4k) and it defaults to pro.
-  if (container.model === 'kling_video_edit') {
-    if (container.mode != null && container.mode !== 'std' && !allowAbove) throw fail('video_resolution_above_default');
-    return container.mode != null ? args : setPath(args, at('mode'), 'std');
-  }
   if (container.resolution != null && container.resolution !== VIDEO_RESOLUTION && !allowAbove) throw fail('video_resolution_above_default');
   if (container.bitrate_mode === 'high' && !allowAbove) throw fail('video_resolution_above_default');
   const containerSchema = path.reduce((s, k) => (s ? child(s, k) : null), tool.inputSchema);
@@ -82,47 +98,186 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
   return setPath(args, at('resolution'), VIDEO_RESOLUTION);
 }
 
+// The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
+// prompt_field. Inputs are Morpheus media. A tag-role input names the node it is linked under (node); its name-tagged copy is
+// stamped at dispatch (provider-io.js bridgeInputs), never stored, so the frozen input carries the clean id.
+// Story Atom's graph answer (graph_fields) for a route or a node. A Story Atom that cannot answer gives {}: a field it does not
+// give stays missing and the route is refused, not guessed. An unreachable Story Atom is passed on (07).
+async function storyAnswer(ctx, p, node) {
+  try { return (await ctx.storyAtom?.graphFields?.(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node })) ?? {}; }
+  catch (error) { if (error.message === 'story_atom_unavailable') throw error; return {}; }
+}
+// Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for whatever
+// is still unset. `style`: the caller leaves the STYLE REFERENCE to the graph, so the answer is read even when every field is set.
+async function presetFields(ctx, p, style) {
+  const fields = { ...(p.graph ?? {}) };
+  const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
+  const answer = unset.length || style ? await storyAnswer(ctx, p, p.node ?? null) : {};
+  for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
+  // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
+  if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
+  // Prop slice (Story Atom): name and look for the prop routes when the caller left them out (fB).
+  Object.assign(fields, propSliceFill(fields));
+  const missing = missingPresetFields(p.route, fields);
+  if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
+  return { fields, answer };
+}
+
+// The current (not stale) link of one slot on a node: the graph's image for that step, or null.
+async function slotLink(ctx, project_id, node, slot) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links;
+  return links.find(l => l.slot === slot && !l.is_stale) ?? null;
+}
+
+// Routes whose caller may leave a parent image out and let the graph supply it (the dependency tree). Caller inputs win.
+// cast_turnaround takes Story Atom's STYLE REFERENCE; the others take the graph's own step images (chainedImage).
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style'], ...PRESET_STEPS });
+// A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
+// Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
+const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
+  prop_mode: 'prop_base', location_state: null });
+
+// One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
+// reference is Story Atom's: without one the route is refused (style_not_confirmed).
+async function chainedImage(ctx, p, step, answer) {
+  if (step === 'style') {
+    if (!answer.style_ref) throw fail('style_not_confirmed', 409);
+    return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
+  }
+  // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
+  const parentDraft = step === 'draft' && p.route === 'sublocation';
+  const node = parentDraft ? p.parent_node : p.node;
+  if (!node) throw fail(parentDraft ? 'parent_node_required' : 'node_required');
+  const slot = { draft: 'location_draft', perspective: 'location_icon', base: 'prop_base' }[step];
+  const link = await slotLink(ctx, p.project_id, node, slot);
+  return link ? { image: { role: 'image_references', media_id: link.media_id, node, step } } : { waiting: { step, node, slot } };
+}
+
+// A state route runs only for a confirmed state of this node (6.5). The answer is the graph's own state record: { node,
+// of_node, confirmed, dropped }. Anything else, a state Story Atom does not know included, is state_not_confirmed.
+async function confirmedState(ctx, p) {
+  if (!p.node) throw fail('state_node_required');
+  const state = (await storyAnswer(ctx, p, p.node)).state;
+  if (!state || state.node !== p.node || state.confirmed !== true || state.dropped === true || !state.of_node) throw fail('state_not_confirmed', 409);
+  return state;
+}
+// A state route: its one input is its own base on of_node. A caller input is accepted only as that base; a state's media never
+// feeds another state (state_from_state).
+async function stateInputs(ctx, p, given) {
+  const state = await confirmedState(ctx, p);
+  if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
+  const base = STATE_BASE_SLOT[p.route];
+  if (!base) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const own = await slotLink(ctx, p.project_id, state.of_node, base);
+  if (given.length) {
+    if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+    return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  }
+  return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: state.of_node }], waiting: [] }
+    : { requested: [], waiting: [{ step: 'identity', node: state.of_node, slot: base }] };
+}
+
+// The inputs a route is prepared with: the caller's own, then each step it left out read from the graph. Returns { requested,
+// waiting }; `waiting` lists the parent images not stored yet (the job is then prepared as waiting_parent, see below).
+async function requestedInputs(ctx, p, answer) {
+  const given = p.inputs || [];
+  if (p.route === 'identity_variant') {
+    if (!p.parent_node) throw fail('parent_node_required');
+    if (given.length) throw fail('identity_variant_input_fixed');
+    const sheet = await slotLink(ctx, p.project_id, p.parent_node, 'cast_turnaround');
+    return sheet ? { requested: [{ role: 'image_references', media_id: sheet.media_id, node: p.parent_node }], waiting: [] }
+      : { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
+  }
+  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given);
+  const steps = CHAINED_STEPS[p.route];
+  if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const filled = [...given], waiting = [];
+  for (const step of steps) {
+    if (given.some(i => i.step === step)) continue;
+    const found = await chainedImage(ctx, p, step, answer);
+    if (found.waiting) waiting.push(found.waiting); else filled.push(found.image);
+  }
+  // The step shape is checked on what is known; a waiting step is a placeholder that carries only its step name.
+  const checked = orderPresetInputs(p.route, [...filled, ...waiting.map(w => ({ role: 'image_references', media_id: null, step: w.step }))]);
+  return { requested: waiting.length ? [] : checked, waiting };
+}
+
 export async function prepareProviderJob(ctx, p) {
+  const base = routeOf(p.route);
+  if (!base) throw fail('invalid_request');
+  // A clip only from an approved storyboard (Nik: the board is internal, the storyboard is what the person approves). Checked before anything is stored.
+  await assertStoryboardApproved(ctx, p);
+  const preset = PRESET_ROUTES.has(p.route);
+  if (preset && p.prompt !== undefined) throw Object.assign(fail('preset_route_prompt'), { details: { route: p.route } });
+  if (!preset && !p.prompt) throw fail('invalid_request');
+  const dissect = dissectFor(p);
+  if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
-  // Speech is not a picture: an audio tool's prompt is the authored line, without the project's media-style sentence.
-  const audio = AUDIO_TOOL.test(tool.name);
-  const compiled = audio ? { ...(await compileProjectPrompt(ctx, p)), prompt: p.details.trim() } : await compileProjectPrompt(ctx, p);
-  // There is no guessed mapping of generic prompts to provider-specific schemas: prompt_field names the exact string
-  // property, top level (prompt) or nested (params.prompt for Higgsfield).
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, compiled.prompt), p.prompt_field, { allowAbove: p.allow_above_480p === true });
-  // Inputs are Morpheus assets. The service owns the medias list: each entry holds its asset_id until dispatch binds it to
-  // a provider value, so the schema is checked with the list in place and the approved manifest names every input.
-  const inputs = (p.inputs || []).map(({ role, asset_id }) => ({ role, asset_id }));
+  let prompt = p.prompt, route = base, answer = {};
+  if (preset) {
+    const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
+    const read = await presetFields(ctx, p, style);
+    const fields = read.fields;
+    answer = read.answer;
+    if (p.route === 'prop_grid') {
+      // The canvas is the shape of the cells (base + states): the dissect's square-cell check reads the same shape.
+      const cells = fields.states.length + 1;
+      if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
+      route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
+    }
+    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.verbatim, dialogue: tp.dialogue ?? [] })) : undefined;
+    const photo = (p.inputs || []).some(i => i.step === 'photo');
+    prompt = presetPrompt(p.route, { ...fields, frames, photo });
+  }
+  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  const { requested, waiting } = await requestedInputs(ctx, p, answer);
+  const inputs = [];
+  // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
+  if (!waiting.length) {
+    // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
+    const ordered = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested] : requested;
+    for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null }), ...(i.node ? { node: i.node } : {}) });
+  }
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {
     ioFor(p.provider);
     if (promptSchema(tool.inputSchema, medias_field)?.type !== 'array') throw fail('provider_medias_field_invalid');
     if (medias_field.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args) !== undefined) throw fail('provider_medias_conflict');
-    args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.asset_id })));
+    args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.media_id })));
   }
   validateProviderArguments(tool, args);
-  // Inside a wave the price was itemized and approved with the wave; the SQL admits the job and reserves the item's credits.
   const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
-  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave, spec: {
-    kind: 'morpheus.provider_request/v1', provider: p.provider, stage: p.stage, tool: p.tool,
-    tool_description: tool.description || '', arguments: args, schema_hash: toolContractHash(tool),
-    source_commit: EXECUTION_SOURCE.commit, story_revision: compiled.project.story_revision,
-    project_revision: compiled.project.revision, style_prefix: compiled.style,
-    cost: p.wave_id ? { status: 'wave_item', ...wave, automatic_approval: true } : { status: 'unquoted', automatic_approval: false },
-    ...(inputs.length ? { inputs, medias_field } : {}), ...(p.association ? { association: p.association } : {}),
-  } });
-  return jobResult(job);
+  // A location or prop preset output is linked by its route (preset-links.js) unless the caller gives an association.
+  const association = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
+  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
+    ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
+      kind: 'morpheus.provider_request/v2', provider: p.provider, route: p.route, tool: p.tool, tool_description: tool.description || '',
+      arguments: args, schema_hash: toolContractHash(tool),
+      ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
+      ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+      // The board a gated clip was approved under: the automatic extension is gated on the same board later.
+      ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
+      ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
+    } });
+  if (!waiting.length) return jobResult(job);
+  const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
+  return { ...jobResult(job, { waiting_parent: waiting }),
+    summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
 }
+
 export async function executeProviderJob(ctx, p) {
   enabled(ctx);
   const existing = await execute(ctx, 'read', p);
   // Never re-submit a previously claimed request, including an unknown outcome.
   if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed'].includes(existing.state)) return jobResult(existing);
-  if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { approval_channel: 'confirmed_browser_session' } });
+  if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for the APPROVE widget; a chat yes is not approval' } });
+  // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
+  if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
+  storyAtomUp(ctx);
   const provider = providerFor(existing.spec.provider);
-  return ctx.providers.session(provider, ctx.identity.owner, async session => {
+  return ctx.providers.session(provider, ctx.owner, async session => {
     const tools = await session.tools();
     const tool = tools.find(t => t.name === existing.spec.tool);
     if (!tool || toolContractHash(tool) !== existing.spec.schema_hash) throw fail('provider_contract_changed', 409);
@@ -131,9 +286,8 @@ export async function executeProviderJob(ctx, p) {
     const bindings = await bridgeInputs(ctx, session, tools, existing, execute);
     const args = dispatchArguments(existing.spec, bindings);
     validateProviderArguments(tool, args);
-    // Refreshing credentials, discovering tools, binding inputs and validating arguments happen BEFORE claiming.
-    // A concurrent caller cannot win this compare-and-swap as well.
-    const claimed = await execute(ctx, 'claim', p);
+    // Credentials, tool discovery, input binding and argument checks all happen BEFORE claiming.
+    const claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
     try {
       const response = await session.call(claimed.spec.tool, args);
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response }));
@@ -142,35 +296,142 @@ export async function executeProviderJob(ctx, p) {
       try {
         return jobResult(await execute(ctx, 'uncertain', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id }));
       } catch {
-        // Persisted claim survives a DB outage. Explicit recovery after lease expiry records the uncertainty.
         return { data: { ...jobView(claimed), reconciliation_required: true, receipt_persistence: 'unconfirmed' },
           summary: 'Submission outcome could not be recorded. Do not resubmit; read this job and reconcile it after the lease expires.' };
       }
     }
   });
 }
+
+const flagKind = (ctx, job, kind, message) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node: job.spec.association?.node ?? null, message });
+const flagFailure = (ctx, job, code) => flagKind(ctx, job, 'provider_failure',
+  'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.');
+
+// 16: a job still running 15 minutes after its receipt is needs_check. It is never resubmitted; one flag says so.
+// The receipt time is the job's updated_at (set when the response was recorded). ctx.clock is injectable for tests.
+export const NEEDS_CHECK_MS = 15 * 60 * 1000;
+// Process-local until a persisted needs_check state exists (see the report): a restart may raise the flag once more.
+const needsCheckFlagged = new Set();
+
+// The fallback route on the same inputs: the job's own params (prompt, medias, ratio) with the route's fallback model and args.
+const fallbackArguments = job => ({ ...job.spec.arguments, params: { ...(job.spec.arguments.params || {}), ...providerArguments(job.spec.route, {}, { fallback: true }).arguments.params } });
+
+// 03 price rule (Lead decision): a fallback is covered by the original approval only when its route-table price is at most
+// the approved item's price. Both are priced on the arguments each job would submit. An unknown price is not covered.
+export function fallbackPrices(job, args) {
+  return { approved: tablePrice(job.spec.arguments.params || {}), fallback: tablePrice(args.params || {}) };
+}
+const isCovered = ({ approved, fallback }) => approved !== null && fallback !== null && fallback <= approved;
+
+// A re-submission of the same frozen job (04, 03 retry once). The store creates the retry approved when the original approval
+// covers it, otherwise prepared (waiting for a fresh APPROVE). Only an approved retry is submitted, through the same gate as
+// any approved job. A job that is itself a retry never retries again, so a chain is at most two submissions. Returns
+// { retry, submitted } with submitted null while the retry waits. Throws when an approved retry cannot be submitted.
+async function resubmit(ctx, p, job, reason, args, covered) {
+  if (job.retry_of) throw Object.assign(fail('retry_exhausted', 409), { details: { job_id: job.job_id } });
+  const retry = await execute(ctx, 'prepare_retry', { project_id: p.project_id, retry_of: job.job_id, reason, covered, idempotency_key: 'retry-' + job.job_id,
+    spec: { ...job.spec, arguments: args } });
+  if (retry.state !== 'approved') return { retry, submitted: null };
+  // An uncovered retry must never stay approved: the queue would submit it at the higher price without a new APPROVE.
+  if (!covered) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { job_id: retry.job_id } });
+  }
+  let submitted;
+  try {
+    submitted = await executeProviderJob(ctx, { project_id: p.project_id, job_id: retry.job_id, expected_version: retry.version });
+  } catch (error) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw error;
+  }
+  // The original is closed once its retry is submitted, so a later collect of it cannot run its checks or fallback again.
+  await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'superseded_by_retry' });
+  return { retry, submitted: { ...submitted, data: { ...submitted.data, retry_of: job.job_id, retry_reason: reason },
+    summary: `Job ${job.job_id} was re-submitted as ${retry.job_id} (${reason}). Collect the new job.` } };
+}
+
+// 16: the provider still runs after 15 minutes: needs_check, one flag, nothing else. Before that the job keeps polling.
+async function stillRunning(ctx, job, statuses, running) {
+  const elapsed = (ctx.clock ? ctx.clock() : Date.now()) - Date.parse(job.updated_at);
+  const provider = { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })) };
+  if (!(elapsed >= NEEDS_CHECK_MS)) return { ...jobResult(job, { ...provider, poll_after_seconds: 10 }),
+    summary: `The provider is still working (${running} of ${statuses.length} running). Nothing is stored yet.` };
+  if (!needsCheckFlagged.has(job.job_id)) {
+    await flagKind(ctx, job, 'needs_check', 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' has run at the provider for over 15 minutes. It was not resubmitted; check it at the provider.');
+    needsCheckFlagged.add(job.job_id);
+  }
+  return { ...jobResult(job, { ...provider, state: 'needs_check' }), summary: 'The provider has not finished after 15 minutes. Flagged for a check; nothing was resubmitted.' };
+}
+
+// The aspect ratio the job asked for (spec params aspect_ratio "W:H" gives W/H). Absent, 'auto' or malformed: no ratio check.
+export function expectedRatio(job) {
+  const m = /^(\d+):(\d+)$/.exec(job.spec.arguments?.params?.aspect_ratio ?? '');
+  return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+}
+
+// 03/04: a definite provider failure (never an unknown submit outcome) gets the route's fallback once, on the same inputs.
+// A fallback the approval does not cover (priced above the approved item, or the approval has lapsed) is prepared and
+// waits for a fresh APPROVE, with one flag that says why. If the fallback cannot start, or this job is already a retry,
+// the job fails and is flagged.
+async function failedAtProvider(ctx, p, job, code) {
+  const route = routeOf(job.spec.route);
+  let waiting = null;
+  if (!job.retry_of && route?.fallback) {
+    const args = fallbackArguments(job);
+    const prices = fallbackPrices(job, args);
+    const covered = isCovered(prices);
+    try {
+      const { retry, submitted } = await resubmit(ctx, p, job, 'fallback', args, covered);
+      if (submitted) return submitted;
+      waiting = { retry, prices, covered };
+    } catch { /* the fallback did not start: the failure stands */ }
+  }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+  if (waiting) {
+    await flagKind(ctx, failed, 'provider_failure', fallbackWaitingMessage(job, code, waiting));
+    return { ...jobResult(failed, { fallback_job_id: waiting.retry.job_id, fallback_state: waiting.retry.state }),
+      summary: `Job ${job.job_id} failed at the provider. Its fallback ${waiting.retry.job_id} is prepared and waits for a fresh APPROVE.` };
+  }
+  await flagFailure(ctx, failed, code);
+  return jobResult(failed);
+}
+function fallbackWaitingMessage(job, code, { prices, covered }) {
+  const why = covered ? 'the original approval has lapsed'
+    : prices.approved === null || prices.fallback === null ? 'its price cannot be checked against the approved item'
+      : 'the fallback costs ' + prices.fallback + ' credits, above the approved item at ' + prices.approved;
+  return 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Its fallback was prepared, not submitted: '
+    + why + '. Nothing was linked; a fresh APPROVE is needed to run the fallback.';
+}
+
+// 03 AUTO CHECKS: an output that fails its checks is never stored. It is retried ONCE with the same frozen spec (the
+// output arrived, so the submit outcome is known); a retry that fails its checks too is flagged and stops.
+async function failedChecks(ctx, p, job, problems) {
+  const found = problems.map(x => x?.code ?? x).join(', ');
+  try {
+    const { submitted } = await resubmit(ctx, p, job, 'auto_check', job.spec.arguments, true);
+    if (submitted) return submitted;
+  } catch { /* no retry left or it could not start: stop below */ }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'auto_check_failed' });
+  await flagKind(ctx, failed, 'auto_check_failed', 'The output of job ' + job.job_id + ' failed its checks (' + found + ') and was not stored.');
+  return jobResult(failed);
+}
+
 // After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
-// then download, verify, store and finalize every finished result, linked with the job's frozen association unless the
-// host links after inspection (link: false). Called again on an ingested job with link: true, it links the first output.
+// then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
+// a slower older job lands in version history, never over a newer one). Then hand the links to Story Atom (held while it
+// is unreachable), and check a clip's dialogue.
 export async function collectProviderJob(ctx, p) {
   let job = await execute(ctx, 'read', p);
-  // Reference images must be inspected and approved before an explicit link, which triggers deterministic identity tagging.
-  const link = p.link !== false && !new Set(['reference','director_board','board_cell','shot_render']).has(job.spec?.association?.role);
-  if (job.state === 'ingested') {
-    if (!link || !job.spec.association || !job.outputs?.length) return jobResult(job);
-    const linked = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.id, asset_id: job.outputs[0].asset_id, link: true });
-    return { ...jobResult(await execute(ctx, 'read', p), { association_error: linked.association_error || null }),
-      summary: linked.association_error ? `Stored earlier; linking failed (${linked.association_error}).` : 'Linked the stored output with the job\'s association.' };
-  }
-  if (job.state === 'provider_failed') return jobResult(job);
+  const link = p.link !== false;
+  if (job.state === 'provider_failed' || job.state === 'ingested') return jobResult(job);
   if (job.state !== 'response_received') throw fail('invalid_state', 409);
   const io = ioFor(job.spec.provider);
   const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
-    if (job.response?.isError) return jobResult(await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.id, error_code: 'provider_reported_error' }));
+    if (job.response?.isError) return failedAtProvider(ctx, p, job, 'provider_reported_error');
     throw fail('provider_receipt_unrecognized', 502);
   }
-  const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.identity.owner, async session => {
+  const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
     const poll = (await session.tools()).find(t => t.name === io.pollTool);
     if (!poll) throw fail('provider_tool_not_found', 404);
     const args = { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: Math.min(p.wait_seconds ?? 0, io.maxWaitSeconds) };
@@ -178,36 +439,104 @@ export async function collectProviderJob(ctx, p) {
     return pollStatuses(await session.call(io.pollTool, args), ids);
   });
   const running = statuses.filter(s => s.state === 'running');
-  if (running.length) {
-    return { ...jobResult(job, { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })), poll_after_seconds: 10 }),
-      summary: `The provider is still working (${running.length} of ${statuses.length} running). Nothing is stored yet; collect again in about ten seconds.` };
-  }
-  // One output per result URL; a second result of the same provider job gets a suffixed id (it cannot be reused as an input).
+  if (running.length) return stillRunning(ctx, job, statuses, running.length);
   const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: n ? s.job_id + ':' + n : s.job_id, url })) : []));
   if (!outputs.length) {
-    const code = statuses.some(s => s.state === 'done') ? 'provider_output_missing' : 'provider_job_failed';
-    return jobResult(await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.id, error_code: code }));
+    if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed');
+    job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_output_missing' });
+    await flagFailure(ctx, job, 'provider_output_missing');
+    return jobResult(job);
   }
   const kind = expectedKind(job.spec.tool);
-  const assets = [];
+  // Every output is downloaded and checked before anything is stored: one failed check holds the whole job back.
+  const downloads = [];
+  const expectRatio = expectedRatio(job);
+  for (const out of outputs) downloads.push({ out, file: await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind, expectRatio }) });
+  const problems = downloads.flatMap(({ file }) => file.problems ?? []);
+  if (problems.length) return failedChecks(ctx, p, job, problems);
+  const media = [], links = [], files = [];
   let associationError = null;
-  for (const [k, out] of outputs.entries()) {
-    const file = await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind });
-    const slot = await execute(ctx, 'ingest_reserve', { project_id: p.project_id, job_id: job.id, provider_job_id: out.provider_job_id,
-      filename: 'output-' + k + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size });
-    if (!slot.asset_id) break; // another collector finished this job
+  for (const [k, { out, file }] of downloads.entries()) {
+    const slot = await execute(ctx, 'ingest_reserve', { project_id: p.project_id, job_id: job.job_id, provider_job_id: out.provider_job_id,
+      filename: 'output_' + k + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size });
+    if (!slot.media_id) break; // another collector finished this job
     if (slot.status === 'pending') await ctx.repo.store(slot.object_path, file.bytes, file.mime);
-    const done = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.id, asset_id: slot.asset_id, sha256: file.sha256,
+    const done = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.job_id, media_id: slot.media_id, sha256: file.sha256,
       width: file.width, height: file.height, source_host: file.source_host, link: link && k === 0 });
     if (done.association_error) associationError = done.association_error;
-    assets.push(slot.asset_id);
+    if (done.association?.links) links.push(...done.association.links);
+    media.push(slot.media_id);
+    files.push({ media_id: slot.media_id, ...file });
   }
-  job = assets.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.id, asset_ids: assets }) : await execute(ctx, 'read', p);
-  const failed = statuses.filter(s => s.state === 'failed').map(s => s.job_id);
-  const linkNote = !job.spec.association ? '' : associationError ? `; linking failed (${associationError})` : link ? ' and linked the first with the job\'s association' : '; not linked yet (link after inspection)';
-  return { ...jobResult(job, { association_error: associationError, failed_provider_jobs: failed }),
-    summary: `Stored ${assets.length} verified output${assets.length === 1 ? '' : 's'} in Morpheus Wire${linkNote}. No production stage has been marked complete.` };
+  job = media.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.job_id, media_ids: media }) : await execute(ctx, 'read', p);
+  const after = links.length ? await afterLink(ctx, p.project_id, links) : { held: false };
+  if (associationError) await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'link_failed', node: job.spec.association?.node ?? null,
+    message: 'The result of job ' + job.job_id + ' was stored but could not be linked (' + associationError + ').' });
+  let dissected = null;
+  // Stored without linking (link false): nothing is cut or linked either; the crops follow when it is linked and cut later.
+  if (job.spec.dissect && link && files[0] && job.state === 'ingested') {
+    try { dissected = await dissectAfterIngest(ctx, job, files[0]); }
+    catch (error) {
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'dissect_failed', node: job.spec.association?.node ?? null,
+        message: 'The result of job ' + job.job_id + ' was stored but could not be cut at its known lines (' + error.message + ').' });
+      dissected = { error: error.message };
+    }
+  }
+  const dialogue = ['clip', 'clip_extend'].includes(job.spec.route) && files[0] ? await checkClipDialogue(ctx, job, files[0]) : null;
+  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected }),
+    summary: `Stored ${media.length} verified output${media.length === 1 ? '' : 's'}${links.length ? (after.held ? '; links held until Story Atom is back' : ' and linked them') : ''}.` };
 }
+
+// Whisper check of a rendered clip, and its ONE automatic dialogue extension (03).
+export async function checkClipDialogue(ctx, job, file) {
+  const timePoints = job.spec.dialogue || [];
+  const record = (outcome, extra = {}) => execute(ctx, 'dialogue_check', { project_id: job.project_id, job_id: job.job_id, outcome, ...extra });
+  if (!timePoints.some(tp => (tp.lines || []).length)) { await record('complete', { struck: timePoints.map(t => t.time_point) }); return { outcome: 'complete', struck: timePoints.map(t => t.time_point) }; }
+  const flag = (kind, message, node = null) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node, message });
+  let transcript;
+  try {
+    if (!ctx.transcribe) throw fail('transcription_unavailable', 503);
+    transcript = await ctx.transcribe(file.bytes, file.mime);
+  } catch (error) {
+    await record('unavailable');
+    await flag('dialogue_check_unavailable', 'The dialogue of clip ' + file.media_id + ' could not be checked (' + error.message + ').');
+    return { outcome: 'unavailable' };
+  }
+  const result = compareDialogue(transcript, timePoints);
+  if (result.complete) { await record('complete', { struck: result.struck }); return { outcome: 'complete', struck: result.struck }; }
+  if (job.extension_of || job.spec.route === 'clip_extend') {
+    await record('flagged', { struck: result.struck, missing: result.missing });
+    await flag('dialogue_incomplete', STILL_MISSING, result.first_missing);
+    return { outcome: 'flagged', struck: result.struck, missing: result.missing };
+  }
+  try {
+    // The extension is a clip of the same board: it starts only while that board is still approved (it bypasses prepare).
+    await assertStoryboardApproved(ctx, { project_id: job.project_id, workspace_id: job.workspace_id ?? null, route: 'clip_extend',
+      node: job.spec.board ?? null, association: job.spec.association, inputs: job.spec.inputs ?? [] });
+    if (!ctx.trimTail) throw fail('trim_unavailable', 503);
+    const tail = await ctx.trimTail(file.bytes, EXTEND_TAIL_SECONDS);
+    const slot = await ctx.repo.media(ctx.owner, 'derive_clean_reserve', { project_id: job.project_id, of_media_id: file.media_id, kind: 'morpheus.clip_tail/v1',
+      filename: 'tail.mp4', mime_type: 'video/mp4', size: tail.length });
+    await ctx.repo.store(slot.object_path, tail, 'video/mp4');
+    await ctx.repo.media(ctx.owner, 'derive_finalize', { project_id: job.project_id, media_id: slot.media_id });
+    const route = routeOf('clip_extend');
+    const params = { ...(job.spec.arguments.params || {}), ...route.args, model: route.model, prompt: extensionPrompt(result.remaining, job.spec.tag_details) };
+    delete params.medias;
+    const inputs = [{ role: route.video_role, media_id: slot.media_id }];
+    const spec = { kind: 'morpheus.provider_request/v2', provider: job.spec.provider, route: 'clip_extend', tool: job.spec.tool, tool_description: job.spec.tool_description || '',
+      arguments: { ...job.spec.arguments, params: { ...params, medias: inputs.map(i => ({ role: i.role, value: i.media_id })) } }, schema_hash: job.spec.schema_hash,
+      inputs, medias_field: 'params.medias', dialogue: result.remaining, ...(job.spec.tag_details ? { tag_details: job.spec.tag_details } : {}),
+      ...(job.spec.association ? { association: { ...job.spec.association, slot: 'clip_extension' } } : {}) };
+    const extension = await execute(ctx, 'prepare_extension', { project_id: job.project_id, extension_of: job.job_id, idempotency_key: 'extend-' + job.job_id, spec });
+    await record('extended', { struck: result.struck, missing: result.missing });
+    return { outcome: 'extended', struck: result.struck, missing: result.missing, extension_job_id: extension.job_id };
+  } catch (error) {
+    await record('flagged', { struck: result.struck, missing: result.missing });
+    await flag('dialogue_incomplete', 'The dialogue of clip ' + file.media_id + ' is incomplete from ' + result.first_missing + ' and the automatic extension could not start (' + error.message + ').', result.first_missing);
+    return { outcome: 'flagged', struck: result.struck, missing: result.missing };
+  }
+}
+
 export const readProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'read', p));
 export const cancelProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'cancel', p));
 export const recoverProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'recover', p));

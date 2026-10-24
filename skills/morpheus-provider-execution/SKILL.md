@@ -1,229 +1,190 @@
 ---
 name: morpheus-provider-execution
-description: The one exact procedure for turning Morpheus media plans into paid provider jobs - wave estimates and approval, the route table (model, size, fallback, price) every media skill uses, the 480p video default, submission and collection.
+description: The one exact procedure for turning a workspace's required media into paid provider jobs - wave estimates, the APPROVE widget, the route table (model, size, fallback, price) every media skill uses, the 480p video default, the job queue, collection and linking.
 ---
 
-# Provider execution: from a plan to a paid job
+# Provider execution: from required media to a paid job
 
-Every media skill (moodboard, reference plates, cover, Director Boards, video, voiceover) ends in this procedure. Follow
-it step by step. Do not improvise model ids, sizes, argument shapes or prices: the plan and the wave already hold them.
+Every media skill (media style, references, cover, storyboards, video, comic pages, voiceover) ends in this procedure.
+Follow it step by step. Do not improvise model ids, sizes, argument shapes or prices: the route table and the wave
+already hold them. The story graph, the workspaces and the flag bucket live in Story Atom; Morpheus Wire prices, makes,
+stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **A plan is not media.** `plan_moodboard`, `plan_plate`, `plan_board`, `plan_clip`, `plan_clip_edit`, `plan_page` and
-   `plan_voiceover` spend nothing and make nothing. Never say an image, board, clip or voice exists because a plan does.
-2. **Connecting a provider is not permission to spend.** Paid work is approved by the person in the Morpheus Wire app:
-   a whole wave at once (its itemized estimate and ceiling), or a single job outside any wave. You cannot approve
-   anything, and no tool can. A "yes" in chat is not an approval.
-3. **Video is 480p, standard bitrate.** Higgsfield video models default to 720p when no resolution is sent, so every video
-   route names `resolution: "480p"` and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing.
-   Use 720p, 1080p or `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
+1. **Nothing paid without canonical person approval.** A saved wave supports the APPROVE button or explicit contextual
+   chat/voice confirmation through Story Atom story_atom_approval. Single-job and prepared-frame widget gates remain.
+   Never invent consent or treat a preview, generic permission or unrelated yes as approval.
+2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
+   There is no budget ceiling and no credit tracking.
+3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
+   and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing. Use 720p, 1080p or
+   `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
    `allow_above_480p: true`. Without that flag a higher setting is refused (`video_resolution_above_default`).
 4. **One submission per job.** Never resubmit a job that is `dispatching`, `response_received`, `needs_reconciliation`,
    `ingested` or `provider_failed`. An unclear outcome may already have spent credits.
-5. **Report states exactly.** `prepared`, `approved`, `dispatching`, `response_received`, `ingested` (stored and verified),
-   linked, inspected and stage-complete are different states. Name the one you have evidence for.
+5. **Newest request wins.** A newer request for the same output cancels an older one still queued; one already running
+   finishes and its result is kept in version history, never deleted.
+6. **Every failure raises a flag.** A failed provider job, a refused output or an incomplete dialogue is flagged in the
+   project's Story Atom flag bucket by the service; report what you raise with `raise_flag` yourself (a review finding
+   before the person sees a result).
+7. **Report states exactly.** `prepared`, `approved`, `dispatching`, `response_received`, `ingested` (stored and verified)
+   and linked are different states. Name the one you have evidence for.
 
 ## The route table
 
-These are the only routes. `plan_*` returns the matching `route` and a ready `prepare.arguments`; this table is what
-they contain. Model ids are Higgsfield MCP catalog ids.
+These are the only routes. Route names are the slots Story Atom's `required_media` asks for. Model ids are Higgsfield
+MCP catalog ids.
 
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
-| `person_base` | `generate_image` | `soul_2` | aspect_ratio=3:4, quality=2k | `z_image` | aspect_ratio=3:4 |
-| `person_age` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
-| `wardrobe` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
-| `condition` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
-| `prop_base` | `generate_image` | `z_image` | aspect_ratio=1:1 | `soul_2` | aspect_ratio=1:1, quality=2k |
-| `prop_mode` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=1:1, quality=medium | `nano_banana_2_1` | aspect_ratio=1:1 |
-| `place_base` | `generate_image` | `soul_2` | aspect_ratio=16:9, quality=2k | `z_image` | aspect_ratio=16:9 |
-| `place_landmark` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium | `nano_banana_2_1` | aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium | `nano_banana_2_1` | aspect_ratio=16:9 |
-| `tour` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=21:9, quality=medium | `nano_banana_2_1` | aspect_ratio=21:9 |
-| `moodboard_sample` | `generate_image` | `soul_2` | aspect_ratio=16:9, quality=2k | `z_image` | aspect_ratio=16:9 |
-| `director_board` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=4k, aspect_ratio=16:9 | `nano_banana_2_1` | resolution=4k, aspect_ratio=16:9 |
-| `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
-| `cover_edit` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3, quality=high, resolution=2k | `nano_banana_2_1` | aspect_ratio=2:3, resolution=2k |
-| `cover_base` | `generate_image` | `soul_2` | aspect_ratio=2:3, quality=2k | `z_image` | aspect_ratio=3:4 |
-| `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | `grok_video_v15` | resolution=480p |
-| `clip_edit` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | `kling_video_edit` | mode=std |
-| `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | `seed_audio` | voice_type=preset |
+| `cast_turnaround` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
+| `prop_base` | `generate_image` | `seedream_5_flash` | aspect_ratio=1:1 | — | — |
+| `prop_grid` | `generate_image` |  `seedream_5_flash` |  | — | — |
+
+`prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
+| `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
+| `location_draft` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
+| `location_icon` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
+| `location_final` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `location_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
+| `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
+| `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=2:3 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
+| `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
+| `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
+| `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
+| `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
+| `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
+| `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
 
-- A clip's `duration` is the board's whole seconds, 4 to 30. The Grok Video fallback runs at most 15 seconds and has no
-  audio, so a clip that falls back is shorter and silent. Say so before preparing a fallback.
-- Seedance `video_edit` bills by the length of the source segment and ignores `duration` and `aspect_ratio`.
-- Kling Omni Edit has no resolution; `mode=std` is its cheapest tier and it defaults to `pro` when unset.
-- First images of a person, place or prop are text only (Soul 2 or Z Image). Every later image of the same subject is an
-  edit of that first image (GPT Image 2.5 Flare). Never make a second image of an existing subject from text alone.
+- Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
+  and a location's step 1 draft (`location_draft`). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
+  Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
+  is its fallback). Never make a second image of an existing subject from text alone.
+- Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
+- `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
+- A storyboard is one 21:9 generation of six frames (3024×1296), dissected by code; comic pages are GPT Image 2.5 flare
+  high at 2:3, fewer panels allowed.
+- A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
+  automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
+  once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
+  a flag and nothing more runs until the person approves.
 
-What each route costs (Higgsfield credits; the table the service falls back to, replaced by live quotes when the account
-is connected): Soul 2 1, Z Image 0.15, GPT Image 2.5 edit (medium) 0.5, Director Board (high, 4K) 4.25, cover (high, 2K)
-2.75, comic page 0.25, Nano Banana 1.5 (2 at 2K, 3 at 4K), Seedance clip 3 per second at 480p (a 10 s clip is 30), Grok
-Video 2.5 per second, voiceover line 0.15 (Seed Audio 0.3). Video above 480p costs more per second; say so if asked.
+What each route costs (Higgsfield credits, the route table): Seedream 5 Flash 1, Nano Banana 2.1 1.5 (2 at 2K, 3 at 4K;
+a storyboard is 3), GPT Image 2.5 flare medium 0.5, a comic page (high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
+clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
-## Waves: approve a chunk of media at once
+## Waves: the required media of one workspace
 
-Paid media is approved in four waves, in this order, each priced from the graph before anything renders:
+Every generate, cost and stale count is scoped to one workspace. Paid media is approved in waves, in this order:
 
-| Wave | What the service counts (only what is still missing) | Stages |
+| Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
-| `references` | the six moodboard samples (when there is no style reference yet), then every plate the graph needs: each character's identity plate and later ages, each wardrobe and its conditions, each prop and its modes, each location, its places and its six-view tour | moodboard, references |
-| `cover` | the 2:3 one-sheet | cover |
-| `frames` | one Director Board per block of the cut | frames |
-| `output` | one 480p clip per block (priced by its seconds), or one comic page per block for a comic; plus voiceover lines | video (comic pages: frames) |
+| `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
+| `cover` | the 2:3 project cover | `cover_edit` |
+| `storyboards` | one board per six time points of one location | `storyboard` |
+| `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
+| `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 
-1. **Estimate.** `estimate_wave` with `project_id` and `wave` (`voiceover_lines` for narration; `tours: false`, or
-   `exclude` with item keys, to leave items out; `include` to make only some). It returns every item (`key`, `label`,
-   `model`, `credits`, `fallback_credits`), the `estimate_credits`, the `ceiling_credits` (estimate plus 25% for a
-   fallback, a tune or a retake) and the `price_source`. Nothing is written.
-2. **Show it.** Tell the person in a few lines: how many items of each kind, the estimate and the ceiling in credits,
-   where the prices came from, and that video is 480p. Agree on what to leave out before requesting approval.
+1. **Estimate.** `estimate_wave` with `project_id`, `workspace_id` and `wave` (`include` or `exclude` with item keys to
+   make only some). It returns every item (`key`, `label`, `route`, `model`, `credits`, `fallback_credits`) and the
+   `estimate_credits`. Slots Morpheus has no route for come back in `unrouted`; report them. Nothing is written.
+2. **Show it.** Tell the person in a few lines: how many items of each kind and the estimate in credits.
 3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
-   and reprices; you cannot name a price. Give the person the returned `approval_url`: their Morpheus Wire page, where
-   they see every item and approve the wave.
-4. **Wait.** When the person says they approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
+   and reprices; you cannot name a price. Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
+4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
-5. **Render the wave.** For each item, plan it, then prepare it with `wave_id` and `item_key` = the plan's
-   `prepare.item_key` (step 4 below). The job is admitted at once (`state: approved`) and reserves that item's credits.
-   Submit it, collect it, inspect it, and go on to the next item. Keep jobs to the wave's items: anything else needs its
-   own approval.
+5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at
+   once (`state: approved`) and the queue submits it. An item allows its job and one retry (a clip: its extension).
 
 Wave refusals, and what to do:
 
-- `WAVE_NOT_APPROVED`: the wave is not approved yet, or its 24 hours ran out. Ask for approval (step 3).
-- `WAVE_ITEM_UNKNOWN`: this item is not in the wave (it was excluded, or it is new). Estimate and request a wave for it.
-- `WAVE_ITEM_MISMATCH`: the job's model or stage is not the item's. Use the plan's `prepare` exactly (primary or fallback).
-- `WAVE_BUDGET_EXCEEDED`: the ceiling is reached. Stop, tell the person what is done and what is left, and request a new
-  wave for the rest. Never split work to slip under a ceiling.
-
-A job outside every wave (a surgical clip edit, a one-off redo) is prepared without `wave_id` and approved on its own
-(step 5 below).
+- `WAVE_NOT_APPROVED`: not approved yet, or its 24 hours ran out. Ask for approval again.
+- `WAVE_ITEM_UNKNOWN`: this item is not in the wave. Estimate and request a wave for it.
+- `WAVE_ITEM_MISMATCH`: the job's route or model is not the item's. Use the route table exactly (primary or fallback).
+- `WAVE_ITEM_USED`: the item already ran its approved jobs. A new run needs a new APPROVE.
 
 ## The procedure
 
-### 1. Read the plan
-
-Call the stage's `plan_*` tool. From its result keep:
-
-- `prompt`: the full provider prompt, already led by the project's media-style sentence.
-- `prepare`: `{ provider, stage, tool, prompt_field, preset, details, arguments, fallback_arguments, medias }`.
-- `inputs` and `prepare.medias`: the input images in submission order, each with its provider role
-  (`image_references`, or `video_references` for a source clip).
-- `association`: the role and targets the finished asset will be linked with.
-- `notes` and `inspection` (checks), when present.
-
-If the plan is refused (`PLAN_REFUSED`), its `details.missing` lists exactly what is absent. Fix that first
-(an earlier stage, a plate, the cut) or report it. Do not work around it.
-
-### 2. Check that dispatch can happen
+### 1. Check that dispatch can happen
 
 - `list_media_providers`: Higgsfield must be connected. If it is not, tell the person to connect it on the Morpheus Wire
   Connectors page and stop.
-- `list_provider_tools` with `provider: "higgsfield"`: the plan's `prepare.tool` must be listed.
-- `get_provider_tool_schema` for that tool: read it. Higgsfield takes `{ params: { model, prompt, medias, ... } }`.
-- `get_workflow_contract`: if `provider_dispatch` is false, the service will refuse to submit. You may still prepare
-  the job so the person can review it, but say plainly that submission is switched off and nothing will render.
+- `list_provider_tools` with `provider: "higgsfield"`: the route's tool must be listed. `get_provider_tool_schema` for it:
+  Higgsfield takes `{ params: { model, prompt, medias, ... } }`.
+- `service_status`: when Story Atom is reconnecting, nothing new starts; running jobs finish and their results are held.
 
-### 3. Hand over the input media
+### 2. Hand over the input media
 
-Pass the plan's `prepare.medias` unchanged as `inputs` to `prepare_provider_job` (step 4): each entry is a provider
-`role` and a Morpheus `asset_id`, in submission order. Do not fill `params.medias` yourself and do not call Higgsfield's
-`media_import_url`: the service owns that list.
+Pass each input as `inputs` to `prepare_provider_job`: a provider `role` (`image_references`, or `video_references` for a
+source clip) and a Morpheus `media_id`, in submission order. The service sends the TAGGED copy of a reference (its name
+burned in), never the clean one, and carries each input to the person's Higgsfield account only for an approved job,
+seconds before dispatch. Do not fill `params.medias` yourself and do not call `media_import_url`: the service owns that
+list. Never drop an input to get a job through.
 
-What the service does with them:
-
-- At prepare, it checks every input is a ready asset of this project and freezes it. The frozen `params.medias` holds
-  each input's `asset_id` as a placeholder, so the manifest the person approves names every input.
-- At submission (step 6), and only for an approved job, it carries each input to the person's Higgsfield account just
-  before dispatch: an asset that Morpheus stored from an earlier Higgsfield job is sent as that job's id; any other asset
-  (an upload, a creator photo) is imported from a fresh five-minute private link. Import costs no credits and needs no
-  approval of its own, because it only happens inside the approved job that carries it. The provider values are recorded
-  on the job (`inputs_bound`).
-- Never drop an input to get a job through: a board without its plates or a clip without its board is a different,
-  worse job. If an input is refused (`media_not_ready`), the asset is not ready yet; fix that first.
-- Text-only routes (`person_base`, `prop_base`, `place_base`, `moodboard_sample`, `voiceover`) have no inputs; pass
-  `inputs: []` or leave it out.
-
-### 4. Prepare the job
+### 3. Prepare the job
 
 Call `prepare_provider_job` with:
 
-- `project_id`, `provider: "higgsfield"`, `stage` = `prepare.stage`, `tool` = `prepare.tool`
-- `prompt_field: "params.prompt"`
-- `preset` = `prepare.preset`, `details` = `prepare.details` (unedited; the service puts the style sentence first)
-- `arguments` = `prepare.arguments`, unchanged (no `params.medias`: a job with both is refused, `provider_medias_conflict`)
-- `inputs` = `prepare.medias` (step 3)
-- `association` = the plan's `association` (role, `cid` or `targets`, `association_meta`): where the stored result is
-  linked. It is frozen with the job, so the person approves where the result lands as well as what is made.
-- `wave_id` and `item_key` (the plan's `prepare.item_key`) when the job belongs to an approved wave
+- `project_id`, `workspace_id`, `provider: "higgsfield"`, `route`, `tool` from the route table
+- `prompt` = the route's template filled from the Story Atom graph, word for word; `prompt_field: "params.prompt"`
+- `arguments` = `{ params: { model, ...route arguments } }` (no `params.medias`: a job with both is refused,
+  `provider_medias_conflict`)
+- `inputs` (step 2); `association`: where the result is linked (`role`, `node` or `targets`, `slot`, `workspace_id`,
+  `time_point`, `rebase`), frozen with the job. A frame or clip lists every time point it covers (snap-back).
+- for a clip: `dialogue` (each time point's lines, in order) and `tag_details`, which the Whisper check and its one
+  extension use
+- `wave_id` and `item_key` when the job belongs to an approved wave; `output_key` for a one-off redo outside a wave
 - `allow_above_480p: true` only when the person asked for higher video resolution
-- `idempotency_key`: `<stage>:<target>:<attempt>`, for example `references:character_ren:base:1`. Reuse the same key
-  when retrying a failed *prepare*; a new attempt after a render gets a new number.
+- `idempotency_key`: `<route>:<node>:<attempt>`, for example `cast_turnaround:character_ren:1`.
 
-Read back `state`, `manifest_hash`, `reserved_credits` and the frozen arguments.
+### 4. Approval and submission
 
-### 5. Approval
+- **In a wave:** the job comes back `approved`: the queue submits it. You may also call `execute_provider_job` with
+  `job_id` and `expected_version` once.
+- **Outside a wave:** the job is `prepared` and waits for the APPROVE widget. Tell the person in one short message what
+  will be made, on which model, at which size, and the estimate. Read `read_provider_job` once after they approved.
+- `needs_reconciliation`, or a receipt that could not be recorded: do not submit again. Use `recover_provider_job` only
+  after the lease has expired.
+- `provider_contract_changed`: the provider's tool changed since you prepared. Prepare again.
+- `story_atom_unavailable`: Story Atom is reconnecting; nothing new starts. Say so and wait.
+- A provider failure (`provider_failed`): prepare the fallback model of the same route (a new attempt). Never fall back
+  after a timeout or an unknown outcome.
 
-- **In a wave:** the job comes back `approved` with `reserved_credits` set: go straight to step 6.
-- **Outside a wave:** the job is `prepared`. Tell the person in one short message what will be made, on which model, at
-  which size (for video: 480p, the seconds, and whether it has sound), and that they approve this one job in the
-  Morpheus Wire app. Call `read_provider_job` once when they say they approved; if it still says `prepared`, say it is
-  waiting and stop. Do not loop. A single-job approval expires after fifteen minutes.
+### 5. Collect, store and link
 
-### 6. Submit once
+The queue collects running jobs on its own; `collect_provider_job` does the same on demand. It reads the provider's job
+status with its read-only status tool: no credits, no new approval.
 
-Call `execute_provider_job` with `job_id` and `expected_version` from the last read. Then:
-
-- `response_received`: the provider answered. Read `read_provider_job` for the provider receipt. A Higgsfield receipt
-  usually carries a job id and a status; it is not yet a finished, stored asset.
-- `needs_reconciliation`, or a receipt that could not be recorded: do not submit again. Tell the person the outcome is
-  unknown, and use `recover_provider_job` only after the lease has expired.
-- `provider_contract_changed`: the provider's tool changed since you prepared. Prepare again from step 2.
-- A provider error in the receipt (`provider_reported_error: true`), or a job that ends `provider_failed` in step 7: the
-  primary model failed, and its reservation goes back to the wave. Prepare the fallback: a new job with
-  `prepare.fallback_arguments` (step 4, the same `inputs`, `association`, `wave_id` and `item_key`, new attempt number).
-  Inside a wave it is admitted at the item's fallback price; outside one it needs its own approval. Say what the fallback
-  changes (a Grok Video clip is silent and at most 15 s). Never fall back after a timeout or an unknown outcome.
-- `provider_import_failed`: an input could not be carried to Higgsfield. Nothing was submitted and the job is still
-  `approved`; submit it again once, and if it fails again report it with the input's `asset_id`.
-
-### 7. Collect, store and link
-
-A provider result becomes project media only when the service has stored its bytes. Call `collect_provider_job` with
-`project_id` and `job_id`. It reads the Higgsfield job's status with Higgsfield's read-only status tool: no credits, no
-new approval, and it never submits anything.
-
-- `still working` (the job stays `response_received`, `provider_status: "running"`): nothing is stored yet. Tell the
-  person it is rendering and call `collect_provider_job` again after `poll_after_seconds`. Images usually finish in under
-  a minute and clips in a few minutes. Stop after about ten collects and say the render is still running; the job keeps.
-- `ingested`: every finished result was downloaded from Higgsfield's own servers, checked (file type from its bytes,
-  size, SHA-256) and stored as private project media with provenance (job, manifest hash, model, inputs). `assets` lists
-  the stored `asset_id`s. With the default `link: true` the first result is already linked with the job's frozen
-  `association`; call `verify_workspace`.
-- `provider_failed` (`provider_job_failed`, `provider_reported_error` or `provider_output_missing`): Higgsfield made
-  nothing usable. Nothing is stored. Offer the fallback as in step 6.
-- An `output_*` error (`output_origin_not_allowed`, `output_address_unsafe`, `output_mime_mismatch`, ...): the result was
-  refused and nothing was stored; the job stays `response_received`. Report the code. Do not resubmit the job.
-- `association_error` on an ingested job: the asset is stored but the link failed (for example the note was removed).
-  Report it; link with `link_node_media` once the target exists.
-
-When the stage's own skill inspects the result before it is linked (Director Boards, clips), call `collect_provider_job`
-with `link: false`, inspect the stored asset (inline workspace, or `get_media_delivery` with its `asset_id`), and when it
-passes call `collect_provider_job` again with `link: true` (or `link_node_media` with the plan's `association`).
+- `still working`: nothing is stored yet; collect again after `poll_after_seconds`.
+- `ingested`: every result was downloaded from the provider's own servers, checked (type from its bytes, size, SHA-256)
+  and stored with provenance. With the default `link: true` it is linked with the job's frozen `association`, a tagged
+  copy is kept beside every reference, and the link is handed to Story Atom (held while it is unreachable).
+- `provider_failed`: nothing usable; a flag is already in the bucket. Offer the fallback.
+- An `output_*` error: the result was refused and nothing was stored. Report the code. Do not resubmit.
+- `link: false` stores without linking; link later with `link_node_media`.
 
 Never upload a provider result by hand or ask the person to: the service stores it. Uploads are for the creator's own
-files (photos, the master song). Until the asset is linked, the stage it belongs to is not done, whatever the provider
-says.
+files (photos, the master song). Review each result against its graph node and flag problems before the person sees it.
 
 ## Final report for each job
 
-State, with evidence:
+State, with evidence: the route, model, size and seconds; the job id and its last state; whether the media is stored
+(`ingested`, media id) and linked (role, node, time points), or what blocks it; the wave and workspace it belongs to;
+what the person must do next (press APPROVE, connect a provider, wait for the render).
 
-- the plan used (route, model, size, duration);
-- the job id and its last state;
-- whether the asset is stored (`ingested`, asset id) and linked (role), or what is blocking it;
-- the wave it drew on, with credits reserved of the ceiling (`read_wave`);
-- what the person must do next, if anything (approve, connect, wait for the render).
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
