@@ -53,8 +53,14 @@ export function priceSlot(workspace_id, entry) {
   };
 }
 
-export async function waveItems(ctx, project_id, workspace_id, wave) {
+// The kinds a make-references scope can name (Story Atom's required_media kind): all · by kind · chosen (see selected).
+export const KINDS = Object.freeze(['cast', 'location', 'prop', 'identity', 'state']);
+
+// kinds (optional): only items of these kinds, e.g. ['cast', 'prop']. Empty or absent = every kind.
+export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
+  const bad = kinds.filter(k => !KINDS.includes(k));
+  if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
   const items = [], unrouted = [];
   let stale = [];
   if (wave === 'rebuild') {
@@ -62,7 +68,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave) {
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
-      const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, media_id: s.media_id, reason: s.reason }) : null;
+      const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
       item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
@@ -72,8 +78,10 @@ export async function waveItems(ctx, project_id, workspace_id, wave) {
       if (route.wave === wave) items.push(priceSlot(workspace_id, r));
     }
   }
+  // Kind scope: an item with no kind (a stale item Story Atom did not kind) is outside any kind scope.
+  const scoped = kinds.length ? items.filter(i => kinds.includes(i.kind)) : items;
   // One item per output: the same node and slot asked twice is priced once.
-  const unique = [...new Map(items.map(i => [i.key, i])).values()];
+  const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
   return { items: unique, unrouted, ...(wave === 'rebuild' ? { stale } : {}) };
 }
