@@ -335,3 +335,11 @@ test('blocked mid-Relating: same-step progress after it stays red, a move to Ver
   assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'progress', job: 'b', stage: 'binding_1_parents' }]), [DONE, FAILED, UP, UP]);
   assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'binding_write', round: 2 }]), [DONE, DONE, ACTIVE, UP]);
 });
+
+test('a resumed run seeded with the saved stage: Learning done, Relating active, before any event lands', () => {
+  // What the server seeds for a project with time points (studio/pregraph-resume.mjs): stage1_done then stage2_mode.
+  const seeded: SeenKey[] = [{ key: 'stage1_done', first: 1, last: 1 }, { key: 'stage2_mode', first: 2, last: 2 }];
+  assert.deepEqual(states([], 'running'), [UP, UP, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', seeded).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
+  assert.equal(tickerOf([], 'running', seeded).started, true);
+});

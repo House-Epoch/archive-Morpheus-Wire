@@ -39,6 +39,7 @@ import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
+import { resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -426,6 +427,36 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
 }));
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json(pregraphView(await personFor(req), req.params.id));
+}));
+// Try again on a failed or interrupted build: the same project's pregraph continues from Story Atom's current job, with no new
+// project, no add-scene offer and no approval card. Answers 409 with the live run's id when this project already has one.
+app.post('/studio-api/pregraph/resume', route(async (req, res) => {
+  const person = await personFor(req);
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  const project = req.body?.project;
+  if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
+  const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: activeBuildOf(pregraphs, person.id), project });
+  if (blocked) return res.status(409).json(blocked);
+  // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
+  pregraphActive.add(person.id);
+  try {
+    const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
+    if (!overview.project_id) throw fail(404, 'not_found');
+    const decision = resumeDecision({ timePoints: overview.time_points });
+    if (decision.error) throw fail(409, decision.error);
+    const id = 'pg_' + randomUUID();
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points });
+    pregraphs.set(id, state);
+    logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
+    launchPregraph(person, state);
+    res.json({ id, project, status: state.status });
+  } catch (error) {
+    pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_resume_failed', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
+    throw error;
+  }
 }));
 app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
