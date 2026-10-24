@@ -40,6 +40,7 @@ import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
+import { createSupabaseRunJournal, studioBackend } from './state-supabase.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -69,6 +70,11 @@ const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === '
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+// Studio state (studio/state-supabase.mjs): the service-role client when SUPABASE_URL and SUPABASE_SECRET_KEY are set and
+// STUDIO_STORE is not 'file'; otherwise the FILE_DIR files. The key is read here only and never logged.
+const studioDb = studioBackend(env) === 'supabase'
+  ? createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
@@ -271,14 +277,15 @@ const pregraphActive = new Set();
 const samplesActive = new Set();
 // Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
 // second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
-const journal = createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
+const journal = studioDb ? createSupabaseRunJournal({ client: studioDb }) : createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
 const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
 const eventSaves = new Map();
 function persistEventsSoon(state) {
   if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
   eventSaves.get(state.id)();
 }
-for (const state of journal.load()) { pregraphs.set(state.id, state); persistRun(state); }
+const restored = await Promise.resolve().then(() => journal.load()).catch(error => { logLine({ kind: 'pregraph_journal_load_failed', error: safeText(error.message) }); return []; });
+for (const state of restored) { pregraphs.set(state.id, state); persistRun(state); }
 setInterval(() => {
   for (const [id, st] of pregraphs) {
     // An unapproved run lapses after 30 minutes and frees the person's slot.
@@ -494,7 +501,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -707,7 +714,7 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
   } catch { if (!res.headersSent) res.json({ url: null }); }
 }));
 
-registerComic(app, { personFor, mcp, recordCost, route, fail, env, store });
+registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
 // Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
 registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
 
