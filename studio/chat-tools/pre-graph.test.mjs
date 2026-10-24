@@ -161,7 +161,7 @@ test('no approval input is exposed and the model cannot approve', () => {
 
 test('status mapping: each run status gets its plain sentence', async () => {
   const cases = [
-    ['running', 'The graph for your project is being built. I\'ll tell you when it\'s ready.'],
+    ['running', 'The graph for your project is being built. Meanwhile, let\'s work on the details.'],
     ['stopped', 'The build stopped before it finished. Do you want me to try again?'],
     ['blocked', 'The build stopped before it finished. Do you want me to try again?'],
     ['needs_repair', 'The build stopped before it finished. Do you want me to try again?'],

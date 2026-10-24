@@ -280,3 +280,22 @@ test('progress memory is per person: another person on the same project starts f
   assert.deepEqual((await go(a)).new, []);
   assert.deepEqual((await go(b)).new, ['Julie']);
 });
+
+test("the story's look: held with no name during a build, written to the media style node after it, whatever its name", async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' }, graph: [julie, style] });
+  const h = await run(ctx, { action: 'hold', fields: { style_line: 'grainy 90s film, cold colours' }, text: 'Grainy 90s film, cold colours.' });
+  assert.equal(h.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P))[0].name, 'the story look');
+  ctx.state.build = null;
+  const m = await run(ctx, { action: 'match' });
+  assert.deepEqual(m.written.map(w => w.node_name), ['Look']);
+  assert.equal(m.ask.length, 0);
+  assert.equal(ctx.notes.length, 1);
+  assert.match(ctx.notes[0].text, /grainy 90s film, cold colours/);
+});
+
+test('hold errors name the right fields, so a wrong call corrects itself', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  await assert.rejects(run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } }), /name_required/);
+  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } }), /invalid_field: julie_look\. Fields: cast: appearance, age/);
+});

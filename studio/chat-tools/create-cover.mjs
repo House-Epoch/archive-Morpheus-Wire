@@ -13,8 +13,13 @@ const HELD_MAX = 100;
 const MAIN = 3;
 const SEEN_PROJECTS = 50;
 const SEEN_NAMES = 500;
-const FILLABLE = ['characters', 'locations', 'props'];
-const TYPE_OF_KIND = { characters: 'cast', character: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop' };
+const FILLABLE = ['characters', 'locations', 'props', 'media_style'];
+const TYPE_OF_KIND = { characters: 'cast', character: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop', media_style: 'style' };
+// The story's look (style line, genre, tone) is held under this name and matched to the media style node, whatever it is called.
+const STORY_LOOK = 'the story look';
+const isStyleNote = fields => { const k = Object.keys(fields ?? {}); return k.length > 0 && k.every(f => (FIELDS.style ?? []).includes(f)); };
+// The field names per kind, in the error the model reads, so a wrong call corrects itself.
+const FIELD_HELP = Object.entries(FIELDS).map(([t, f]) => `${t}: ${f.join(', ')}`).join('; ');
 const ALL_FIELDS = [...new Set(Object.values(FIELDS).flat())];
 // Plain words for the cast fields the plan lists.
 const LABEL = { appearance: 'look', age: 'age', wardrobe: 'outfit', marks: 'any marks' };
@@ -80,11 +85,12 @@ async function plan(ctx, project) {
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
 
 async function hold(ctx, project, a) {
-  const name = txt(a.name);
-  if (!name) throw new Error('name_required');
+  const given = a.fields && typeof a.fields === 'object' ? a.fields : {};
+  const name = txt(a.name) || (isStyleNote(given) ? STORY_LOOK : '');
+  if (!name) throw new Error(`name_required: one hold per character, place or prop, by the name in the script; the story's look uses only ${(FIELDS.style ?? []).join(', ')}`);
   const fields = {};
-  for (const [k, v] of Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {})) {
-    if (!ALL_FIELDS.includes(k)) throw new Error('invalid_field: ' + k);
+  for (const [k, v] of Object.entries(given)) {
+    if (!ALL_FIELDS.includes(k)) throw new Error(`invalid_field: ${k}. Fields: ${FIELD_HELP}`);
     if (txt(v)) fields[k] = txt(v).slice(0, 500);
   }
   const text = txt(a.text).slice(0, 2000);
@@ -157,7 +163,8 @@ async function match(ctx, project, a) {
   const nodes = await fillableOf(ctx, project);
   const written = [], ask = [], missing = [], failed = [];
   for (const note of [...rest]) {
-    const cands = candidatesFor(nodes, note.name);
+    // The story's look goes to the media style node; everything else is matched by name.
+    const cands = isStyleNote(note.fields) ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
     let pick = null;
     if (typeof choices[note.id] === 'string') pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
     else if (cands.length === 1) pick = cands[0];

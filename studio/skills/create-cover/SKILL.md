@@ -20,7 +20,7 @@ Turns "let us put a cover on it" into the facts the media skills need: the look 
 ## Inputs
 Chat tool `cover` (`studio/chat-tools/create-cover.mjs`). The project is the open project. Each call names one `action`:
 - `plan`: no other input.
-- `hold`: `name` (the name as said or as in the script), `fields` (fill_fields field names: `appearance`, `age`, `wardrobe`, `marks`, `description`, `lighting`, `interior_exterior`, `material`, `details`), `text` (the person's words).
+- `hold`: `name` (the name as said or as in the script), `fields` (fill_fields field names: character `appearance`, `age`, `wardrobe`, `marks`, `identity`, `ages`; place `description`, `lighting`, `interior_exterior`; prop `description`, `material`, `details`; the story's look `style_line`, `genre`, `tone`). One hold per character, place or prop. The story's look is held with only `style_line`, `genre`, `tone` and no name (it is matched to the media style node), `text` (the person's words).
 - `held`: no other input.
 - `progress`: no other input (only while a build runs).
 - `match`: `choices` (optional): `{ <held id>: '<node name the person picked>' }`.
@@ -69,7 +69,7 @@ The steps the chat follows are in `COVER_STEPS` (`studio/skills/create-cover/ind
 
 ## Rules it keeps
 - Hold only while a build runs or before any graph exists. Never write while a build runs; never start a second build of the same source.
-- `match` runs only when no build runs for the project. A held answer is written only when exactly one node fits its name. Ambiguous or unknown names are asked, never guessed ("Mary" with "Aunt Mary" in the graph is asked).
+- `match` runs only when no build runs for the project. A held answer is written only when exactly one node fits its name. Ambiguous or unknown names are asked, never guessed ("Mary" with "Aunt Mary" in the graph is asked). Held answers reach the graph only through `match`: never send them with graph_note or fill_fields yourself, and never decide an asked name for the person.
 - Each write is confirmed by the person before it is held or written. A correction overwrites only after the person confirms it.
 - At most 100 held notes per project. A held note leaves the list only when its write has been made.
 - Reference images are identity references: an image the person gives is the identity; nothing more is asked about identity.

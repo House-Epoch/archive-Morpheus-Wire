@@ -33,18 +33,15 @@ export const CASES = [
   { id: 'media-cast', phase: 'COVER', timePoints: 40, build: null, text: 'Make the character sheets for Julie.', expect: 'skill' },
 ];
 
-// Tools a case expects that another slice adds (Slice B adds `cover`). Remove a name here when its tool merges.
-const PENDING_TOOLS = new Set(['cover']);
-
 /** The NOW line a case sends: the same facts the chat reads in a live turn. route-check.mjs uses this too. */
 export function nowOf(c) {
   return phaseOf({ project: P, timePoints: c.timePoints, build: c.build ? { run_id: 'pg_1', project: P, status: c.build } : null });
 }
 
-test('every expected first tool exists in modelTools(), except the tools another slice adds', () => {
+test('every expected first tool exists in modelTools()', () => {
   const names = new Set(modelTools().map(t => t.function.name));
   for (const c of CASES) {
-    if (!c.expect || PENDING_TOOLS.has(c.expect)) continue;
+    if (!c.expect) continue;
     assert.ok(names.has(c.expect), c.id + ': ' + c.expect + ' is not a tool');
   }
 });

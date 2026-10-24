@@ -214,13 +214,13 @@ test('PROMPT_VERSION is chat-3 and every model cost record carries it', async ()
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (the graph is building: interview, hold answers, never write)');
-  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (the graph is building: interview, hold answers, never write)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (the graph is building: interview, hold answers with cover hold, never write; no status check unless asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (the graph is building: interview, hold answers with cover hold, never write; no status check unless asked)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
   assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
-  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers first with cover match, then the cover unless it is done)');
+  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers go only through cover match, first; then the cover unless it is done)');
   assert.equal(phaseOf({ project: P }), null, 'time points unknown');
   assert.equal(phaseOf({ project: P, timePoints: 'many' }), null);
 });
@@ -282,7 +282,7 @@ test('SYSTEM states the direct-call rule: the skill tool comes first, no read_sk
 
 test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE and END THE TURN; status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE and END THE TURN, except while the graph builds: then ask one cover question\. status or receipt at most once per turn, when asked\./);
   assert.match(s, /status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
