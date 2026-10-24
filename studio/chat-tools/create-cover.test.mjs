@@ -269,3 +269,14 @@ test('fixed transcript: three holds during a build, the build finishes, match wr
   assert.match(r.tell, /^Saved what you told me about Julie and Rosa\. Is Mary the same person as/);
   assert.deepEqual((await ctx.store.readHeld('u1', P)).map(n => n.id), ['held_3']);
 });
+
+test('progress memory is per person: another person on the same project starts from nothing seen', async () => {
+  const Q = 'project_isolation_check';
+  const a = fakeCtx({ build: { project: Q, status: 'running' }, graph: [julie] });
+  const b = fakeCtx({ build: { project: Q, status: 'running' }, graph: [julie] });
+  b.person = { id: 'u2', email: 'other@example.invalid' };
+  const go = (ctx) => tool.handler(ctx, { action: 'progress', project_id: Q });
+  assert.deepEqual((await go(a)).new, ['Julie']);
+  assert.deepEqual((await go(a)).new, []);
+  assert.deepEqual((await go(b)).new, ['Julie']);
+});

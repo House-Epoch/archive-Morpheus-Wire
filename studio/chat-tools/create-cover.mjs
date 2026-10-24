@@ -106,21 +106,22 @@ async function listHeld(ctx, project) {
   return { notes: held.map(n => ({ id: n.id, name: n.name, fields: n.fields })), tell: null };
 }
 
-// Names already reported per project (normalised), bounded: the oldest project and the oldest names go first.
+// Names already reported, per person and project (normalised), bounded: the oldest owner and the oldest names go first.
 const seen = new Map();
-function seenSet(project) {
-  if (!seen.has(project)) {
+function seenSet(owner) {
+  if (!seen.has(owner)) {
     if (seen.size >= SEEN_PROJECTS) seen.delete(seen.keys().next().value);
-    seen.set(project, new Set());
+    seen.set(owner, new Set());
   }
-  return seen.get(project);
+  return seen.get(owner);
 }
 
 async function progress(ctx, project) {
-  if (!(await buildFor(ctx, project))) return { building: false, new: [], seen_count: seenSet(project).size, unheard: [], tell: null };
+  const owner = ctx.person.id + '/' + project;
+  if (!(await buildFor(ctx, project))) return { building: false, new: [], seen_count: seenSet(owner).size, unheard: [], tell: null };
   const nodes = await fillableOf(ctx, project);
   const keys = new Set(nodes.map(n => normName(n.name)));
-  const mem = seenSet(project);
+  const mem = seenSet(owner);
   const fresh = [];
   for (const n of nodes) {
     const k = normName(n.name);
