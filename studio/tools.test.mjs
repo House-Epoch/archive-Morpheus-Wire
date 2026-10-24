@@ -53,7 +53,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
-  assert.ok(json.length < 9000, 'model tools are ' + json.length + ' chars');
+  // 9000 before the states tool (8818 chars); states adds its eight-action schema (about 1550 chars).
+  assert.ok(json.length < 11000, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
 
@@ -137,12 +138,49 @@ test('generate_image only creates a pending request: no hold, no submit, no appr
   assert.equal(r.data.status, 'awaiting_approval');
   assert.match(r.data.note, /Approve/);
   assert.deepEqual(requests, [{ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium', project_id: P }]);
-  assert.equal(ctx.calls.length, 0, 'no service call at request time');
+  assert.deepEqual(ctx.calls.map(c => c.slice(0, 2)), [['sa', 'story_atom_projects']], 'the only service call is a read of the project shape: no hold, no submit');
   for (const bad of [{ prompt: 'x', resolution: '4k' }, { prompt: 'x', quality: 'max' }, { prompt: '' }, { prompt: 'x', approve: true }, { prompt: 'x', reference_media_ids: ['nope'] }]) {
     assert.equal((await runTool(ctx, 'generate_image', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
   }
   assert.equal(requests.length, 1);
   for (const t of TOOLS) assert.ok(!/approve|press/i.test(t.name), t.name);
+});
+
+test('generate_image takes the active workspace shape when none is given; a given shape wins; no shape = no key', async () => {
+  const requests = [], seen = [];
+  let wsShape = '4:5';
+  const ctx = stubCtx({
+    async sa(name, args) {
+      seen.push([name, args]);
+      if (name === 'story_atom_projects') return ok({ project_id: P, current_workspace_id: 'workspace_social' });
+      if (name === 'story_atom_workspace') return ok({ id: 'workspace_social', aspect_ratio: wsShape });
+      return ok({});
+    },
+    async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; },
+  });
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a tall street at night' }));
+  assert.deepEqual(requests.at(-1), { prompt: 'a tall street at night', project_id: P, aspect_ratio: '3:4' }, '4:5 is not an image shape: nearest is 3:4');
+  assert.deepEqual(seen.map(([n]) => n), ['story_atom_projects', 'story_atom_workspace']);
+  wsShape = '9:16';
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
+  assert.equal(requests.at(-1).aspect_ratio, '9:16');
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x', aspect_ratio: '1:1' }));
+  assert.equal(requests.at(-1).aspect_ratio, '1:1', 'an explicit shape wins');
+  assert.equal(seen.filter(([n]) => n === 'story_atom_projects').length, 2, 'an explicit shape skips the lookup');
+  wsShape = null;
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
+  assert.equal('aspect_ratio' in requests.at(-1), false, 'no shape set: the image default applies');
+});
+
+test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
+  const ctx = stubCtx();
+  const set = await runTool(ctx, 'workspace', JSON.stringify({ action: 'aspect', workspace_id: 'workspace_social', aspect_ratio: '9:16' }));
+  assert.equal(set.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_workspace', { action: 'aspect', workspace_id: 'workspace_social', aspect_ratio: '9:16', project_id: P }]);
+  const made = await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Social', output: 'social', aspect_ratio: '9:16' }));
+  assert.equal(made.ok, true);
+  assert.equal(ctx.calls.at(-1)[2].aspect_ratio, '9:16');
+  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'X', output: 'film', aspect_ratio: '7:3' }))).ok, false);
 });
 
 test('guarded ctx throws forbidden_tool for sa and morpheus', async () => {
@@ -247,4 +285,55 @@ test('image_status reads the person\'s own job: media_id once done, media_error 
   for (const bad of [{ image_id: 'media_' + 'a'.repeat(32) }, { image_id: 'img_xyz' }, {}, { image_id: id, status: 'done' }]) {
     assert.equal((await runTool(ctx, 'image_status', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
   }
+});
+
+test('states tool: every action is forwarded to story_atom_states for the open project, with only the fields the person gave', async () => {
+  const ctx = stubCtx();
+  const suggest = await runTool(ctx, 'states', JSON.stringify({ action: 'suggest', decide: false }));
+  assert.equal(suggest.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_states', { action: 'suggest', decide: false, project_id: P }]);
+  await runTool(ctx, 'states', JSON.stringify({ action: 'accept', suggestions: [1, 'key_wet_hair'] }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'accept', suggestions: [1, 'key_wet_hair'], project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'decline', suggestions: [2] }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'decline', suggestions: [2], project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'confirm', states: ['state_a'] }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'confirm', states: ['state_a'], project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'drop', states: ['state_b'] }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'drop', states: ['state_b'], project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'add', of_node: 'cast_julie', differences: 'broken arm', time_points: ['time_point_0012'] }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'add', of_node: 'cast_julie', differences: 'broken arm', time_points: ['time_point_0012'], project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'swap', state: 'state_a', differences: 'wet hair' }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'swap', state: 'state_a', differences: 'wet hair', project_id: P });
+  await runTool(ctx, 'states', JSON.stringify({ action: 'list', project_id: 'project_other_one' }));
+  assert.deepEqual(ctx.calls.at(-1)[2], { action: 'list', project_id: 'project_other_one' }, 'an explicit project wins');
+});
+
+test('states tool: refuses unknown actions, bad ids, empty differences and a missing action before any service call', async () => {
+  const ctx = stubCtx();
+  for (const bad of [{ action: 'approve' }, { action: 'suggest', extra: 1 }, { action: 'add', of_node: 'Cast Julie' }, { action: 'swap', differences: '' }, {}]) {
+    assert.equal((await runTool(ctx, 'states', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(ctx.calls.length, 0);
+  const none = stubCtx({ project: null });
+  const r = await runTool(none, 'states', JSON.stringify({ action: 'list' }));
+  assert.equal(r.ok, false);
+  assert.match(r.data.error, /project_id_required/);
+  assert.equal(none.calls.length, 0);
+});
+
+test('states tool: a Story Atom refusal comes back as a tool error, not a crash', async () => {
+  const ctx = stubCtx({ sa: async () => ({ isError: true, content: [{ type: 'text', text: 'STATES_NOT_READY: graph is not complete' }] }) });
+  const r = await runTool(ctx, 'states', JSON.stringify({ action: 'suggest' }));
+  assert.equal(r.ok, false);
+  assert.match(r.data.error, /graph is not complete/);
+});
+
+test('states tool: the model sees it with an action enum and a short description that says ids are never read aloud', () => {
+  const tool = modelTools().find(t => t.function.name === 'states');
+  assert.ok(tool, 'states is registered');
+  assert.deepEqual(tool.function.parameters.properties.action.enum, ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap']);
+  assert.deepEqual(tool.function.parameters.required, ['action']);
+  assert.match(tool.function.description, /plain words/);
+  assert.match(tool.function.description, /Never read ids aloud/);
+  assert.ok(tool.function.description.length < 260);
 });
