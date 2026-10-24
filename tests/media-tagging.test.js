@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { generationCopy } from '../src/core/execution/links.js';
 import { tagReference, tagStyleReference } from '../src/core/execution/image-preparation.js';
+import { stack } from './stack.js';
 
 const source = () => sharp({create:{width:480,height:320,channels:3,background:'#b2c3d4'}}).png().toBuffer();
 
@@ -75,4 +76,13 @@ test('the copy is stamped from the original, so the same original always gives t
   const b = await generationCopy(fakeCtx(clean(), original).ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULIE' });
   assert.equal(a.sha256, b.sha256);
   assert.deepEqual(a.bytes, b.bytes);
+});
+
+test('repo.remove deletes one stored object; a removed object is gone for every reader', async t => {
+  const s = await stack(); t.after(s.close);
+  const path = 'project_julie/media_gen/gen-job_0001-0.png';
+  await s.repo.store(path, Buffer.from('generation copy'), 'image/png');
+  assert.deepEqual(await s.repo.download(path), Buffer.from('generation copy'));
+  await s.repo.remove(path);
+  await assert.rejects(s.repo.download(path), /Storage unavailable/);
 });
