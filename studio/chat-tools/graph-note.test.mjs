@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TOOLS } from './graph-note.mjs';
+
+const P = 'project_julie_opening';
+const tool = TOOLS.find(t => t.name === 'graph_note');
+
+// A status object shaped like GraphNoteMesh.status() (studio/skill/graph-note-mesh.mjs) as the route returns it.
+const status = (s = {}) => ({
+  project: P, mode: 'mesh', started: false, running: false, settled: true, running_levels: [], max_parallel: 6,
+  postman: { running: false, items: 0 }, postbox: [], inboxes: { L1: [], L2: [], L3: [], L4: [], L5: [], L6: [] },
+  completed: [], failed: [], receipts: {}, runs: 0, last_error: null, ...s,
+});
+
+// Fake ctx.graphNote (CONTRACT.md). start() flips the fake loop to running, as the real mesh does.
+function fakeCtx({ running = false, started = false, receipts = {}, postbox = [], inboxes, failed = [] } = {}) {
+  const calls = [];
+  const state = { running, started, receipts, postbox, inboxes, failed };
+  const view = () => status({
+    started: state.started, running: state.running, settled: !state.running,
+    receipts: state.receipts, postbox: state.postbox, failed: state.failed,
+    ...(state.inboxes ? { inboxes: state.inboxes } : {}),
+  });
+  return {
+    calls, project: P, person: { id: 'u1', email: 'x@example.invalid' },
+    graphNote: {
+      async status(project) { calls.push(['status', project]); return view(); },
+      async start(project) { calls.push(['start', project]); state.started = true; state.running = true; return view(); },
+      async note(project, body) { calls.push(['note', project, body]); return { id: 'inbox_3' }; },
+    },
+  };
+}
+
+test('note when the loop is stopped: starts it, then sends the note', async () => {
+  const ctx = fakeCtx({ running: false, started: false });
+  const out = await tool.handler(ctx, { action: 'note', text: "Rosa is Julie's cousin" });
+  assert.deepEqual(ctx.calls.map(c => c[0]), ['status', 'start', 'note']);
+  assert.deepEqual(ctx.calls[2], ['note', P, { text: "Rosa is Julie's cousin" }]);
+  assert.equal(out.accepted, true);
+  assert.equal(out.note_id, 'inbox_3');
+  assert.equal(out.tell, "Got it - I'll update the story with that.");
+});
+
+test('note when the loop is running: sends the note without starting it', async () => {
+  const ctx = fakeCtx({ running: true, started: true });
+  const out = await tool.handler(ctx, { action: 'note', text: "That's wrong, the bathroom is in Julie's house" });
+  assert.deepEqual(ctx.calls.map(c => c[0]), ['status', 'note']);
+  assert.equal(out.accepted, true);
+  assert.equal(out.note_id, 'inbox_3');
+});
+
+test('note that the loop does not accept comes back as not accepted, in plain words', async () => {
+  const ctx = fakeCtx({ running: true, started: true });
+  ctx.graphNote.note = async () => ({});
+  const out = await tool.handler(ctx, { action: 'note', text: 'Rosa is Julie\'s cousin' });
+  assert.equal(out.accepted, false);
+  assert.equal(out.note_id, null);
+  assert.equal(out.tell, "That didn't land. Do you want me to send it again?");
+});
+
+test('status: compact counts in plain words, nothing internal in tell', async () => {
+  const ctx = fakeCtx({
+    started: true, running: true,
+    postbox: [{ id: 'inbox_1' }, { id: 'inbox_2' }],
+    inboxes: { L1: [], L2: [{ item: 'inbox_4' }], L3: [], L4: [], L5: [], L6: [] },
+    receipts: { inbox_1: { status: 'applied' }, inbox_2: { status: 'routed' }, inbox_3: { status: 'applied' } },
+  });
+  const out = await tool.handler(ctx, { action: 'status' });
+  assert.deepEqual(ctx.calls.map(c => c[0]), ['status']);
+  assert.equal(out.started, true);
+  assert.equal(out.running, true);
+  assert.equal(out.settled, false);
+  assert.equal(out.notes_waiting, 3);
+  assert.equal(out.notes_applied, 2);
+  assert.equal(out.tell, 'Still working on the story: 3 of your notes waiting, 2 applied.');
+  assert.doesNotMatch(out.tell, /L[1-6]\b|inbox_|project_|ripple|investigator|level|receipt/i);
+});
+
+test('status when settled with nothing waiting says so; a failure is named without detail', async () => {
+  const ok = await tool.handler(fakeCtx({ started: true, running: false }), { action: 'status' });
+  assert.equal(ok.settled, true);
+  assert.equal(ok.tell, 'The story is up to date.');
+  const failed = await tool.handler(fakeCtx({ started: true, running: false, failed: [{ level: 2 }] }), { action: 'status' });
+  assert.equal(failed.tell, 'The story is up to date. Some of your notes did not land yet.');
+  assert.doesNotMatch(failed.tell, /level|\d/i);
+});
+
+test('start: starts the loop and says so', async () => {
+  const ctx = fakeCtx();
+  const out = await tool.handler(ctx, { action: 'start' });
+  assert.deepEqual(ctx.calls.map(c => c[0]), ['start']);
+  assert.equal(out.started, true);
+  assert.equal(out.tell, "Okay, I've started updating the story.");
+});
+
+test('bad args: a note needs text, not blank, not over 20000 characters', async () => {
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'note' }), /text_required/);
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'note', text: '   ' }), /text_required/);
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'note', text: 'x'.repeat(20001) }), /text_too_long/);
+  const ctx = fakeCtx();
+  await tool.handler(ctx, { action: 'note', text: 'x'.repeat(20000) });
+  assert.equal(ctx.calls.at(-1)[0], 'note');
+});
+
+test('bad args: an unknown action, and no project open or passed', async () => {
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'resume' }), /invalid_action/);
+  const ctx = { ...fakeCtx(), project: undefined };
+  await assert.rejects(tool.handler(ctx, { action: 'status' }), /project_id_required/);
+  assert.deepEqual(ctx.calls, []);
+});
+
+test('the schema: action enum note|status|start, text 1..20000, project_id optional', () => {
+  assert.equal(tool.name, 'graph_note');
+  assert.deepEqual(tool.params.required, ['action']);
+  assert.deepEqual(tool.params.properties.action.enum, ['note', 'status', 'start']);
+  assert.equal(tool.params.properties.text.minLength, 1);
+  assert.equal(tool.params.properties.text.maxLength, 20000);
+  assert.equal(tool.params.additionalProperties, false);
+});
