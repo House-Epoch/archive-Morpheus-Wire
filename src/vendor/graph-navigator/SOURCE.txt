@@ -2,3 +2,5 @@ Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 165b087 (n
 Rebuild there and copy dist/ here to update. Do not edit by hand.
 
 MW patch (graph-behavior, 2026-10-23): drawLabels shows only the selected/hovered node title, on the node, with no leader lines. Re-apply after a rebuild.
+
+MW patch (cast looks, 2026-10-24): renderDetail shows a "Looks" section for a cast node (props.identities: names, ages, base marker, states with time point numbers and confirmed/suggested, identity sheet/icon thumbnails) and the generic props list hides identities, media and id props (hiddenProp). Helpers castLooksHtml and hiddenProp at the end of this file. Tests: studio/cast-looks.test.mjs. Re-apply after a rebuild and port the same change to display/graph-navigator/src/navigator.ts in the storyatom-cloud-mcp repo.
