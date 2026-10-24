@@ -28,7 +28,13 @@ const HOP_BY_HOP = new Set([
  */
 export function studioProxy(target, { log = () => {} } = {}) {
   const base = target.replace(/\/+$/, '');
+  // Fails at boot on a bad STUDIO_INTERNAL_URL; a request can never move the upstream to another origin.
+  const origin = new URL(base).origin;
   return async function forwardToStudio(req, res) {
+    let upstreamUrl;
+    try { upstreamUrl = new URL(base + req.originalUrl); } catch { /* junk path: refused below */ }
+    if (!upstreamUrl || upstreamUrl.origin !== origin) return res.status(400).json({ error: 'bad_request' });
+
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) {
       if (value === undefined || HOP_BY_HOP.has(name)) continue;
@@ -42,7 +48,7 @@ export function studioProxy(target, { log = () => {} } = {}) {
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
     let upstream;
     try {
-      upstream = await fetch(base + req.originalUrl, {
+      upstream = await fetch(upstreamUrl, {
         method: req.method,
         headers,
         body: hasBody ? Readable.toWeb(req) : undefined,

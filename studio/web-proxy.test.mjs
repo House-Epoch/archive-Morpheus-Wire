@@ -136,6 +136,28 @@ test('with STUDIO_INTERNAL_URL unset the gate answers 503 studio_unavailable', a
   }
 });
 
+test('an absolute-form request line cannot move the proxy to another host', async () => {
+  let upstreamHits = 0;
+  const upstream = await listen((_req, res) => { upstreamHits += 1; res.end('{}'); });
+  try {
+    await withSite(studioGate(upstream.url), async base => {
+      const { hostname, port } = new URL(base);
+      const status = await new Promise((resolve, reject) => {
+        const req = http.request({ host: hostname, port, path: 'http://evil.invalid/studio-api/wallet', method: 'GET' }, res => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+      assert.equal(status, 400);
+    });
+    assert.equal(upstreamHits, 0);
+  } finally {
+    await close(upstream.server);
+  }
+});
+
 test('the proxy factory keeps the target path prefix and trims a trailing slash', async () => {
   const upstream = await listen((req, res) => res.end(req.url));
   try {
