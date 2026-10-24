@@ -7,7 +7,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { ZipArchive } from 'archiver';
 import { createFileStore, createMemoryStore } from './store.mjs';
 import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
-import { ATTACHMENT_ID, attachmentMeta, turnContent } from './attachments.mjs';
+import { ATTACHMENT_ID, attachmentMeta, turnContent, zipUnpackedSize } from './attachments.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -161,6 +161,26 @@ test('chat turn with a .docx: the extracted text reaches the model; a broken .do
   assert.match(content, /\[Attached document "broken\.docx" could not be read\]/);
   const entries = await store.readChat('u1', P);
   assert.equal(entries[0].files[0].kind, 'doc');
+});
+
+test('chat turn with a zip-bomb .docx: refused before extraction (declared unpacked size over the cap)', async () => {
+  // 60 MB of zeros deflates to a few KB: a small upload that would unpack in memory.
+  const zip = new ZipArchive({ zlib: { level: 9 } });
+  const chunks = [];
+  zip.on('data', c => chunks.push(c));
+  const done = new Promise((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject); });
+  zip.append(Buffer.alloc(60 * 1024 * 1024), { name: 'word/document.xml' });
+  zip.finalize();
+  await done;
+  const bomb = Buffer.concat(chunks);
+  assert.ok(zipUnpackedSize(bomb) > 50 * 1024 * 1024, 'the guard reads the declared unpacked size');
+  assert.ok(zipUnpackedSize(await docxBytes(['small'])) < 1024 * 1024, 'a normal docx is far under the cap');
+  assert.ok(bomb.length < 1024 * 1024, 'the upload itself is small');
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'bomb.docx', type: DOCX_TYPE, bytes: bomb });
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  const seen = await turn(store, { text: 'Read it.', files });
+  assert.equal(lastUser(seen[0]).content, 'Read it.\n\n[Attached document "bomb.docx" could not be read]');
 });
 
 test('chat turn with a legacy .doc: accepted, and the model is told to ask for .docx or PDF', async () => {

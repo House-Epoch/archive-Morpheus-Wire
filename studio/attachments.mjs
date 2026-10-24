@@ -47,8 +47,28 @@ export async function pdfText(bytes) {
   } finally { await task.destroy(); } // also runs when the load itself failed
 }
 
-/** Extracts the raw text of a .docx (mammoth). Throws when the file is not a readable Word document. */
+// A .docx is a zip; mammoth inflates all of it in memory. Refuse one whose declared unpacked size is out of proportion (a zip bomb).
+const DOCX_UNPACKED = 50 * 1024 * 1024;
+
+/** The total declared unpacked size of a zip, read from its central directory. Infinity when it cannot be read (zip64 included). */
+export function zipUnpackedSize(bytes) {
+  const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), bytes.length - 22);
+  if (eocd < 0 || eocd + 22 > bytes.length) return Infinity;
+  const count = bytes.readUInt16LE(eocd + 10), offset = bytes.readUInt32LE(eocd + 16);
+  if (count === 0xffff || offset === 0xffffffff || offset >= bytes.length) return Infinity;
+  let total = 0, at = offset;
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > bytes.length || bytes.readUInt32LE(at) !== 0x02014b50) return Infinity;
+    total += bytes.readUInt32LE(at + 24);
+    if (total > DOCX_UNPACKED) return total;
+    at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return total;
+}
+
+/** Extracts the raw text of a .docx (mammoth). Throws when the file is not a readable Word document or is too large unpacked. */
 export async function docxText(bytes) {
+  if (zipUnpackedSize(Buffer.from(bytes)) > DOCX_UNPACKED) throw new Error('docx_unpacked_too_large');
   const { default: mammoth } = await import('mammoth');
   const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
   return value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
