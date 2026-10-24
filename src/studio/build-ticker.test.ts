@@ -367,3 +367,11 @@ test('newlyDone: a stage-1-only end turns Learning green once', () => {
   const end = tickerOf([{ type: 'stage1' }, { type: 'stage1_done' }], 'stage1_done');
   assert.deepEqual(newlyDone(first, end), ['learning']);
 });
+
+test('a resumed run seeded with the saved stage: Learning done, Relating active, before any event lands', () => {
+  // What the server seeds for a project with time points (studio/pregraph-resume.mjs): stage1_done then stage2_mode.
+  const seeded: SeenKey[] = [{ key: 'stage1_done', first: 1, last: 1 }, { key: 'stage2_mode', first: 2, last: 2 }];
+  assert.deepEqual(states([], 'running'), [UP, UP, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', seeded).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
+  assert.equal(tickerOf([], 'running', seeded).started, true);
+});

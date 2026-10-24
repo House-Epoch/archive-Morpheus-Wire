@@ -188,8 +188,10 @@ const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): 
 // A build notice for the chat: the Approve press ('started'), then each ticker step that turns green. The room sends it as a hidden turn.
 type Notice = { run: string; step: 'started' | NoticeStep };
 
-function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; onNotice: (n: Notice) => void; }) {
+function ApproveRun({ token, run, project, status, onOpen, onNotice }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
+  // The run the card follows: the one the build started with, or the run a Try again resumed (it replaces this one).
+  const [runId, setRunId] = useState(run);
   // The last read of the run: its status and events drive the ticker (rebuilt from the same events after a reload).
   const [snap, setSnap] = useState<RunSnapshot>({ status, events: [] });
   // Polling starts once the approve call has answered (or at once for a build that is already running).
@@ -202,7 +204,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
   useEffect(() => {
     if (status !== 'awaiting_approval') return;
     let alive = true;
-    fetch(runUrl(run), { headers: { Authorization: 'Bearer ' + token } })
+    fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
       .then((r): Promise<{ status?: unknown; events?: unknown } | null> => (r.ok ? r.json() : Promise.resolve(null)))
       .then(v => {
         if (!alive || !v) return;
@@ -222,7 +224,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const delay = phase === 'starting' ? 2000 : 5000;
     const tick = () => {
-      fetch(runUrl(run), { headers: { Authorization: 'Bearer ' + token } })
+      fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
         .then(async (r): Promise<BuildPhase | null> => {
           if (r.status === 404) return 'failed';
           if (!r.ok) return null;
@@ -240,24 +242,44 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
     };
     tick();
     return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [polling, phase, run, token]);
+  }, [polling, phase, runId, token]);
 
+  // Try again resumes this project's build from its saved stage: one call, no approval and no chat round trip. The run it
+  // answers with (or the live run of this project, on a 409) is the one the card follows; the ticker starts from its seeded keys.
+  const resume = () => {
+    setPhase('starting');
+    fetch('/studio-api/pregraph/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project }) })
+      .then(async r => {
+        const b = await r.json().catch(() => ({})) as { id?: unknown };
+        if (typeof b.id !== 'string' || (!r.ok && r.status !== 409)) throw Error('resume');
+        return b.id;
+      })
+      .then(id => {
+        // A resumed run is a new run: its seeded steps are already green, so the notice baseline is taken from its first read.
+        lastTicker.current = null;
+        setRunId(id);
+        onNotice({ run: id, step: 'started' });
+        setSnap({ status: 'running', events: [] });
+        setPolling(true);
+      })
+      .catch(() => { setSnap({ status: 'running', events: [] }); setPhase('failed'); });
+  };
   const approve = () => {
     // The buttons leave in this same render, before the call answers.
     setPhase('starting');
-    fetch(runUrl(run) + '/approve', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
+    fetch(runUrl(runId) + '/approve', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
       .then(async r => {
         const b = await r.json().catch(() => ({})) as { project?: unknown };
         if (!r.ok) throw Error('approve');
         if (typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
         setPolling(true);
-        onNotice({ run, step: 'started' });
+        onNotice({ run: runId, step: 'started' });
       })
       .catch(() => setPhase('failed'));
   };
   const decline = () => {
     setDeclining(true);
-    fetch(runUrl(run), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+    fetch(runUrl(runId), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
       .then(r => { if (!r.ok) throw Error('decline'); setPhase('declined'); })
       .catch(() => setPhase('failed'))
       .finally(() => setDeclining(false));
@@ -271,7 +293,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
   const stepStates = ticker.steps.map(s => s.state).join();
   useEffect(() => {
     if (!lastTicker.current) { if (ticker.started) lastTicker.current = ticker; return; }
-    for (const step of newlyDone(lastTicker.current, ticker)) onNotice({ run, step });
+    for (const step of newlyDone(lastTicker.current, ticker)) onNotice({ run: runId, step });
     lastTicker.current = ticker;
   }, [stepStates]);
   const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
@@ -307,7 +329,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: 
           </li>)}
         </ol> : null}
         <p role="status" className={lineClass} data-testid="build-card-state">{starting ? <span className="st-spin" aria-hidden="true" /> : null}{line}</p>
-        {phase === 'failed' ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry} data-testid="build-retry">Try again</button></div> : null}
+        {phase === 'failed' ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={resume} data-testid="build-retry">Try again</button></div> : null}
       </>}
       {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
     </div>
@@ -613,7 +635,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onRetry={() => ask('Build the graph again.')} onNotice={queueNotice} />)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onNotice={queueNotice} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}

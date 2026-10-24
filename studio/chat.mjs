@@ -20,7 +20,7 @@ export const PROMPT_VERSION = 'chat-5';
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
 /** A reply that claims a save, hold or update (checked with PROMISE_RE when the last tool call failed). */
-export const CLAIM_RE = /\b(saved|held|updated|added)\b/i;
+export const CLAIM_RE = /\b(saved|held|updated|added|now on record|is now (called|inside|linked|retired|folded|merged|renamed|moved|recorded|with|no longer)|(has|have) been (changed|merged|retired|renamed|moved|folded|updated)|i['’]?ve (changed|merged|folded|moved|renamed|retired|updated)|is recorded as)\b/i;
 /** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). */
 export function oneQuestion(text) {
   const t = String(text ?? '').trim();

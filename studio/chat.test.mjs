@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECK_GUARD, FAIL_GUARD, FINAL_REPLY, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -681,4 +681,26 @@ test('a failed save: the tool result is recorded as failed, the model sees the e
   const shown = transcript(entries)[1].tools[0];
   assert.equal(shown.state, 'failed');
   assert.match(transcript(entries)[1].content, /did not save/);
+});
+
+test('CLAIM_RE: six sentences that claim a story change are caught', () => {
+  const claims = [
+    'Sent. The one in most of the story is now on record as Mr. Grant.',
+    'Julie is now called Julie Hart.',
+    'The bakery has been retired from the story.',
+    "I've merged the two characters.",
+    'Mr. Grant is recorded as the owner of the shop.',
+    "The bathroom has been moved to Julie's house.",
+  ];
+  for (const s of claims) assert.match(s, CLAIM_RE, s);
+});
+
+test('CLAIM_RE: four plain replies that claim nothing are not caught', () => {
+  const plain = [
+    'Which one do you mean: the one in most of the story or the one in a single scene?',
+    'Shall I do that? I can merge them once you say yes.',
+    'The story is now in your hands, so where do we start?',
+    'Mr. Grant has been part of this from the start.',
+  ];
+  for (const s of plain) assert.doesNotMatch(s, CLAIM_RE, s);
 });

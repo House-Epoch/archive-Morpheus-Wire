@@ -30,8 +30,27 @@ function countsOf(view) {
 }
 
 /**
+ * A project with time points whose graph is not finished: Story Atom's overview reports living_stage_completed_at as null
+ * (the key is present and null). A finished graph (a date) or an overview without the key is not unfinished.
+ */
+const unfinished = overview => Number(overview.time_points) > 0 && overview.living_stage_completed_at === null;
+
+/**
+ * Resumes an unfinished project's build through the R1 resume logic: no new approval card (the person approved the original build),
+ * the run continues at Story Atom's current job. A build already running for this person answers with its id, or busy.
+ */
+async function resumeOf(ctx, project) {
+  const r = await ctx.resumePregraph(project);
+  if (r.blocked) return r.blocked.id
+    ? { status: 'already_building', run_id: r.blocked.id, project_id: project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
+  return { run_id: r.run.id, project_id: project, status: 'running', tell: 'Picking your story up where it stopped.' };
+}
+
+/**
  * A script given while a project is open goes into that project, never a second one. An empty project takes the script
- * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source).
+ * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source),
+ * unless its graph is unfinished: then the build resumes.
  */
 async function buildOpenProject(ctx, a, source) {
   const text = source ? source.text : a.text;
@@ -40,7 +59,7 @@ async function buildOpenProject(ctx, a, source) {
   const raw = overview.time_points;
   const points = raw === undefined || raw === null ? NaN : Number(raw);
   if (!Number.isFinite(points)) throw new Error('project_state_unknown');
-  if (points > 0) return { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
+  if (points > 0) return unfinished(overview) ? resumeOf(ctx, ctx.project) : { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
   // One start call takes the script as the project's source (server: startPregraph with project_id and text). No separate add_source, so the script is never added twice.
   const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name ?? (a.attachment_id ? source.name : undefined) }));
   return {
@@ -59,7 +78,7 @@ function alreadyBuilding(ctx, a, active, sent) {
   const target = a.project_id ?? ctx.project ?? null;
   const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'));
   return same
-    ? { status: 'already_building', tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    ? { status: 'already_building', run_id: active.run_id, project_id: active.project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
     : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
 }
 
@@ -99,7 +118,13 @@ export const TOOLS = [
       } else if (a.text !== undefined || a.name !== undefined) {
         if (!a.name || !a.text) throw new Error('name_and_text_required');
         args = { name: a.name, text: a.text };
-      } else args = { project_id: needProject(ctx, a) };
+      } else {
+        // Build / try again / continue on a project with saved time points: an unfinished graph resumes; a finished one goes on as before.
+        const project_id = needProject(ctx, a);
+        const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id }) ?? {};
+        if (unfinished(overview)) return resumeOf(ctx, project_id);
+        args = { project_id };
+      }
       const r = await ctx.startPregraph(args);
       const name = args.name ?? 'this project';
       return {
