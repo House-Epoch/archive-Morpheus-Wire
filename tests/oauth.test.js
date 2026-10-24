@@ -115,3 +115,33 @@ test('shared-token mode: the local token endpoint refuses grants so stale client
   const still = await form(s.url, { grant_type: 'refresh_token', client_id: client, refresh_token: refreshed.body.refresh_token });
   assert.equal(still.status, 200);
 });
+
+test('shared-token mode: sign-in metadata and authorize/register point to the shared server; non-shared mode unchanged', async t => {
+  const s = await stack(); t.after(s.close);
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const shared = createApp({ env: { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token }, service: mcpService, repo: s.repo });
+  const sharedServer = await new Promise(r => { const server = shared.listen(0, '127.0.0.1', () => r(server)); });
+  t.after(() => new Promise(r => sharedServer.close(r)));
+  const sharedUrl = 'http://127.0.0.1:' + sharedServer.address().port;
+  const get = (url) => fetch(url, { redirect: 'manual' });
+
+  const meta = await get(sharedUrl + '/.well-known/oauth-authorization-server');
+  assert.deepEqual([meta.status, meta.headers.get('location')], [302, 'https://home.test/.well-known/oauth-authorization-server']);
+  const metaAlias = await get(sharedUrl + '/.well-known/oauth-authorization-server/mcp');
+  assert.deepEqual([metaAlias.status, metaAlias.headers.get('location')], [302, 'https://home.test/.well-known/oauth-authorization-server']);
+
+  const authorize = await get(sharedUrl + '/oauth/authorize?client_id=abc&state=s%20t&code_challenge=xyz&scope=projects%3Aread');
+  assert.deepEqual([authorize.status, authorize.headers.get('location')], [302, 'https://home.test/oauth/authorize?client_id=abc&state=s%20t&code_challenge=xyz&scope=projects%3Aread']);
+  const authorizeAlias = await get(sharedUrl + '/authorize?client_id=abc');
+  assert.equal(authorizeAlias.headers.get('location'), 'https://home.test/authorize?client_id=abc');
+
+  const register = await fetch(sharedUrl + '/oauth/register', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'grok', redirect_uris: ['http://localhost:7777/oauth/callback'] }) });
+  assert.deepEqual([register.status, register.headers.get('location')], [307, 'https://home.test/oauth/register']);
+
+  // Non-shared mode keeps serving its own metadata and sign-in routes.
+  const local = await get(s.url + '/.well-known/oauth-authorization-server');
+  assert.equal(local.status, 200);
+  const body = await local.json();
+  assert.equal(body.token_endpoint, body.issuer + '/oauth/token');
+  assert.equal((await get(s.url + '/oauth/authorize?client_id=abc')).status, 400);
+});
