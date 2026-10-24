@@ -644,7 +644,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       if (job.done || job.graph_done || job.stage === 'repair' || (job.job && job.forms)) return job;
       // While the source is still being cut, next answers with the run's status.
       report({ type: 'waiting', status: job.loop_status ?? null });
-      await sleep(3000);
+      await sleep(config.waitPollMs ?? 500);   // was 3 s: the cut of a script now lands in a few seconds
     }
   };
   const done = job => job.done || job.graph_done;
