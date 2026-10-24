@@ -1,5 +1,6 @@
-// Studio image generation (GPT Image 2.5 Flare via the Studio key). Billed by the person's saved payer: the dev wallet
-// (held, then settled) or the Higgsfield account (no wallet debit). See payerRoute in higgsfield.mjs.
+// Studio image generation (GPT Image 2.5 Flare). Billed by the person's saved payer: the dev wallet, on the Studio's business
+// key (held, then settled), or the person's own Higgsfield account through Morpheus Wire (no wallet debit, no business key).
+// See payerRoute in higgsfield.mjs.
 //   request(user, opts) -> view          creates an 'awaiting_approval' record with the payer shown on its card; holds and submits nothing
 //   get(user, id) -> view, decline(user, id) -> view, approve(user, id, { person }) -> view (job runs in the background)
 //   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType }
@@ -52,14 +53,20 @@ const MSG = {
   nsfw: 'The image was blocked by the content filter. Your credits were returned.',
   canceled: 'The image was canceled. Your credits were returned.',
   unsaved: 'The image was made but could not be saved.',
+  notConnected: 'Your Higgsfield account is not connected. Nothing was charged.',
 };
 
 export function createImages({
-  dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {}, upload = null,
+  dir, wallet, higgsfield, account = null, resolveRefs = async () => [], record = async () => {}, upload = null,
   payerOf = async () => ({ payer: 'wallet', usable: true }), // -> { payer, usable } for this user (and person, when given)
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
 }) {
+  // higgsfield: the business key, for the wallet payer only. account: the person's own Higgsfield (higgsfieldAccount), for the
+  // Higgsfield payer only. The two never stand in for each other.
+  const clientFor = rec => (rec.payer === 'higgsfield'
+    ? { submitFlare: (body, key) => account.submitFlare(people.get(rec.id), body, key), status: id => account.status(people.get(rec.id), id) }
+    : higgsfield);
   const cache = new Map(); // `${user}/${id}` -> record
   const jobs = new Map(); // id -> promise
   const people = new Map(); // id -> the approving person (memory only: it carries their session, never written to disk)
@@ -136,13 +143,13 @@ export function createImages({
     throw last;
   }
 
-  async function submit(rec) {
+  async function submit(rec, client) {
     const body = {
       prompt: rec.prompt, aspect_ratio: rec.aspect_ratio, resolution: rec.resolution, quality: rec.quality,
       ...(rec.image_urls.length ? { image_urls: rec.image_urls } : {}),
     };
     for (let attempt = 0; ; attempt++) {
-      try { return await higgsfield.submitFlare(body, rec.id); }
+      try { return await client.submitFlare(body, rec.id); }
       catch (error) {
         if (!error?.retryable) throw Object.assign(error || new Error('submit'), { retryable: false });
         if (attempt >= 2) throw error;
@@ -152,6 +159,7 @@ export function createImages({
   }
 
   async function run(rec) {
+    const client = clientFor(rec);
     // b) references
     rec.image_urls = [];
     if (rec.reference_media_ids.length) {
@@ -161,8 +169,9 @@ export function createImages({
     // c) submit
     const t0 = Date.now();
     let sub;
-    try { sub = await submit(rec); }
+    try { sub = await submit(rec, client); }
     catch (error) {
+      if (error?.code === 'payer_not_connected') { await releaseHold(rec); return finish(rec, 'failed', MSG.notConnected); }
       if (error?.retryable === false) { await releaseHold(rec); return finish(rec, 'failed', MSG.refused); }
       return finish(rec, 'unconfirmed', MSG.unconfirmed);
     }
@@ -170,13 +179,13 @@ export function createImages({
     delete rec.image_urls;
     await persist(rec);
     if (typeof rec.request_id !== 'string') return finish(rec, 'unconfirmed', MSG.unconfirmed);
-    await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: FLARE_ENDPOINT, image_id: rec.id, request_id: rec.request_id, quality: rec.quality, resolution: rec.resolution, ms: Date.now() - t0 });
+    await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: rec.payer === 'higgsfield' ? 'providers/higgsfield/images' : FLARE_ENDPOINT, image_id: rec.id, request_id: rec.request_id, quality: rec.quality, resolution: rec.resolution, ms: Date.now() - t0 });
     // d) poll
     let result = null;
     const step = Math.max(pollMs, 1);
     for (let attempts = 0; attempts * step <= timeoutMs; attempts++) {
       try {
-        const s = await higgsfield.status(rec.request_id);
+        const s = await client.status(rec.request_id);
         if (s && TERMINAL.includes(s.status)) { result = s; break; }
       } catch { /* tolerated until the timeout */ }
       await sleep(pollMs);

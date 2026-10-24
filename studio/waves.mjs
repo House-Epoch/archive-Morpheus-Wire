@@ -1,7 +1,8 @@
 // Server-side spend approval for a Morpheus wave. The press ticket stays here, keyed by person + wave, and is never returned.
 //   call(person, name, args) -> raw MCP tool result { structuredContent, content, isError, _meta } from the person's SDK service.
 //   payerCheck(person) -> payer id, or throws a coded error. Runs before any preview is minted and before any press (fail closed).
-//   preview / approve views carry `payer`: the saved choice that was checked for this wave.
+//   The payer is sent to Morpheus Wire on story_atom_approve (the ticket is minted for that payer). A press after the payer
+//   changed is refused with payer_changed, so the person re-previews. preview / approve views carry `payer`.
 // Flow (mirrors the Story Atom widget): get_approval_state -> story_atom_approve (mints ticket) -> person clicks -> story_atom_press once.
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
 const WAVE = /^wave_[0-9a-f]{32}$/;
@@ -66,7 +67,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     };
   }
 
-  async function previewWave(person, body) {
+  async function previewWave(person, body, payer) {
     const b = validate(body);
     sweep();
     const key = keyOf(person, b.wave_id);
@@ -75,7 +76,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     if (prior?.submitted) return view(saved, prior);
     if (!pending(saved) || !priced(saved)) return view(saved, null);
     const out = await call(person, 'story_atom_approve', {
-      ...b, manifest_hash: saved.manifest_hash, expected_version: saved.version, estimate_credits: saved.estimate_credits,
+      ...b, manifest_hash: saved.manifest_hash, expected_version: saved.version, estimate_credits: saved.estimate_credits, payer,
     });
     if (out?.isError) dataOf(out);
     const meta = out?._meta ?? out?.structuredContent?._meta;
@@ -86,7 +87,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     const again = held.get(key);
     if (again?.submitted) return view(saved, again);
     const h = {
-      ticket, manifest_hash: binding.manifest_hash, expected_version: binding.expected_version,
+      ticket, manifest_hash: binding.manifest_hash, expected_version: binding.expected_version, payer,
       expires_at: Date.parse(binding.ticket_expires_at) || now() + TTL_FALLBACK_MS, submitted: false,
     };
     held.set(key, h);
@@ -100,7 +101,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     return { ...view(saved, h), outcome: 'unconfirmed' };
   }
 
-  async function approveWave(person, body) {
+  async function approveWave(person, body, payer) {
     const b = validate(body);
     const key = keyOf(person, b.wave_id);
     const h = held.get(key);
@@ -113,6 +114,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     // The read was async: another click may have submitted, or the entry may have gone.
     if (held.get(key) !== h) throw fail(409, 'preview_expired');
     if (h.submitted) return { ...view(saved, h), outcome: approvedState(saved) ? 'approved' : 'unconfirmed' };
+    if (h.payer !== payer) throw fail(409, 'payer_changed');
     if (!pending(saved)) {
       held.delete(key);
       return { ...view(saved, null), outcome: approvedState(saved) ? 'approved' : 'not_pending' };
@@ -140,12 +142,12 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
   async function preview(person, body) {
     const b = validate(body);
     const payer = await payerCheck(person);
-    return { ...await previewWave(person, b), payer };
+    return { ...await previewWave(person, b, payer), payer };
   }
   async function approve(person, body) {
     const b = validate(body);
     const payer = await payerCheck(person);
-    return { ...await approveWave(person, b), payer };
+    return { ...await approveWave(person, b, payer), payer };
   }
 
   return { preview, approve, heldCount: () => held.size, close: () => clearInterval(timer) };

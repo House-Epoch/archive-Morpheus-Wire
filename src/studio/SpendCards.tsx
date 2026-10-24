@@ -6,7 +6,7 @@ import { PAYER_NAMES, type PayerId } from './payer-status';
 
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
-  state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null;
+  state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null; payer?: PayerId;
   items: { label: string; credits: number }[]; can_approve: boolean; expires_at: number | null;
   outcome?: 'approved' | 'unconfirmed' | 'stale' | 'not_pending';
 };
@@ -87,6 +87,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
       {!view && !failed ? <p role="status">Loading the estimate…</p> : null}
       {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label} · {credits(it.credits)}</li>)}</ul> : null}
       {view && typeof view.estimate_credits === 'number' ? <p>Estimate: {credits(view.estimate_credits)}</p> : null}
+      {view?.payer ? <p data-testid="wave-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
       {showButtons ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={busy} onClick={() => setLocal('declined')}>Not yet</button>

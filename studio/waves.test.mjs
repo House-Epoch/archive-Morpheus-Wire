@@ -45,7 +45,7 @@ test('preview returns a view with can_approve and never the ticket', async () =>
   assert.equal(v.items.length, 2);
   assert.ok(!JSON.stringify(v).includes(TICKET));
   const a = t.calls.find(c => c.name === 'story_atom_approve').args;
-  assert.deepEqual(a, { ...body, manifest_hash: HASH, expected_version: 3, estimate_credits: 6 });
+  assert.deepEqual(a, { ...body, manifest_hash: HASH, expected_version: 3, estimate_credits: 6, payer: 'wallet' });
   assert.equal(t.waves.heldCount(), 1);
   t.waves.close();
 });
