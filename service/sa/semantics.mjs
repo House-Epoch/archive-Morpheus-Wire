@@ -7,6 +7,7 @@ export const SEMANTIC_RULES = Object.freeze({
   held_by: {from:['props'],to:['characters']},
   positioned_at: {from:['characters'],to:['locations']},
   same_as: {from:SAME_AS_KINDS,to:SAME_AS_KINDS},   // this node is the same identity as the canonical target; nothing is retired or changed
+  refers_to: {from:['characters','locations'],to:['characters','locations']},   // a mention node (pronoun or vague description) refers to the target at the cited time points only; not an identity link
 });
 export const semanticKey = r => [r.relation,r.target,r.position||''].join('|');
 export function semanticProblems(node, relation, graph) {

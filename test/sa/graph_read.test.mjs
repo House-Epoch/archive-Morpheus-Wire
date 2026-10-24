@@ -80,3 +80,20 @@ test('same_as problem text and position allowed on spoken_by only besides positi
   assert.deepEqual(semanticProblems(d,{relation:'spoken_by',target:'c',time_points:['t'],position:'off_screen'},g2),[]);
   assert.equal(semanticProblems(d,{relation:'done_by',target:'c',time_points:['t'],position:'x'},g2).length>0,true);
 });
+test('refers_to stores a mention-to-target fact structurally at the cited time points',async()=>{
+  const {semanticProblems}=await import('../../service/sa/semantics.mjs');
+  const f=await projectWithTimePoints(3),{store,project_id}=f;
+  const [tp1,tp2,tp3]=['time_point_0001','time_point_0002','time_point_0003'];
+  await submitForm(store,{project_id,kind:'characters',entries:[{name:'he',time_points:[tp1,tp2]},{name:'Lin',time_points:[tp1,tp2,tp3]}]});
+  const w=await submitSemanticForm(store,{project_id,entries:[{node:'character_he',expected_version:1,relation:'refers_to',target:'character_lin',time_points:[tp1]}]});
+  assert.equal(w.rejected.length,0);assert.equal(w.written.length,1);
+  const owner=(await store.get('sa_projects',{id:project_id})).owner_id;
+  const g=await callTool({store},owner,'story_atom_graph',{project_id});
+  assert.deepEqual(g.semantic,[{node:'character_he',relation:'refers_to',target:'character_lin',time_points:[tp1]}]);   // (a) in the graph read
+  const he=g.nodes.find(n=>n.id==='character_he');
+  assert.deepEqual(he.fields._semantic_relations.map(r=>[r.relation,r.target,r.time_points]),[['refers_to','character_lin',[tp1]]]);   // (b) structural
+  assert.doesNotMatch(he.fields.notes||'',/refers_to/);
+  const lin=g.nodes.find(n=>n.id==='character_lin');   // (c) the rule accepts it
+  const graph={nodes:new Map([[he.id,he],[lin.id,lin]]),timePoints:new Set([tp1,tp2,tp3])};
+  assert.deepEqual(semanticProblems(he,{relation:'refers_to',target:'character_lin',time_points:[tp1]},graph),[]);
+});
