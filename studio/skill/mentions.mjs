@@ -22,6 +22,7 @@
 //   null      otherwise (a name: "Commander Zhao", "the Marshalling Commander Zhao", "Mei-er", "A-Qiao", "JULIE").
 import {
   readGraph, callBinding, writeNotes, send, newTally, recordWrite, chunkOf, uniq, canonicalMap, charParents, writeFacts,
+  windowAt, namesAny, contextAt, WIDE,
 } from './binding.mjs';
 import { PRONOUNS, personalName } from './schema.mjs';
 
@@ -84,18 +85,25 @@ export function mentionState(g, kind) {
 }
 
 /** The time points of the window around one time point (oldest dropped first past the word cap). */
-function windowTps(g, tp) {
-  const i = g.tpIdx.get(tp);
-  if (i === undefined) return [];
-  let parts = g.tps.slice(Math.max(0, i - WINDOW.before), Math.min(g.tps.length, i + WINDOW.after + 1));
-  const count = list => list.reduce((n, t) => n + String(t.text ?? '').split(/\s+/).filter(Boolean).length, 0);
-  while (parts.length > 1 && parts[0].id !== tp && count(parts) > WINDOW.words) parts = parts.slice(1);
-  return parts;
+function windowTps(g, tp, cfg = WINDOW) {
+  return windowAt(g, g.tpIdx.get(tp), cfg);
 }
+
+const windowLines = tps => tps.map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n');
 
 /** The verbatim source around one time point: "[time_point_id] text" lines. */
 export function windowFor(g, tp) {
-  return windowTps(g, tp).map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n');
+  return windowLines(windowTps(g, tp));
+}
+
+/**
+ * Directive 64 (location mentions): the window of one moment is the narrow one (~200 tokens) when it names another place; where the nearby
+ * text names no place, the wide one (~600 tokens). Returns {tps, wide}.
+ */
+export function locationWindow(g, tp, placeNames) {
+  const narrow = windowTps(g, tp);
+  if (namesAny(narrow.map(t => t.text).join(' '), placeNames)) return { tps: narrow, wide: false };
+  return { tps: windowTps(g, tp, WIDE), wide: true };
 }
 
 const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;
@@ -114,9 +122,18 @@ function presentIn(g, kind, tps) {
 export async function mentionRow(ctx, g, kind) {
   const st = mentionState(g, kind);
   const chunks = chunkOf(st.mentions, MENTION_CHUNK);
+  // directive 64: location mentions also get the context of their moment and the wide window where the nearby text names no place
+  const placeNames = kind === 'locations' ? g.byKind('locations').filter(n => !mentionClass(n.name)).map(n => n.name) : [];
+  const row = m => {
+    const { tps, wide } = kind === 'locations' ? locationWindow(g, m.time_point, placeNames) : { tps: windowTps(g, m.time_point), wide: false };
+    return {
+      node: m.node, name: nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps),
+      ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide } : {}),
+    };
+  };
   const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {
     round: 1, kind, job: `${kind}_mentions${i + 1}`, variant: 'mentions',
-    body: { mentions: chunk.map(m => { const tps = windowTps(g, m.time_point); return { node: m.node, name: nameOf(g, m.node), time_point: m.time_point, window: windowFor(g, m.time_point), present: presentIn(g, kind, tps) }; }) },
+    body: { mentions: chunk.map(row) },
   })));
   return { mentions: st.mentions, decisions, calls: chunks.length };
 }
