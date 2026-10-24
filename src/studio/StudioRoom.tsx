@@ -294,7 +294,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: s
           </li>)}
         </ol> : null}
         <p role="status" className={lineClass} data-testid="build-card-state">{starting ? <span className="st-spin" aria-hidden="true" /> : null}{line}</p>
-        {phase === 'failed' && stopped ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry} data-testid="build-retry">Try again</button></div> : null}
+        {phase === 'failed' ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry} data-testid="build-retry">Try again</button></div> : null}
       </>}
       {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
     </div>

@@ -5,10 +5,15 @@ import { tickerOf, seenOf, keyOf, FAILED_STATUSES, type SeenKey, type TickerStat
 import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
-// Fixture positions: 0-2 waiting, 3 stage1, 4 progress, 5 time_graph_presence, 6 stage2_mode, 7-8 binding_write, 9 mvg, 10 done.
+// Fixture positions: 0-2 waiting, 3 stage1, 4 progress, 5 time_graph_presence, 6 stage2_mode, 7 binding_write round 1,
+// 8 binding_write round 2, 9 mvg, 10 done.
 const through = (i: number) => events.slice(0, i + 1);
 const states = (list: unknown[], status = 'running') => tickerOf(list, status).steps.map(s => s.state);
 const ACTIVE: TickerState = 'active';
+const DONE: TickerState = 'done';
+const UP: TickerState = 'upcoming';
+const FAILED: TickerState = 'failed';
+const k = (key: string, first: number, last = first): SeenKey => ({ key, first, last });
 
 test('fixture is the real run: it starts with waiting and ends with done', () => {
   assert.equal(events.length, 11);
@@ -19,49 +24,52 @@ test('fixture is the real run: it starts with waiting and ends with done', () =>
   assert.equal(events[10].type, 'done');
 });
 
+test('the four steps are Learning, Relating, Verifying and Complete', () => {
+  assert.deepEqual(tickerOf([], 'running').steps.map(s => s.label), ['Learning', 'Relating', 'Verifying', 'Complete']);
+});
+
 test('before any event the ticker is not started and every step is upcoming', () => {
   assert.deepEqual(tickerOf([], 'running'), { steps: [
-    { label: 'Learning', state: 'upcoming' }, { label: 'Relating', state: 'upcoming' }, { label: 'Verifying', state: 'upcoming' },
+    { label: 'Learning', state: UP }, { label: 'Relating', state: UP }, { label: 'Verifying', state: UP }, { label: 'Complete', state: UP },
   ], started: false, done: false });
   assert.equal(tickerOf([], 'awaiting_approval').started, false);
 });
 
 test('the first run event starts Learning, even a waiting event that moves nothing', () => {
   assert.equal(tickerOf(through(0), 'running').started, true);
-  assert.deepEqual(states(through(0)), [ACTIVE, 'upcoming', 'upcoming']);
+  assert.deepEqual(states(through(0)), [ACTIVE, UP, UP, UP]);
 });
 
-test('Learning stays active through stage1 and its progress', () => {
-  assert.deepEqual(states(through(3)), [ACTIVE, 'upcoming', 'upcoming']);
-  assert.deepEqual(states(through(4)), [ACTIVE, 'upcoming', 'upcoming']);
+test('Learning stays active through stage1, its progress and the Time Graph presence write', () => {
+  assert.deepEqual(states(through(3)), [ACTIVE, UP, UP, UP]);
+  assert.deepEqual(states(through(4)), [ACTIVE, UP, UP, UP]);
+  assert.deepEqual(states(through(5)), [ACTIVE, UP, UP, UP]);
 });
 
 test('the first Relating event (stage2_mode) completes Learning', () => {
-  assert.deepEqual(states(through(5)), [ACTIVE, 'upcoming', 'upcoming']);
-  assert.deepEqual(states(through(6)), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(through(6)), [DONE, ACTIVE, UP, UP]);
 });
 
-test('Relating stays active through its binding writes and completes at mvg', () => {
-  assert.deepEqual(states(through(7)), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states(through(8)), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states(through(9)), ['done', 'done', ACTIVE]);
+test('Relating stays active through binding pass 1 and Verifying starts at the round 2 write', () => {
+  assert.deepEqual(states(through(7)), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states(through(8)), [DONE, DONE, ACTIVE, UP]);
 });
 
-test('the ticker is not done until the done event', () => {
-  assert.deepEqual(states(through(9)), ['done', 'done', ACTIVE]);
+test('Complete becomes active when pass 2 finishes (mvg), and stays active until done', () => {
+  assert.deepEqual(states(through(9)), [DONE, DONE, DONE, ACTIVE]);
   assert.equal(tickerOf(through(9), 'running').done, false);
   const finished = tickerOf(events, 'running');
   assert.equal(finished.done, true);
-  assert.deepEqual(finished.steps.map(s => s.state), ['done', 'done', 'done']);
+  assert.deepEqual(finished.steps.map(s => s.state), [DONE, DONE, DONE, DONE]);
 });
 
 test('a done status alone finishes the ticker', () => {
-  assert.deepEqual(states([], 'done'), ['done', 'done', 'done']);
+  assert.deepEqual(states([], 'done'), [DONE, DONE, DONE, DONE]);
 });
 
 test('every prefix of the fixture moves forward only', () => {
   const rank: Record<TickerState, number> = { upcoming: 0, active: 1, failed: 1, done: 2 };
-  let last = [0, 0, 0];
+  let last = [0, 0, 0, 0];
   for (let n = 0; n <= events.length; n++) {
     const now = states(events.slice(0, n)).map(s => rank[s]);
     now.forEach((r, i) => assert.ok(r >= last[i], `step ${i} moved backwards at prefix ${n}`));
@@ -71,12 +79,16 @@ test('every prefix of the fixture moves forward only', () => {
 
 test('a blocked event turns the active step failed, and waiting after it stays failed', () => {
   const blocked = { type: 'blocked', job: 'extract_time_point_0001', reason: 'test' };
-  assert.deepEqual(states([...through(6), blocked]), ['done', 'failed', 'upcoming']);
-  assert.deepEqual(states([...through(6), blocked, { type: 'waiting', status: 'NOT SATISFIED' }]), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(states([...through(6), blocked]), [DONE, FAILED, UP, UP]);
+  assert.deepEqual(states([...through(6), blocked, { type: 'waiting', status: 'NOT SATISFIED' }]), [DONE, FAILED, UP, UP]);
+});
+
+test('a blocked event during Complete turns Complete failed', () => {
+  assert.deepEqual(states([...through(9), { type: 'blocked', job: 'cleanup_0001', reason: 'x' }]), [DONE, DONE, DONE, FAILED]);
 });
 
 test('windows_failed turns Learning failed', () => {
-  assert.deepEqual(states([...through(4), { type: 'windows_failed', failed: 1, of: 86 }]), ['failed', 'upcoming', 'upcoming']);
+  assert.deepEqual(states([...through(4), { type: 'windows_failed', failed: 1, of: 86 }]), [FAILED, UP, UP, UP]);
 });
 
 test('waiting, submit_answer_lost and internal_error_recovered keep the step active, never red', () => {
@@ -85,23 +97,24 @@ test('waiting, submit_answer_lost and internal_error_recovered keep the step act
     { type: 'submit_answer_lost', job: 'j', reason: 'x' },
     { type: 'internal_error_recovered', job: 'j', waited_ms: 10 },
   ];
-  assert.deepEqual(states([...through(4), ...neutral]), [ACTIVE, 'upcoming', 'upcoming']);
-  assert.deepEqual(states([...through(6), ...neutral]), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states([...through(4), ...neutral]), [ACTIVE, UP, UP, UP]);
+  assert.deepEqual(states([...through(6), ...neutral]), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states([...through(9), ...neutral]), [DONE, DONE, DONE, ACTIVE]);
 });
 
 test('a run that moves past a failure clears the red on that step', () => {
-  assert.deepEqual(states([...through(4), { type: 'windows_failed' }, { type: 'stage2_mode', mode: 'binding' }]), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states([...through(4), { type: 'windows_failed' }, { type: 'stage2_mode', mode: 'binding' }]), [DONE, ACTIVE, UP, UP]);
 });
 
 test('an unknown event never moves the ticker backwards', () => {
-  assert.deepEqual(states([...through(9), { type: 'stage1', windows: 1 }]), ['done', 'done', ACTIVE]);
-  assert.deepEqual(states([...through(6), { type: 'stage1_retry', attempt: 2 }]), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states([...through(9), { type: 'time_graph_presence_failed', error: 'x' }]), ['done', 'done', ACTIVE]);
+  assert.deepEqual(states([...through(9), { type: 'stage1', windows: 1 }]), [DONE, DONE, DONE, ACTIVE]);
+  assert.deepEqual(states([...through(6), { type: 'stage1_retry', attempt: 2 }]), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states([...through(9), { type: 'time_graph_presence_failed', error: 'x' }]), [DONE, DONE, DONE, ACTIVE]);
 });
 
-test('progress for the Story Atom jobs after the binding loops (cleanup) moves the ticker to Verifying', () => {
+test('progress for the Story Atom jobs after pass 2 (cleanup) moves the ticker to Complete', () => {
   // The shape pregraph.mjs reports for each of Story Atom's remaining jobs (not in the recorded fixture).
-  assert.deepEqual(states([...through(6), { type: 'progress', job: 'cleanup_0001', stage: 'cleanup', jobs: 1, flagged: 0 }]), ['done', 'done', ACTIVE]);
+  assert.deepEqual(states([...through(8), { type: 'progress', job: 'cleanup_0001', stage: 'cleanup', jobs: 1, flagged: 0 }]), [DONE, DONE, DONE, ACTIVE]);
 });
 
 test('reload: a copy of the same events rebuilds the same ticker at every point', () => {
@@ -111,9 +124,9 @@ test('reload: a copy of the same events rebuilds the same ticker at every point'
   assert.deepEqual(tickerOf(JSON.parse(JSON.stringify(events)) as unknown[], 'running'), tickerOf(events, 'running'));
 });
 
-test('a reload whose window holds only Relating events still shows Learning done', () => {
+test('a reload whose window holds only Relating and Verifying events still shows Learning done', () => {
   // The run view keeps only the newest events; the steps before the newest one must still read done.
-  assert.deepEqual(states(events.slice(6, 9)), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(events.slice(6, 9)), [DONE, DONE, ACTIVE, UP]);
 });
 
 test('the event names the ticker reads are emitted by the pipeline sources', () => {
@@ -130,7 +143,7 @@ const whole = (JSON.parse(fs.readFileSync(new URL('./fixtures/build-events-full.
 const prefix = (n: number) => whole.slice(0, n);
 const RANK: Record<TickerState, number> = { upcoming: 0, active: 1, failed: 1, done: 2 };
 function movesForward(list: Record<string, unknown>[]) {
-  let last = [0, 0, 0];
+  let last = [0, 0, 0, 0];
   for (let n = 0; n <= list.length; n++) {
     const now = states(list.slice(0, n)).map(s => RANK[s]);
     now.forEach((r, i) => assert.ok(r >= last[i], `step ${i} moved backwards at prefix ${n}`));
@@ -143,16 +156,20 @@ test('the full fixture is one whole run: waiting to done, with the step boundari
   assert.equal(whole[0].type, 'waiting');
   assert.equal(whole[3].type, 'stage1');
   assert.equal(whole[19].type, 'stage2_mode');
+  assert.equal(whole[20].round, 1);
+  assert.equal(whole[24].round, 2);
   assert.equal(whole[26].type, 'mvg');
   assert.equal(whole[27].type, 'done');
 });
 
-test('the full fixture moves through the three steps at each boundary and ends done', () => {
-  assert.deepEqual(states(prefix(3)), [ACTIVE, 'upcoming', 'upcoming']);
-  assert.deepEqual(states(prefix(19)), [ACTIVE, 'upcoming', 'upcoming']);
-  assert.deepEqual(states(prefix(20)), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states(prefix(27)), ['done', 'done', ACTIVE]);
-  assert.deepEqual(states(whole), ['done', 'done', 'done']);
+test('the full fixture moves through the four steps at each boundary and ends done', () => {
+  assert.deepEqual(states(prefix(3)), [ACTIVE, UP, UP, UP]);
+  assert.deepEqual(states(prefix(19)), [ACTIVE, UP, UP, UP]);
+  assert.deepEqual(states(prefix(20)), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states(prefix(24)), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states(prefix(25)), [DONE, DONE, ACTIVE, UP]);
+  assert.deepEqual(states(prefix(27)), [DONE, DONE, DONE, ACTIVE]);
+  assert.deepEqual(states(whole), [DONE, DONE, DONE, DONE]);
   assert.equal(tickerOf(prefix(26), 'running').done, false);
 });
 
@@ -162,30 +179,30 @@ test('every prefix of the full fixture moves forward only', () => {
 
 test('a run whose status is failed turns the active step red, even with no failure event', () => {
   for (const status of FAILED_STATUSES) {
-    assert.deepEqual(states(through(6), status), ['done', 'failed', 'upcoming'], status);
-    assert.deepEqual(states(through(4), status), ['failed', 'upcoming', 'upcoming'], status);
+    assert.deepEqual(states(through(6), status), [DONE, FAILED, UP, UP], status);
+    assert.deepEqual(states(through(4), status), [FAILED, UP, UP, UP], status);
+    assert.deepEqual(states(through(9), status), [DONE, DONE, DONE, FAILED], status);
   }
-  assert.deepEqual(states(through(9), 'blocked'), ['done', 'done', 'failed']);
 });
 
 test('a running, awaiting or unknown status never turns a step red', () => {
-  assert.deepEqual(states(through(6), 'running'), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states(through(6), 'awaiting_approval'), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states(through(6), 'declined'), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(through(6), 'running'), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states(through(6), 'awaiting_approval'), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states(through(6), 'declined'), [DONE, ACTIVE, UP, UP]);
 });
 
 test('a failed status with no event yet is not started, and a done event after it finishes the ticker', () => {
-  assert.deepEqual(states([], 'failed'), ['upcoming', 'upcoming', 'upcoming']);
-  assert.deepEqual(states([...through(6), { type: 'done' }], 'failed'), ['done', 'done', 'done']);
+  assert.deepEqual(states([], 'failed'), [UP, UP, UP, UP]);
+  assert.deepEqual(states([...through(6), { type: 'done' }], 'failed'), [DONE, DONE, DONE, DONE]);
 });
 
 test('a failure event before the furthest step is cleared, one after it is not', () => {
   const ev = (type: string) => ({ type });
-  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode')]), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked')]), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode')]), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked')]), [DONE, FAILED, UP, UP]);
   // A repeated step event after the failure does not move the run past it.
-  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked'), ev('stage2_mode')]), ['done', 'failed', 'upcoming']);
-  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode'), ev('blocked')]), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked'), ev('stage2_mode')]), [DONE, FAILED, UP, UP]);
+  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode'), ev('blocked')]), [DONE, FAILED, UP, UP]);
 });
 
 test('seen keys rebuild the same ticker as the events, at every prefix of both fixtures', () => {
@@ -204,40 +221,68 @@ test('a run view of only its newest events, with the run keys, reads the same ti
 });
 
 test('seen keys alone (no events) read the step they reached', () => {
-  assert.deepEqual(tickerOf([], 'running', [{ key: 'stage2_mode', first: 70, last: 70 }]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming']);
-  assert.equal(tickerOf([], 'running', [{ key: 'stage1', first: 1, last: 1 }]).started, true);
+  assert.deepEqual(tickerOf([], 'running', [k('stage2_mode', 70)]).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', [k('binding_write:2', 70)]).steps.map(s => s.state), [DONE, DONE, ACTIVE, UP]);
+  assert.equal(tickerOf([], 'running', [k('stage1', 1)]).started, true);
 });
 
 test('seen keys: a failure counts by its last position against the first position of the furthest step', () => {
-  const k = (key: string, first: number, last = first): SeenKey => ({ key, first, last });
-  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2), k('stage2_mode', 3)]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming']);
-  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('stage2_mode', 2), k('blocked', 3)]).steps.map(s => s.state), ['done', 'failed', 'upcoming']);
-  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2, 4), k('stage2_mode', 3)]).steps.map(s => s.state), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2), k('stage2_mode', 3)]).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('stage2_mode', 2), k('blocked', 3)]).steps.map(s => s.state), [DONE, FAILED, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2, 4), k('stage2_mode', 3)]).steps.map(s => s.state), [DONE, FAILED, UP, UP]);
 });
 
 test('the ticker keys match the server recorder key rule for every event kind', () => {
-  const samples: unknown[] = [...events, ...whole, {}, { type: 'progress' }, { type: 'progress', stage: 'cleanup' }, { type: 'blocked' }, null];
+  const samples: unknown[] = [...events, ...whole, {}, { type: 'progress' }, { type: 'progress', stage: 'cleanup' }, { type: 'blocked' },
+    { type: 'binding_write', round: 2 }, { type: 'binding_write' }, { type: 'binding_loop', loop: 'R1' }, { type: 'binding_loop' }, null];
   for (const e of samples) assert.equal(keyOf(e), seenKey(e), JSON.stringify(e));
   assert.equal(keyOf({ type: 'progress', stage: 'stage1' }), 'progress:stage1');
+  assert.equal(keyOf({ type: 'binding_write', round: 2 }), 'binding_write:2');
+  assert.equal(keyOf({ type: 'binding_loop', loop: 'R2' }), 'binding_loop:R2');
 });
 
-// Every binding stage name (studio/skill/binding.mjs, studio/skill/mentions.mjs) a progress event can carry: each moves to Relating.
-const BINDING_STAGE_NAMES = ['binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
-  'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved', 'binding_2_levels', 'binding_2_semantic'];
+// Binding pass 1 (Relating) and pass 2 (Verifying) stage names on a progress event (studio/skill/binding.mjs, mentions.mjs).
+const PASS_1_STAGES = ['binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
+  'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved'];
+const PASS_2_STAGES = ['binding_2_levels', 'binding_2_semantic'];
 
-test('each binding stage name on a progress event moves the ticker to Relating', () => {
-  for (const stage of BINDING_STAGE_NAMES) {
+test('each binding pass 1 stage name on a progress event moves the ticker to Relating', () => {
+  for (const stage of PASS_1_STAGES) {
     const progress = { type: 'progress', job: 'binding_job', stage, jobs: 1, flagged: 0 };
-    assert.deepEqual(states([...through(4), progress]), ['done', ACTIVE, 'upcoming'], stage);
-    assert.deepEqual(states([...through(4), progress], 'running'), ['done', ACTIVE, 'upcoming'], stage);
-    assert.deepEqual(tickerOf([], 'running', [{ key: `progress:${stage}`, first: 70, last: 70 }]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming'], stage);
+    assert.deepEqual(states([...through(4), progress]), [DONE, ACTIVE, UP, UP], stage);
+    assert.deepEqual(tickerOf([], 'running', [k(`progress:${stage}`, 70)]).steps.map(s => s.state), [DONE, ACTIVE, UP, UP], stage);
   }
 });
 
-test('a binding stage progress after Verifying has begun does not move the ticker back to Relating', () => {
-  for (const stage of BINDING_STAGE_NAMES) {
-    assert.deepEqual(states([...through(9), { type: 'progress', job: 'binding_job', stage }]), ['done', 'done', ACTIVE], stage);
+test('each binding pass 2 stage name on a progress event moves the ticker to Verifying', () => {
+  for (const stage of PASS_2_STAGES) {
+    const progress = { type: 'progress', job: 'binding_job', stage, jobs: 1, flagged: 0 };
+    assert.deepEqual(states([...through(4), progress]), [DONE, DONE, ACTIVE, UP], stage);
   }
+});
+
+test('a binding stage progress after Complete has begun does not move the ticker back', () => {
+  for (const stage of [...PASS_1_STAGES, ...PASS_2_STAGES]) {
+    assert.deepEqual(states([...through(9), { type: 'progress', job: 'binding_job', stage }]), [DONE, DONE, DONE, ACTIVE], stage);
+  }
+});
+
+test('binding_loop R0 starts Relating, R1 completes Relating, R2 completes Verifying', () => {
+  const loop = (l: string) => ({ type: 'binding_loop', loop: l, round: 0 });
+  assert.deepEqual(states([...through(4), loop('R0')]), [DONE, ACTIVE, UP, UP]);
+  assert.deepEqual(states([...through(4), loop('R0'), loop('R1')]), [DONE, DONE, ACTIVE, UP]);
+  assert.deepEqual(states([...through(4), loop('R0'), loop('R1'), loop('R2')]), [DONE, DONE, DONE, ACTIVE]);
+});
+
+test('binding_loops_done after pass 2 activates Complete, and a later extra pass leaves it where it is', () => {
+  assert.deepEqual(states([...through(8), { type: 'binding_loops_done' }]), [DONE, DONE, DONE, ACTIVE]);
+  const extra = [...through(8), { type: 'binding_loop', loop: 'R2' }, { type: 'binding_loop', loop: 'R1.2' }, { type: 'binding_loop', loop: 'R2.2' }];
+  assert.deepEqual(states(extra), [DONE, DONE, DONE, ACTIVE]);
+});
+
+test('Complete is active until the done event, never done before it', () => {
+  assert.deepEqual(states(through(9)), [DONE, DONE, DONE, ACTIVE]);
+  assert.deepEqual(states([...through(9), { type: 'done' }]), [DONE, DONE, DONE, DONE]);
 });
 
 test('the binding stage names the ticker reads are the names the binding sources write', () => {
@@ -255,15 +300,15 @@ test('stage1_done is not a red status', () => {
   assert.equal(FAILED_STATUSES.includes('stage1_done'), false);
 });
 
-test('stage1_done (event or status) reads Learning done, Relating and Verifying upcoming, nothing active or failed', () => {
+test('stage1_done (event or status) reads Learning done, Relating, Verifying and Complete upcoming, nothing active or failed', () => {
   const stage1Only = [...through(3), { type: 'stage1_done', calls: 1 }];
-  assert.deepEqual(states(stage1Only, 'stage1_done'), ['done', 'upcoming', 'upcoming']);
-  assert.deepEqual(states(stage1Only, 'running'), ['done', 'upcoming', 'upcoming']);
-  assert.deepEqual(states([], 'stage1_done'), ['done', 'upcoming', 'upcoming']);
+  assert.deepEqual(states(stage1Only, 'stage1_done'), [DONE, UP, UP, UP]);
+  assert.deepEqual(states(stage1Only, 'running'), [DONE, UP, UP, UP]);
+  assert.deepEqual(states([], 'stage1_done'), [DONE, UP, UP, UP]);
   const ticker = tickerOf(stage1Only, 'stage1_done');
   assert.equal(ticker.started, true);
   assert.equal(ticker.done, false);
-  assert.equal(ticker.steps.some(s => s.state === 'active' || s.state === 'failed'), false);
+  assert.equal(ticker.steps.some(s => s.state === ACTIVE || s.state === FAILED), false);
 });
 
 test('stage1_done with the seen keys reads the same as with the events', () => {
@@ -272,21 +317,21 @@ test('stage1_done with the seen keys reads the same as with the events', () => {
 });
 
 test('a run that goes on after stage1_done moves past Learning as usual', () => {
-  assert.deepEqual(states([...through(3), { type: 'stage1_done' }, { type: 'stage2_mode', mode: 'binding' }], 'running'), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states([...through(3), { type: 'stage1_done' }, { type: 'stage2_mode', mode: 'binding' }], 'running'), [DONE, ACTIVE, UP, UP]);
 });
 
 test('windows_failed then stage1_done (a stage-1-only run with failed windows) turns Learning red', () => {
   const failedOnly = [...through(3), { type: 'windows_failed', failed: 1, of: 86 }, { type: 'stage1_done', calls: 86 }];
-  assert.deepEqual(states(failedOnly, 'stage1_done'), ['failed', 'upcoming', 'upcoming']);
-  assert.deepEqual(states(failedOnly, 'running'), ['failed', 'upcoming', 'upcoming']);
+  assert.deepEqual(states(failedOnly, 'stage1_done'), [FAILED, UP, UP, UP]);
+  assert.deepEqual(states(failedOnly, 'running'), [FAILED, UP, UP, UP]);
   assert.deepEqual(tickerOf([], 'stage1_done', seenOf(failedOnly)), tickerOf(failedOnly, 'stage1_done'));
 });
 
 test('stage1_done alone, with no failure before it, is not red', () => {
-  assert.deepEqual(states([...through(3), { type: 'stage1_done', calls: 86 }], 'stage1_done'), ['done', 'upcoming', 'upcoming']);
+  assert.deepEqual(states([...through(3), { type: 'stage1_done', calls: 86 }], 'stage1_done'), [DONE, UP, UP, UP]);
 });
 
-test('blocked mid-Relating: same-step progress after it stays red, a move to Verifying clears it (existing rule, unchanged)', () => {
-  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'progress', job: 'b', stage: 'binding_1_parents' }]), ['done', 'failed', 'upcoming']);
-  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'mvg' }]), ['done', 'done', ACTIVE]);
+test('blocked mid-Relating: same-step progress after it stays red, a move to Verifying clears it', () => {
+  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'progress', job: 'b', stage: 'binding_1_parents' }]), [DONE, FAILED, UP, UP]);
+  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'binding_write', round: 2 }]), [DONE, DONE, ACTIVE, UP]);
 });

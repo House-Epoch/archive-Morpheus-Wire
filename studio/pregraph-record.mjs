@@ -5,11 +5,17 @@
  */
 const EVENT_CAP = 60;
 
-/** The key an event is remembered under: its type, or 'progress:<stage>' for a progress event (the same rule as keyOf in build-ticker.ts). */
+/**
+ * The key an event is remembered under: its type, 'progress:<stage>' for a progress event, 'binding_write:<round>' and
+ * 'binding_loop:<loop>' for those two (the same rule as keyOf in build-ticker.ts).
+ */
 export function seenKey(e) {
   const type = typeof e?.type === 'string' ? e.type : '';
   if (!type) return '';
-  return type === 'progress' ? `progress:${typeof e.stage === 'string' ? e.stage : ''}` : type;
+  if (type === 'progress') return `progress:${typeof e.stage === 'string' ? e.stage : ''}`;
+  if (type === 'binding_write') return `binding_write:${String(e.round ?? '')}`;
+  if (type === 'binding_loop') return `binding_loop:${String(e.loop ?? '')}`;
+  return type;
 }
 
 /** Records one event on a run's state: the capped event list, the event count, the mvg flag and the seen keys. */
