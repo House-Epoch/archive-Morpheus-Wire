@@ -60,8 +60,9 @@ export function zipUnpackedSize(bytes) {
   try {
     const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), bytes.length - 22);
     if (eocd < 0 || eocd + 22 > bytes.length) return Infinity;
-    const count = bytes.readUInt16LE(eocd + 10), offset = bytes.readUInt32LE(eocd + 16);
-    if (count === 0xffff || offset === 0xffffffff || offset >= eocd) return Infinity;
+    const count = bytes.readUInt16LE(eocd + 10), size = bytes.readUInt32LE(eocd + 12), offset = bytes.readUInt32LE(eocd + 16);
+    // Canonical layout only: no zip64, no data before the first entry, the directory ends exactly at the end record.
+    if (!count || count === 0xffff || offset === 0xffffffff || offset + size !== eocd || bytes.readUInt32LE(0) !== 0x04034b50) return Infinity;
     let total = 0, at = offset;
     for (let n = 0; n < count; n++) {
       if (at + 46 > eocd || bytes.readUInt32LE(at) !== 0x02014b50) return Infinity;
@@ -77,7 +78,7 @@ export function zipUnpackedSize(bytes) {
       else return Infinity;
       at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
     }
-    return total;
+    return at === eocd ? total : Infinity;
   } catch {
     return Infinity;
   }
