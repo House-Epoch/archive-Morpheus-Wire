@@ -295,12 +295,12 @@ test('CONFIG stage2Mode defaults to binding when PREGRAPH_STAGE2_MODE is unset',
   assert.equal(CONFIG.stage2Mode, process.env.PREGRAPH_STAGE2_MODE || 'binding');
 });
 
-const batchHarness = async ({ failOnce = [], loseFirst = false, saveMs = 30 } = {}) => {
+const batchHarness = async ({ failOnce = [], loseFirst = false, loseCount = loseFirst ? 1 : 0, saveMs = 30, extra = {} } = {}) => {
   const tps = [1, 2, 3, 4, 5, 6].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
   const job = { stage: 'extract', job: 'extract_time_point_0001', time_points: 'time_point_0001..time_point_0004', windows: { size: 4, total: 2, staged: 0, open: ['extract_time_point_0001', 'extract_time_point_0005'] },
     instructions: 'extract it', forms: { characters: { fields: { name: {} }, known_nodes: [] }, time_point: { fields: {} } } };
   const log = [], submits = [], saved = new Set(), names = [];
-  let lost = loseFirst;
+  let lost = loseCount;
   const client = { call: async (name, a) => {
     names.push(name);
     if (name === 'story_atom_next') return sc(saved.size === tps.length ? { done: true, stage: 'satisfied', validation: { problems: [] } } : job);
@@ -311,7 +311,7 @@ const batchHarness = async ({ failOnce = [], loseFirst = false, saveMs = 30 } = 
       await new Promise(r => setTimeout(r, saveMs));
       const fresh = a.batch_time_points.filter(id => !saved.has(id));
       fresh.forEach(id => saved.add(id));
-      if (lost) { lost = false; throw new Error('The operation was aborted due to timeout'); }
+      if (lost > 0) { lost--; throw new Error('The operation was aborted due to timeout'); }
       const all = saved.size === tps.length;
       return sc({ accepted: true, batch: true, saved: fresh.length, ...(fresh.length ? {} : { already_applied: true }), last_submit: { written: fresh.length },
         next: all ? { done: true, stage: 'satisfied' } : job });
@@ -320,7 +320,7 @@ const batchHarness = async ({ failOnce = [], loseFirst = false, saveMs = 30 } = 
     throw new Error('unexpected ' + name);
   } };
   const tries = {};
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, callModel: async a => {
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, resubmitBaseMs: 1, ...extra, callModel: async a => {
     const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
     tries[n] = (tries[n] || 0) + 1;
     await new Promise(r => setTimeout(r, n * 15));
@@ -377,4 +377,19 @@ test('Time Graph batch save falls back to the per-job loop when Story Atom offer
   const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"action":"a"}', input: 1, output: 1 }) };
   await runPregraph({ client, project: 'p', config });
   assert.deepEqual(submits.map(s => [s.job, s.all_windows]), [['extract_1', undefined], ['extract_2', undefined]]);
+});
+
+test('Time Graph batch save: a write carries at most stage1SaveMax time points, in story order', async () => {
+  const h = await batchHarness({ saveMs: 80, extra: { stage1SaveMax: 2 } });
+  assert.ok(h.submits.every(x => x.batch_time_points.length <= 2), JSON.stringify(h.submits.map(x => x.batch_time_points.length)));
+  assert.equal(new Set(h.submits.flatMap(x => x.batch_time_points)).size, 6);
+  const flat = h.submits.flatMap(x => x.batch_time_points);
+  assert.deepEqual(flat.slice(1), [...flat.slice(1)].sort(), 'after the first save, batches go in story order');
+});
+
+test('Time Graph batch save: the resubmit answer lost too -> resubmitted again, the run does not end', async () => {
+  const h = await batchHarness({ loseCount: 3 });
+  assert.equal(h.r.blocked, undefined);
+  assert.equal(h.saved.size, 6);
+  assert.ok(h.events.filter(e => e.type === 'submit_answer_lost').length >= 3);
 });
