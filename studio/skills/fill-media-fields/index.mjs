@@ -12,6 +12,7 @@ export const FILL_STEPS = [
   '6. Call write once with the chosen details for this character, place or prop, then call receipt once for the note id.',
   '7. After receipt, repeat only its tell. Never restate the choices from memory. If something did not land, offer to write it again once.',
   '8. Call check again. When nothing is missing, say it is ready for its picture.',
+  'The images show on a card by themselves; never write links, image addresses or ids.',
   'Never say ids, levels or field names. Background work stays silent.',
 ].join('\n');
 

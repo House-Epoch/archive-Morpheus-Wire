@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, ageIn, clothingIn, currentPhrases, present, WRITE } from './fill-fields.mjs';
+import { TOOLS, ageIn, canon, clothingIn, currentPhrases, present, WRITE, withArticle } from './fill-fields.mjs';
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 
 const P = 'project_julie_opening';
@@ -37,9 +37,11 @@ function fakeCtx({ n, after, byId = {}, find, running = true, explore, receipt =
   };
 }
 
-// The Lena Voss node as the proof read it (story text kept as the story has it).
+// The Lena Voss node as the proof read it: the story already says early thirties and a black coat.
 const LENA_APPEARANCE = 'early thirties, sharp jaw, dark hair pinned up and coming loose, silver ear cuff, black driver’s coat with a torn yellow lining; thin scar on her chin.';
 const lena = (extra = {}) => node('characters', 'Lena Voss', { appearance: LENA_APPEARANCE, ...extra });
+// The same character before any age is written (no age words in the appearance).
+const lenaNoAge = (extra = {}) => node('characters', 'Lena Voss', { appearance: 'sharp jaw, silver ear cuff, black driver’s coat with a torn yellow lining', ...extra });
 
 test('check on a cast node: finds the missing fields and the tell names them in plain words', async () => {
   const ctx = fakeCtx({ n: node('characters', 'Julie', { appearance: 'short dark hair and a quick smile' }) });
@@ -139,13 +141,16 @@ test('node lookup: no exact name fails with node_not_found; two exact visual mat
   await assert.rejects(tool.handler(fakeCtx({ n: miss, find: two }), { action: 'check', node: 'Lena Voss' }), /node_ambiguous/);
 });
 
-test('explore passes the options and returns the explore array with the fixed tell', async () => {
+test('explore passes the options and returns id and label only, with the fixed tell', async () => {
   const options = [{ label: 'Early 30s', prompt: 'a woman in her early 30s' }, { label: 'Mid 30s', prompt: 'a woman in her mid 30s' }];
   const ctx = fakeCtx({ explore: [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }] });
   const out = await tool.handler(ctx, { action: 'explore', options });
   assert.deepEqual(ctx.calls[0], ['explore', options]);
-  assert.deepEqual(out.explore, [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }]);
-  assert.equal(out.tell, 'Here are quick examples. They are only for choosing, not final pictures.');
+  // The model sees only id and label; the card builds the address from the id.
+  assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
+  assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
+  assert.match(out.tell, /^Here are quick examples\. They are only for choosing, not final pictures\./);
+  assert.match(out.tell, /The images show on a card by themselves; never write links, image addresses or ids\./);
 });
 
 test('explore: limit, unavailable and failed give a plain tell with the options in words and no explore array', async () => {
@@ -173,25 +178,55 @@ test('write builds one correction note with the contract mapping and sends it th
   const note = ctx.calls.find(c => c[0] === 'note');
   assert.equal(note[1], P);
   assert.equal(note[2].kind, 'correction');
-  assert.equal(note[2].text, LEAD + 'Julie is mid-30s. Julie now wears a faded green raincoat. Julie has a small scar over her left eyebrow.');
+  assert.equal(note[2].text, LEAD + 'Julie\'s age is mid-30s. Julie now wears a faded green raincoat. Julie has a small scar over her left eyebrow.');
   assert.deepEqual(out, { accepted: true, note_id: 'inbox_4', tell: 'Saved. I\'m adding that to the story now.' });
   assert.equal(ctx.calls.some(c => c[0] === 'start'), false);
 });
 
-test('write: the Lena Voss case names what the story says now, and the note starts with the override line', async () => {
-  const ctx = fakeCtx({ n: lena({ marks: ['thin scar on her chin'] }), running: true });
-  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early 30s', wardrobe: 'dark green driver\'s coat worn open', marks: 'thin scar on her chin' } });
+test('write: the Lena Voss case: an equal age is not written, the outfit replaces the story\'s coat, the scar gets an article', async () => {
+  const ctx = fakeCtx({ n: lena(), running: true });
+  const out = await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early 30s', wardrobe: 'dark green driver\'s coat worn open', marks: 'thin scar on her chin' } });
   const text = ctx.calls.find(c => c[0] === 'note')[2].text;
   assert.equal(text, LEAD
-    + 'Lena Voss is early 30s (replacing early thirties). '
-    + 'Lena Voss now wears dark green driver\'s coat worn open (replacing black driver’s coat). '
-    + 'Lena Voss has thin scar on her chin.');
+    + 'Lena Voss now wears a dark green driver\'s coat worn open (replacing black driver’s coat). '
+    + 'Lena Voss has a thin scar on her chin.');
+  assert.equal(out.accepted, true);
 });
 
-test('write: a value the story already says is not named as a replacement', async () => {
-  const ctx = fakeCtx({ n: lena(), running: true });
-  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early thirties' } });
-  assert.equal(ctx.calls.find(c => c[0] === 'note')[2].text, LEAD + 'Lena Voss is early thirties.');
+test('write: values the story already holds (after normalising) are not written again; nothing is sent', async () => {
+  const ctx = fakeCtx({ n: lena({ marks: ['a thin scar on her chin'] }), running: true });
+  const out = await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early thirties', marks: 'thin scar on her chin' } });
+  assert.equal(ctx.calls.some(c => c[0] === 'note'), false);
+  assert.equal(ctx.calls.some(c => c[0] === 'start' || c[0] === 'status'), false);
+  assert.deepEqual(out, { accepted: false, already: true, tell: 'That is already in the story.' });
+});
+
+test('write: a value equal to the story after normalising is dropped from a mixed write', async () => {
+  const ctx = fakeCtx({ n: lena({ marks: ['thin scar on her chin'] }), running: true });
+  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'Early 30s', wardrobe: 'dark green coat' } });
+  assert.equal(ctx.calls.find(c => c[0] === 'note')[2].text, LEAD + 'Lena Voss now wears a dark green coat (replacing black driver’s coat).');
+});
+
+test('equivalent values: digit decades, word decades, teens, case, apostrophes and articles all match', () => {
+  assert.equal(canon('early 30s'), canon('early thirties'));
+  assert.equal(canon('mid-30s'), canon('Mid Thirties'));
+  assert.equal(canon('10s'), canon('teens'));
+  assert.equal(canon('90s'), canon('nineties'));
+  assert.equal(canon('a Dark Green Driver’s Coat'), canon('dark green drivers coat'));
+  assert.notEqual(canon('early 30s'), canon('late thirties'));
+});
+
+test('articles: a singular clothing or mark value gets a or an; determined, numbered, possessive and plural values do not', () => {
+  assert.equal(withArticle('dark green driver\'s coat worn open'), 'a dark green driver\'s coat worn open');
+  assert.equal(withArticle('thin scar on her chin'), 'a thin scar on her chin');
+  assert.equal(withArticle('a faded green raincoat'), 'a faded green raincoat');
+  assert.equal(withArticle('an ear cuff'), 'an ear cuff');
+  assert.equal(withArticle('2 scars'), '2 scars');
+  assert.equal(withArticle('Julie\'s scar'), 'Julie\'s scar');
+  assert.equal(withArticle('her left eyebrow scar'), 'her left eyebrow scar');
+  assert.equal(withArticle('freckles'), 'freckles');
+  assert.equal(withArticle('rain boots'), 'rain boots');
+  assert.equal(withArticle('eyepatch'), 'an eyepatch');
 });
 
 test('write starts the loop first when none is running (same as graph_note)', async () => {
@@ -238,25 +273,23 @@ test('receipt: a non-applied status keeps its plain tell and reads no story', as
 });
 
 test('receipt after applied: tells only what is in the story now (landed and not landed)', async () => {
-  // Written: the scar, the age and the outfit. The story after the note keeps the old coat and the old age.
-  const before = lena();
-  const ctx = fakeCtx({ n: before, after: lena({ marks: ['thin scar on her chin'] }), running: true });
+  // The story after the note keeps the old coat and has no age: the scar is not on the node either, so it is written and not yet there.
+  const ctx = fakeCtx({ n: lenaNoAge(), after: lenaNoAge(), running: true });
   await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early 30s', wardrobe: 'dark green driver\'s coat worn open', marks: 'thin scar on her chin' } });
   const out = await tool.handler(ctx, { action: 'receipt', note_id: 'inbox_4' });
   assert.equal(out.status, 'applied');
-  assert.deepEqual(out.landed, ['thin scar on her chin']);
-  assert.deepEqual(out.not_landed, ['age early 30s', 'the outfit (dark green driver\'s coat worn open)']);
-  assert.equal(out.tell, 'Saved: thin scar on her chin. Not in the story yet: age early 30s and the outfit (dark green driver\'s coat worn open). Want me to send those again?');
+  assert.deepEqual(out.landed, []);
+  assert.deepEqual(out.not_landed, ['age early 30s', 'the outfit (dark green driver\'s coat worn open)', 'thin scar on her chin']);
+  assert.equal(out.tell, 'Not in the story yet: age early 30s, the outfit (dark green driver\'s coat worn open) and thin scar on her chin. Want me to send those again?');
 });
 
-test('receipt after applied: when the story shows the new values, all of them are saved', async () => {
-  // The story after the note: the appearance now says the new age and coat, with the scar.
+test('receipt after applied: a story that shows the new age, coat and scar reports all of them as saved', async () => {
   const after = node('characters', 'Lena Voss', { appearance: 'early 30s, sharp jaw, silver ear cuff, dark green driver\'s coat worn open; thin scar on her chin.' });
-  const ctx = fakeCtx({ n: lena(), after, running: true });
-  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early 30s', wardrobe: 'dark green driver\'s coat worn open' } });
+  const ctx = fakeCtx({ n: lenaNoAge(), after, running: true });
+  await tool.handler(ctx, { action: 'write', node: 'Lena Voss', fields: { age: 'early 30s', wardrobe: 'dark green driver\'s coat worn open', marks: 'thin scar on her chin' } });
   const out = await tool.handler(ctx, { action: 'receipt', note_id: 'inbox_4' });
   assert.deepEqual(out.not_landed, []);
-  assert.equal(out.tell, 'Saved: age early 30s and the outfit (dark green driver\'s coat worn open).');
+  assert.equal(out.tell, 'Saved: age early 30s, the outfit (dark green driver\'s coat worn open) and thin scar on her chin.');
 });
 
 test('receipt after applied with no record of the note: says so, claims nothing', async () => {
@@ -270,6 +303,10 @@ test('receipt after applied with no record of the note: says so, claims nothing'
 test('the mapping has one writer per field and the sentences name no field', () => {
   assert.deepEqual(Object.keys(WRITE.cast), ['appearance', 'age', 'wardrobe', 'marks']);
   assert.equal(WRITE.location.interior_exterior('Kitchen', 'exterior'), 'Kitchen is set outside.');
+});
+
+test('the steps tell the chat that images are on the card and never to write links or ids', () => {
+  assert.match(FILL_STEPS, /The images show on a card by themselves; never write links, image addresses or ids\./);
 });
 
 test('the steps tell the chat to repeat only the receipt tell and offer one re-send', () => {

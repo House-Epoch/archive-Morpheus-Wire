@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 
-export type ExploreImage = { id: string; url: string; label: string };
+/** The chat sends only the id and the label; the image address is built here, never written into the chat. */
+export type ExploreImage = { id: string; label: string };
+
+const exploreUrl = (id: string) => '/studio-api/explore/' + encodeURIComponent(id);
 
 /** Loads one explore image with the person's token; the blob URL is released when the card goes away. */
 function ExploreTile({ token, image }: { token: string; image: ExploreImage }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let url = '', live = true;
-    fetch(image.url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
+    fetch(exploreUrl(image.id), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
       .then(r => { if (!r.ok) throw Error('file'); return r.blob(); })
       .then(b => { if (live) { url = URL.createObjectURL(b); setSrc(url); } })
       .catch(() => undefined);
     return () => { live = false; if (url) URL.revokeObjectURL(url); setSrc(''); };
-  }, [token, image.url]);
+  }, [token, image.id]);
 
   return (
     <figure data-testid="explore-image" style={{ margin: 0, minWidth: 0 }}>

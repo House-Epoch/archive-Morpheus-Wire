@@ -43,6 +43,22 @@ const txt = v => (typeof v === 'string' ? v.trim() : v == null ? '' : Array.isAr
 /** Lower case, curly quotes to straight, apostrophes dropped (driver's and drivers match). */
 const key = s => String(s ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/'/g, '').replace(/\s+/g, ' ').trim();
 const keywords = v => key(v).split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w));
+const DECADE = { 1: 'teens', 2: 'twenties', 3: 'thirties', 4: 'forties', 5: 'fifties', 6: 'sixties', 7: 'seventies', 8: 'eighties', 9: 'nineties' };
+/** The same value in one form: digit decades become word decades ("30s" = "thirties"), articles and separators drop out. */
+export function canon(v) {
+  const s = key(v).replace(/[-_]/g, ' ').replace(/\b(\d)0s\b/g, (m, d) => DECADE[d] ?? m);
+  return s.split(/\s+/).filter(w => w && !['a', 'an', 'the'].includes(w)).join(' ');
+}
+const DETERMINED = /^(?:this|that|these|those|some|any|no|my|your|his|her|its|our|their|one|two|three|four|five|six|seven|eight|nine|ten|many|several|each|every)$/i;
+/** A singular value gets "a" or "an" in front unless it already has a determiner, a number or a possessive, or ends like a plural. */
+export function withArticle(v) {
+  const s = String(v).trim();
+  const words = s.split(/\s+/);
+  const first = words[0].toLowerCase();
+  if (/^\d/.test(s) || DETERMINED.test(first) || /(?:'|’)s$/.test(first) || /^(?:a|an|the)$/.test(first)) return s;
+  if (/s$/i.test(words[words.length - 1]) && !/ss$/i.test(words[words.length - 1])) return s;
+  return `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
+}
 
 /** The age words or digits the text states, or null. */
 export function ageIn(text) {
@@ -97,6 +113,18 @@ export function currentPhrases(node) {
   return found;
 }
 
+/** The value the story already holds for one field, or null. Age and outfit read the text the same way the check does. */
+function presentValue(type, field, node) {
+  const f = node.fields ?? {};
+  if (type === 'cast') {
+    if (field === 'age' || field === 'wardrobe') return currentPhrases(node)[field] ?? null;
+    if (field === 'marks') return (Array.isArray(f.marks) ? f.marks.join('; ') : txt(f.marks)) || null;
+    return txt(f[field]) || null;
+  }
+  if (field === 'description') return txt(node.description) || txt(f.description) || null;
+  return txt(f[field]) || null;
+}
+
 /** Upper-case the first letter and end with a full stop. */
 function sentence(v) {
   const s = String(v).trim().replace(/\s+/g, ' ');
@@ -113,9 +141,9 @@ const replacing = old => (old ? ` (replacing ${old})` : '');
 export const WRITE = {
   cast: {
     appearance: (n, v) => sentence(v),
-    age: (n, v, old) => `${n} is ${/^\d+$/.test(v) ? `${bare(v)} years old` : bare(v)}${replacing(old)}.`,
-    wardrobe: (n, v, old) => `${n} now wears ${bare(v)}${replacing(old)}.`,
-    marks: (n, v) => `${n} has ${bare(v)}.`,
+    age: (n, v, old) => `${n}'s age is ${bare(v)}${replacing(old)}.`,
+    wardrobe: (n, v, old) => `${n} now wears ${withArticle(bare(v))}${replacing(old)}.`,
+    marks: (n, v) => `${n} has ${withArticle(bare(v))}.`,
   },
   location: {
     description: (n, v) => sentence(v),
@@ -211,8 +239,8 @@ async function explore(ctx, a) {
     throw err;
   }
   return {
-    explore: images.map(({ id, url, label }) => ({ id, url, label })),
-    tell: 'Here are quick examples. They are only for choosing, not final pictures.',
+    explore: images.map(({ id, label }) => ({ id, label })),
+    tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.',
   };
 }
 
@@ -224,12 +252,15 @@ async function write(ctx, project, a) {
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
   for (const [k] of chosen) if (!FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
-  // What the story says now, so the note can name what it replaces. A value equal to the story's own is not a replacement.
+  // What the story says now. A value equal to the story's own (after normalising) is dropped, not written again.
   const now = type === 'cast' ? currentPhrases(node) : {};
-  const items = chosen.map(([field, value]) => {
-    const old = now[field] && key(now[field]) !== key(value) ? now[field] : null;
-    return { field, value, old };
-  });
+  const items = chosen
+    .filter(([field, value]) => { const held = presentValue(type, field, node); return !(held && canon(held) === canon(value)); })
+    .map(([field, value]) => {
+      const old = now[field] && canon(now[field]) !== canon(value) ? now[field] : null;
+      return { field, value, old };
+    });
+  if (!items.length) return { accepted: false, already: true, tell: 'That is already in the story.' };
   const text = LEAD + items.map(it => WRITE[type][it.field](node.name, it.value, it.old)).join(' ');
   // A note waits for a running loop; if none is running, start it first (same as graph_note).
   const before = await ctx.graphNote.status(project);
