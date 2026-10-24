@@ -1617,7 +1617,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
   return { updates, groups: res.groups, stats: { ...res.stats, ...stats } };
 }
 
-async function runRound2(ctx) {
+export async function runRound2(ctx) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
