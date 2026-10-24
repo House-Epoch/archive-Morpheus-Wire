@@ -1026,9 +1026,8 @@ test('mention link: the model refers_to is written with its evidence, an empty e
   assert.equal(stats.no_evidence, 2);
 });
 
-// BLOCKED (directive 69 b): schema.mjs repairForms still holds a same_as / born_from between differently named personas (W69E owns schema.mjs).
-// This test is the target behaviour: the grouping the model gave is written, no code split. It is skipped until W69E lands.
-test.skip('identity: differently named members the model grouped are written as given (no code split) - blocked on W69E schema.mjs identity gate', async () => {
+// Directive 69: the grouping the model gave is written as given (no identity gate in schema.mjs; W69E).
+test('identity: differently named members the model grouped are written as given (no code split)', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: baseTps,

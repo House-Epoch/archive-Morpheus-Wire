@@ -424,7 +424,7 @@ async function change(ctx, forms, { tally = null, read = null } = {}) {
       sc = r?.structuredContent;
       if (!sc || r?.isError) throw new Error('story_atom_graph returned no graph');
     }
-    const prep = prepareWrite(defs, sc, forms, { label: 'Binding' });   // TODO W69E: schema.mjs identity gate (repairForms) still holds same_as/born_from between differently named personas
+    const prep = prepareWrite(defs, sc, forms, { label: 'Binding' });
     payload = prep.forms; notesN = prep.notes_written; deferred = prep.deferred;
     if (tally && prep.identity.length) {
       tally.identity += prep.identity.length;
