@@ -318,8 +318,9 @@ export async function submitJob(store, args) {
 
 const submitJobBody = (store, args) => locked(args?.project_id, () => submitLocked(store, args));
 
-async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system' }) {
+async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system', all_windows = false }) {
   const cur = await currentJob(store, project_id);
+  if (cur.stage === 'extract' && all_windows && job === cur.job) return submitAllWindows(store, { project_id, cur, job, forms, written_by });
   if (cur.stage === 'extract' && cur.extract_windows?.some(w => jobOf(w) === job)) return submitWindow(store, { project_id, cur, job, forms, written_by });
   if (job !== cur.job) {
     // A resubmit after a lost reply: the job was applied once; hand back its receipt instead of a bare refusal.
@@ -365,6 +366,20 @@ async function submitWindow(store, { project_id, cur, job, forms, written_by }) 
   progress(project_id, { state: 'extract_done', windows: of });
   return { accepted: true, job, staged: true, ...(staged ? {} : { already_staged: true }), windows: { staged: of, of, merged: of },
     ...merged, next: await issueJob(store, project_id, { includeLast: false }) };
+}
+
+// BULK (Time Graph saving): one submit answers every open window. The forms are reconciled once against the graph and
+// written in one apply (one commit-save transaction), then the cursor moves past the stage. Windows staged earlier are
+// covered by these forms and left as they are.
+async function submitAllWindows(store, { project_id, cur, job, forms, written_by }) {
+  const of = cur.extract_windows.length;
+  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: reconcileWindow(forms, await loadGraph(store, project_id)), written_by }));
+  const p = passOf(await getProject(store, project_id));
+  p.extract_through = cur.extract_windows.at(-1).at(-1).order;
+  p.last_submit = receiptOf(job, 'extract', s);
+  await store.update('sa_projects', { id: project_id }, { graph_pass: p });
+  progress(project_id, { state: 'extract_done', windows: of, bulk: true });
+  return { accepted: true, job, bulk: true, windows: { staged: of, of, merged: of }, ...s, next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */

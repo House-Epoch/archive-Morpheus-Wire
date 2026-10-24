@@ -120,3 +120,30 @@ test('commit-save store (Nik\'s stack): parallel window submits, each in its own
   assert.deepEqual(nodes.filter(n => n.kind === 'characters').map(n => n.id), ['character_mei']);
   assert.equal((await base.get('sa_projects', { id: project_id })).graph_pass.extract_through, 12);
 });
+
+test('bulk: one all_windows submit writes every window once, reconciled, and moves to cleanup', async () => {
+  const { store, project_id } = await projectWithTimePoints(12);
+  const job = await issueJob(store, project_id);
+  const forms = { characters: [{ name: 'Mei', time_points: [tp(1)] }, { name: 'mei', time_points: [tp(9)] }],
+    locations: [{ name: 'Lu Xian Pavilion', time_points: [tp(2), tp(6)] }],
+    time_point: [{ time_point: tp(1), cast: ['Mei'], location: 'Lu Xian Pavilion' }, { time_point: tp(9), cast: ['Mei'] }] };
+  const r = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  assert.deepEqual([r.accepted, r.bulk, r.windows], [true, true, { staged: 3, of: 3, merged: 3 }]);
+  assert.deepEqual(r.rejected, []);
+  assert.equal(r.next.stage, 'cleanup');
+  const graph = await loadGraph(store, project_id);
+  const mei = [...graph.nodes.values()].filter(n => n.kind === 'characters');
+  assert.deepEqual(mei.map(n => [n.id, n.time_points]), [['character_mei', [tp(1), tp(9)]]]);
+  // a lost-answer resubmit of the same bulk is answered from the receipt, never written twice
+  const again = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  assert.deepEqual([again.accepted, again.already_applied], [false, true]);
+  assert.equal([...(await loadGraph(store, project_id)).nodes.values()].filter(n => n.kind === 'characters').length, 1);
+});
+
+test('bulk applies only on the current job; another open window with all_windows just stages', async () => {
+  const { store, project_id } = await projectWithTimePoints(8);
+  const r = await submitJob(store, { project_id, job: jobAt(2), forms: {}, all_windows: true });
+  // a non-current open window without bulk would stage; with all_windows it must be the current job
+  assert.equal(r.bulk, undefined);
+  assert.equal(r.staged, true);
+});
