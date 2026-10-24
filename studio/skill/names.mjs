@@ -178,7 +178,11 @@ export function bestMember(ids, nameOf, countOf = () => 0) {
   return best ? best.name : null;
 }
 
-// Short forms: a name word alone ('Tony', 'Stark'), a title plus one word ('Mr. Stark', 'OFFICER REED'), or a bare title ('OFFICER').
+// Short forms, only the merges that cannot be wrong:
+// - a name word alone ('Tony') joins the one full name with that first name, and only when no other node starts with that word;
+// - a bare title ('OFFICER') joins the one full 'title + name' node with that title ('OFFICER JANE REED');
+// - the same name without its leading article, case, space and punctuation ('A VENDOR', 'the vendor') is one group.
+// A surname alone ('Stark') or a title plus a surname ('Mr. Stark') is NOT merged here: a father or a brother can carry it. The model decides those.
 const SUFFIX_TOKENS = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v', 'vi']);
 
 // The parts of a name: leading titles and the name words after them (upper case, no dots, no suffix). Null when an article opens it.
@@ -198,55 +202,65 @@ function shapeOf(name) {
   if (!parts) return null;
   const { titles, rest } = parts;
   const title = titles[0] ?? '';
-  if (tier === 1 && rest.length >= 2) return { kind: 'full', title, first: rest[0], last: rest[rest.length - 1] };
-  if (tier === 3 && titles.length === 0 && rest.length === 1) return { kind: 'single', word: rest[0] };
-  if (tier === 2 && titles.length >= 1 && rest.length === 1) return { kind: 'titled', title, word: rest[0] };
+  if (tier === 1 && rest.length >= 2) return { kind: 'full', title };
+  if (tier === 3 && titles.length === 0 && rest.length === 1) return { kind: 'single' };
   if (tier === 4 && titles.length >= 1 && rest.length === 0) return { kind: 'title', title };
   return null;
 }
 
+// The article-free key: case, punctuation and spacing dropped ('A VENDOR' and 'the vendor' both give 'vendor').
+function keyOf(name) {
+  const words = clean(name).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').filter(Boolean).map(w => w.toLowerCase());
+  if (words.length > 1 && ARTICLES.has(words[0])) words.shift();
+  return words.join(' ');
+}
+
 /**
- * Short-form groups (code, no model call): a short name joins its one full form when that form is unique in the list.
- * - a name word alone: the one full name starting or ending with it ('Tony', 'Stark' -> 'Tony Stark'); if none, the one 'title + name' with it
- * - a title plus one word: the one full name ending with that word ('Mr. Stark', 'OFFICER REED' -> 'Tony Stark')
- * - a bare title: the one 'title + name' node with that title ('OFFICER' -> 'OFFICER BARBRADY')
- * Two different full names claiming the same short form leave it alone. Pronouns are never grouped.
+ * Short-form groups (code, no model call). Each group is a list of node ids, in list order (size >= 2).
  * @param {{id: string, name: string}[]} nodes
- * @returns {string[][]} groups of node ids (size >= 2), in list order
+ * @returns {string[][]}
  */
 export function shortFormGroups(nodes) {
-  const shaped = (nodes ?? []).map(n => ({ id: n.id, key: clean(n.name).replace(/\./g, '').toUpperCase(), shape: shapeOf(n.name) })).filter(x => x.shape);
-  const fulls = shaped.filter(x => x.shape.kind === 'full');
-  const titled = shaped.filter(x => x.shape.kind === 'titled');
-  const withTitle = shaped.filter(x => x.shape.kind === 'full' || x.shape.kind === 'titled');
-  // the one target: every candidate carries one name, else no target (a claim by two names is never a merge)
-  const pick = list => {
-    const byKey = new Map();
-    for (const x of list) if (!byKey.has(x.key)) byKey.set(x.key, x);
-    return byKey.size === 1 ? [...byKey.values()][0] : null;
-  };
-  const parent = new Map(shaped.map(x => [x.id, x.id]));
+  // pronouns and descriptions (tier 5 and 6) never take part
+  const list = (nodes ?? [])
+    .filter(n => nameTier(n.name) <= 4)
+    .map(n => ({ id: n.id, name: n.name, key: keyOf(n.name), shape: shapeOf(n.name) }))
+    .filter(x => x.key);
+  const fulls = list.filter(x => x.shape?.kind === 'full');
+  // the one target: every candidate carries one name, else no target (a claim by two different names is never a merge)
+  const pick = cands => (new Set(cands.map(x => x.key)).size === 1 ? cands[0] : null);
+  const parent = new Map(list.map(x => [x.id, x.id]));
   const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
-  for (const x of shaped) {
-    const s = x.shape;
-    let target = null;
-    if (s.kind === 'single') {
-      const hits = fulls.filter(f => f.shape.first === s.word || f.shape.last === s.word);
-      target = hits.length ? pick(hits) : pick(titled.filter(f => f.shape.word === s.word));
-    } else if (s.kind === 'titled') {
-      target = pick(fulls.filter(f => f.shape.last === s.word));
-    } else if (s.kind === 'title') {
-      target = pick(withTitle.filter(f => f.shape.title === s.title));
-    }
-    if (target && target.id !== x.id) parent.set(find(x.id), find(target.id));
+  const union = (a, b) => parent.set(find(a.id), find(b.id));
+  const firstKeyOf = name => keyOf(name).split(' ')[0];
+
+  // the same name without its leading article
+  const byKey = new Map();
+  for (const x of list) {
+    if (!byKey.has(x.key)) byKey.set(x.key, x);
+    else union(byKey.get(x.key), x);
   }
+  for (const x of list) {
+    const s = x.shape;
+    if (!s) continue;
+    if (s.kind === 'single') {
+      const target = pick(fulls.filter(f => firstKeyOf(f.name) === x.key));
+      // another node starting with the same word that is not that target means the short form is left to the model
+      const rivals = list.filter(o => o.id !== x.id && firstKeyOf(o.name) === x.key && o.key !== target?.key);
+      if (target && rivals.length === 0) union(x, target);
+    } else if (s.kind === 'title') {
+      const target = pick(fulls.filter(f => f.shape.title === s.title));
+      if (target) union(x, target);
+    }
+  }
+
   const comps = new Map();
-  for (const x of shaped) {
+  for (const x of list) {
     const r = find(x.id);
     if (!comps.has(r)) comps.set(r, []);
     comps.get(r).push(x);
   }
   return [...comps.values()]
-    .filter(c => c.length >= 2 && new Set(c.filter(x => x.shape.kind === 'full').map(x => x.key)).size <= 1)
+    .filter(c => c.length >= 2 && new Set(c.filter(x => x.shape?.kind === 'full').map(x => x.key)).size <= 1)
     .map(c => c.map(x => x.id));
 }

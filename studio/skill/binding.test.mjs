@@ -286,7 +286,7 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
 
   // wardrobe: worn_by level update lands in a call BEFORE the semantic facts, which are then written at the new versions
   assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c3']);
-  assert.deepEqual(sa.st.nodes.get('w2').fields.worn_by, ['c3']);   // MERCER (c5) merges into JULIE MERCER (c3) before the call
+  assert.deepEqual(sa.st.nodes.get('w2').fields.worn_by, ['c5']);
   const writes = sa.calls.filter(c => c.name === 'story_atom_change').map(c => Object.keys(c.args.forms));
   const levelAt = writes.findIndex(k => k.includes('wardrobe'));
   const lastSemantic = writes.map((k, i) => (k.includes('semantic_relation') ? i : -1)).filter(i => i >= 0).at(-1);
@@ -312,19 +312,19 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
 
 test('characters: a NEW identity parent is created when no member carries the canonical name, then members are updated at fresh versions', async () => {
   const sa = scenario();
-  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('EVAN JUL', ['c4', 'c1'])] } : {});
+  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('EVAN MERCER', ['c4', 'c5'])] } : {});
   const r = run(sa, a.ask);
   await r.go();
-  const created = [...sa.st.nodes.values()].find(n => n.kind === 'characters' && n.name === 'EVAN JUL');
+  const created = [...sa.st.nodes.values()].find(n => n.kind === 'characters' && n.name === 'EVAN MERCER');
   assert.ok(created, 'new parent exists');
-  assert.equal(created.description, 'Identity of: EVAN, JUL');
+  assert.equal(created.description, 'Identity of: EVAN, MERCER');
   assert.deepEqual(created.time_points, ['time_point_0004', 'time_point_0006', 'time_point_0005'].sort().filter(x => created.time_points.includes(x)).sort().length ? created.time_points : []);
   assert.deepEqual(sa.st.parents.c4, [created.id]);
-  assert.deepEqual(sa.st.parents.c1, [created.id]);
+  assert.deepEqual(sa.st.parents.c5, [created.id]);
   assert.equal(sa.st.parents[created.id], undefined);                       // never attached to itself
   const order = sa.calls.filter(c => c.name === 'story_atom_change').map(c => Object.keys(c.args.forms)[0]);
   assert.deepEqual(order.slice(0, 2), ['characters', 'characters']);          // create, then update
-  assert.ok(sa.calls.some(c => c.args.forms?.characters?.[0]?.name === 'EVAN JUL'));
+  assert.ok(sa.calls.some(c => c.args.forms?.characters?.[0]?.name === 'EVAN MERCER'));
 });
 
 test('a member keeps its non-character parents when attached under an identity', async () => {
@@ -495,7 +495,7 @@ test('dialogue: disputed speaker goes to tie-break; roster is canonical with als
   await r.go();
   const d = a.log.find(l => l.type === 'dialogue');
   const julie = d.body.characters.find(c => c.node === 'c3');
-  assert.deepEqual(julie.also_called.sort(), ['IE', 'JUL', 'MERCER']);   // MERCER (c5) is one of Julie's names now
+  assert.deepEqual(julie.also_called.sort(), ['IE', 'JUL']);
   assert.ok(!d.body.characters.some(c => c.node === 'c1'));          // members never appear as roster entries
   assert.deepEqual(d.body.dialogue.find(x => x.node === 'd1'), { node: 'd1', text: 'Hello', at: ['time_point_0002'] });
   assert.equal(d.body.source.length, 8);
@@ -621,9 +621,9 @@ test('owners resolve by canonical id, member id, name or also_called; roster car
   const r = run(sa, a.ask);
   await r.go();
   const dlg = a.log.filter(l => l.type === 'dialogue');
-  for (const id of ['c3', 'c4']) assert.ok(dlg[0].body.characters.some(c => c.node === id), id);
-  assert.deepEqual(dlg[0].body.characters.find(c => c.node === 'c3').also_called.sort(), ['IE', 'JUL', 'MERCER']);
-  assert.ok(a.log.find(l => l.type === 'wardrobe').body.characters.some(c => c.node === 'c3'), 'wardrobe roster is every character');
+  for (const id of ['c3', 'c4', 'c5']) assert.ok(dlg[0].body.characters.some(c => c.node === id), id);
+  assert.deepEqual(dlg[0].body.characters.find(c => c.node === 'c3').also_called.sort(), ['IE', 'JUL']);
+  assert.ok(a.log.find(l => l.type === 'wardrobe').body.characters.some(c => c.node === 'c5'), 'wardrobe roster is every character');
   const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
   for (const id of ['d1', 'd2', 'd3']) assert.ok(spoken.some(s => s.node === id && s.target === 'c3'), id);
   assert.ok(!spoken.some(s => s.node === 'd4'));
@@ -1305,7 +1305,7 @@ test('pregraph CONFIG: binding defaults to two passes and single calls', async (
   assert.equal(PG.bindingDoubled, false);
 });
 
-test('short forms: round 1 merges Tony / Stark / Mr. Stark into Tony Stark BEFORE the model call; the list holds the merged node only', async () => {
+test('short forms: round 1 merges Tony into Tony Stark BEFORE the model call; a surname or title plus surname stays in the list for the model', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`),
@@ -1321,10 +1321,9 @@ test('short forms: round 1 merges Tony / Stark / Mr. Stark into Tony Stark BEFOR
   await run(sa, a.ask, { bindingDoubled: false }).go();
   const list = a.log.find(l => l.type === 'characters').body.text;
   const ids = list.split('\n').map(l => /^(c\d+) \| /.exec(l)?.[1]).filter(Boolean);
-  assert.deepEqual(ids.sort(), ['c4', 'c5']);                          // the merged short forms are not in the list; the canonical one is
-  // the identity is written on the same pass: the short forms carry the canonical Tony Stark node
-  assert.deepEqual(sa.st.parents.c1, ['c4']);
-  assert.deepEqual(sa.st.parents.c2, ['c4']);
-  assert.deepEqual(sa.st.parents.c3, ['c4']);
+  assert.deepEqual(ids.sort(), ['c2', 'c3', 'c4', 'c5']);              // Tony is merged out of the list; Stark and Mr. Stark are the model's call
+  assert.deepEqual(sa.st.parents.c1, ['c4']);                          // the short form carries the canonical Tony Stark node
+  assert.equal(sa.st.parents.c2, undefined);
+  assert.equal(sa.st.parents.c3, undefined);
   assert.equal(sa.st.parents.c5, undefined);
 });
