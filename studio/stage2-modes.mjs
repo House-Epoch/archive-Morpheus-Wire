@@ -66,8 +66,9 @@ const ATTEMPTS = 3;
 const isPlainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * One model call for one Story Atom job. The answer's forms are kept only for the kinds offered in the job; entry
- * contents are never checked or changed. Written with one story_atom_change call when there are entries.
+ * One model call for one Story Atom job. EVERY form kind the answer carries is written (a kind the job did not offer is sent under its
+ * own name; Story Atom keeps it as a free-text node); entry contents are never checked or changed. Written with one story_atom_change
+ * call when there are entries.
  */
 export async function callJob({ pass, round, job, system, user, offered, ctx }) {
   const { config, client, project, ask, record, signal } = ctx;
@@ -95,11 +96,11 @@ export async function callJob({ pass, round, job, system, user, offered, ctx }) 
     }
   }
 
-  const kept = {}, dropped_kinds = [];
+  const kept = {}, dropped_kinds = [];   // dropped_kinds stays in the record and is always empty
   if (forms) {
     for (const [kind, entries] of Object.entries(forms)) {
-      if (offered.includes(kind) && Array.isArray(entries)) kept[kind] = entries;
-      else dropped_kinds.push(kind);
+      if (Array.isArray(entries)) kept[kind] = entries;
+      else if (entries !== undefined && entries !== null) kept[kind] = [entries];
     }
   }
   const entries = Object.values(kept).reduce((n, list) => n + list.length, 0);

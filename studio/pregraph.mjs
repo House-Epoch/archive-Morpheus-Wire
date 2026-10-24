@@ -264,35 +264,57 @@ export const idsIn = job => {
 };
 
 // An entry shaped to its form: Story Atom's rules say "at" for time points and describe appearance as an object,
-// while the forms take time_points and text. Fields a form doesn't have are dropped rather than flagged.
+// while the forms take time_points and text. Fields a form doesn't have are NOT dropped: they ride as text lines `field: value`
+// in the entry's notes (a node form); the time point form has no notes field, so its entries keep every key (Story Atom notes them).
 const asText = v => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(asText).join(', ') : Object.entries(v).filter(([, x]) => x != null && x !== '').map(([k, x]) => k + ': ' + asText(x)).join('; ')) : v;
+const filled = v => !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length));
 // node + expected_version are not form fields but the keys that make an entry CHANGE a known node; dropping them turned
 // every change into a new (or nameless, rejected) node (RC1). Merges are updates and depend on them.
 // time_point is the time point form's own key (not listed among its fields); dropping it made every entry "time_point undefined".
 const UPDATE_KEYS = new Set(['node', 'expected_version', 'time_point']);
 export function fit(entry, fields) {
   if (!entry || typeof entry !== 'object' || !fields) return entry;
-  const e = { ...entry };
+  const e = { ...entry }, lines = [], nodeForm = !!(fields.description || fields.notes);
   if (e.at !== undefined && fields.time_points) e.time_points = [...new Set([...(e.time_points || []), ...[].concat(e.at)])];
   delete e.at;
   for (const [k, v] of Object.entries(e)) {
-    if (UPDATE_KEYS.has(k)) continue;
-    if (!fields[k]) { delete e[k]; continue; }
+    if (UPDATE_KEYS.has(k) || k === 'notes') continue;
+    if (!fields[k]) { if (nodeForm) { delete e[k]; if (filled(v)) lines.push(`${k}: ${asText(v)}`); } continue; }   // a form with no notes (time point form) keeps the key: Story Atom notes it
     if (fields[k].type === 'text' && typeof v === 'object' && v !== null) e[k] = asText(v);
+    else if (nodeForm && fields[k].type === 'enum' && Array.isArray(fields[k].enum) && typeof v === 'string' && v !== '' && !fields[k].enum.includes(v)) { delete e[k]; lines.push(`${k}: ${v}`); }
   }
+  if (lines.length) e.notes = [typeof e.notes === 'string' ? e.notes : null, ...lines].filter(Boolean).join('\n');
   return e;
 }
 
-/** A model's forms reduced to the kinds the job allows (a kind in the other number is the same kind), entries fitted. */
+/**
+ * A model's forms with kinds mapped to the job's (a kind in the other number is the same kind), entries fitted. Nothing is dropped:
+ * a kind the job does not list is sent under its own name (Story Atom keeps an unknown kind as a free-text node, fields as notes).
+ * `dropped` is kept for callers and is always [].
+ */
 export function normaliseForms(forms, allowedForms) {
   const allowed = Object.keys(allowedForms || {});
   const kindOf = k => allowed.includes(k) ? k : allowed.find(a => a === k + 's' || a + 's' === k) ?? k;
-  const given = Object.keys(forms || {});
   const kept = {};
-  for (const k of given) if (allowed.includes(kindOf(k))) kept[kindOf(k)] = [...(kept[kindOf(k)] || []), ...(Array.isArray(forms[k]) ? forms[k] : [])];
-  if (given.length && !Object.keys(kept).length) throw new Error('wrong form kinds (' + given.join(', ') + '); use only: ' + allowed.join(', '));
-  for (const kind of Object.keys(kept)) kept[kind] = kept[kind].map(e => fit(e, allowedForms[kind]?.fields));
-  return { kept, dropped: given.filter(k => !allowed.includes(kindOf(k))) };
+  for (const k of Object.keys(forms || {})) kept[kindOf(k)] = [...(kept[kindOf(k)] || []), ...(Array.isArray(forms[k]) ? forms[k] : forms[k] == null ? [] : [forms[k]])];
+  for (const kind of Object.keys(kept)) if (allowedForms?.[kind]?.fields) kept[kind] = kept[kind].map(e => fit(e, allowedForms[kind].fields));
+  return { kept, dropped: [], unattached: [] };
+}
+
+// Stage 1 entries against the job's own fields (job.forms[kind].fields): a key the form does not have, or an enum value it does not
+// list, is not sent as a field (Story Atom would refuse the whole entry) but as a text line in the entry's notes.
+const FORM_KEYS = new Set(['name', 'time_points', 'time_point', 'notes', 'node', 'expected_version']);
+export function notesForMisfits(entry, fields) {
+  if (!entry || typeof entry !== 'object' || !fields) return entry;
+  const e = { ...entry }, lines = [];
+  for (const [k, v] of Object.entries(entry)) {
+    if (FORM_KEYS.has(k)) continue;
+    const f = fields[k];
+    if (!f) { delete e[k]; if (filled(v)) lines.push(`${k}: ${asText(v)}`); }
+    else if (f.type === 'enum' && Array.isArray(f.enum) && typeof v === 'string' && v !== '' && !f.enum.includes(v)) { delete e[k]; lines.push(`${k}: ${v}`); }
+  }
+  if (lines.length) e.notes = [typeof e.notes === 'string' ? e.notes : null, ...lines].filter(Boolean).join('\n');
+  return e;
 }
 
 const KINDS = ['characters', 'wardrobe', 'locations', 'props', 'action', 'dialogue', 'time_of_day'];
@@ -311,14 +333,15 @@ const countsOf = a => Object.fromEntries(KINDS.map(k => [k, k === 'action' || k 
 /**
  * One answer turned into Story Atom extract forms, WITHOUT judging content: values go through exactly as written
  * (trimmed strings). `known` is {kind: [{node?, name}]}: a name equal (Story Atom's normName) to a known node of that kind
- * is not created again, it is only referenced by name. `offered` (optional array) limits the form kinds emitted.
+ * is not created again, it is only referenced by name. `offered` (optional array) limits the form kinds emitted. `fieldsOf` (optional,
+ * {kind: the job form's fields}): a key or enum value the form does not take is sent as text in the entry's notes, never dropped.
  */
-export function stage1Forms(answer, tp, known = {}, offered = null) {
+export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = null) {
   const a = answer && typeof answer === 'object' ? answer : {};
   const has = kind => !offered || offered.includes(kind);
   const knownKeys = kind => new Set((known[kind] || []).map(n => normName(n.name)));
   const forms = {};
-  const create = (kind, entry) => { if (has(kind)) (forms[kind] ||= []).push(entry); };
+  const create = (kind, entry) => { if (has(kind)) (forms[kind] ||= []).push(fieldsOf?.[kind] ? notesForMisfits(entry, fieldsOf[kind]) : entry); };
   const names = { characters: [], locations: [], props: [] };
   for (const kind of NAMED) {
     const seen = new Set(), have = knownKeys(kind);
@@ -573,13 +596,14 @@ export async function runPregraph({ client, project, report = () => {}, record =
       const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
       if (!answered || aborted()) return bail({ stopped: true });
       const offered = Object.keys(job.forms || {});
-      const known = {};
+      const known = {}, fieldsOf = {};
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
+      for (const [k, v] of Object.entries(job.forms || {})) if (v?.fields && typeof v.fields === 'object') fieldsOf[k] = v.fields;
       const forms = {};
       for (const row of answered) {
         if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
         for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name)) presenceSeen.push({ time_point: row.time_point, kind, name }); }
-        const f = stage1Forms(row.answer, row.time_point, known, offered);
+        const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf);
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
           else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];
@@ -643,7 +667,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
       const input = out.input ?? countTokens(JOB_SYSTEM) + countTokens(prompt), output = out.output ?? countTokens(out.text);
       Object.assign(row, { input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms: Date.now() - t0 });
       try {
-        forms = normaliseForms((a => a.forms ?? a)(answerOf(out.text)), job.forms).kept;
+        const norm = normaliseForms((a => a.forms ?? a)(answerOf(out.text)), job.forms);
+        forms = norm.kept;
         row.outcome = 'answered'; row.entries = Object.values(forms).reduce((n, v) => n + v.length, 0);
       } catch (error) { row.outcome = 'unparsed'; row.reason = error.message.slice(0, 300); }
     } catch (error) { row.outcome = 'failed'; row.reason = error.message.slice(0, 300); row.ms = Date.now() - t0; }

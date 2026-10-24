@@ -75,20 +75,20 @@ test('withPass patches graph_pass and nulls living_stage_completed_at for the ma
   await assert.rejects(s.insert('sa_projects', {}), /stage2 store is read-only/);
 });
 
-test('callJob keeps only offered array kinds and writes them with one story_atom_change call', async () => {
+test('callJob writes every kind the answer carries (also one the job did not offer) with one story_atom_change call', async () => {
   const text = '{"forms":{"props":[{"name":"x"}],"bogus":[{}]}}';
   const { ctx, sent, recs } = ctxWith({ ask: async () => ({ text, input: 5, output: 7 }) });
   const r = await callJob({ pass: 'cleanup', round: 1, job: 'cleanup_t1', system: 'S', user: { a: 1 }, offered: ['props'], ctx });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].name, 'story_atom_change');
-  assert.deepEqual(sent[0].args, { project_id: 'p1', forms: { props: [{ name: 'x' }] } });
+  assert.deepEqual(sent[0].args, { project_id: 'p1', forms: { props: [{ name: 'x' }], bogus: [{}] } });
   assert.equal(recs.length, 1);
   assert.equal(recs[0].kind, 'model');
   assert.equal(recs[0].stage, 's2_cleanup');
-  assert.deepEqual(recs[0].dropped_kinds, ['bogus']);
+  assert.deepEqual(recs[0].dropped_kinds, []);
   assert.equal(recs[0].outcome, 'answered');
   assert.equal(recs[0].attempts, 1);
-  assert.equal(recs[0].entries, 1);
+  assert.equal(recs[0].entries, 2);
   assert.equal(recs[0].written, 1);
   assert.equal(recs[0].total_tokens, 12);
   assert.deepEqual(r, { written: 1, rejected: 0, input_tokens: 5, output_tokens: 7 });

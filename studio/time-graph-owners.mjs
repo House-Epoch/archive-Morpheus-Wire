@@ -1,9 +1,10 @@
 // Time Graph owners: who speaks, does, holds, wears. Story Atom refuses semantic_relation during extract, so the owners
-// Stage 1 saw are written here AFTER the extract loop, through story_atom_change. Level updates (wardrobe worn_by) go in
+// Stage 1 saw are written here AFTER the extract loop, through story_atom_change. An owner link that does not resolve is not dropped:
+// it is written as `<relation>: <text>` in the notes of the node it belongs to. Level updates (wardrobe worn_by) go in
 // a separate earlier call, then versions are re-read; semantic entries for one source node share that node's version and
 // one call. A failed write is recorded, never thrown.
 import { normName } from './windows.mjs';
-import { loadDefs, prepareWrite } from './skill/schema.mjs';
+import { loadDefs, prepareWrite, sendDeferredNotes, deferredForms } from './skill/schema.mjs';
 
 const RELS = { spoken_by: 'dialogue', done_by: 'action', held_by: 'props', worn_by: 'wardrobe' };
 const CHUNK = 150;
@@ -55,33 +56,43 @@ async function defsOf(given) {
   try { return await loadDefs(); } catch { return null; }
 }
 
-// One story_atom_change. With defs, the forms are first run through prepareWrite against the graph just read (`read`):
-// refused entries are skipped, the rest is sent, and one prevalidate row is recorded. Without defs they are sent as before.
+// One story_atom_change. With defs, the forms are first run through prepareWrite against the graph just read (`read`): shape is
+// repaired, what does not fit a field is text in notes, EVERYTHING is sent (nothing is skipped), and one prevalidate row is
+// recorded. Notes for nodes without an entry in this write follow in their own change. Without defs they are sent as before.
 async function change(client, project, forms, ctx = {}) {
   let send = forms;
-  let skippedCount = 0;
+  let notes = 0, deferred = [];
   const { defs, read, stage, record } = ctx;
   if (stage && record) {
     const row = { kind: 'prevalidate', stage, project };
     if (defs) {
-      const p = prepareWrite(defs, read, forms);
+      const p = prepareWrite(defs, read, forms, { label: 'Time Graph' });
       const sent = Object.values(forms).reduce((n, l) => n + l.length, 0), kept = Object.values(p.forms).reduce((n, l) => n + l.length, 0);
-      send = p.forms; skippedCount = p.skipped.length;
-      Object.assign(row, { sent, kept, skipped: p.skipped.length, reasons: p.reasons, repairs: p.repairs, skipped_sample: p.skipped.slice(0, 8) });
+      send = p.forms; notes = p.notes_written; deferred = p.deferred;
+      Object.assign(row, { sent, kept, skipped: 0, notes_written: notes, reasons: p.reasons, repairs: p.repairs, advisory_count: p.advisory.length, advisory_sample: p.advisory.slice(0, 8),
+        ...(p.unattached.length ? { unattached: p.unattached.slice(0, 20) } : {}) });
     } else Object.assign(row, { unavailable: true, note: 'Story Atom definitions not loaded; sent without prevalidation' });
     try { await record(row); } catch { /* recording never blocks */ }
   }
   const count = Object.values(send).reduce((n, l) => n + l.length, 0);
-  if (!count) return { written: 0, rejected: skippedCount, skipped: skippedCount };
-  try {
-    const reply = await client.call('story_atom_change', { project_id: project, forms: send });
-    const sc = reply?.structuredContent ?? {};
-    const rejected = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])].length;
-    if (reply?.isError) return { written: 0, rejected: (rejected || count) + skippedCount, skipped: skippedCount, error: text(reply.content?.[0]?.text).slice(0, 600) };
-    return { written: sc.written ?? Math.max(0, count - rejected), rejected: rejected + skippedCount, skipped: skippedCount };
-  } catch (e) {
-    return { written: 0, rejected: count + skippedCount, skipped: skippedCount, error: text(e?.message ?? e).slice(0, 600) };
+  let res = { written: 0, rejected: 0, skipped: 0, notes_written: notes };
+  if (count) {
+    try {
+      const reply = await client.call('story_atom_change', { project_id: project, forms: send });
+      const sc = reply?.structuredContent ?? {};
+      const rejected = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])].length;
+      if (reply?.isError) res = { ...res, written: 0, rejected: rejected || count, error: text(reply.content?.[0]?.text).slice(0, 600) };
+      else res = { ...res, written: sc.written ?? Math.max(0, count - rejected), rejected };
+    } catch (e) {
+      res = { ...res, written: 0, rejected: count, error: text(e?.message ?? e).slice(0, 600) };
+    }
   }
+  if (deferred.length) {
+    const d = await sendDeferredNotes(client, project, deferred);
+    res.written += d.written; res.rejected += d.rejected;
+    if (d.error && !res.error) res.error = d.error;
+  }
+  return res;
 }
 
 /**
@@ -146,14 +157,15 @@ export async function writePresence({ client, project, presence, record = async 
 
 export async function writeOwners({ client, project, owners, record = async () => {}, report = () => {}, defs }) {
   const list = Array.isArray(owners) ? owners : [];
-  if (!list.length) return { given: 0, resolved: 0, unresolved: 0, written: 0, rejected: 0, by_relation: {} };
+  if (!list.length) return { given: 0, resolved: 0, unresolved: 0, notes_written: 0, written: 0, rejected: 0, by_relation: {} };
   const t0 = Date.now();
   const by_relation = {};
-  let resolved = 0, written = 0, rejected = 0;
-  const errors = [];
-  const bump = (rel, key, n = 1) => { const r = (by_relation[rel] ||= { given: 0, resolved: 0, written: 0, rejected: 0 }); r[key] += n; };
+  // unresolved = owner links with no node at all to carry the text (always 0 in practice); an owner that does not resolve is written as notes (noted)
+  let resolved = 0, unresolved = 0, notes_written = 0, written = 0, rejected = 0;
+  const errors = [], noteLines = [];
+  const bump = (rel, key, n = 1) => { const r = (by_relation[rel] ||= { given: 0, resolved: 0, noted: 0, written: 0, rejected: 0 }); r[key] += n; };
   const finish = async () => {
-    const out = { given: list.length, resolved, unresolved: list.length - resolved, written, rejected, by_relation };
+    const out = { given: list.length, resolved, unresolved, notes_written, written, rejected, by_relation };
     const note = errors.length ? { errors } : {};
     try { await record({ kind: 'time_graph_owners', project, ...out, ...note, ms: Date.now() - t0 }); } catch { /* recording never blocks */ }
     try { report({ type: 'time_graph_owners', ...out, ...note }); } catch { /* ignore */ }
@@ -167,12 +179,24 @@ export async function writeOwners({ client, project, owners, record = async () =
     const resolvedItems = [];
     for (const o of list) {
       const rel = o?.rel;
-      if (!RELS[rel]) continue;
+      if (!RELS[rel]) {
+        // a relation we cannot map to a form kind: text on the owner when that resolves, else there is no node to carry it
+        const who = o && typeof o === 'object' ? pickCharacter(idx, o.who, text(o.time_point)) : null;
+        if (who) { noteLines.push({ node: who.id, line: `${text(rel) || 'owner'} (inverse): ${text(o.of)}` }); }
+        else unresolved++;
+        continue;
+      }
       bump(rel, 'given');
       const tp = text(o.time_point);
       const owner = pickCharacter(idx, o.who, tp);
-      const item = owner && pickItem(idx, RELS[rel], o.of, tp);
-      if (!owner || !item) continue;
+      const item = pickItem(idx, RELS[rel], o.of, tp);
+      if (!owner || !item) {
+        // not dropped: text on the node the link belongs to (the item), else on the owner
+        if (item) { noteLines.push({ node: item.id, line: `${rel}: ${text(o.who)}` }); bump(rel, 'noted'); }
+        else if (owner) { noteLines.push({ node: owner.id, line: `${rel} (inverse): ${text(o.of)}` }); bump(rel, 'noted'); }
+        else unresolved++;
+        continue;
+      }
       resolved++; bump(rel, 'resolved');
       resolvedItems.push({ rel, tp, owner: owner.id, item: item.id });
     }
@@ -192,7 +216,7 @@ export async function writeOwners({ client, project, owners, record = async () =
         entries.push({ node: id, expected_version: w.node.version, worn_by: [...ids] });
       }
       const res = await change(client, project, { wardrobe: entries }, ctx());
-      written += res.written; rejected += res.rejected;
+      written += res.written; rejected += res.rejected; notes_written += res.notes_written ?? 0;
       bump('worn_by', 'written', res.written); bump('worn_by', 'rejected', res.rejected);
       if (res.error) errors.push(res.error);
       idx = indexOf(await readGraph(client, project)); // (b) versions moved
@@ -219,11 +243,23 @@ export async function writeOwners({ client, project, owners, record = async () =
     if (cur.length) chunks.push(cur);
     for (const c of chunks) {
       const res = await change(client, project, { semantic_relation: c.map(x => x.entry) }, ctx());
-      written += res.written; rejected += res.rejected;
+      written += res.written; rejected += res.rejected; notes_written += res.notes_written ?? 0;
       if (res.error) errors.push(res.error);
       // by_relation: a clean call credits every entry; a wholly failed call rejects every entry; a partial call credits written entries in order.
       let left = res.written;
       for (const x of c) { if (left > 0) { bump(x.rel, 'written'); left--; } else bump(x.rel, 'rejected'); }
+    }
+
+    // (d) owner links that did not resolve: text in notes (a level update, so after the semantic entries moved the versions)
+    if (noteLines.length) {
+      idx = indexOf(await readGraph(client, project));
+      const forms = deferredForms(idx.raw, noteLines);
+      notes_written += noteLines.length;
+      for (const [kind, entries] of Object.entries(forms)) for (let i = 0; i < entries.length; i += CHUNK) {
+        const res = await change(client, project, { [kind]: entries.slice(i, i + CHUNK) }, ctx());
+        written += res.written; rejected += res.rejected;
+        if (res.error) errors.push(res.error);
+      }
     }
   } catch (e) {
     errors.push(text(e?.message ?? e).slice(0, 600));

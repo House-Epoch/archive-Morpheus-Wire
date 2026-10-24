@@ -19,7 +19,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
-import { CONFIG, callModel, providerReady, runPregraph, stage1Windows } from './pregraph.mjs';
+import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
+import { preGraph } from './skills/pre-graph/index.mjs';
+import { graphNote } from './skills/graph-note/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
@@ -327,8 +329,8 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  runPregraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
-    .then(r => {
+  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
+    .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.stage2_mode === 'binding' && state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
@@ -438,13 +440,13 @@ const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNote
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
-  await loop.start();
+  await graphNote(loop, { action: 'start' });
   res.json(graphNoteView(loop, req.params.project));
 }));
 app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
-  await loop.ready;
+  await graphNote(loop, { action: 'status' });
   res.json(graphNoteView(loop, req.params.project));
 }));
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
@@ -453,7 +455,7 @@ app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
   if (!['note', 'source'].includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
   if (text.length > PREGRAPH_MAX_CHARS) throw fail(413, 'source_too_long');
   const loop = await graphNoteFor(person, projectParam(req.params.project));
-  res.json({ id: await loop.inbox({ kind, text, ...(typeof name === 'string' ? { name } : {}) }) });
+  res.json(await graphNote(loop, { action: kind, text, name }));
 }));
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project

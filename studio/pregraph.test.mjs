@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normName } from './windows.mjs';
-import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, fit, normaliseForms, refused, countOf, receiptOf, runPregraph } from './pregraph.mjs';
+import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, fit, normaliseForms, notesForMisfits, stage1Forms, refused, countOf, receiptOf, runPregraph } from './pregraph.mjs';
 
 test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
@@ -24,21 +24,39 @@ test('answerOf reads the first JSON object, ignoring fences and reasoning', () =
 });
 
 test('fit keeps node and expected_version (updates stay updates); at becomes time_points', () => {
-  const fields = { name: { type: 'text' }, time_points: { type: 'ref[]' }, appearance: { type: 'text' } };
+  const fields = { name: { type: 'text' }, description: { type: 'text' }, time_points: { type: 'ref[]' }, appearance: { type: 'text' } };
   const e = fit({ node: 'character_a', expected_version: 3, name: 'A', at: 'time_point_0002', bogus: 1, appearance: { hair: 'red' } }, fields);
   assert.equal(e.node, 'character_a');
   assert.equal(e.expected_version, 3);
   assert.deepEqual(e.time_points, ['time_point_0002']);
   assert.equal(e.appearance, 'hair: red');
   assert.ok(!('bogus' in e) && !('at' in e));
+  assert.equal(e.notes, 'bogus: 1');
 });
 
-test('normaliseForms maps singular/plural kinds and refuses wrong kinds', () => {
-  const allowed = { characters: { fields: { name: {} } }, time_point: { fields: { time_point: {} } } };
-  const { kept, dropped } = normaliseForms({ character: [{ name: 'A', x: 1 }], time_point: [], nope: [] }, allowed);
-  assert.deepEqual(kept.characters, [{ name: 'A' }]);
-  assert.deepEqual(dropped, ['nope']);
-  assert.throws(() => normaliseForms({ nope: [] }, allowed), /wrong form kinds/);
+test('fit: a field the node form does not have is text in notes, not dropped; an enum value outside the form too', () => {
+  const fields = { name: { type: 'text' }, description: { type: 'text' }, notes: { type: 'text' }, interior_exterior: { type: 'enum', enum: ['interior', 'exterior'] } };
+  const e = fit({ name: 'Bar', bogus: { a: 1, b: 'x' }, interior_exterior: 'both', notes: 'Kept.', empty: '' }, fields);
+  assert.equal('bogus' in e, false); assert.equal('interior_exterior' in e, false); assert.equal('empty' in e, false);
+  assert.equal(e.notes, 'Kept.\nbogus: a: 1; b: x\ninterior_exterior: both');
+});
+
+test('notesForMisfits: stage 1 entries keep name/time_points; unknown keys and enum misses go to notes', () => {
+  const fields = { name: {}, time_points: {}, appearance: { type: 'text' }, interior_exterior: { type: 'enum', enum: ['interior', 'exterior'] } };
+  const e = notesForMisfits({ name: 'Bar', time_points: ['t1'], appearance: 'dim', mood: 'tense', interior_exterior: 'both' }, fields);
+  assert.deepEqual(e, { name: 'Bar', time_points: ['t1'], appearance: 'dim', notes: 'mood: tense\ninterior_exterior: both' });
+  assert.deepEqual(notesForMisfits({ name: 'X', mood: 'y' }, null), { name: 'X', mood: 'y' });
+  const f = stage1Forms({ characters: [{ name: 'Ann', appearance: 'tall', aura: 'blue' }] }, 'time_point_0001', {}, null, { characters: fields });
+  assert.deepEqual(f.characters, [{ name: 'Ann', appearance: 'tall', time_points: ['time_point_0001'], notes: 'aura: blue' }]);
+});
+
+test('normaliseForms maps singular/plural kinds; a kind the job does not list is sent under its own name, nothing is dropped', () => {
+  const allowed = { characters: { fields: { name: {}, description: {} } }, time_point: { fields: { time_point: {} } } };
+  const { kept, dropped } = normaliseForms({ character: [{ name: 'A', x: 1 }], time_point: [], nope: [{ name: 'Z' }] }, allowed);
+  assert.deepEqual(kept.characters, [{ name: 'A', notes: 'x: 1' }]);
+  assert.deepEqual(kept.nope, [{ name: 'Z' }]);
+  assert.deepEqual(dropped, []);
+  assert.doesNotThrow(() => normaliseForms({ nope: [] }, allowed));
 });
 
 test('refused / countOf / receiptOf: rejected entries are counted, never success', () => {
@@ -240,7 +258,7 @@ test('fit keeps the time point form key time_point (not one of its fields)', asy
   const e = fit({ time_point: 'time_point_0003', cast: ['Evan'], extra: 1 }, { cast: { type: 'ref[]' }, location: { type: 'ref' } });
   assert.equal(e.time_point, 'time_point_0003');
   assert.deepEqual(e.cast, ['Evan']);
-  assert.equal(e.extra, undefined);
+  assert.equal(e.extra, 1, 'the time point form has no notes field: the key stays and Story Atom keeps it as text');
 });
 
 test('runPregraph: submit answer lost to a timeout, the write landed -> no resubmit, run continues', async () => {

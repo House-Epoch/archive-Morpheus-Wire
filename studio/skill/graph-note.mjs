@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
 import { countTokens } from '../windows.mjs';
 import { loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, fieldSchema, ENUM_BUDGET, renderShape, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, IDENTITY_REASON, prepareWrite, kindFieldNames } from './schema.mjs';
+  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, kindFieldNames } from './schema.mjs';
 
 export const LEVEL_NAMES = { 1: 'Root Atoms', 2: 'Story Foundations', 3: 'World and Events', 4: 'Entities and Narratives', 5: 'Narrative Development', 6: 'Expression' };
 export const RELATIONS = ['done_by', 'involves', 'held_by', 'positioned_at', 'spoken_by'];
@@ -32,7 +32,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const inferredPrefix = (d, basedOn) => d.inferred === true ? '[inferred from: ' + arr(basedOn ?? d.based_on).map(String).join(', ') + '] ' : '';
 
 // Fields every kind has; the rest of a kind's form fields are its own (Story Atom forms.mjs fieldsOf).
-const LEVEL_FIELDS = new Set(['name', 'description', 'born_from', 'time_points', 'confidence']);
+const LEVEL_FIELDS = new Set(['name', 'description', 'born_from', 'time_points', 'confidence', 'notes']);
 const kindFields = (dag, kind) => dag?.fieldsOf ? Object.keys(dag.fieldsOf(kind)).filter(f => !LEVEL_FIELDS.has(f)) : null;
 
 /**
@@ -59,16 +59,21 @@ export async function loadLevelDag(root = process.env.STAGE2_SA_ROOT || DEFAULT_
   } catch { /* fields and rules are guidance; the loop still runs without them */ }
   return dag;
 }
-/** Entry fields as a kind's form takes them: known fields kept, internal (_x) dropped, any other field folded into the description. */
+/**
+ * Entry fields as a kind's form takes them: known fields kept; anything else the model wrote (an unknown field, a shared field
+ * given inside `fields`, an internal _x field) is returned as text lines `field: value` for the node's notes. Only empty values
+ * are left out. Returns {keep, extra: [line]}.
+ */
 function fitFields(dag, kind, fields) {
   const allowed = kindFields(dag, kind), keep = {}, extra = [];
   for (const [k, v] of Object.entries(fields && typeof fields === 'object' ? fields : {})) {
-    if (RESERVED.has(k) || k.startsWith('_') || isEmpty(v)) continue;
-    if (!allowed || allowed.includes(k)) keep[k] = v;
+    if (isEmpty(v)) continue;
+    if (!RESERVED.has(k) && !k.startsWith('_') && (!allowed || allowed.includes(k))) keep[k] = v;
     else extra.push(k.replace(/_/g, ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));
   }
-  return { keep, extra: extra.join('; ') };
+  return { keep, extra };
 }
+const joinNotes = (...parts) => parts.flat().filter(x => typeof x === 'string' && x.trim()).join('\n');
 
 
 // ---------------------------------------------------------------- level kinds, relations and answer forms (generated from Story Atom's defs)
@@ -155,73 +160,95 @@ const resolveNode = (ix, ref) => ix.byId.get(ref) ?? ix.byName.get(norm(ref)) ??
 /**
  * A model decision as Story Atom writes, against the graph as read: new nodes by kind (forms), updates (raw, merged later
  * against fresh versions) and links (raw, resolved later). A "new" node whose name already exists in its kind becomes an update.
+ * NOTHING is dropped: a second add of a name written earlier in the reply rides as text in that node's notes; fields that do not fit,
+ * unknown time points and unresolved parents are left to repairForms (shape) which sends them as notes; items with no node to attach
+ * to (an update for a node that does not exist, a link without ends) are returned in `unattached` for the record. A nameless add or an add of an
+ * unknown kind is sent as a note-only entry (all its fields as `field: value` lines).
+ * Identity (differently named personas) is applied when the forms are written (prepareWrite), so `identity` is 0 here.
  */
 export function toForms(decision, graph, { kinds, dag, relations } = {}) {
-  const okRelations = relations ? new Set(relations) : new Set(RELATIONS);
   const d = decision && typeof decision === 'object' ? decision : {};
-  const ix = indexOf(graph), tpIds = new Set(arr(graph?.time_points).map(t => t.id));
-  const forms = {}, updates = [], links = [], skipped = { add: 0, update: 0, link: 0 };
-  let identity = 0;
+  const ix = indexOf(graph);
+  const forms = {}, updates = [], links = [], skipped = { add: 0, update: 0, link: 0 }, unattached = [];
   let inferred = 0, added = 0;
-  const earlier = new Map(), earlierKind = new Map(); // normalised name of a node added earlier in this reply -> exact name / kind
-  // parents of a new node; a character never descends from a differently named persona (counted as an identity skip)
-  const bornFrom = (list, kind, childName) => uniq(arr(list).map(x => {
-    if (typeof x !== 'string') return null;
-    const hit = ix.byId.get(x) ?? ix.byName.get(norm(x));
-    const parent = hit ? { id: hit.id, kind: hit.kind, name: hit.name } : earlier.has(norm(x)) ? { id: earlier.get(norm(x)), kind: earlierKind.get(norm(x)), name: earlier.get(norm(x)) } : null;
-    if (!parent) return null;
-    if (kind === 'characters' && parent.kind === 'characters' && identityConflict(childName, parent.name)) { identity++; return null; }
-    return parent.id;
-  }).filter(Boolean));
+  const earlier = new Map(); // normalised name of a node added earlier in this reply -> its entry
+  const validKind = kind => dag?.kinds ? !!dag.kinds[kind] : (kinds ? kinds.has(kind) : !!kind);
   for (const a of arr(d.add)) {
     const kind = str(a?.kind), name = str(a?.name).trim();
-    if (!name || (kinds && !kinds.has(kind))) { skipped.add++; continue; }
+    if (!name || !validKind(kind)) {
+      // no name, or a kind Story Atom does not have: still sent, every field as a `field: value` line in notes (Story Atom keeps an unknown kind as a free-text node)
+      const lines = Object.entries(a && typeof a === 'object' ? a : {}).filter(([k, v]) => k !== 'kind' && !isEmpty(v)).map(([k, v]) => k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));
+      const label = name || str(a?.description).trim().slice(0, 80) || (kind ? kind + ' (unnamed)' : 'unnamed note');
+      (forms[kind || 'information'] ||= []).push({ name: label, notes: lines.join('\n') });
+      continue;
+    }
     if (a.inferred === true) inferred++;
     const dup = ix.byKindName.get(kind + '|' + norm(name));
     if (dup) { updates.push({ node: dup.id, add_description: str(a.description), add_born_from: arr(a.born_from), fields: a.fields, inferred: a.inferred, based_on: a.based_on, converted: true }); continue; }
-    if (earlier.has(norm(name))) { skipped.add++; continue; }
+    const first = earlier.get(kind + '|' + norm(name));
+    if (first) {   // the same name twice in one reply: the second one's words are kept as text on the first
+      const { keep: kept2, extra } = fitFields(dag, kind, a.fields), more = [...extra, ...Object.entries(kept2).map(([k, v]) => k.replace(/_/g, " ") + ": " + (typeof v === "string" ? v : JSON.stringify(v)))];
+      first.notes = joinNotes(first.notes, 'Also written: ' + (inferredPrefix(a) + str(a.description)).trim(), more);
+      continue;
+    }
     const { keep, extra } = fitFields(dag, kind, a.fields);
-    const entry = { name, description: inferredPrefix(a) + str(a.description) + (extra ? ' (' + extra + ')' : ''), time_points: arr(a.time_points).filter(t => tpIds.has(t)), born_from: bornFrom(a.born_from, kind, name) };
+    const odd = arr(a.born_from).filter(x => typeof x !== 'string').map(x => 'born_from: ' + JSON.stringify(x));
+    const entry = { name, description: inferredPrefix(a) + str(a.description), time_points: arr(a.time_points), born_from: arr(a.born_from).filter(x => typeof x === 'string') };
+    const notes = joinNotes(extra, odd);
+    if (notes) entry.notes = notes;
     if (a.inferred === true) entry.confidence = 0.5;
     else if (typeof a.confidence === 'number' && a.confidence >= 0 && a.confidence <= 1) entry.confidence = a.confidence;
     Object.assign(entry, keep);
     (forms[kind] ||= []).push(entry);
-    earlier.set(norm(name), name); earlierKind.set(norm(name), kind);
+    earlier.set(kind + '|' + norm(name), entry);
     added++;
   }
   for (const u of arr(d.update)) {
-    const node = ix.byId.get(str(u?.node));
-    if (!node) { skipped.update++; continue; }
+    const node = ix.byId.get(str(u?.node)) ?? ix.byName.get(norm(u?.node)) ?? null;
+    if (!node) { unattached.push({ type: 'update', item: u }); continue; }
     if (u.inferred === true) inferred++;
     updates.push({ ...u, node: node.id });
   }
   for (const l of arr(d.links)) {
-    if (!okRelations.has(l?.relation) || !str(l.node) || !str(l.target)) { skipped.link++; continue; }
+    if (!str(l?.node) || !str(l?.target) || !str(l?.relation)) { unattached.push({ type: 'link', item: l }); continue; }
     if (l.inferred === true) inferred++;
     links.push({ node: l.node, relation: l.relation, target: l.target, time_points: arr(l.time_points), position: l.position, inferred: l.inferred === true });
   }
-  return { forms, updates, links, skipped, inferred, added, identity };
+  return { forms, updates, links, skipped, inferred, added, identity: 0, unattached };
 }
 
 /**
  * Append-only update entry for a node as read ({id, version, description, fields, born_from}): the description gets the new
- * line appended, born_from is unioned, fields are filled only where empty and list fields unioned. null when nothing changes.
+ * line appended, born_from is unioned, fields are filled where empty and list fields unioned. Whatever does not fit goes as text
+ * to the node's notes (an unknown field, a value for a field that already holds another, a parent that is not a node, a
+ * differently named persona). A differently named persona gets no link: both nodes get a notes line (identityNote); the line for
+ * the other node is returned in counts.deferred as {node, line}. null when nothing changes.
  */
 export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf = null, counts = null } = {}) {
   const entry = { node: existing.id, expected_version: existing.version };
   let changed = false;
+  const lines = [];
   const { keep, extra } = fitFields(dag, existing.kind, update.fields);
-  const add = [str(update.add_description).trim(), extra].filter(Boolean).join(' ');
+  lines.push(...extra);
+  const add = str(update.add_description).trim();
   if (add) {
     const text = inferredPrefix(update) + add, have = str(existing.description);
     if (!have.includes(add)) { entry.description = have ? have + ' ' + text : text; changed = true; }
   }
   const have = arr(existing.born_from);
-  const more = uniq(arr(update.add_born_from).filter(x => typeof x === 'string' && (!valid || valid.has(x)) && x !== existing.id)).filter(x => {
+  const more = [];
+  for (const x of arr(update.add_born_from)) {
+    if (typeof x !== 'string') { lines.push('born_from: ' + JSON.stringify(x)); continue; }
+    if (x === existing.id) continue;   // itself: nothing to say
     const p = nameOf?.(x);
-    if (existing.kind === 'characters' && p?.kind === 'characters' && !have.includes(x) && identityConflict(existing.name, p.name)) { if (counts) counts.identity = (counts.identity ?? 0) + 1; return false; }
-    return true;
-  });
+    if (valid && !valid.has(x)) { lines.push('born_from: ' + x); continue; }
+    if (existing.kind === 'characters' && p?.kind === 'characters' && !have.includes(x) && identityConflict(existing.name, p.name)) {
+      if (counts) { counts.identity = (counts.identity ?? 0) + 1; (counts.deferred ||= []).push({ node: p.id ?? x, line: identityNote('Graph Note', existing.name, existing.id) }); }
+      lines.push(identityNote('Graph Note', p.name, p.id ?? x));
+      continue;
+    }
+    more.push(x);
+  }
   const union = uniq([...have, ...more]);
   if (union.length > have.length) { entry.born_from = union; changed = true; }
   for (const [k, v] of Object.entries(keep)) {
@@ -231,32 +258,35 @@ export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf
       const u = uniq([...base, ...v]);
       if (u.length > base.length) { entry[k] = u; changed = true; }
     } else if (isEmpty(ev)) { entry[k] = v; changed = true; }
+    else if (JSON.stringify(ev) !== JSON.stringify(v)) lines.push(k.replace(/_/g, ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));   // the field holds another value: kept as text
   }
+  if (lines.length) { entry.notes = lines.join('\n'); changed = true; if (counts) counts.notes = (counts.notes ?? 0) + lines.length; }
   return changed ? entry : null;
 }
 
-/** Semantic entries for raw links against a fresh graph; invalid or already present links are skipped (counted). */
+/**
+ * Semantic entries for raw links against a fresh graph. Nothing is dropped: a link whose target (or source) is not a node, that
+ * points at its own node, or whose source has no time points is returned as a notes line `<relation>: <target text>` on the source
+ * node (or on the target, as the inverse, when only that one resolves); a link already in the graph is not written twice. A relation
+ * Story Atom does not allow for the two kinds, and time points outside the source node, become notes when the forms are written
+ * (prepareWrite). Returns {entries, skipped: 0, notes: [{node, line}], unattached: [link]}.
+ */
 export function linkEntries(links, graph, rules = null) {
-  const ix = indexOf(graph), tpIds = new Set(arr(graph?.time_points).map(t => t.id));
+  const ix = indexOf(graph);
   const have = new Set(arr(graph?.semantic).map(s => s.node + '|' + s.relation + '|' + s.target));
-  const entries = [];
-  let skipped = 0;
+  const entries = [], notes = [], unattached = [];
   for (const l of links) {
     const src = resolveNode(ix, l.node), tgt = resolveNode(ix, l.target);
-    if (!src || !tgt || src.id === tgt.id || have.has(src.id + '|' + l.relation + '|' + tgt.id)) { skipped++; continue; }
-    // Story Atom refuses a relation outside its rule for the source/target kinds (41 refusals live); it is skipped and counted here.
-    const rule = rules?.[l.relation];
-    if (rule && (!arr(rule.from).includes(src.kind) || !arr(rule.to).includes(tgt.kind))) { skipped++; continue; }
-    // A link's time points must be the source node's own; others are dropped, none left = all of the source's.
-    const own = new Set(arr(src.time_points));
-    let tps = arr(l.time_points).filter(t => tpIds.has(t) && own.has(t));
-    if (!tps.length) tps = arr(src.time_points).filter(t => tpIds.has(t));
-    if (!tps.length) { skipped++; continue; }
+    if (!src) { if (tgt) notes.push({ node: tgt.id, line: `${l.relation} (inverse): ${str(l.node)}` }); else unattached.push(l); continue; }
+    if (!tgt || src.id === tgt.id) { notes.push({ node: src.id, line: `${l.relation}: ${tgt ? tgt.name : str(l.target)}` }); continue; }
+    if (have.has(src.id + '|' + l.relation + '|' + tgt.id)) continue;   // already in the graph
+    const tps = arr(l.time_points).length ? arr(l.time_points) : arr(src.time_points);
+    if (!tps.length) { notes.push({ node: src.id, line: `${l.relation}: ${tgt.name}` }); continue; }
     have.add(src.id + '|' + l.relation + '|' + tgt.id);
     entries.push({ node: src.id, expected_version: src.version, operation: 'add', relation: l.relation, target: tgt.id, time_points: tps,
       ...(typeof l.position === 'string' && l.position && ['positioned_at', 'spoken_by'].includes(l.relation) ? { position: l.position.slice(0, 500) } : {}) });
   }
-  return { entries, skipped };
+  return { entries, skipped: 0, notes, unattached };
 }
 
 /** JSON state in <dir>/<project>.json, written atomically. */
@@ -378,27 +408,40 @@ export class GraphNoteLoop {
     return { time_points: arr(g.time_points), nodes: arr(g.nodes).map(n => ({ ...n, born_from: arr(parents[n.id]) })), parents, semantic: arr(g.semantic), counts: g.counts ?? {} };
   }
   /**
-   * One story_atom_change; node_retire is never sent. The forms are repaired and pre-validated against the graph first
-   * (Story Atom's own checks); only the kept entries are sent and the skipped ones are counted with their reasons.
-   * graph: a read taken after the last write (reused), else it is read here. Returns {written, rejected}.
+   * One story_atom_change; node_retire is never sent. The forms are repaired (shape only) and checked against the graph for
+   * information (Story Atom's own checks), then EVERYTHING is sent: nothing is skipped or filtered here. What does not fit a field is
+   * text in the node's notes; notes for nodes that have no entry in this write follow in their own change.
+   * graph: a read taken after the last write (reused), else it is read here. Returns {written, rejected, notes_written}.
    */
   async _change(forms, graph = null) {
     if ('node_retire' in forms) throw new Error('node_retire is never sent');
     const count = f => Object.values(f).reduce((n, l) => n + arr(l).length, 0);
     const total = count(forms);
-    if (!total) return { written: 0, rejected: 0 };
+    if (!total) return { written: 0, rejected: 0, notes_written: 0 };
     const defs = await this._dag();
     const read = graph ?? await this._graph();
-    const prep = prepareWrite(defs, read, forms);
-    const kept = count(prep.forms), skipped = prep.skipped.length, identity = prep.reasons[IDENTITY_REASON] ?? 0;
+    const prep = prepareWrite(defs, read, forms, { label: 'Graph Note' });
+    const kept = count(prep.forms);
     const { stage, level, stats } = this._ctx;
-    if (stats) { stats.prevalidate_skipped = (stats.prevalidate_skipped ?? 0) + skipped; stats.identity_skipped = (stats.identity_skipped ?? 0) + identity; }
+    if (stats) {
+      stats.identity = (stats.identity ?? 0) + prep.identity.length;
+      stats.notes_written = (stats.notes_written ?? 0) + prep.notes_written;
+      if (prep.unattached.length) (stats.unattached ||= []).push(...prep.unattached);
+    }
     try {
-      await this.record({ kind: 'prevalidate', stage, project: this.project, ...(level ? { level } : {}), sent: total, kept, skipped, reasons: prep.reasons, repairs: prep.repairs, skipped_sample: prep.skipped.slice(0, 8) });
+      await this.record({ kind: 'prevalidate', stage, project: this.project, ...(level ? { level } : {}), sent: total, kept, skipped: 0, notes_written: prep.notes_written, reasons: prep.reasons, repairs: prep.repairs,
+        advisory_count: prep.advisory.length, advisory_sample: prep.advisory.slice(0, 8), ...(prep.unattached.length ? { unattached: prep.unattached.slice(0, 20) } : {}) });
     } catch { /* recording never blocks */ }
-    if (!kept) return { written: 0, rejected: 0 };
-    const sc = await this._call('story_atom_change', { forms: prep.forms });
-    return { written: Number(sc.written) || 0, rejected: arr(sc.rejected).length };
+    let written = 0, rejected = 0;
+    if (kept) {
+      const sc = await this._call('story_atom_change', { forms: prep.forms });
+      written = Number(sc.written) || 0; rejected = arr(sc.rejected).length;
+    }
+    if (prep.deferred.length) {
+      const d = await sendDeferredNotes(this.client, this.project, prep.deferred);
+      written += d.written; rejected += d.rejected;
+    }
+    return { written, rejected, notes_written: prep.notes_written };
   }
   async _dag() { return this.defs ??= await loadDefs(); }
   _tier1(defs, stage) { return (this._tier1s ??= graphNoteTier1s(defs))[stage]; }
@@ -493,7 +536,8 @@ export class GraphNoteLoop {
     await this._save();
     this._emit('level_start', { level: L, reason: item.reason });
     const t0 = Date.now();
-    const stats = { tokens: 0, added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, skipped: 0, prevalidate_skipped: 0, identity_skipped: 0, notes: [] };
+    // skipped / prevalidate_skipped / identity_skipped stay in the record and always read 0 (nothing is dropped); identity counts groupings kept distinct, notes_written the items sent as text
+    const stats = { tokens: 0, added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, skipped: 0, prevalidate_skipped: 0, identity_skipped: 0, identity: 0, notes_written: 0, unattached: [], notes: [] };
     this._ctx = { stage: 'graph_note_L' + L, level: L, stats };
     let error = null;
     try {
@@ -524,7 +568,8 @@ export class GraphNoteLoop {
     await this._save();
     try {
       await this.record({ kind: 'graph_note_level', level: L, project: this.project, tokens: stats.tokens, ms: Date.now() - t0, added: stats.added, updated: stats.updated, links: stats.links,
-        rejected: stats.rejected, inferred: stats.inferred, skipped: stats.skipped, prevalidate_skipped: stats.prevalidate_skipped, identity_skipped: stats.identity_skipped, notes: stats.notes.join(' ').slice(0, 1000), ...(error ? { error } : {}) });
+        rejected: stats.rejected, inferred: stats.inferred, skipped: stats.skipped, prevalidate_skipped: stats.prevalidate_skipped, identity_skipped: stats.identity_skipped, identity: stats.identity, notes_written: stats.notes_written,
+        ...(stats.unattached.length ? { unattached: stats.unattached.length, unattached_sample: stats.unattached.slice(0, 20) } : {}), notes: stats.notes.join(' ').slice(0, 1000), ...(error ? { error } : {}) });
     } catch { /* recording never blocks */ }
   }
 
@@ -539,8 +584,7 @@ export class GraphNoteLoop {
     stats.tokens += tokens;
     if (decision.notes) stats.notes.push(String(decision.notes).slice(0, 400));
     const plan = toForms(decision, graph, { kinds, dag: defs, relations: levelRelations(defs, L) });
-    stats.inferred += plan.inferred; stats.skipped += plan.skipped.add + plan.skipped.update + plan.skipped.link + plan.identity;
-    stats.identity_skipped += plan.identity;
+    stats.inferred += plan.inferred; stats.unattached.push(...plan.unattached);
     // (1) new nodes
     const w1 = await this._change(plan.forms, graph);
     stats.added += w1.written; stats.rejected += w1.rejected;
@@ -551,9 +595,16 @@ export class GraphNoteLoop {
     for (const u of plan.updates) {
       const node = ix.byId.get(u.node);
       const entry = node && mergeUpdate(node, u, valid, defs, { nameOf: id => ix.byId.get(id), counts });
-      if (entry) upd.push(entry); else stats.skipped++;
+      if (entry) upd.push(entry);   // null = nothing new to write (the text is already there)
     }
-    stats.skipped += counts.identity ?? 0; stats.identity_skipped += counts.identity ?? 0;
+    stats.identity += counts.identity ?? 0; stats.notes_written += counts.notes ?? 0;
+    for (const d of counts.deferred ?? []) {   // the other node of a persona kept distinct: its line rides on its own update
+      const node = ix.byId.get(d.node);
+      if (!node) continue;
+      let entry = upd.find(e => e.node === d.node);
+      if (!entry) { entry = { node: d.node, expected_version: node.version }; upd.push(entry); }
+      entry.notes = [entry.notes, d.line].filter(Boolean).join('\n'); stats.notes_written++;
+    }
     if (upd.length) {
       const byKind = {};
       for (const e of upd) (byKind[ix.byId.get(e.node).kind] ||= []).push(e);
@@ -565,16 +616,23 @@ export class GraphNoteLoop {
   }
   async _writeLinks(links, stats) {
     let rest = links;
+    const lines = [];
     for (let round = 0; rest.length && round < 8; round++) {
       const graph = await this._graph();
-      const { entries, skipped } = linkEntries(rest, graph, (await this._dag()).rules);
-      if (round === 0) stats.skipped += skipped;
+      const { entries, notes, unattached } = linkEntries(rest, graph, (await this._dag()).rules);
+      if (round === 0) { lines.push(...notes); if (unattached.length) (stats.unattached ||= []).push(...unattached.map(item => ({ type: 'link', item }))); }
       const now = [], later = [], seen = new Set();
       for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
       if (!now.length) break;
       const w = await this._change({ semantic_relation: now }, graph);
       stats.links += w.written; stats.rejected += w.rejected;
       rest = later.map(e => ({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, position: e.position }));
+    }
+    if (lines.length) {   // links that do not fit a relation: text on the source node, after the links (a level update moves the node's version)
+      const graph = await this._graph();
+      const forms = deferredForms(graph, lines);
+      stats.notes_written = (stats.notes_written ?? 0) + lines.length;
+      if (Object.keys(forms).length) { const w = await this._change(forms, graph); stats.rejected += w.rejected; }
     }
   }
 
@@ -594,7 +652,7 @@ export class GraphNoteLoop {
       let newTps = [];
       for (const it of items.filter(i => i.kind === 'source')) newTps.push(...await this._addSource(it));
       const defs = await this._dag();
-      const stats = { prevalidate_skipped: 0, identity_skipped: 0 };
+      const stats = { prevalidate_skipped: 0, identity_skipped: 0, identity: 0, notes_written: 0, unattached: [] };
       this._ctx = { stage: 'graph_note_inbox', level: null, stats };
       const graph = await this._graph();
       // Tier 2 is reused from the running level until the graph is rewritten by an added source (then rebuilt)
@@ -673,7 +731,8 @@ export class GraphNoteLoop {
     const forms = {}, seen = new Set();
     for (const p of placements) for (const n of arr(p.new_nodes)) {
       const kind = str(n?.kind), name = str(n?.name).trim();
-      if (!PLACE_KINDS.includes(kind) || !name || ix.byKindName.has(kind + '|' + norm(name)) || seen.has(kind + '|' + norm(name))) continue;
+      if (!PLACE_KINDS.includes(kind) || !name) { this._ctx.stats?.unattached?.push({ type: 'placement_new_node', item: n }); continue; }   // no kind or name to build a node from: recorded
+      if (ix.byKindName.has(kind + '|' + norm(name)) || seen.has(kind + '|' + norm(name))) continue;   // the node exists: nothing to write twice
       seen.add(kind + '|' + norm(name));
       (forms[kind] ||= []).push({ name, description: inferredPrefix(p) + 'Added with new source.', time_points: [p.time_point], born_from: [] });
     }
@@ -689,21 +748,29 @@ export class GraphNoteLoop {
       const locs = uniq([...arr(p.locations).filter(ok), ...news('locations')]);
       const props = uniq([...arr(p.props).filter(ok), ...news('props')]);
       const e = { time_point: tp };
+      // what does not fit the time point form (an id that is no node, a second location, an unknown time of day) is text in notes
+      const lines = [
+        ...arr(p.characters).filter(x => !ok(x)).map(x => 'cast: ' + String(x)), ...arr(p.locations).filter(x => !ok(x)).map(x => 'location: ' + String(x)),
+        ...arr(p.props).filter(x => !ok(x)).map(x => 'props: ' + String(x)), ...locs.slice(1).map(x => 'location: ' + (ix.byId.get(x)?.name ?? x)),
+        ...(p.time_of_day && !TIMES_OF_DAY.includes(p.time_of_day) ? ['time_of_day: ' + String(p.time_of_day)] : []),
+      ];
       if (cast.length) e.cast = cast;
       if (locs.length) e.location = locs[0];
       if (props.length) e.props = props;
       if (TIMES_OF_DAY.includes(p.time_of_day)) e.time_of_day = p.time_of_day;
+      if (lines.length) e.notes = lines.join('\n');
       if (Object.keys(e).length > 1) tpEntries.push(e);
       for (const d of arr(p.dialogue)) {
-        const text = str(d?.text).trim(); if (!text) continue;
+        const text = str(d?.text).trim(); if (!text) continue;   // no words: nothing to write
         const name = text.slice(0, 120), speaker = ok(d.speaker) ? d.speaker : null;
-        dialogue.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: speaker ? [speaker] : [] });
+        dialogue.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: speaker ? [speaker] : [], ...(d.speaker && !speaker ? { notes: 'spoken_by: ' + String(d.speaker) } : {}) });
         if (speaker) pendingLinks.push({ kind: 'dialogue', name, tp, relation: 'spoken_by', target: speaker, position: d.off_screen === true ? 'off_screen' : undefined });
       }
       for (const a of arr(p.action)) {
-        const text = str(a?.text).trim(); if (!text) continue;
-        const name = text.slice(0, 120), doers = arr(a.done_by).filter(ok);
-        action.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: uniq([...doers.filter(id => ix.byId.get(id).kind === 'characters'), ...locs.slice(0, 1)]) });
+        const text = str(a?.text).trim(); if (!text) continue;   // no words: nothing to write
+        const name = text.slice(0, 120), doers = arr(a.done_by).filter(ok), unknown = arr(a.done_by).filter(x => !ok(x));
+        action.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: uniq([...doers.filter(id => ix.byId.get(id).kind === 'characters'), ...locs.slice(0, 1)]),
+          ...(unknown.length ? { notes: unknown.map(x => 'done_by: ' + String(x)).join('\n') } : {}) });
         for (const who of doers) pendingLinks.push({ kind: 'action', name, tp, relation: 'done_by', target: who });
       }
     }
@@ -714,6 +781,6 @@ export class GraphNoteLoop {
       const src = graph.nodes.find(n => n.kind === l.kind && norm(n.name) === norm(l.name) && arr(n.time_points).includes(l.tp));
       return src ? { node: src.id, relation: l.relation, target: l.target, time_points: [l.tp], position: l.position } : null;
     }).filter(Boolean);
-    await this._writeLinks(raw, { links: 0, rejected: 0, skipped: 0 });
+    await this._writeLinks(raw, { links: 0, rejected: 0, skipped: 0, updated: 0, notes_written: 0 });
   }
 }
