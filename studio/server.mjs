@@ -74,6 +74,14 @@ async function recordCost(entry) {
   await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
 }
 
+// Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
+const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
+CONFIG.onAnswer = entry => {
+  mkdir(path.dirname(ANSWERS), { recursive: true })
+    .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
+    .catch(() => {});
+};
+
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
 // verified by supabase.auth.getUser.
 const jwtExp = jwt => { try { return Number(JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url').toString('utf8')).exp) * 1000 || 0; } catch { return 0; } };
@@ -501,7 +509,8 @@ app.post('/studio-api/add-source/:project/submit', route(async (req, res) => {
   const state = addSources.get(project);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   if (state.status !== 'suggested') throw fail(409, 'no_suggestion');
-  if (!req.body || !('after' in req.body)) throw fail(409, 'needs_placement_confirmation');
+  // No confirmed placement yet: nothing is written; the suggested placement is returned for the person to confirm.
+  if (!req.body || !('after' in req.body)) return res.json({ id: state.id, project, status: 'needs placement confirmation', suggested: state.result?.form?.placement ?? null, placement_written: false });
   const after = req.body.after;
   if (after !== null && (typeof after !== 'string' || !after)) throw fail(400, 'invalid_request');
   if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');

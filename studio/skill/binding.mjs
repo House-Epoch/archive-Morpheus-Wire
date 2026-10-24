@@ -4,6 +4,7 @@
 // with identical input and a third tie-break call settles only what the two answers disagree on. Everything is written through
 // story_atom_change. Nothing is ever retired, deleted, renamed or split: identities are expressed as born_from (characters) and
 // same_as (every other kind), owners as spoken_by / done_by / involves / worn_by.
+import { contextBlock } from './context-block.mjs';
 import { answerOf } from '../pregraph.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
@@ -473,11 +474,11 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
 async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null }) {
-  const { config, ask, record, project, signal } = ctx;
+  const { config, ask, record, project, signal, context = null } = ctx;
   const defs = ctx.defs ??= await loadDefs();
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
-  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = JSON.stringify(body), format = snap.format(callType);
+  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = contextBlock(context) + JSON.stringify(body), format = snap.format(callType);
   const effort = config.bindingEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';

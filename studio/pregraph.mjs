@@ -13,6 +13,7 @@
 // No repair rounds, no validator gating, no retries, no stall logic (Nik 20:17, 20:18): the model's answer is trusted, a
 // failed call or a refused write is logged, and whatever Story Atom's validator reports at the end is information only
 // (Nik 21:01). Every model call is recorded with its measured tokens.
+import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
 import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S } from './skill/schema.mjs';
@@ -117,6 +118,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // OpenAI's rate-limit headers, without the "x-ratelimit-" prefix (limit/remaining/reset for requests and tokens).
 const RATE_HEADERS = ['limit-requests', 'limit-tokens', 'remaining-requests', 'remaining-tokens', 'reset-requests', 'reset-tokens'];
+/** Directive 72b (correction.wadd.5): every model answer goes to config.onAnswer (the server appends it to answers.jsonl). Logging only; the answer is returned unchanged. */
+export function answerLogged(config, callType, model, out) {
+  try { config?.onAnswer?.({ at: new Date().toISOString(), stage: callType ?? null, api: out.api ?? 'chat', model, id: out.id ?? null, text: out.text, calls: out.calls ?? [] }); } catch { /* a logging failure never changes the answer */ }
+  return out;
+}
 export const limitsOf = h => Object.fromEntries(RATE_HEADERS.map(k => [k, h?.get?.('x-ratelimit-' + k)]).filter(([, v]) => v != null));
 /** OpenAI's reset spelling ("20ms", "1s", "6m0s", "1h2m3.5s") in ms; undefined when it can't be read. */
 export function resetMs(v) {
@@ -165,7 +171,7 @@ const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.
  * function_call, tool results as function_call_output). Returns the same shape callModel returns on the chat path, so the caller's
  * loop is unchanged. A 429 is waited out and the same call retried, as on the chat path.
  */
-export async function responsesCall({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config = CONFIG }) {
+export async function responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config = CONFIG }) {
   const input = [];
   if (messages?.length) {
     for (const m of messages) {
@@ -205,14 +211,14 @@ export async function responsesCall({ model, system, prompt, messages, tools, re
     const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
     const u = data.usage || {};
     const cached = nz(u.input_tokens_details?.cached_tokens);
-    return { api: 'responses', text, calls, input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
+    return answerLogged(config, callType, model, { api: 'responses', text, calls, input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
       cached: cached ?? 0, uncached: nz(u.input_tokens) !== undefined ? nz(u.input_tokens) - (cached ?? 0) : undefined,
-      format: responseFormat ? 'json_schema' : 'none', cache_key: cacheKey ?? null, id: data.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
+      format: responseFormat ? 'json_schema' : 'none', cache_key: cacheKey ?? null, id: data.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited });
   }
 }
 
-export async function callModel({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
-  if (config.provider === 'openai' && tools?.length) return responsesCall({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config });
+export async function callModel({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+  if (config.provider === 'openai' && tools?.length) return responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config });
   if (config.provider === 'openai') {
     const state = config.formatState ?? FORMAT_STATE;
     const bodyFor = () => {
@@ -249,11 +255,11 @@ export async function callModel({ model, system, prompt, messages, tools, respon
       if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
       const u = body.usage || {};
       const cached = nz(u.prompt_tokens_details?.cached_tokens);
-      return { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
+      return answerLogged(config, callType, model, { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
         reasoning: nz(u.completion_tokens_details?.reasoning_tokens), cached: cached ?? 0,
         uncached: nz(u.prompt_tokens) !== undefined ? nz(u.prompt_tokens) - (cached ?? 0) : undefined,
         format: !responseFormat ? 'none' : state.jsonSchema ? 'json_schema' : 'json_object', cache_key: cacheKey && state.cacheKey ? cacheKey : null,
-        id: body.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
+        id: body.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited });
     }
   }
   if (messages?.length) { system = messages[0].content; prompt = messages.slice(1).map(m => m.content).join('\n\n'); }   // Replicate: tiers flattened, same order
@@ -475,10 +481,10 @@ export function answerFor(answer, tp, n) {
  * one more try on any other transport failure. An unparsed reply is an empty answer ('unparsed'). One cost row per call.
  * Returns {time_points, tokens, ms, started, ended, rate_limited, limits, error?, rows: [{time_point, text, answer}]}.
  */
-export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {}, defs }) {
+export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {}, defs, context = null }) {
   const ask = config.callModel ?? callModel;
   const n = tps.length;
-  const prompt = tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
+  const prompt = contextBlock(context) + tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
   const d = await defsFor(config, defs);
   // Tiered path (Time Graph Tier 1 is the same for every call); legacy system prompt only when no Story Atom checkout is readable.
   const tier1 = d ? timeGraphTier1(d) : stage1Prompt(n), format = d ? timeGraphFormat(d) : null;
@@ -549,7 +555,7 @@ export const stage1TimePoints = stage1Windows;
  * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
  * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -633,7 +639,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const batches = batchesOf(texts, config.stage1Batch ?? 1), limit = limitOf(config, batches.length);
     report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
     const fan = pool(batches, limit, async b => {
-      const call = await stage1Call({ tps: b, config, signal: ctl.signal, record });
+      const call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
       rows.push(call);
       for (const row of call.rows) waiting.get(row.time_point).resolve(row);
       if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
@@ -696,7 +702,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();
     report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}) });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}) });
     await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
     // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.

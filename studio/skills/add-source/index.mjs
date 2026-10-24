@@ -53,57 +53,20 @@ async function timePointsOf(client, project) {
 }
 
 /**
- * Location carry-over inside the scope. Story Atom carries time of day forward ("holds until the next stated change",
- * time_points.mjs resolveTimeOfDay); location has no such rule, so a time point whose own text names no place stays empty.
- * Here the same rule is applied to location for the scope only: each in-scope time point with no location takes the nearest
- * earlier one that states one. A stated location is never overwritten; this fills an empty field and rewrites no model output.
- * `tps` are [{id, order, location}].
+ * Adds `text` to `project` and runs the pre-graph on the new part. `after_time_point` (correction.wadd.5 C2) is the confirmed time
+ * point the text follows: Story Atom places the new time points between it and the next one, existing time points untouched.
+ * Absent, the text is appended (Story Atom's default). `context` (the form, as text) is given to the pre-graph (Time Graph and
+ * Binding) as its context block. `loop` (optional) is the project's Graph Note mesh: the source goes to its inbox with the new time
+ * point ids, and each relation of the form goes to it as a note. `client.call(name, args)` calls Story Atom as the person.
+ * `poll` tunes the wait for the new time points: `tries` (default 60) and `pollMs` (default 2000). `pregraphConfig` and `run` are
+ * passed to preGraph unchanged (`run` is a test seam). Errors propagate; no new time points throws 'add_source_no_time_points'.
  */
-export function locationCarry(tps, scope) {
-  const out = [];
-  let last = null;
-  for (const t of [...tps].sort((a, b) => a.order - b.order)) {
-    if (t.location) last = t.location;
-    else if (scope.has(t.id) && last) out.push({ time_point: t.id, location: last });
-  }
-  return out;
-}
-
-// Story Atom's window read refuses more than 96 time points (service/sa/reads.mjs MAX_SLICES * 4), so the project is read in parts.
-const WINDOW_PART = 90;
-
-/** Reads the project's time points with their location (story_atom_window, in parts), then writes the carried locations of the scope. */
-async function carryLocations(client, project, newIds) {
-  const ids = (await timePointsOf(client, project)).map(t => t.id);
-  const tps = [];
-  for (let i = 0; i < ids.length; i += WINDOW_PART) {
-    const part = ids.slice(i, i + WINDOW_PART);
-    const win = await client.call('story_atom_window', { project_id: project, from: part[0], to: part[part.length - 1] });
-    if (win?.isError || !Array.isArray(win?.structuredContent?.time_points)) throw Object.assign(new Error('story_atom_window failed'), { code: 'location_read_failed' });
-    // A window row names its time point as `time_point` (service/sa/reads.mjs readWindow), not `id`.
-    tps.push(...win.structuredContent.time_points.map(t => ({ id: t.time_point, order: t.order, location: t.location ?? null })));
-  }
-  const writes = locationCarry(tps, new Set(newIds));
-  if (writes.length) {
-    const r = await client.call('story_atom_change', { project_id: project, forms: { time_point: writes } });
-    if (r?.isError) throw Object.assign(new Error('story_atom_change refused the carried locations'), { code: 'location_carry_failed' });
-  }
-  return writes;
-}
-
-/**
- * Adds `text` to `project` (appended: Story Atom's add_source is the only placement it has) and runs the pre-graph on the new
- * part. `client.call(name, args)` calls Story Atom as the person. `loop` (optional) is the project's Graph Note mesh: the result
- * is posted to its inbox as a 'source' with the new time point ids. `poll` tunes the wait for the new time points: `tries`
- * (default 60) and `pollMs` (default 2000). `pregraphConfig` and `run` are passed to preGraph unchanged (`run` is a test seam).
- * Errors propagate; a source that yields no new time points throws 'add_source_no_time_points'.
- */
-export async function addSource({ client, project, text, name, loop = null, report = () => {}, record = async () => {}, signal, poll = {}, pregraphConfig, run }) {
+export async function addSource({ client, project, text, name, after_time_point = null, context = null, form = null, loop = null, report = () => {}, record = async () => {}, signal, poll = {}, pregraphConfig, run }) {
   if (!client || typeof client.call !== 'function') throw invalid();
   if (typeof project !== 'string' || !project) throw invalid();
   if (typeof text !== 'string' || !text.trim()) throw invalid();
   const known = new Set((await timePointsOf(client, project)).map(t => t.id));
-  const added = await client.call('story_atom_add_source', { project_id: project, text });
+  const added = await client.call('story_atom_add_source', { project_id: project, text, ...(after_time_point ? { after_time_point } : {}) });
   if (added?.isError) throw Object.assign(new Error('story_atom_add_source failed'), { code: 'add_source_failed' });
   // Story Atom cuts the text into new time points; the read shows them once they exist (polled, as the mesh's own source add does).
   const tries = poll.tries ?? 60, pollMs = poll.pollMs ?? 2000;
@@ -115,16 +78,39 @@ export async function addSource({ client, project, text, name, loop = null, repo
   }
   if (!fresh.length) throw Object.assign(new Error('add_source produced no new time points'), { code: 'add_source_no_time_points' });
   const newIds = fresh.map(t => t.id);
-  report({ type: 'add_source_time_points', project, time_points: newIds });
-  // The pre-graph on the new part only: Story Atom's cursor serves the new time points, Binding is scoped to them.
-  const pg = await preGraph({ client, project, report, record, signal, stage2Mode: 'binding', scope: new Set(newIds), ...(pregraphConfig ? { config: pregraphConfig } : {}), ...(run ? { run } : {}) });
-  // A failed carry is reported, and the source is still posted: nothing is dropped.
-  let carried = [], carry_error = null;
-  try { carried = await carryLocations(client, project, newIds); }
-  catch (e) { carry_error = e.code ?? String(e.message ?? e).slice(0, 200); report({ type: 'add_source_location_carry_failed', error: carry_error }); }
-  let inbox = null;
-  if (loop) inbox = await loop.inbox({ kind: 'source', text, ...(name ? { name } : {}), time_points: newIds });
-  return { project, new_time_points: newIds, status: pg.status, done: pg.done, mvg: pg.mvg, location_carried: carried, ...(carry_error ? { location_carry_error: carry_error } : {}), inbox };
+  report({ type: 'add_source_time_points', project, time_points: newIds, after_time_point });
+  // The pre-graph on the new part only, with the form as its context block (absent context: prompts unchanged).
+  const pg = await preGraph({ client, project, report, record, signal, stage2Mode: 'binding', scope: new Set(newIds), context, ...(pregraphConfig ? { config: pregraphConfig } : {}), ...(run ? { run } : {}) });
+  let inbox = null, relation_notes = [];
+  if (loop) {
+    inbox = await loop.inbox({ kind: 'source', text, ...(name ? { name } : {}), time_points: newIds });
+    for (const r of form?.relations ?? []) relation_notes.push(await loop.inbox({ kind: 'note', text: relationNote(r) }));
+  }
+  return { project, new_time_points: newIds, after_time_point, status: pg.status, done: pg.done, mvg: pg.mvg, context_sent: Boolean(context), inbox, relation_notes };
+}
+
+/** One form relation as the note the mesh's postman routes (the form's words, nothing added). */
+export const relationNote = r => `Relation from the placed source: ${r.from} ${r.relation} ${r.to} (time points ${(r.time_points ?? []).join(', ')}). Evidence: ${r.evidence ?? 'see the placement form'}`;
+
+/**
+ * The form as the pre-graph's context block: plain lines. Formatting only: each field of the form is written as the agent gave it.
+ * Null when the form holds nothing.
+ */
+export function contextOf(form) {
+  if (!form || typeof form !== 'object') return null;
+  const lines = [];
+  const p = form.placement ?? {};
+  if (p.reason || p.after_time_point !== undefined) lines.push(`Placement: after ${p.after_time_point ?? 'the opening'}, before ${p.before_time_point ?? 'the end'}. ${p.reason ?? ''}`.trim());
+  for (const b of form.blocks ?? []) {
+    const place = b.place ? `${b.place.name ?? '?'}${b.place.node ? ` (${b.place.node})` : ''}, from ${b.place.from ?? 'open'}` : 'none';
+    const tod = b.time_of_day ? `${b.time_of_day.value ?? 'none'} (from ${b.time_of_day.from ?? 'open'})` : 'none';
+    const cast = (b.cast ?? []).map(c => `${c.mention} -> ${c.node ?? (c.new ? 'new' : 'open')}`).join('; ') || 'none';
+    lines.push(`Block ${b.index ?? ''}: place ${place}; time of day ${tod}; cast ${cast}`);
+  }
+  for (const w of form.who ?? []) lines.push(`Who: ${w.mention} -> ${w.node ?? w.decision}`);
+  for (const r of form.relations ?? []) lines.push(`Relation: ${r.from} ${r.relation} ${r.to} at ${(r.time_points ?? []).join(', ')}`);
+  for (const o of form.open ?? []) lines.push(`Open: ${o.mention} (${o.why})`);
+  return lines.length ? lines.join('\n') : null;
 }
 
 // ---- the agent: read tools, the loop, the form -------------------------------------------------------------------------------
@@ -216,21 +202,21 @@ export async function suggestPlacement({ client, project, text, config = PREGRAP
 }
 
 /**
- * The placement the person confirms. `confirmed_after` is required (the person's 'yes' to a time point, or null for the opening):
- * without it the submit is refused. Story Atom's add_source appends time points at the end; a confirmed placement at the end
- * (the last time point, or the story is empty) is added by addSource. A placement inside the story needs an insert primitive
- * that Story Atom does not have yet: it is refused as 'placement_unsupported' and nothing is written. The form is kept in the
- * result as the record of what the agent found.
+ * The placement the person confirms (directive 70b, correction.wadd.5 C2). `confirmed_after` absent: nothing is written, the result
+ * is { status: 'needs placement confirmation', suggested }. Given (a time point): Story Atom inserts the source after exactly that
+ * time point (the user's value is used even if it differs from the suggestion). null (before the first time point) has no insert in
+ * Story Atom and is refused as 'opening_placement_unsupported'. An unknown time point is refused before anything runs.
  */
 export async function submitPlacement({ client, project, text, name, loop = null, form = null, confirmed_after, report = () => {}, record = async () => {}, signal, poll, pregraphConfig, run }) {
   if (!client || typeof client.call !== 'function') throw invalid();
   if (typeof project !== 'string' || !project) throw invalid();
   if (typeof text !== 'string' || !text.trim()) throw invalid();
-  if (confirmed_after === undefined) throw Object.assign(new Error('needs_placement_confirmation'), { code: 'needs_placement_confirmation' });
+  const suggested = form?.placement?.after_time_point ?? null;
+  if (confirmed_after === undefined) return { status: 'needs placement confirmation', suggested: form?.placement ?? null, placement_written: false, new_time_points: [] };
+  if (confirmed_after === null) throw Object.assign(new Error('opening_placement_unsupported'), { code: 'opening_placement_unsupported' });
+  if (typeof confirmed_after !== 'string' || !confirmed_after) throw invalid();
   const tps = await timePointsOf(client, project);
-  const last = tps.at(-1)?.id ?? null;
-  if (confirmed_after !== null && !tps.some(t => t.id === confirmed_after)) throw Object.assign(new Error('unknown_time_point'), { code: 'unknown_time_point' });
-  if (confirmed_after !== last) throw Object.assign(new Error('placement_unsupported'), { code: 'placement_unsupported', confirmed_after, last });
-  const result = await addSource({ client, project, text, name, loop, report, record, signal, poll, pregraphConfig, run });
-  return { ...result, placement: { confirmed_after, form } };
+  if (!tps.some(t => t.id === confirmed_after)) throw Object.assign(new Error('unknown_time_point'), { code: 'unknown_time_point', confirmed_after });
+  const result = await addSource({ client, project, text, name, after_time_point: confirmed_after, context: contextOf(form), form, loop, report, record, signal, poll, pregraphConfig, run });
+  return { ...result, placement: { confirmed_after, suggested, differs_from_suggestion: suggested !== null && suggested !== confirmed_after, form } };
 }

@@ -5,9 +5,9 @@ import { ADD_SOURCE, addSource, suggestPlacement, submitPlacement, formOf, READ_
 // The agent (directive 70b): suggestPlacement fills the form with read tools only; submitPlacement needs the person's confirmation.
 // The shared fakes: a Story Atom that appends on add_source and a time point window read; the pre-graph is a recording seam.
 const OLD = [
-  { id: 'T_0001', text: 'Rosa opens the door at dawn.', order: 1 },
-  { id: 'T_0002', text: 'Evan waits in the bar.', order: 2 },
-  { id: 'T_0003', text: 'Rosa leaves the bar at night.', order: 3 },
+  { id: 'time_point_0001', text: 'Rosa opens the door at dawn.', order: 1 },
+  { id: 'time_point_0002', text: 'Evan waits in the bar.', order: 2 },
+  { id: 'time_point_0003', text: 'Rosa leaves the bar at night.', order: 3 },
 ];
 const NEW_TEXT = 'INT. HARBOR OFFICE - NIGHT\n\nRosa counts the crates. Evan enters.';
 const noSleep = { tries: 3, pollMs: 0 };
@@ -24,7 +24,15 @@ function fakeStoryAtom() {
       if (name === 'story_atom_window') return { structuredContent: { time_points: tps.map(t => ({ time_point: t.id, order: t.order, text: t.text, location: t.location ?? null })) } };
       if (name === 'story_atom_change') return { structuredContent: { written: 0 } };
       if (name === 'story_atom_add_source') {
-        ['T_0004', 'T_0005'].forEach((id, i) => tps.push({ id, text: NEW_TEXT.split('\n\n')[i] ?? '', order: tps.length + 1, location: null }));
+        const parts = NEW_TEXT.split('\n\n');
+        if (args.after_time_point) {
+          const anchor = tps.find(t => t.id === args.after_time_point);
+          const next = tps.filter(t => t.order > anchor.order).sort((a, b) => a.order - b.order)[0];
+          const hi = next ? next.order : anchor.order + 1;
+          parts.forEach((text, i) => tps.push({ id: `${anchor.id}_0${i + 1}`, text, order: anchor.order + (hi - anchor.order) * (i + 1) / (parts.length + 1), location: null }));
+        } else {
+          parts.forEach((text, i) => tps.push({ id: `time_point_000${tps.length + 1}`, text, order: tps.length + 1, location: null }));
+        }
         return { structuredContent: { project_id: args.project_id, run: 'run_1' } };
       }
       throw new Error('unexpected call ' + name);
@@ -34,10 +42,10 @@ function fakeStoryAtom() {
 
 const PROVIDER = { provider: 'openai', repairModel: 'gpt-6-luna' };
 const FORM = {
-  placement: { after_time_point: 'T_0002', before_time_point: 'T_0003', at_end: false, reason: 'Rosa is at the bar; the harbor scene follows Evan waiting.', evidence: [{ time_point: 'T_0002', quote: 'Evan waits in the bar.' }] },
+  placement: { after_time_point: 'time_point_0002', before_time_point: 'time_point_0003', at_end: false, reason: 'Rosa is at the bar; the harbor scene follows Evan waiting.', evidence: [{ time_point: 'time_point_0002', quote: 'Evan waits in the bar.' }] },
   blocks: [{ index: 1, place: { node: 'location_harbor_office', name: 'harbor office', from: 'text', evidence: 'INT. HARBOR OFFICE' }, time_of_day: { value: 'night', from: 'text', evidence: 'NIGHT' }, cast: [{ mention: 'Rosa', node: 'character_rosa', new: false, evidence: 'Rosa counts the crates.' }] }],
   who: [{ mention: 'Evan', node: 'character_evan', decision: 'existing', evidence: 'Evan enters.' }],
-  relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['T_0003'], evidence: 'Rosa leaves the bar at night.' }],
+  relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['time_point_0003'], evidence: 'Rosa leaves the bar at night.' }],
   open: [],
 };
 
@@ -73,7 +81,7 @@ test('suggestPlacement: the agent reads through the read tools, the form comes b
   };
   const log = [];
   const model = scriptedModel([
-    { calls: [toolCall('c1', 'story_atom_find', { query: 'Evan' }), toolCall('c2', 'story_atom_window', { from: 'T_0001', to: 'T_0003' })] },
+    { calls: [toolCall('c1', 'story_atom_find', { query: 'Evan' }), toolCall('c2', 'story_atom_window', { from: 'time_point_0001', to: 'time_point_0003' })] },
     { calls: [toolCall('c3', 'story_atom_node', { node: 'character_evan' })] },
     { text: JSON.stringify(FORM) },
   ], log);
@@ -92,7 +100,7 @@ test('suggestPlacement: a refused read goes back to the agent as its error text 
   const sa = fakeStoryAtom();
   sa.call = async () => ({ isError: true, content: [{ type: 'text', text: 'WINDOW_TOO_LARGE' }] });
   const log = [];
-  const model = scriptedModel([{ calls: [toolCall('c1', 'story_atom_window', { from: 'T_0001', to: 'T_0999' })] }, { text: JSON.stringify(FORM) }], log);
+  const model = scriptedModel([{ calls: [toolCall('c1', 'story_atom_window', { from: 'time_point_0001', to: 'T_0999' })] }, { text: JSON.stringify(FORM) }], log);
   const out = await suggestPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, config: PROVIDER, callModel: model });
   assert.deepEqual(JSON.parse(log[1].messages.find(m => m.role === 'tool').content), { error: 'WINDOW_TOO_LARGE' });
   assert.deepEqual(out.form, FORM);
@@ -118,29 +126,50 @@ test('formOf reads the one JSON object, and an unreadable reply is form_unreadab
   assert.throws(() => formOf('no object here'), { code: 'form_unreadable' });
 });
 
-test('submitPlacement without the confirmation is refused and touches nothing', async () => {
+test('submitPlacement without a confirmation returns the suggestion and writes nothing', async () => {
   const sa = fakeStoryAtom();
-  await assert.rejects(submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, poll: noSleep, run: fakeRun([]) }), { code: 'needs_placement_confirmation' });
-  assert.equal(sa.calls.length, 0);
+  const out = await submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, poll: noSleep, run: fakeRun([]) });
+  assert.equal(out.status, 'needs placement confirmation');
+  assert.equal(out.placement_written, false);
+  assert.deepEqual(out.suggested, FORM.placement);
+  assert.equal(sa.calls.some(([n]) => n === 'story_atom_add_source'), false, 'nothing added');
 });
 
-test('submitPlacement: a confirmed placement inside the story is refused as placement_unsupported; nothing is written', async () => {
+test('submitPlacement: the confirmed time point is used exactly, even when it is not the suggestion', async () => {
   const sa = fakeStoryAtom();
-  await assert.rejects(submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: 'T_0002', poll: noSleep, run: fakeRun([]) }), { code: 'placement_unsupported' });
+  const log = [];
+  const out = await submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: 'time_point_0001', poll: noSleep, run: fakeRun(log) });
+  const add = sa.calls.find(([n]) => n === 'story_atom_add_source');
+  assert.equal(add[1].after_time_point, 'time_point_0001');
+  assert.deepEqual(out.new_time_points, ['time_point_0001_01', 'time_point_0001_02']);
+  assert.equal(out.placement.confirmed_after, 'time_point_0001');
+  assert.equal(out.placement.suggested, 'time_point_0002');
+  assert.equal(out.placement.differs_from_suggestion, true);
+  assert.equal(log.length, 1, 'the pre-graph ran once');
+});
+
+test('submitPlacement: confirming the suggestion itself is not a difference', async () => {
+  const out = await submitPlacement({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: 'time_point_0002', poll: noSleep, run: fakeRun([]) });
+  assert.equal(out.placement.differs_from_suggestion, false);
+});
+
+test('submitPlacement: an opening placement (null) has no insert in Story Atom and is refused before anything is written', async () => {
+  const sa = fakeStoryAtom();
+  await assert.rejects(submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: null, poll: noSleep, run: fakeRun([]) }), { code: 'opening_placement_unsupported' });
   assert.equal(sa.calls.some(([n]) => n === 'story_atom_add_source'), false);
 });
 
-test('submitPlacement: a confirmed time point that does not exist is refused', async () => {
-  await assert.rejects(submitPlacement({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, confirmed_after: 'T_0999', poll: noSleep, run: fakeRun([]) }), { code: 'unknown_time_point' });
+test('submitPlacement: a confirmed time point that does not exist is refused before anything is written', async () => {
+  const sa = fakeStoryAtom();
+  await assert.rejects(submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, confirmed_after: 'time_point_0999', poll: noSleep, run: fakeRun([]) }), { code: 'unknown_time_point' });
+  assert.equal(sa.calls.some(([n]) => n === 'story_atom_add_source'), false);
 });
 
-test('submitPlacement: confirmed at the end is added as its own block, and the form is kept with the result', async () => {
-  const sa = fakeStoryAtom();
+test('submitPlacement: the form is kept in the result and given to the pre-graph as context', async () => {
   const log = [];
-  const out = await submitPlacement({ client: sa, project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: 'T_0003', poll: noSleep, run: fakeRun(log) });
-  assert.deepEqual(out.new_time_points, ['T_0004', 'T_0005']);
-  assert.deepEqual(out.placement, { confirmed_after: 'T_0003', form: FORM });
-  assert.equal(log.length, 1, 'the pre-graph ran once on the new part');
+  const out = await submitPlacement({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, form: FORM, confirmed_after: 'time_point_0002', poll: noSleep, run: fakeRun(log) });
+  assert.deepEqual(out.placement.form, FORM);
+  assert.match(log[0].context, /Placement: after time_point_0002/);
 });
 
 test('the agent brief names the four questions and says it never writes', () => {

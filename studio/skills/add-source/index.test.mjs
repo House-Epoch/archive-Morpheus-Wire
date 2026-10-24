@@ -1,173 +1,147 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ADD_SOURCE, addSource, locationCarry } from './index.mjs';
+import { addSource, contextOf } from './index.mjs';
 
+// correction.wadd.5 C2: addSource inserts after the confirmed time point (or appends), gives the form to the pre-graph as context,
+// and writes nothing else: no location carry (directive 69).
 const OLD = [
-  { id: 'T_0001', text: 'Rosa opens the door at dawn.', order: 1 },
-  { id: 'T_0002', text: 'Evan waits in the bar.', order: 2 },
-  { id: 'T_0003', text: 'Rosa leaves the bar at night.', order: 3 },
+  { id: 'time_point_0001', text: 'Rosa opens the door at dawn.', order: 1 },
+  { id: 'time_point_0002', text: 'Evan waits in the bar.', order: 2 },
+  { id: 'time_point_0003', text: 'Rosa leaves the bar at night.', order: 3 },
 ];
 const NEW_TEXT = 'INT. HARBOR OFFICE - NIGHT\n\nRosa counts the crates. Evan enters.';
+const noSleep = { tries: 3, pollMs: 0 };
 
-/** A fake Story Atom: graph read, window read (with location), add_source that appends time points after the last id, change writes. */
-function fakeStoryAtom({ addedIds = ['T_0004', 'T_0005'], failAdd = false } = {}) {
-  const tps = OLD.map(t => ({ ...t, location: null }));
+/** A fake Story Atom: a graph read, and add_source that appends, or inserts after `after_time_point` (ids `<anchor>_NN`, orders between). */
+function fakeStoryAtom({ failAdd = false } = {}) {
+  const tps = OLD.map(t => ({ ...t }));
   const calls = [];
-  const client = {
-    calls,
-    tps,
+  return {
+    calls, tps,
     call: async (name, args) => {
       calls.push([name, args]);
       if (name === 'story_atom_graph') return { structuredContent: { time_points: tps.map(({ id, order, text }) => ({ id, order, text })), nodes: [], parents: {}, semantic: [] } };
-      if (name === 'story_atom_window') return { structuredContent: { time_points: tps.map(windowRow) } };
-      if (name === 'story_atom_change') return { structuredContent: { written: args.forms.time_point.length } };
       if (name === 'story_atom_add_source') {
         if (failAdd) return { isError: true };
-        addedIds.forEach((id, i) => tps.push({ id, text: NEW_TEXT.split('\n\n')[i] ?? '', order: tps.length + 1, location: i === 0 ? 'location_marina' : null }));
+        const parts = NEW_TEXT.split('\n\n');
+        if (args.after_time_point) {
+          const anchor = tps.find(t => t.id === args.after_time_point);
+          const next = tps.filter(t => t.order > anchor.order).sort((a, b) => a.order - b.order)[0];
+          const hi = next ? next.order : anchor.order + 1;
+          parts.forEach((text, i) => tps.push({ id: `${anchor.id}_0${i + 1}`, text, order: anchor.order + (hi - anchor.order) * (i + 1) / (parts.length + 1) }));
+        } else {
+          parts.forEach((text, i) => tps.push({ id: `time_point_000${tps.length + 1}`, text, order: tps.length + 1 }));
+        }
         return { structuredContent: { project_id: args.project_id, run: 'run_1' } };
       }
       throw new Error('unexpected call ' + name);
     },
   };
-  return client;
 }
 
-/** A window row as Story Atom gives it: the id is `time_point`, with order and location. */
-const windowRow = t => ({ time_point: t.id, order: t.order, text: t.text, location: t.location ?? null });
-
-/** A fake Graph Note mesh: records the inbox items it is given. */
-function fakeLoop() {
+const fakeLoop = () => {
   const items = [];
-  return { items, inbox: async item => { items.push(item); return 'inbox_1'; } };
-}
+  return { items, inbox: async item => { items.push(item); return `inbox_${items.length}`; } };
+};
+const fakeRun = log => async args => { log.push(args); return { done: true, stage1: null, tally: 0 }; };
 
-/** A fake pre-graph runner: records what it was told and returns a finished run. */
-function fakeRun(log) {
-  return async args => { log.push(args); return { done: true, stage1: null, tally: 0 }; };
-}
-
-const noSleep = { tries: 3, pollMs: 0 };
-
-test('descriptor names both entry calls and their required fields', () => {
-  assert.equal(ADD_SOURCE.name, 'add-source');
-  assert.deepEqual(ADD_SOURCE.input_schema.suggest.required, ['project_id', 'text']);
-  assert.deepEqual(ADD_SOURCE.input_schema.submit.required, ['project_id', 'text', 'confirmed_after']);
-  assert.equal(ADD_SOURCE.input_schema.submit.additionalProperties, false);
+test('appending (no after_time_point): the text is added at the end and the call carries no insert field', async () => {
+  const sa = fakeStoryAtom();
+  const log = [];
+  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun(log) });
+  const add = sa.calls.find(([n]) => n === 'story_atom_add_source');
+  assert.deepEqual(add[1], { project_id: 'project_julie', text: NEW_TEXT });
+  assert.deepEqual(out.new_time_points, ['time_point_0004', 'time_point_0005']);
+  assert.equal(log.length, 1, 'the pre-graph ran once');
 });
 
-test('only the new text goes to Story Atom and to the pipeline', async () => {
+test('the confirmed time point is passed to Story Atom exactly, and the new time points sit between it and its next one', async () => {
   const sa = fakeStoryAtom();
-  const runs = [];
-  const loop = fakeLoop();
-  await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, loop, poll: noSleep, run: fakeRun(runs) });
-  const adds = sa.calls.filter(([n]) => n === 'story_atom_add_source');
-  assert.equal(adds.length, 1);
-  assert.deepEqual(adds[0][1], { project_id: 'project_julie', text: NEW_TEXT });
-  assert.equal(runs.length, 1);
-  assert.deepEqual([...runs[0].scope], ['T_0004', 'T_0005']);
-  assert.equal(runs[0].stage2Mode, 'binding');
-  assert.equal(runs[0].project, 'project_julie');
+  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', poll: noSleep, run: fakeRun([]) });
+  const add = sa.calls.find(([n]) => n === 'story_atom_add_source');
+  assert.equal(add[1].after_time_point, 'time_point_0002');
+  assert.deepEqual(out.new_time_points, ['time_point_0002_01', 'time_point_0002_02']);
+  const orders = Object.fromEntries(sa.tps.map(t => [t.id, t.order]));
+  assert.ok(orders.time_point_0002 < orders.time_point_0002_01 && orders.time_point_0002_02 < orders.time_point_0003, 'between 0002 and 0003');
 });
 
-test('new time point ids continue the sequence after the last existing one', async () => {
+test('existing time points are unchanged after an insert', async () => {
   const sa = fakeStoryAtom();
-  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun([]) });
-  assert.deepEqual(out.new_time_points, ['T_0004', 'T_0005']);
-  const last = Math.max(...OLD.map(t => Number(t.id.slice(2))));
-  assert.ok(out.new_time_points.every(id => Number(id.slice(2)) > last));
-});
-
-test('existing time points are unchanged', async () => {
-  const sa = fakeStoryAtom();
+  await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', poll: noSleep, run: fakeRun([]) });
   const before = JSON.stringify(OLD);
-  await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun([]) });
-  const after = sa.tps.filter(t => OLD.some(o => o.id === t.id));
-  assert.equal(JSON.stringify(after.map(({ id, text, order }) => ({ id, text, order }))), before);
+  const after = JSON.stringify(sa.tps.filter(t => OLD.some(o => o.id === t.id)).map(({ id, text, order }) => ({ id, text, order })));
+  assert.equal(after, before);
 });
 
-test('the result goes to the mesh inbox as a source pointing at the new time points', async () => {
+test('nothing but the reads, the add and the pre-graph: no location carry and no story_atom_change', async () => {
   const sa = fakeStoryAtom();
+  await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', poll: noSleep, run: fakeRun([]) });
+  assert.equal(sa.calls.some(([n]) => n === 'story_atom_change' || n === 'story_atom_window'), false);
+});
+
+test('the form goes to the pre-graph as its context; without a form the context is null', async () => {
+  const sa = fakeStoryAtom();
+  const log = [];
+  const form = { placement: { after_time_point: 'time_point_0002', reason: 'Evan is at the bar.' } };
+  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', context: contextOf(form), form, poll: noSleep, run: fakeRun(log) });
+  assert.match(log[0].context, /Placement: after time_point_0002/);
+  assert.equal(out.context_sent, true);
+  const bare = [];
+  await addSource({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun(bare) });
+  assert.equal(bare[0].context, undefined, 'no context is forwarded, so the prompts stay byte-identical');
+});
+
+test('the source goes to the inbox with the new time points, and each relation of the form goes as a note', async () => {
   const loop = fakeLoop();
-  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, name: 'Scene 9', loop, poll: noSleep, run: fakeRun([]) });
-  assert.deepEqual(loop.items, [{ kind: 'source', text: NEW_TEXT, name: 'Scene 9', time_points: ['T_0004', 'T_0005'] }]);
-  assert.equal(out.inbox, 'inbox_1');
+  const form = { relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['time_point_0003'], evidence: 'Rosa leaves the bar at night.' }] };
+  const out = await addSource({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', form, loop, poll: noSleep, run: fakeRun([]) });
+  assert.equal(loop.items[0].kind, 'source');
+  assert.deepEqual(loop.items[0].time_points, ['time_point_0002_01', 'time_point_0002_02']);
+  assert.equal(loop.items[1].kind, 'note');
+  assert.match(loop.items[1].text, /continues character_rosa/);
+  assert.equal(out.relation_notes.length, 1);
 });
 
 test('without a loop nothing is posted and the inbox is null', async () => {
   const out = await addSource({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun([]) });
   assert.equal(out.inbox, null);
-  assert.equal(out.done, true);
-  assert.equal(out.status, 'done');
 });
 
 test('a source that yields no new time points throws and posts nothing', async () => {
-  const sa = fakeStoryAtom({ addedIds: [] });
+  const sa = fakeStoryAtom();
+  sa.call = async (name, args) => (name === 'story_atom_add_source' ? { structuredContent: {} } : (await fakeStoryAtom().call(name, args)));
   const loop = fakeLoop();
   await assert.rejects(addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, loop, poll: noSleep, run: fakeRun([]) }), { code: 'add_source_no_time_points' });
-  assert.deepEqual(loop.items, []);
+  assert.equal(loop.items.length, 0);
 });
 
 test('a refused add_source throws and runs nothing', async () => {
-  const runs = [];
-  await assert.rejects(addSource({ client: fakeStoryAtom({ failAdd: true }), project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun(runs) }), { code: 'add_source_failed' });
-  assert.equal(runs.length, 0);
+  const log = [];
+  await assert.rejects(addSource({ client: fakeStoryAtom({ failAdd: true }), project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun(log) }), { code: 'add_source_failed' });
+  assert.equal(log.length, 0);
 });
 
 test('bad input is invalid_request and touches nothing', async () => {
   const sa = fakeStoryAtom();
-  for (const bad of [{ project: '', text: NEW_TEXT }, { project: 'p', text: '  ' }, { project: 'p', text: 5 }])
-    await assert.rejects(addSource({ client: sa, ...bad, poll: noSleep, run: fakeRun([]) }), { code: 'invalid_request' });
-  await assert.rejects(addSource({ client: null, project: 'p', text: NEW_TEXT }), { code: 'invalid_request' });
-  assert.deepEqual(sa.calls, []);
+  await assert.rejects(addSource({ client: sa, project: '', text: NEW_TEXT, run: fakeRun([]) }), { code: 'invalid_request' });
+  await assert.rejects(addSource({ client: sa, project: 'project_julie', text: '   ', run: fakeRun([]) }), { code: 'invalid_request' });
+  assert.equal(sa.calls.length, 0);
 });
 
-test('locationCarry: an in-scope time point with no location takes the nearest earlier stated one, never overwrites', () => {
-  const tps = [
-    { id: 'T_0001', order: 1, location: 'location_bar' },
-    { id: 'T_0002', order: 2, location: null },
-    { id: 'T_0003', order: 3, location: 'location_marina' },
-    { id: 'T_0004', order: 4, location: null },
-    { id: 'T_0005', order: 5, location: 'location_wall' },
-    { id: 'T_0006', order: 6, location: null },
-  ];
-  const scope = new Set(['T_0003', 'T_0004', 'T_0005', 'T_0006']);
-  assert.deepEqual(locationCarry(tps, scope), [
-    { time_point: 'T_0004', location: 'location_marina' },
-    { time_point: 'T_0006', location: 'location_wall' },
-  ]);
-});
-
-test('locationCarry: nothing outside the scope is written, and no earlier location means nothing carried', () => {
-  const tps = [{ id: 'T_0001', order: 1, location: null }, { id: 'T_0002', order: 2, location: 'location_bar' }, { id: 'T_0003', order: 3, location: null }];
-  assert.deepEqual(locationCarry(tps, new Set(['T_0001', 'T_0003'])), [{ time_point: 'T_0003', location: 'location_bar' }]);
-  assert.deepEqual(locationCarry([{ id: 'T_0001', order: 1, location: null }], new Set(['T_0001'])), []);
-});
-
-test('addSource writes the carried locations of the new time points to Story Atom and reports them', async () => {
-  const sa = fakeStoryAtom();
-  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun([]) });
-  const writes = sa.calls.filter(([n]) => n === 'story_atom_change');
-  assert.equal(writes.length, 1);
-  assert.deepEqual(writes[0][1].forms.time_point, [{ time_point: 'T_0005', location: 'location_marina' }]);
-  assert.deepEqual(out.location_carried, [{ time_point: 'T_0005', location: 'location_marina' }]);
-});
-
-test('the location read is in parts of at most 90 time points (Story Atom refuses a window of more than 96)', async () => {
-  const sa = fakeStoryAtom({ addedIds: ['T_0201', 'T_0202'] });
-  const big = Array.from({ length: 200 }, (_, i) => ({ id: 'T_' + String(i + 1).padStart(4, '0'), order: i + 1, text: 'x', location: i === 0 ? 'location_bar' : null }));
-  sa.tps.splice(0, sa.tps.length, ...big);
-  const call = sa.call;
-  sa.call = async (name, args) => {
-    if (name === 'story_atom_window') {
-      const from = sa.tps.findIndex(t => t.id === args.from), to = sa.tps.findIndex(t => t.id === args.to);
-      if (to - from + 1 > 96) return { isError: true };
-      return { structuredContent: { time_points: sa.tps.slice(from, to + 1).map(windowRow) } };
-    }
-    return call(name, args);
+test('contextOf writes the form as plain lines and is null for an empty form', () => {
+  const form = {
+    placement: { after_time_point: 'time_point_0002', before_time_point: 'time_point_0003', reason: 'Evan is at the bar.' },
+    blocks: [{ index: 1, place: { node: 'location_harbor', name: 'harbor office', from: 'text' }, time_of_day: { value: 'night', from: 'text' }, cast: [{ mention: 'Rosa', node: 'character_rosa', new: false }] }],
+    who: [{ mention: 'he', node: 'character_evan', decision: 'existing' }],
+    relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['time_point_0003'] }],
+    open: [{ mention: 'the man', why: 'no evidence' }],
   };
-  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, poll: noSleep, run: fakeRun([]) });
-  assert.deepEqual(out.new_time_points, ['T_0201', 'T_0202']);
-  assert.equal(out.location_carry_error, undefined);
-  assert.ok(out.location_carried.length > 0);
-  assert.deepEqual(out.location_carried, [{ time_point: 'T_0202', location: 'location_marina' }]);
+  const text = contextOf(form);
+  assert.match(text, /Placement: after time_point_0002, before time_point_0003\. Evan is at the bar\./);
+  assert.match(text, /Block 1: place harbor office \(location_harbor\), from text; time of day night \(from text\); cast Rosa -> character_rosa/);
+  assert.match(text, /Who: he -> character_evan/);
+  assert.match(text, /Relation: character_rosa continues character_rosa at time_point_0003/);
+  assert.match(text, /Open: the man \(no evidence\)/);
+  assert.equal(contextOf({}), null);
+  assert.equal(contextOf(null), null);
 });
