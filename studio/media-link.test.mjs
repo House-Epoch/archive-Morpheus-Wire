@@ -8,7 +8,7 @@ import { mediaTools } from './media.mjs';
 const P = 'project_julie_opening';
 const N = 'node_story_atom_7';
 const MEDIA = 'media_' + 'a'.repeat(32);
-const TP = 'time_point_0012_02';
+const TP = 'time_point_0012';
 const ok = data => ({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
 
 // Chat ctx whose morpheus(native, args) records the native name it was given, as the chat tool path calls it.
@@ -78,7 +78,6 @@ test('link: coded errors for missing media_id, node and role', async () => {
   const { ctx, calls } = chatCtx();
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', node: N, role: 'icon' })), { ok: false, data: { error: 'media_id_required' } });
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, role: 'icon' })), { ok: false, data: { error: 'node_required' } });
-  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: '   ', role: 'icon' })), { ok: false, data: { error: 'node_required' } });
   assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N })), { ok: false, data: { error: 'role_required' } });
   assert.equal(calls.length, 0);
 });
@@ -87,11 +86,17 @@ test('link: schema refuses bad media id, time point, role and an empty node', as
   const { ctx, calls } = chatCtx();
   const bad = [
     { action: 'link', media_id: 'media_XYZ', node: N, role: 'icon' },
-    { action: 'link', media_id: MEDIA, node: N, role: 'icon', time_point: 'tp_1' },
     { action: 'link', media_id: MEDIA, node: N, role: 'state_of_mind' },
     { action: 'link', media_id: MEDIA, node: '', role: 'icon' },
+    { action: 'link', media_id: MEDIA, node: '   ', role: 'icon' },
+    { action: 'link', media_id: MEDIA, node: 'Hero Node', role: 'icon' },
+    { action: 'link', media_id: MEDIA, node: 'n'.repeat(161), role: 'icon' },
+    { action: 'link', media_id: MEDIA, node: N, role: 'icon', workspace_id: 'Bad WS' },
+    { action: 'link', media_id: MEDIA, node: N, role: 'icon', workspace_id: 'w'.repeat(161) },
+    { action: 'link', media_id: MEDIA, node: N, role: 'icon', label: '' },
+    { action: 'link', media_id: MEDIA, node: N, role: 'icon', label: 'x'.repeat(101) },
     { action: 'link', media_id: MEDIA, node: N, role: 'icon', approve: true },
-    { action: 'link', media_id: MEDIA, node: N, role: 'icon', label: 'x'.repeat(121) },
+    { action: 'link', media_id: MEDIA, node: N, role: 'icon', rebase: 'yes' },
   ];
   for (const args of bad) {
     const r = await runTool(ctx, 'media', JSON.stringify(args));
@@ -101,14 +106,62 @@ test('link: schema refuses bad media id, time point, role and an empty node', as
   assert.equal(calls.length, 0);
 });
 
-test('link: role enum is exactly the Story Atom media roles from the spec', () => {
-  assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref']);
+test('link: role enum is exactly the live Morpheus link_node_media roles', () => {
+  assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
   assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
   assert.match(media.params.properties.role.description, /icon = the node's base picture, shown in its dot \(never a state\)/);
   assert.match(media.params.properties.role.description, /frame = a time point's picture/);
   assert.match(media.description, /never ids/);
+});
+
+test('link: node and workspace_id accept live-schema ids; node pattern rejects capitals and spaces', async () => {
+  const { ctx, calls } = chatCtx();
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'hero_face_2', role: 'icon', workspace_id: 'ws_main_cut' }));
+  assert.equal(r.ok, true);
+  assert.equal(calls[0][1].node, 'hero_face_2');
+  assert.equal(calls[0][1].workspace_id, 'ws_main_cut');
+  assert.equal((await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'Hero', role: 'icon' }))).data.error, 'invalid_arguments');
+  assert.equal(calls.length, 1);
+});
+
+test('link: time point sub-id is refused with a coded error before any call', async () => {
+  const { ctx, calls } = chatCtx();
+  const sub = 'time_point_0012_02';
+  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'board', time_point: sub })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
+  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'frame', time_point: sub })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
+  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: sub, role: 'icon' })), { ok: false, data: { error: 'time_point_sub_id_not_supported' } });
+  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'icon', time_point: 'tp_1' })), { ok: false, data: { error: 'time_point_invalid' } });
+  assert.equal(calls.length, 0, 'no call reaches Morpheus for a sub-id');
+});
+
+test('link: frame uses the node as its time point when time_point is missing; errors when neither is a time point', async () => {
+  const { ctx, calls } = chatCtx();
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: TP, role: 'frame' }));
+  assert.equal(r.ok, true);
+  assert.equal(calls[0][1].node, TP);
+  assert.equal(calls[0][1].time_point, TP, 'time point is sent as the node');
+  assert.equal(calls[0][1].idempotency_key, linkKey(P, TP, MEDIA, 'frame', TP));
+  // Node is a time point and time_point is given: both are sent as given.
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: TP, role: 'frame', time_point: 'time_point_0013' }));
+  assert.equal(calls[1][1].time_point, 'time_point_0013');
+  // Neither a time point: refused before any call.
+  assert.deepEqual(await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'frame' })), { ok: false, data: { error: 'time_point_required_for_frame' } });
+  assert.equal(calls.length, 2);
+});
+
+test('link: rebase is sent only when true', async () => {
+  const { ctx, calls } = chatCtx();
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'icon', rebase: true }));
+  assert.equal(calls[0][1].rebase, true);
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'icon', rebase: false }));
+  assert.equal('rebase' in calls[1][1], false);
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: N, role: 'icon' }));
+  assert.equal('rebase' in calls[2][1], false);
+  const media = TOOLS.find(t => t.name === 'media');
+  assert.equal(media.params.properties.rebase.type, 'boolean');
+  assert.match(media.params.properties.rebase.description, /pictures made from the old one are marked stale/);
 });
 
 test('link: project comes from the open project, or fails with project_id_required', async () => {
