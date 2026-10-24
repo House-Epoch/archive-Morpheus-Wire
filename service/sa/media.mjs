@@ -12,6 +12,7 @@ import { raiseFlag } from './flags.mjs';
 import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
+import { stateConfirmed } from './states.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
 export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover']);
@@ -148,11 +149,15 @@ export async function requiredMedia(store, project_id, workspace_id) {
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
 
   const items = [];
-  const need = (n, slot, roles) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference' }); };
+  const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
   // a location step is filled only by a link of that very slot (one draft never fills the final)
   const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
   for (const n of nodes.filter(x => present.has(x.id))) {
-    if (n.kind === 'characters') need(n, 'cast_turnaround', ['reference', 'sheet']);
+    if (n.kind === 'characters') {
+      // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
+      const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
+      need(n, 'cast_turnaround', ['reference', 'sheet'], base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {});
+    }
     else if (n.kind === 'props') need(n, 'prop_grid', ['reference', 'sheet']);
     else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
     else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
@@ -160,6 +165,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
       // 3 generations (04): top-down draft → eye-level icon → final top-down
       for (const slot of LOCATION_SLOTS) needSlot(n, slot);
     } else if (n.kind === STATE_KIND) {
+      // only a state the person confirmed is generated; a suggested or dropped state is never queued
+      if (!stateConfirmed(n)) continue;
       const base = byId.get(n.fields?.of_node);
       const slot = { characters: 'cast_state', locations: 'location_state', props: 'prop_mode', wardrobe: 'wardrobe' }[base?.kind];
       if (slot) need(n, slot, ['state', 'reference']);

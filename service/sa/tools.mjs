@@ -15,6 +15,7 @@ import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle,
   buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
+import { statesAction } from './states.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
@@ -100,6 +101,18 @@ export const TOOLS = [
     description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, style_ref?} / select / reorder {time_points} / style {media_style?, style_ref?} / delete. A workspace scopes generate, cost and stale; deleting it removes nothing from core.',
     inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'delete'] }, workspace_id: s('Workspace id.'),
       name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.') }, ['project_id', 'action']) },
+  { name: 'story_atom_states', annotations: WRITE,
+    description: 'CONFIRM STATES: the gate before any state picture is generated. list: each cast\'s suggested, confirmed and dropped states. ' +
+      'Read the suggested states out in plain words ("I\'m noticing these changes, I recommend these states"); the person confirms, swaps, adds or drops. ' +
+      'confirm / drop take state ids (drop keeps the state as history, never generated). add creates a state from the person\'s own words; swap replaces one state\'s differences. ' +
+      'Never generate or confirm a state the person did not choose. Never read ids aloud: say the cast member\'s name and the change.',
+    inputSchema: obj({ project_id: project,
+      action: { type: 'string', enum: ['list', 'confirm', 'drop', 'add', 'swap'] },
+      states: { type: 'array', items: { type: 'string' }, description: 'State ids to confirm or drop.' },
+      state: s('State id, for swap.'),
+      of_node: s('Cast member, location, prop or wardrobe id, for add.'),
+      differences: s('What differs from the base, in plain words (wet hair, broken arm). For add and swap.'),
+      time_points: { type: 'array', items: { type: 'string' }, description: 'Time point ids where the state shows. Required for add.' } }, ['project_id', 'action']) },
   { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
     inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
   { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
@@ -228,6 +241,11 @@ export async function callTool(ctx, user, name, a = {}) {
         case 'delete': return deleteWorkspace(store, { project_id, workspace_id });
         default: fail('UNKNOWN_ACTION');
       }
+    }
+    case 'story_atom_states': {
+      await owned();
+      return statesAction(store, { project_id: a.project_id, user, action: a.action, states: a.states, state: a.state, of_node: a.of_node,
+        differences: a.differences, time_points: a.time_points });
     }
     case 'story_atom_flags': {
       await owned();

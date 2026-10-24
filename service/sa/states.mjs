@@ -93,3 +93,86 @@ export async function resolveAt(store, project_id, node, time_point) {
   const hit = states.filter(s => s.fields?.of_node === node && (s.time_points || []).includes(time_point)).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
   return hit ? { node, state: hit.id } : { node, state: null };
 }
+
+// CONFIRM STATES (B2 / F8 / F10): a state is only generated once the person has chosen it. The choice lives in the
+// state node's own fields: fields.confirmed (default false) and fields.dropped (a refused state, kept as history).
+// Neither is a STATE FORM field, so the job loop cannot confirm anything: an extracted state always starts as a
+// suggestion, and a confirm/drop/swap/add comes only from the conversation tool below.
+export const stateStatus = n => (n.fields?.dropped === true ? 'dropped' : n.fields?.confirmed === true ? 'confirmed' : 'suggested');
+export const stateConfirmed = n => n?.kind === STATE_KIND && n.fields?.confirmed === true && n.fields?.dropped !== true;
+
+const LIST_HOW = 'Read the suggested states out in plain words: "I\'m noticing these changes, I recommend these states". ' +
+  'The person confirms, swaps, adds or drops. Never generate a state the person did not choose. Say the cast member\'s name and the change; never read ids aloud.';
+
+export async function listStates(store, project_id) {
+  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const casts = new Map();
+  for (const s of nodes.filter(n => n.kind === STATE_KIND)) {
+    const of = s.fields?.of_node;
+    if (!casts.has(of)) casts.set(of, { of_node: of, name: byId.get(of)?.name ?? null, states: [] });
+    casts.get(of).states.push({ state: s.id, status: stateStatus(s), differences: s.fields?.differences ?? null, time_points: s.time_points ?? [] });
+  }
+  return { project_id, form: 'states_confirm', casts: [...casts.values()], how: LIST_HOW };
+}
+
+async function stateNode(store, project_id, id) {
+  const n = typeof id === 'string' ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (!n || n.kind !== STATE_KIND) throw new Error('NO_SUCH_STATE');
+  return n;
+}
+
+// the choice is written to the state's own fields without a new version: confirming is not a change of content,
+// so it must not mark the state's media stale the way a content write does
+async function setChoice(store, project_id, nodes, choice) {
+  for (const n of nodes) await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...n.fields, ...choice } });
+  return nodes.map(n => n.id);
+}
+
+// the STATE FORM writes the state (add: a new node; swap: an edit of a known node), then the person's choice is recorded
+async function chooseAfterForm(store, project_id, written_by, entry) {
+  const r = await submitStateForm(store, { project_id, entries: [entry], written_by });
+  const w = r.written[0];
+  if (!w) throw new Error('STATE_NOT_WRITTEN');
+  await setChoice(store, project_id, [await stateNode(store, project_id, w.node)], { confirmed: true, dropped: false });
+  return { state: w.node, status: 'confirmed', created: w.created, ...(r.flags.length ? { flags: r.flags } : {}) };
+}
+
+/**
+ * story_atom_states: the CONFIRM STATES gate. list shows each cast's states; confirm / drop take state ids (drop keeps the
+ * state as history, never generated); add creates a state from the person's words through the STATE FORM; swap replaces
+ * one state's differences through the STATE FORM. Every write returns the current list for the chat to read back.
+ */
+export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null }) {
+  const ids = Array.isArray(states) ? states : [states];
+  let changed = [];
+  switch (action) {
+    case 'list': break;
+    case 'confirm':
+    case 'drop': {
+      if (!ids.length) throw new Error('NO_STATES');
+      const nodes = [];
+      for (const id of ids) nodes.push(await stateNode(store, project_id, id));   // all named states must exist before any write
+      const choice = action === 'confirm' ? { confirmed: true, dropped: false } : { confirmed: false, dropped: true };
+      changed = await setChoice(store, project_id, nodes, choice);
+      break;
+    }
+    case 'add': {
+      if (typeof differences !== 'string' || !differences.trim()) throw new Error('MISSING_DIFFERENCES');
+      if (!Array.isArray(time_points) || !time_points.length) throw new Error('MISSING_TIME_POINTS');
+      const base = typeof of_node === 'string' ? await store.get('sa_nodes', { project_id, id: of_node }) : null;
+      if (!base || !STATE_BASE_KINDS.includes(base.kind)) throw new Error('NO_BASE_NODE');
+      changed = [await chooseAfterForm(store, project_id, user, { of_node, differences, time_points })];
+      break;
+    }
+    case 'swap': {
+      if (typeof differences !== 'string' || !differences.trim()) throw new Error('MISSING_DIFFERENCES');
+      await stateNode(store, project_id, state);
+      changed = [await chooseAfterForm(store, project_id, user, { node: state, differences, ...(Array.isArray(time_points) && time_points.length ? { time_points } : {}) })];
+      break;
+    }
+    default: throw new Error('UNKNOWN_ACTION');
+  }
+  const current = await listStates(store, project_id);
+  return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how };
+}
