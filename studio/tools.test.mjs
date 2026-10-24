@@ -137,12 +137,49 @@ test('generate_image only creates a pending request: no hold, no submit, no appr
   assert.equal(r.data.status, 'awaiting_approval');
   assert.match(r.data.note, /Approve/);
   assert.deepEqual(requests, [{ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium', project_id: P }]);
-  assert.equal(ctx.calls.length, 0, 'no service call at request time');
+  assert.deepEqual(ctx.calls.map(c => c.slice(0, 2)), [['sa', 'story_atom_projects']], 'the only service call is a read of the project shape: no hold, no submit');
   for (const bad of [{ prompt: 'x', resolution: '4k' }, { prompt: 'x', quality: 'max' }, { prompt: '' }, { prompt: 'x', approve: true }, { prompt: 'x', reference_media_ids: ['nope'] }]) {
     assert.equal((await runTool(ctx, 'generate_image', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
   }
   assert.equal(requests.length, 1);
   for (const t of TOOLS) assert.ok(!/approve|press/i.test(t.name), t.name);
+});
+
+test('generate_image takes the active workspace shape when none is given; a given shape wins; no shape = no key', async () => {
+  const requests = [], seen = [];
+  let wsShape = '4:5';
+  const ctx = stubCtx({
+    async sa(name, args) {
+      seen.push([name, args]);
+      if (name === 'story_atom_projects') return ok({ project_id: P, current_workspace_id: 'workspace_social' });
+      if (name === 'story_atom_workspace') return ok({ id: 'workspace_social', aspect_ratio: wsShape });
+      return ok({});
+    },
+    async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; },
+  });
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a tall street at night' }));
+  assert.deepEqual(requests.at(-1), { prompt: 'a tall street at night', project_id: P, aspect_ratio: '3:4' }, '4:5 is not an image shape: nearest is 3:4');
+  assert.deepEqual(seen.map(([n]) => n), ['story_atom_projects', 'story_atom_workspace']);
+  wsShape = '9:16';
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
+  assert.equal(requests.at(-1).aspect_ratio, '9:16');
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x', aspect_ratio: '1:1' }));
+  assert.equal(requests.at(-1).aspect_ratio, '1:1', 'an explicit shape wins');
+  assert.equal(seen.filter(([n]) => n === 'story_atom_projects').length, 2, 'an explicit shape skips the lookup');
+  wsShape = null;
+  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
+  assert.equal('aspect_ratio' in requests.at(-1), false, 'no shape set: the image default applies');
+});
+
+test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
+  const ctx = stubCtx();
+  const set = await runTool(ctx, 'workspace', JSON.stringify({ action: 'aspect', workspace_id: 'workspace_social', aspect_ratio: '9:16' }));
+  assert.equal(set.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_workspace', { action: 'aspect', workspace_id: 'workspace_social', aspect_ratio: '9:16', project_id: P }]);
+  const made = await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Social', output: 'social', aspect_ratio: '9:16' }));
+  assert.equal(made.ok, true);
+  assert.equal(ctx.calls.at(-1)[2].aspect_ratio, '9:16');
+  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'X', output: 'film', aspect_ratio: '7:3' }))).ok, false);
 });
 
 test('guarded ctx throws forbidden_tool for sa and morpheus', async () => {

@@ -116,6 +116,19 @@ const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// The shapes a person can pick for a workspace (Story Atom WORKSPACE aspect_ratio).
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
+// Image shapes GPT Image takes: a workspace shape it lacks uses the nearest one (4:5 -> 3:4).
+const IMAGE_SHAPE = { '4:5': '3:4' };
+
+/** The active workspace's shape for images, or null when the project has no workspace or no shape set. */
+async function workspaceImageShape(ctx, project_id) {
+  const project = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
+  if (!project.current_workspace_id) return null;
+  const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: project.current_workspace_id });
+  return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
+}
+
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
 export function mergeProjects(saList, storeMap = {}) {
   return (saList || []).map((p, added_rank) => {
@@ -253,10 +266,11 @@ export const TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'List, create or select a workspace (an output plan over time points).',
-    params: obj({ action: { type: 'string', enum: ['list', 'create', 'select'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Workspaces: list, create, select, or set aspect (shape). Before create or aspect, ASK the person which shape (16:9 wide film, 9:16 tall social, 1:1 square, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4); pass aspect_ratio. Never guess.',
+    params: obj({ action: { type: 'string', enum: ['list', 'create', 'select', 'aspect'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
-      time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 } }, ['action']),
+      time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
+      aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: (ctx, a) => sa(ctx, 'story_atom_workspace', clean({ ...a, project_id: needProject(ctx, a) })),
   },
   {
@@ -293,13 +307,15 @@ export const TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media. It shows a card with the cost; nothing is made or spent until the person presses Approve on it.',
+    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media. With no aspect_ratio it uses the active workspace\'s shape when it has one. It shows a card with the cost; nothing is made or spent until the person presses Approve on it.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
       reference_media_ids: { type: 'array', items: { type: 'string', pattern: '^media_[0-9a-f]{32}$' }, maxItems: 4 } }, ['prompt']),
     async handler(ctx, a) {
-      const v = await ctx.requestImage({ ...a, project_id: needProject(ctx, a) });
+      const project_id = needProject(ctx, a);
+      const aspect_ratio = a.aspect_ratio ?? await workspaceImageShape(ctx, project_id);
+      const v = await ctx.requestImage({ ...a, project_id, ...(aspect_ratio ? { aspect_ratio } : {}) });
       return { image_id: v.image_id, status: v.status, estimate_credits: v.estimate_credits, resolution: v.resolution, quality: v.quality,
         note: 'Waiting for the person to press Approve on the image card. Nothing is made or spent until they do; you cannot approve.' };
     },
