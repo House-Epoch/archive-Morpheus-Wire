@@ -1,5 +1,7 @@
 // Chat attachments: the upload allowlist, the stored metadata, and what each kind becomes in the chat model's turn.
-//   Images go to the model as image parts (data URLs), PDFs and text files as extracted text, audio and video as a note.
+//   Images go to the model as image parts (data URLs), PDFs, Word documents and text files as extracted text, audio and video as a note.
+import { inflateRawSync } from 'node:zlib';
+
 export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
 const TEXT_CHARS = 200000;
@@ -8,6 +10,8 @@ const PDF_PAGES = 200; // a 25 MB file can hold thousands of blank pages; the te
 const KINDS = {
   'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image',
   'application/pdf': 'pdf',
+  // .docx is read as text; legacy .doc (application/msword) is accepted but cannot be read here (see docNote).
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'doc', 'application/msword': 'doc',
   'audio/mpeg': 'audio', 'audio/wav': 'audio', 'audio/x-wav': 'audio', 'audio/ogg': 'audio', 'audio/mp4': 'audio', 'audio/x-m4a': 'audio', 'audio/aac': 'audio',
   'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video',
   'text/plain': 'text', 'text/markdown': 'text',
@@ -45,6 +49,49 @@ export async function pdfText(bytes) {
   } finally { await task.destroy(); } // also runs when the load itself failed
 }
 
+// A .docx is a zip; mammoth inflates all of it in memory. Refuse one whose declared unpacked size is out of proportion (a zip bomb).
+const DOCX_UNPACKED = 50 * 1024 * 1024;
+
+/**
+ * The total unpacked size of a zip, measured by inflating each entry under a shared budget: the declared sizes are not trusted.
+ * Infinity when the zip is unreadable, zip64, uses another compression method, or unpacks past the cap.
+ */
+export function zipUnpackedSize(bytes) {
+  try {
+    const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), bytes.length - 22);
+    if (eocd < 0 || eocd + 22 > bytes.length) return Infinity;
+    const count = bytes.readUInt16LE(eocd + 10), size = bytes.readUInt32LE(eocd + 12), offset = bytes.readUInt32LE(eocd + 16);
+    // Canonical layout only: no zip64, no data before the first entry, the directory ends exactly at the end record.
+    if (!count || count === 0xffff || offset === 0xffffffff || offset + size !== eocd || bytes.readUInt32LE(0) !== 0x04034b50) return Infinity;
+    let total = 0, at = offset;
+    for (let n = 0; n < count; n++) {
+      if (at + 46 > eocd || bytes.readUInt32LE(at) !== 0x02014b50) return Infinity;
+      const method = bytes.readUInt16LE(at + 10), packed = bytes.readUInt32LE(at + 20), local = bytes.readUInt32LE(at + 42);
+      if (local + 30 > bytes.length || bytes.readUInt32LE(local) !== 0x04034b50) return Infinity;
+      const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+      const data = bytes.subarray(start, start + packed);
+      if (data.length !== packed) return Infinity;
+      const budget = DOCX_UNPACKED - total;
+      if (budget <= 0) return Infinity;
+      if (method === 0) { if (data.length > budget) return Infinity; total += data.length; }
+      else if (method === 8) total += inflateRawSync(data, { maxOutputLength: budget }).length; // throws once the output would pass the budget
+      else return Infinity;
+      at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+    }
+    return at === eocd ? total : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
+
+/** Extracts the raw text of a .docx (mammoth). Throws when the file is not a readable Word document or is too large unpacked. */
+export async function docxText(bytes) {
+  if (zipUnpackedSize(Buffer.from(bytes)) > DOCX_UNPACKED) throw new Error('docx_unpacked_too_large');
+  const { default: mammoth } = await import('mammoth');
+  const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+  return value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
+}
+
 /**
  * The user message content for one turn: the text plus what each attached file becomes for the model.
  * With images the content is an OpenAI-style parts array (text first, then one image_url per image); otherwise a string.
@@ -56,6 +103,8 @@ export async function turnContent(text, files = []) {
       images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
     } else if (f.kind === 'pdf') {
       notes.push(await pdfNote(f));
+    } else if (f.kind === 'doc') {
+      notes.push(await docNote(f));
     } else if (f.kind === 'text') {
       notes.push(`[Attached text "${f.name}": ${Buffer.from(f.bytes).toString('utf8').slice(0, TEXT_CHARS)}]`);
     } else {
@@ -64,6 +113,18 @@ export async function turnContent(text, files = []) {
   }
   const str = [text, ...notes].filter(Boolean).join('\n\n');
   return images.length ? [{ type: 'text', text: str }, ...images] : str;
+}
+
+async function docNote(f) {
+  // Legacy .doc is a binary (OLE) format; no reader for it is installed, so the model is told how to get the text.
+  if (f.type === 'application/msword') return `[Attached document "${f.name}" is an old .doc file; ask the person to save it as .docx or PDF to read it]`;
+  try {
+    const text = await docxText(f.bytes);
+    if (!text) throw new Error('no_text');
+    return `[Attached document "${f.name}": ${text}]`;
+  } catch {
+    return `[Attached document "${f.name}" could not be read]`;
+  }
 }
 
 async function pdfNote(f) {

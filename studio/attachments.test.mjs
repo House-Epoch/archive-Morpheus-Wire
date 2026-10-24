@@ -4,9 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { ZipArchive } from 'archiver';
 import { createFileStore, createMemoryStore } from './store.mjs';
 import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
-import { ATTACHMENT_ID, turnContent } from './attachments.mjs';
+import { ATTACHMENT_ID, attachmentMeta, turnContent, zipUnpackedSize } from './attachments.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -27,6 +28,28 @@ async function turn(store, { text, files = [], script = [{ text: 'Got it.', call
   await runChatTurn({ person, project: P, store, ctx: {}, text, files, callModel, model: 'grok-test', record: async () => undefined });
   return seen;
 }
+const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/** A zip (stored, no compression) of the given name-to-text entries. Used to build a real minimal .docx. */
+async function zipOf(entries) {
+  const zip = new ZipArchive({ zlib: { level: 0 } });
+  const chunks = [];
+  zip.on('data', c => chunks.push(c));
+  const done = new Promise((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject); });
+  for (const [name, text] of entries) zip.append(text, { name });
+  zip.finalize();
+  await done;
+  return Buffer.concat(chunks);
+}
+
+/** A minimal Word document whose body is the given paragraphs. */
+const docxBytes = paragraphs => zipOf([
+  ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+  ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+  ['word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${WORD_NS}"><w:body>${paragraphs.map(p => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`],
+]);
+
 const lastUser = messages => [...messages].reverse().find(m => m.role === 'user');
 
 for (const kind of ['file', 'memory']) {
@@ -115,4 +138,55 @@ test('turnContent: a text-only turn stays a plain string; transcript exposes fil
   const messages = transcript(await store.readChat('u1', P));
   assert.deepEqual(messages[0].files, [{ id: made.id, name: 'shot.png', type: 'image/png', size: PNG.length, kind: 'image' }]);
   assert.equal(messages[0].content, 'Look.');
+});
+
+test('Word attachments: the allowlist takes .docx and legacy .doc as kind doc; text stays text', () => {
+  assert.equal(attachmentMeta({ name: 'brief.docx', type: DOCX_TYPE, bytes: PNG }).kind, 'doc');
+  assert.equal(attachmentMeta({ name: 'old.doc', type: 'application/msword', bytes: PNG }).kind, 'doc');
+  assert.equal(attachmentMeta({ name: 'notes.md', type: 'text/markdown', bytes: PNG }).kind, 'text');
+  assert.equal(attachmentMeta({ name: 'notes.txt', type: 'text/plain', bytes: PNG }).kind, 'text');
+});
+
+test('chat turn with a .docx: the extracted text reaches the model; a broken .docx is noted', async () => {
+  const store = createMemoryStore();
+  const good = await store.putAttachment('u1', P, { name: 'brief.docx', type: DOCX_TYPE, bytes: await docxBytes(['MORPHEUS DOCX PROOF', 'Second line.']) });
+  const bad = await store.putAttachment('u1', P, { name: 'broken.docx', type: DOCX_TYPE, bytes: Buffer.from('not a zip at all') });
+  assert.equal(good.kind, 'doc');
+  const files = [];
+  for (const f of [good, bad]) files.push({ id: f.id, ...(await store.getAttachment('u1', P, f.id)) });
+  const seen = await turn(store, { text: 'Read the brief.', files });
+  const content = lastUser(seen[0]).content;
+  assert.equal(typeof content, 'string', 'documents add text, no image parts');
+  assert.match(content, /\[Attached document "brief\.docx": [^\]]*MORPHEUS DOCX PROOF/);
+  assert.match(content, /\[Attached document "broken\.docx" could not be read\]/);
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries[0].files[0].kind, 'doc');
+});
+
+test('chat turn with a zip-bomb .docx: refused before extraction (declared unpacked size over the cap)', async () => {
+  // 60 MB of zeros deflates to a few KB: a small upload that would unpack in memory.
+  const zip = new ZipArchive({ zlib: { level: 9 } });
+  const chunks = [];
+  zip.on('data', c => chunks.push(c));
+  const done = new Promise((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject); });
+  zip.append(Buffer.alloc(60 * 1024 * 1024), { name: 'word/document.xml' });
+  zip.finalize();
+  await done;
+  const bomb = Buffer.concat(chunks);
+  assert.ok(zipUnpackedSize(bomb) > 50 * 1024 * 1024, 'the guard reads the declared unpacked size');
+  assert.ok(zipUnpackedSize(await docxBytes(['small'])) < 1024 * 1024, 'a normal docx is far under the cap');
+  assert.ok(bomb.length < 1024 * 1024, 'the upload itself is small');
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'bomb.docx', type: DOCX_TYPE, bytes: bomb });
+  const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
+  const seen = await turn(store, { text: 'Read it.', files });
+  assert.equal(lastUser(seen[0]).content, 'Read it.\n\n[Attached document "bomb.docx" could not be read]');
+});
+
+test('chat turn with a legacy .doc: accepted, and the model is told to ask for .docx or PDF', async () => {
+  const store = createMemoryStore();
+  const old = await store.putAttachment('u1', P, { name: 'old.doc', type: 'application/msword', bytes: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) });
+  const files = [{ id: old.id, ...(await store.getAttachment('u1', P, old.id)) }];
+  const seen = await turn(store, { text: 'Summarise it.', files });
+  assert.equal(lastUser(seen[0]).content, 'Summarise it.\n\n[Attached document "old.doc" is an old .doc file; ask the person to save it as .docx or PDF to read it]');
 });
