@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -72,7 +74,7 @@ test('approval gate: no tool or action reaches a forbidden name', async () => {
       ran++;
     }
   }
-  assert.ok(ran > 20);
+  assert.ok(ran >= TOOLS.length, 'every tool and action ran: ' + ran);
   for (const [kind, name] of ctx.calls) {
     if (kind === 'sa') assert.ok(!FORBIDDEN.has(name), name);
     if (kind === 'morpheus') assert.ok(!FORBIDDEN.has(name) && !FORBIDDEN.has('morpheus_' + name), name);
@@ -80,24 +82,13 @@ test('approval gate: no tool or action reaches a forbidden name', async () => {
   assert.ok(ctx.calls.some(c => c[0] === 'morpheus'));
 });
 
-test('build_graph: approved or extra args rejected; always startPregraph, never sa or morpheus', async () => {
-  const ctx = stubCtx();
-  for (const bad of [{ approved: true, project_id: P }, { project_id: P, extra: 1 }, { name: 'n', text: 't', approved: false }]) {
-    const r = await runTool(ctx, 'build_graph', JSON.stringify(bad));
-    assert.equal(r.ok, false);
-    assert.equal(r.data.error, 'invalid_arguments');
-  }
-  assert.equal(ctx.calls.length, 0);
-  const a = await runTool(ctx, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
-  assert.equal(a.ok, true);
-  assert.equal(a.data.status, 'awaiting_approval');
-  assert.equal(a.data.run_id, 'pg_1');
-  const b = await runTool(ctx, 'build_graph', '{}');
-  assert.equal(b.ok, true);
-  assert.deepEqual(ctx.calls.map(c => c[0]), ['startPregraph', 'startPregraph']);
-  assert.deepEqual(ctx.calls[1][1], { project_id: P });
-  const s = await runTool(ctx, 'build_graph_status', '{"run_id":"pg_1"}');
-  assert.equal(s.data.latest.length, 3);
+test('skill tools: every chat skill tool is in TOOLS, and a skill tool replaces a base tool of the same name', () => {
+  for (const t of CHAT_SKILL_TOOLS) assert.equal(TOOLS.find(x => x.name === t.name), t, t.name);
+  const base = [{ name: 'a', v: 1 }, { name: 'b', v: 1 }];
+  const skill = [{ name: 'a', v: 2 }];
+  assert.deepEqual(mergeToolLists(base, skill), [{ name: 'b', v: 1 }, { name: 'a', v: 2 }]);
+  assert.deepEqual(mergeToolLists(base, []), base);
+  for (const removed of ['add_source', 'build_graph', 'build_graph_status']) assert.equal(TOOLS.some(t => t.name === removed), false, removed);
 });
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
@@ -205,15 +196,12 @@ test('skills: registry and slices', () => {
   assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
 });
 
-test('attached script: add_source and build_graph pass the stored text byte-for-byte; none attached fails', async () => {
+test('attached script: the helper returns the stored text byte-for-byte; none attached, or another person\'s, fails', async () => {
   const script = '  JULIE\n\t(quietly)\nIt’s fine.  Really.\r\n\nINT. KITCHEN - NIGHT\n';
   const ctx = stubCtx();
-  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, false); // nothing attached yet
+  await assert.rejects(attachedSource(ctx), { message: 'no_attached_script' }); // nothing attached yet
   await ctx.store.putSource('u1', P, { name: 'julie.txt', text: script });
-  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, true);
-  assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
-  assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true }))).ok, true);
-  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { name: 'julie.txt', text: script });
+  assert.equal((await attachedSource(ctx)).text, script);
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
-  assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
+  await assert.rejects(attachedSource(other), { message: 'no_attached_script' }); // another person's attachment is not visible
 });

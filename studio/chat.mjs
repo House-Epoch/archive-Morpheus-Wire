@@ -1,13 +1,24 @@
 // The Studio chat: the compact system prompt, stored conversation state, the tool loop, and the xAI streaming caller.
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SKILLS, modelTools, runTool } from './tools.mjs';
 
-export function SYSTEM(project, skillNames = []) {
+/** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name. A missing folder adds nothing. */
+export function loadSkillNotes(dir) {
+  let names;
+  try { names = readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return ''; }
+  return names.map(f => readFileSync(path.join(dir, f), 'utf8').trim()).filter(Boolean).join('\n\n');
+}
+const STORY_SKILL_NOTES = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
+
+export function SYSTEM(project, skillNames = [], notes = STORY_SKILL_NOTES) {
   return [
     'You are the Morpheus agent of the Morpheus Wire Studio. You work for the signed-in person only, through your tools.',
     project ? 'Open project: ' + project + '.' : 'No project is open.',
     'Ids come from tool results; never invent them. Story Atom owns the graph.',
-    'Build a graph only with build_graph. It waits for the person\'s Approve button; never say it started before they approve.',
+    'Story Atom work runs through the story skills; their how-to notes come at the end of this prompt. Anything that spends waits for the person\'s Approve button; never say it started before they approve.',
     'Spending: estimate first with wave, then wave request_approval. Only the person approves, with the Approve button on the card in the chat. You can never approve, and a chat "yes" is not approval.',
     'Images: generate_image shows the person a card with the cost; nothing is made until they press Approve on it.',
     'Dialogue from the source is quoted exactly, verbatim: no paraphrase, cleanup or summary.',
@@ -18,6 +29,7 @@ export function SYSTEM(project, skillNames = []) {
     'When a card appears (image, spending, graph build), mention it in a few words; the card shows its own status, so never say whether it is waiting, approved or done.',
     'Lead-ins name what you are doing in plain words ("Looking through your story."); never mention nodes, ids, data quality or internal checks.',
     'Use light Markdown only: short paragraphs, bold for names, simple lists.',
+    ...(notes ? ['', 'How to run the story skills', notes] : []),
   ].join('\n');
 }
 
@@ -67,7 +79,7 @@ export async function runChatTurn({ person, project, text, attachment = null, st
   const user = person.id;
   const stored = await store.readChat(user, project);
   // An attached script is held by the store; the model reads one note about it, never the text itself.
-  const note = attachment ? `[Attached script "${attachment.name}", ${attachment.words} words. The Studio holds the exact text: pass attached: true to add_source or build_graph instead of copying it.]` : '';
+  const note = attachment ? `[Attached script "${attachment.name}", ${attachment.words} words. The Studio holds the exact text: the story skills take it with attached: true instead of copying it.]` : '';
   const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
