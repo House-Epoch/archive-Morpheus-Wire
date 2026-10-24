@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { answerOf, JOB_SYSTEM } from './pregraph.mjs';
 import { runProposed4 } from './stage2/proposed4.mjs';
-import { runBinding } from './skill/binding.mjs';
 
 export const STAGE2_MODES = ['cloud', 'cloud-parallel', 'proposed4', 'binding'];
 
@@ -195,9 +194,51 @@ async function runCloudParallel(ctx) {
   }
 }
 
+// The binding mode's stage modules, loaded on demand. ctx.loadStage(name) replaces these imports (tests inject stubs).
+const STAGE_MODULES = {
+  'fast-bind': () => import('./skill/fast-bind.mjs'),
+  binding: () => import('./skill/binding.mjs'),
+};
+
+/** One export of a stage module. A module that cannot load, or an export that is missing, is a clear error before any write. */
+async function stageExport(ctx, name, exp) {
+  let mod;
+  try { mod = ctx.loadStage ? await ctx.loadStage(name) : await STAGE_MODULES[name](); }
+  catch (error) { throw new Error(`stage2 binding: cannot load ${name}: ${error.message}`); }
+  if (typeof mod?.[exp] !== 'function') throw new Error(`stage2 binding: ${name} has no export ${exp}`);
+  return mod[exp];
+}
+
+/** One stage of the binding mode: start and done events for the ticker (done carries ms), and one stage_done record. */
+async function timedStage(ctx, stage, run) {
+  ctx.report?.({ type: 'stage', stage, state: 'start' });
+  const t0 = Date.now();
+  const out = await run();
+  const ms = Date.now() - t0;
+  ctx.report?.({ type: 'stage', stage, state: 'done', ms });
+  await ctx.record?.({ kind: 'stage_done', stage, ms });
+  return out;
+}
+
+/**
+ * Binding mode. 'three' (the default): binding (fast-bind, chunked and parallel), then cleanup (the whole-list pass, cleanupOnly).
+ * 'cleanup-only': today's runBinding call, unchanged; it is reported as the cleanup stage.
+ */
+async function runBindingMode(ctx) {
+  const stages = ctx.config?.bindingStages ?? process.env.BINDING_STAGES ?? 'three';
+  if (stages !== 'three') {
+    const runBinding = await stageExport(ctx, 'binding', 'runBinding');
+    return timedStage(ctx, 'cleanup', () => runBinding(ctx));
+  }
+  const runFastBind = await stageExport(ctx, 'fast-bind', 'runFastBind');
+  const runCleanup = await stageExport(ctx, 'binding', 'runCleanup');
+  await timedStage(ctx, 'binding', () => runFastBind(ctx));
+  return timedStage(ctx, 'cleanup', () => runCleanup(ctx));
+}
+
 export async function runStage2Mode(ctx) {
   if (ctx.mode === 'cloud-parallel') return runCloudParallel(ctx);
-  if (ctx.mode === 'binding') return runBinding(ctx);
+  if (ctx.mode === 'binding') return runBindingMode(ctx);
   if (ctx.mode === 'proposed4') {
     const lib = await saLib();
     const base = ctx.store ?? lib.supabase.createSupabaseStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY });

@@ -719,6 +719,9 @@ export async function runPregraph({ client, project, report = () => {}, record =
   let job = await next();
   let summary = null, place = null;
   const ownersSeen = [], presenceSeen = [];
+  // Stage events for the ticker: time_graph starts here and is done once its writes are through (a run past extract has nothing to read: start and done in a row).
+  const tg0 = Date.now();
+  report({ type: 'stage', stage: 'time_graph', state: 'start' });
 
   // add-source (scope) and the job is not extract: the place of each new time point, read from its own text, before Binding.
   if (scope && !done(job) && job.stage !== 'extract') {
@@ -863,6 +866,9 @@ export async function runPregraph({ client, project, report = () => {}, record =
   }
   try { await writePresence({ client, project, presence: presenceSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
+  const tgMs = Date.now() - tg0;
+  report({ type: 'stage', stage: 'time_graph', state: 'done', ms: tgMs });
+  await record({ kind: 'stage_done', stage: 'time_graph', ms: tgMs });
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true, ...placeOf(place) }, summary); }
 
   const mode = stage2Mode ?? config.stage2Mode ?? 'binding';
@@ -870,7 +876,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();
     report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}) });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(config.loadStage ? { loadStage: config.loadStage } : {}) });
     await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
     // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
