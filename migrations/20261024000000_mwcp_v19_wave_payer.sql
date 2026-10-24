@@ -1,11 +1,17 @@
 -- wb6-mw-payer: the account a wave bills to (Studio Pay With). NOT APPLIED to any database.
 -- Additive: an existing wave row has payer null, which is today's behaviour (the owner's provider connection).
 -- The same text is committed as migrations/20261024000000_mwcp_v19_wave_payer.sql so the test chain applies it.
+-- wb7-mw-hf: the gateway body below is the CURRENT live body (w4c-sql section E: review and storyboard actions included)
+-- plus the payer changes. Every action of the live body is present; only the payer lines are new.
 alter table public.mwcp_waves add column if not exists payer text check (payer in ('higgsfield','wallet','runway'));
 
 -- request (and editor_rebuild, which never carries a payer): the payer is stored, checked, and bound into the manifest hash only
 -- when present, so a request without a payer keeps the hash it had. The APPROVE press (manifest_hash) therefore binds the payer.
-create or replace function public.mwcp_waves_gateway(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
+CREATE OR REPLACE FUNCTION public.mwcp_waves_gateway(p_owner text, p_action text, p jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog'
+AS $function$
 declare u text:=p_owner; pid text; w public.mwcp_waves; est numeric; pay text;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
@@ -62,6 +68,26 @@ begin
  elsif p_action='list' then
   return jsonb_build_object('project_id',pid,'workspace_id',p->>'workspace_id','waves',(select coalesce(jsonb_agg(public.mwcp_wave_view(x) order by x.created_at desc),'[]')
    from public.mwcp_waves x where x.project_id=pid and x.owner_user_id=u and (p->>'workspace_id' is null or x.workspace_id=p->>'workspace_id') and x.status<>'cancelled'));
+   elsif p_action='review_record' then
+     insert into public.mwcp_review_decisions(project_id,owner_user_id,workspace_id,item,wave_id,decision,note,redo_wave_id,updated_at)
+      select pid,u,p->>'workspace_id',x->>'item',p->>'wave_id',x->>'decision',x->>'note',p->>'redo_wave_id',now()
+      from jsonb_array_elements(p->'decisions') x
+     on conflict(owner_user_id,project_id,workspace_id,item) do update set wave_id=excluded.wave_id,decision=excluded.decision,
+      note=excluded.note,redo_wave_id=excluded.redo_wave_id,updated_at=now();
+     return jsonb_build_object('recorded',jsonb_array_length(p->'decisions'));
+   elsif p_action='review_read' then
+     return jsonb_build_object('decisions',coalesce((select jsonb_agg(jsonb_build_object('item',d.item,'decision',d.decision,'note',d.note,
+      'wave_id',d.wave_id,'redo_wave_id',d.redo_wave_id) order by d.item) from public.mwcp_review_decisions d
+      where d.project_id=pid and d.owner_user_id=u and d.workspace_id=p->>'workspace_id'),'[]'));
+   elsif p_action='storyboard_approve' then
+     insert into public.mwcp_storyboard_approvals(project_id,owner_user_id,workspace_id,board,approved,updated_at)
+      values(pid,u,p->>'workspace_id',p->>'board',(p->>'approved')::boolean,now())
+     on conflict(owner_user_id,project_id,workspace_id,board) do update set approved=excluded.approved,updated_at=now();
+     return jsonb_build_object('board',p->>'board','approved',(p->>'approved')::boolean);
+   elsif p_action='storyboard_read' then
+     return jsonb_build_object('board',p->>'board','approved',coalesce((select s.approved from public.mwcp_storyboard_approvals s
+      where s.project_id=pid and s.owner_user_id=u and s.workspace_id=p->>'workspace_id' and s.board=p->>'board'),false));
+
  end if;
  raise exception 'unknown_action';
-end $$;
+end $function$;

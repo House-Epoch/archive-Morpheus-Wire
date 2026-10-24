@@ -11,6 +11,9 @@ export const PROVIDERS = [
 ];
 export const providerById = id => PROVIDERS.find(p => p.id === id) || null;
 
+// Each provider's account API, read with the person's own grant (a fixed address; never caller-supplied).
+const ACCOUNT_BALANCE = { higgsfield: 'https://fnf-api-gw.higgsfield.ai/fnf/developer/v2alpha/account/balance' };
+
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 const TIMEOUT = 10000;
 const getJson = async url => {
@@ -168,6 +171,23 @@ export function providerClient({ config, store, sealed, discover = discovery() }
       return withProviderSession({ url, token, version: config.version }, operation);
     },
     list: owner => store('conn_list', { owner }),
+    // Not connected is a 409 for the Studio (provider_not_connected); the token store's own 404 is kept for check and session.
+    async assertConnected(provider, owner) {
+      if (!await store('conn_get', { owner, provider: provider.id })) throw fail('provider_not_connected', 409);
+    },
+    // The person's credit balance, read with their own grant. A revoked grant asks for a reconnect (409).
+    async balance(provider, owner) {
+      const url = ACCOUNT_BALANCE[provider.id];
+      if (!url) throw fail('balance_not_available', 404);
+      await this.assertConnected(provider, owner);
+      const token = await this.token(provider, owner);
+      const r = await fetch(url, { headers: { accept: 'application/json', authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(TIMEOUT), redirect: 'error' });
+      if (r.status === 401 || r.status === 403) throw fail('provider_reconnect_required', 409);
+      if (!r.ok) throw fail('provider_unavailable', 502);
+      const data = await r.json().catch(() => ({}));
+      if (!Number.isFinite(data.credits)) throw fail('provider_unavailable', 502);
+      return { credits: data.credits };
+    },
     async disconnect(provider, owner) {
       const row = await store('conn_delete', { owner, provider: provider.id });
       return { provider: provider.id, removed: Boolean(row) };

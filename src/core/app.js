@@ -174,6 +174,16 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   app.post('/providers/:provider/start', async (req, res) => res.json(await providers.start(provider(req), await person(req), req.get('origin'))));
   app.get('/providers/:provider/check', async (req, res) => res.json(await providers.check(provider(req), await person(req))));
   app.post('/providers/:provider/disconnect', async (req, res) => res.json(await providers.disconnect(provider(req), await person(req))));
+  // Higgsfield for the Studio: the balance runs on the person's own grant. Images are not on the grant yet (see the 501 below).
+  app.get('/providers/higgsfield/balance', async (req, res) => res.json(await providers.balance(providerById('higgsfield'), await person(req))));
+  // Image submit and status on a person's grant are NOT wired. A direct submit would spend credits outside the job ledger
+  // (prepare, APPROVE, claim), so it is refused here. The connection is still checked first: not connected is 409.
+  const higgsfieldImages = async (req, res) => {
+    await providers.assertConnected(providerById('higgsfield'), await person(req));
+    res.status(501).json({ error: 'higgsfield_image_oauth_not_supported' });
+  };
+  app.post('/providers/higgsfield/images', higgsfieldImages);
+  app.get('/providers/higgsfield/images/:request_id', higgsfieldImages);
   app.get('/providers/:provider/callback', async (req, res) => {
     const p = provider(req);
     // Back to the homepage address the sign-in started on: each address keeps its own sign-in.

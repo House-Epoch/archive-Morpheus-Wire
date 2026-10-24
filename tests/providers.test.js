@@ -151,3 +151,76 @@ test('without a token key the provider routes say so', async () => {
     assert.equal((await fetch(s.url + '/connection-catalog').then(r => r.json())).providers[0].configured, false);
   } finally { await s.close(); }
 });
+
+// wb7-mw-hf: the Studio's Higgsfield account routes. The balance is read with the person's own grant; the images are refused (501).
+const BALANCE = 'https://fnf-api-gw.higgsfield.ai/fnf/developer/v2alpha/account/balance';
+async function connectHiggsfield(s, fake) {
+  const start = await fetch(s.url + '/providers/higgsfield/start', { method: 'POST', headers: home }).then(r => r.json());
+  const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location'));
+  const done = await fetch(s.url + back.pathname + back.search, { redirect: 'manual' });
+  assert.match(done.headers.get('location'), /provider=higgsfield&status=connected$/);
+  assert.equal(fake.seen.registered, 1);
+}
+// Stubs only the account API; every other request (the test server, the fake provider) goes to the real fetch.
+function stubBalance(t, reply) {
+  const real = globalThis.fetch, seen = [];
+  t.mock.method(globalThis, 'fetch', async (input, init = {}) => {
+    const url = String(input?.url || input);
+    if (!url.startsWith(BALANCE)) return real(input, init);
+    seen.push({ url, authorization: new Headers(init.headers).get('authorization') });
+    return reply(seen.length);
+  });
+  return seen;
+}
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+test('higgsfield: not connected is 409 on the balance and both image routes', async () => {
+  const fake = await fakeProvider();
+  const s = await stack({ env: { PROVIDER_TOKEN_KEY: KEY }, discover: fake.discover });
+  try {
+    for (const [method, path] of [['GET', '/providers/higgsfield/balance'], ['POST', '/providers/higgsfield/images'], ['GET', '/providers/higgsfield/images/req-1']]) {
+      const r = await fetch(s.url + path, { method, headers: home });
+      assert.deepEqual([r.status, await r.json()], [409, { error: 'provider_not_connected' }], path);
+    }
+    assert.equal((await fetch(s.url + '/providers/higgsfield/balance', { headers: { origin: 'https://evil.test', authorization: 'Bearer session-0' } })).status, 403);
+    assert.equal((await fetch(s.url + '/providers/higgsfield/balance', { headers: { origin: home.origin } })).status, 401);
+  } finally { await s.close(); await fake.close(); }
+});
+
+test('higgsfield: connected balance reads the account with the person\'s own grant; images are 501', async t => {
+  const fake = await fakeProvider();
+  const s = await stack({ env: { PROVIDER_TOKEN_KEY: KEY }, discover: fake.discover });
+  try {
+    await connectHiggsfield(s, fake);
+    const seen = stubBalance(t, () => json(200, { credits: 42 }));
+    assert.deepEqual(await fetch(s.url + '/providers/higgsfield/balance', { headers: home }).then(r => r.json()), { credits: 42 });
+    assert.deepEqual(seen.map(x => x.authorization), ['Bearer at-1'], 'Bearer is the stored OAuth access token');
+    for (const [method, path] of [['POST', '/providers/higgsfield/images'], ['GET', '/providers/higgsfield/images/req-1']]) {
+      const r = await fetch(s.url + path, { method, headers: home });
+      assert.deepEqual([r.status, await r.json()], [501, { error: 'higgsfield_image_oauth_not_supported' }], path);
+    }
+    assert.equal(seen.length, 1, 'the image routes never reach the account API');
+  } finally { await s.close(); await fake.close(); }
+});
+
+test('higgsfield: an expired grant is refreshed before the balance read; a revoked grant asks to reconnect; bad upstream is 502', async t => {
+  const fake = await fakeProvider();
+  const s = await stack({ env: { PROVIDER_TOKEN_KEY: KEY }, discover: fake.discover });
+  try {
+    await connectHiggsfield(s, fake);
+    await s.db.query("update public.mwcp_provider_connections set expires_at=now()-interval '1 minute' where provider='higgsfield'");
+    const seen = stubBalance(t, () => json(200, { credits: 7 }));
+    assert.deepEqual(await fetch(s.url + '/providers/higgsfield/balance', { headers: home }).then(r => r.json()), { credits: 7 });
+    assert.deepEqual(seen.map(x => x.authorization), ['Bearer at-2'], 'the refreshed token is the one sent');
+    assert.equal(fake.seen.refreshes, 1);
+
+    const revoked = stubBalance(t, () => json(401, { error: 'invalid_token' }));
+    const r1 = await fetch(s.url + '/providers/higgsfield/balance', { headers: home });
+    assert.deepEqual([r1.status, await r1.json()], [409, { error: 'provider_reconnect_required' }]);
+    assert.equal(revoked.length, 1);
+
+    stubBalance(t, () => json(200, { balance: 'no credits field' }));
+    const r2 = await fetch(s.url + '/providers/higgsfield/balance', { headers: home });
+    assert.deepEqual([r2.status, await r2.json()], [502, { error: 'provider_unavailable' }]);
+  } finally { await s.close(); await fake.close(); }
+});
