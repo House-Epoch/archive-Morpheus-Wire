@@ -3,7 +3,7 @@ type: doc
 status: active
 tags: [studio-chat, graph-note, story-atom, inbox]
 relatedTo: [pre-graph.md, add-source.md]
-version: 2
+version: 3
 ---
 # Graph note (Studio chat)
 

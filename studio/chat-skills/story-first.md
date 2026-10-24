@@ -3,20 +3,12 @@ type: doc
 status: active
 tags: [studio-chat, story-first, story-atom]
 relatedTo: [pre-graph.md, graph-note.md, add-source.md]
-version: 2
+version: 3
 ---
 # Story first (no story yet)
 
-Phases: idea > treatment > approved > graph > looks > references > storyboard.
-- idea, treatment: no build tools. Exit: approval.
-- approved: build_graph. Exit: Approve pressed.
-- graph: graph_note, add_source, graph reads. Exit: graph built.
-- looks: states, fill_fields. Exit: looks chosen.
-- references: wave (references). Exit: look and style confirmed.
-- storyboard: wave (storyboards). Exit: reviewed in Studio.
-
+- When the story is thin (an idea, a mood, a few sentences), ask investigative questions before drafting: the goal, who it is for, where it happens, what changes. At most two at a time. When the person wants a draft, draft in full and fill every detail yourself.
 - No story yet (idea, title, mood, song, few sentences): never call build_graph. Write the story first, with the person.
-- At most 2 short questions, only if essential. Otherwise draft in full and fill every detail yourself.
 - TREATMENT in the reply, bold labels: **Title** (logline), **The story** (beat by beat), **Cast** (name, look, role), **Places**, **Look and style** (palette, light, camera, era), **Key moments**.
 - Music video: beats = song sections (Intro, Verse 1, Pre-chorus, Chorus, Verse 2, Bridge, Final chorus, Outro). Use their timings or lyrics; else call it a first guess and ask for timings.
 - Open with "This is what I see." End by asking what to change. Notes: rewrite the whole treatment, never a diff.

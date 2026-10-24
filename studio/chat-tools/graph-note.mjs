@@ -35,13 +35,12 @@ function receiptTell(status) {
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: "Story details and corrections for a built graph. note: their words unchanged, kind correction if the graph is wrong, else note. "
-      + 'receipt (id), status, start. Not for new scenes (add_source).',
+    description: 'Story details and corrections for a built graph. note: their words, unchanged. receipt, status, start. Not for new scenes (add_source).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
-      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: the person\'s words, unchanged.' },
-      kind: { type: 'string', enum: KINDS, description: 'For note: correction when the person says the graph is wrong, otherwise note. Defaults to note.' },
-      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: the note_id returned by note.' },
+      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: their words.' },
+      kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
+      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
       project_id: PID_NOTE,
     }, ['action']),
     async handler(ctx, a) {

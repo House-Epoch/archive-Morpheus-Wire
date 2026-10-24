@@ -3,7 +3,7 @@ type: doc
 status: active
 tags: [studio-chat, pre-graph, story-atom]
 relatedTo: [story-first.md, graph-note.md, add-source.md]
-version: 2
+version: 3
 ---
 # Build the graph (pre-graph): no story yet or only an idea? Write the treatment first (story-first).
 

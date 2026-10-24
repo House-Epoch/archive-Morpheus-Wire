@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SYSTEM, buildModelHistory, loadSkillNotes, runChatTurn, transcript } from './chat.mjs';
+import { PROMPT_VERSION, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -135,9 +135,9 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 });
 
 test('SYSTEM is compact and carries the rules', () => {
-  const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status).
-  // W24b measured 6440 with this P and both skill names (the notes count too: the phase list is part of SYSTEM), 60 under the cap.
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  // Cap 6500. chat-3 layout (role, persona, rules, seven phases, twelve-line skill catalog, NOW line, no notes appended):
+  // measured 5326 with the STORY NOW line, 5389 with the COVER line, 5388 while the graph builds. Notes are Tier 2 now (skill tool).
   assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
@@ -156,23 +156,103 @@ test('SYSTEM carries the media rules: storyboard review in the Studio, reference
   assert.match(s, /Looks: for outfits, looks or injuries, or before character pictures, use states;/);
 });
 
-test('the notes list the phases in order, one exit each', () => {
-  const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
-  assert.match(notes, /^Phases: idea > treatment > approved > graph > looks > references > storyboard\.$/m);
-  const phases = ['- idea, treatment:', '- approved: build_graph.', '- graph: graph_note, add_source, graph reads.', '- looks: states, fill_fields.', '- references: wave (references).', '- storyboard: wave (storyboards).'];
-  const at = phases.map(p => notes.indexOf(p));
-  assert.ok(at.every(i => i >= 0), 'every phase present: ' + at);
-  assert.deepEqual([...at].sort((a, b) => a - b), at);
-  assert.equal(notes.match(/Exit: /g).length, 6, 'one exit per phase');
+test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  const labels = ['1 STORY:', '2 GRAPH:', '3 COVER:', '4 CAST LOOKS:', '5 WORLD:', '6 STORYBOARD:', '7 VIDEO + FINAL CUT:'];
+  const at = labels.map(l => s.indexOf('\n' + l));
+  assert.ok(at.every(i => i > 0), 'every phase line present: ' + at);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
+  const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
+  assert.equal(phaseLines.length, 7);
+  for (const l of phaseLines) assert.match(l, /Exit: /, l);
+  assert.match(s, /That is the whole job\. You may swing back to an earlier phase to gather details\./);
 });
 
-test('chat-skills notes carry version: 2 in frontmatter; loadSkillNotes strips it', () => {
+test('chat-skills notes carry version: 3 in frontmatter; loadSkillNotes strips it', () => {
   const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
   for (const name of ['story-first.md', 'pre-graph.md', 'graph-note.md', 'add-source.md']) {
     const raw = readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
-    assert.match(raw, /^---\n[\s\S]*?\nversion: 2\n[\s\S]*?---\n/, name + ' frontmatter version');
+    assert.match(raw, /^---\n[\s\S]*?\nversion: 3\n[\s\S]*?---\n/, name + ' frontmatter version');
   }
-  assert.doesNotMatch(loadSkillNotes(dir), /version: 2/);
+  assert.doesNotMatch(loadSkillNotes(dir), /version: [23]/);
+});
+
+test('the skills catalog: all twelve names once each, in phase order, one line each', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  const names = ['story-first', 'pre-graph', 'graph-note', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
+    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
+  const catalog = s.split('\n').filter(l => l.startsWith('- '));
+  assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
+  for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
+  assert.match(s, /Before a skill's first use in this chat, call skill load with its name; follow its steps\./);
+  assert.match(s, /Story skills with a direct tool \(build_graph, graph_note, add_source, fill_fields\) are called at once \(direct-call rule\)/);
+});
+
+test('SYSTEM opens with the role line, verbatim', () => {
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+});
+
+test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
+  const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
+  const notes = loadSkillNotes(dir);
+  assert.ok(notes.length > 500, 'notes exist: ' + notes.length);
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: 'STORY' });
+  for (const line of notes.split('\n').filter(l => l.length > 40)) assert.ok(!s.includes(line), 'note line in SYSTEM: ' + line.slice(0, 60));
+  assert.doesNotMatch(s, /How to run the story skills/);
+});
+
+test('PROMPT_VERSION is chat-3 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-3');
+  const store = createMemoryStore();
+  const recorded = [];
+  const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  const rec = recorded.find(r => r.kind === 'model');
+  assert.equal(rec.prompt_version, 'chat-3');
+});
+
+test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
+  const running = { run_id: 'pg_1', project: P, status: 'running' };
+  const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (the graph is building: interview, hold answers, never write)');
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (the graph is building: interview, hold answers, never write)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
+  assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
+  assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
+  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; start with the cover unless it is done)');
+  assert.equal(phaseOf({ project: P }), null, 'time points unknown');
+  assert.equal(phaseOf({ project: P, timePoints: 'many' }), null);
+});
+
+test('runChatTurn: the NOW line is read once per user turn (not per model loop); a failing lookup gives no NOW line', async () => {
+  const store = createMemoryStore();
+  let opens = 0, builds = 0, calls = 0;
+  const seen = [];
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => {
+      if (name === 'story_atom_projects' && args.action === 'open') { opens++; return { structuredContent: { time_points: 12 }, content: [] }; }
+      return { structuredContent: {}, content: [] };
+    },
+    activeBuild: async () => { builds++; return { run_id: 'pg_1', project: P, status: 'running' }; },
+  };
+  const callModel = async ({ messages }) => {
+    seen.push(messages[0].content);
+    calls++;
+    return calls === 1 ? { text: '', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} } : { text: 'done', calls: [], usage: {} };
+  };
+  await runChatTurn({ person, project: P, text: 'where are we?', store, ctx, callModel, model: 'm' });
+  assert.equal(calls, 2, 'two model loops in the turn');
+  assert.equal(opens, 1, 'time points read once');
+  assert.equal(builds, 1, 'build read once');
+  for (const s of seen) assert.match(s, /^Now: GRAPH \(the graph is building/m);
+
+  const broken = { ...mkCtx(store), sa: async () => { throw new Error('down'); } };
+  let system = null;
+  await runChatTurn({ person, project: P, text: 'hi again', store, ctx: broken, callModel: async ({ messages }) => { system = messages[0].content; return { text: 'ok', calls: [], usage: {} }; }, model: 'm' });
+  assert.doesNotMatch(system, /^Now: /m, 'no NOW line when the facts are unknown');
+  assert.match(system, /^Open project: /m, 'the turn still runs');
 });
 
 test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r', async () => {
