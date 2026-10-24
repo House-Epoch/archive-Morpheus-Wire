@@ -21,6 +21,8 @@ export function oauthRoutes(app, repo, config) {
   // Clients may send the resource with the ?client= hint they connected with; the resource is the path.
   const sameResource = value => { try { const u = new URL(value); return u.origin + u.pathname === resource; } catch { return false; } };
 
+  // Shared-token mode: the shared homepage owns sign-in, so this service must not present itself as the authorization server.
+  const sharedAs = config.sharedToken && config.homepage ? config.homepage : null;
   const authServer = {
     issuer, authorization_response_iss_parameter_supported: true,
     authorization_endpoint: issuer + '/oauth/authorize', token_endpoint: issuer + '/oauth/token',
@@ -30,7 +32,8 @@ export function oauthRoutes(app, repo, config) {
   };
   const protectedResource = { resource, authorization_servers: [config.homepage || issuer], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: config.name };
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], (_q, s) => s.json(protectedResource));
-  app.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp'], (_q, s) => s.json(authServer));
+  app.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp'], (_q, s) => (sharedAs ? s.redirect(302, sharedAs + '/.well-known/oauth-authorization-server') : s.json(authServer)));
+  const handOff = status => (req, res, next) => (sharedAs ? res.redirect(status, sharedAs + req.originalUrl) : next());
 
   const browser = (req, res, next) => {
     if (!config.browserOrigins.has(req.get('origin'))) return res.status(403).json({ error: 'invalid_origin' });
@@ -51,7 +54,7 @@ export function oauthRoutes(app, repo, config) {
   const rejected = (step, error, detail) => { if (!config.test) console.log(JSON.stringify({ event: 'oauth_rejected', step, error, ...detail })); };
 
   // Dynamic registration. Every client is public and uses PKCE, whatever auth method it asked for.
-  app.post(['/oauth/register', '/register'], async (req, res) => {
+  app.post(['/oauth/register', '/register'], handOff(307), async (req, res) => {
     const parsed = z.object({ client_name: z.string().trim().min(1).max(120).default('MCP client'), redirect_uris: z.array(z.string()).min(1).max(5) }).strip().safeParse(req.body);
     if (!parsed.success) {
       rejected('register', 'invalid_client_metadata', { fields: parsed.error.issues.map(i => i.path.join('.') || 'body').slice(0, 5) });
@@ -68,7 +71,7 @@ export function oauthRoutes(app, repo, config) {
     res.status(201).json({ client_id: id, client_name: p.client_name, redirect_uris: redirects, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] });
   });
 
-  app.get(['/oauth/authorize', '/authorize'], async (req, res) => {
+  app.get(['/oauth/authorize', '/authorize'], handOff(302), async (req, res) => {
     if (!config.homepage) return res.status(503).json({ error: 'homepage_not_configured' });
     const parsed = z.object({
       client_id: bounded, redirect_uri: z.string(), resource: z.string().optional(), response_type: z.literal('code'), state: z.string().max(512).default(''),
@@ -119,6 +122,8 @@ export function oauthRoutes(app, repo, config) {
 
   app.post(['/oauth/token', '/token'], async (req, res) => {
     const p = tokenBody.parse(req.body);
+    // Shared-token mode: Story Atom owns the tokens, so no local grant is honored and the client re-signs in.
+    if (config.sharedToken) { rejected('token', 'invalid_grant', { grant_type: p.grant_type }); return res.status(400).json({ error: 'invalid_grant' }); }
     if (p.resource !== undefined && !sameResource(p.resource)) return res.status(400).json({ error: 'invalid_target' });
     if (p.grant_type === 'authorization_code' && (!p.code || !p.redirect_uri || !p.code_verifier)) return res.status(400).json({ error: 'invalid_request' });
     if (p.grant_type === 'refresh_token' && !p.refresh_token) return res.status(400).json({ error: 'invalid_request' });
