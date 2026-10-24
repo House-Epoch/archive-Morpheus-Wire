@@ -87,3 +87,18 @@ test('a loop error from inbox() propagates unchanged', async () => {
   loop.inbox = async () => { throw Object.assign(new Error('inbox_full'), { code: 'inbox_full' }); };
   await assert.rejects(graphNote(loop, { action: 'note', text: 'hi' }), { message: 'inbox_full' });
 });
+test('a correction on a loop without receipt() (sequential) is refused with code unsupported_kind, HTTP 400', async () => {
+  const { receipt, ...seq } = fakeLoop();
+  await assert.rejects(graphNote(seq, { action: 'correction', text: 'Mara is 40' }), err => err.code === 'unsupported_kind' && err.status === 400);
+  assert.deepEqual(seq.calls ?? [], []);
+  assert.deepEqual(await graphNote(seq, { action: 'note', text: 'hi' }), { id: 'inbox_1' });
+});
+test('a full inbox keeps code inbox_full and its status 429 through graphNote', async () => {
+  const loop = fakeLoop();
+  loop.inbox = async () => { throw Object.assign(new Error('inbox_full'), { code: 'inbox_full', status: 429 }); };
+  await assert.rejects(graphNote(loop, { action: 'note', text: 'hi' }), err => err.code === 'inbox_full' && err.status === 429);
+});
+test('descriptor output lists the receipt pointer, unplaced and the ripple statuses', () => {
+  for (const word of ['pointer', 'spans', 'unplaced', 'capped', 'bounced', 'unsupported_kind', 'inbox_full', 'settled'])
+    assert.ok(GRAPH_NOTE.output.includes(word), 'output mentions ' + word);
+});

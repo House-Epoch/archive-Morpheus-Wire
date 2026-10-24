@@ -157,6 +157,8 @@ export class GraphNoteMesh extends GraphNoteBase {
       for (const d of [...r.deliveries, ...r.ripples]) if (d.status === 'running') d.status = 'queued';
       this._refreshReceipt(r);
     }
+    // resume on its own: restored work (postbox, level inboxes, ripples, a leftover postman batch) is pumped now, not on the next start()
+    if (this._hasWork()) this._pump();
   }
   _save() {
     const snapshot = JSON.stringify(this.state);
@@ -198,7 +200,8 @@ export class GraphNoteMesh extends GraphNoteBase {
     const text = str(item?.text);
     if (!kind || !text.trim()) throw new Error('invalid_inbox_item');
     const s = this.state;
-    if (Object.values(s.receipts).filter(r => r.status === 'queued' || r.status === 'routed').length >= this.opt('inboxMax')) throw new Error('inbox_full');
+    if (Object.values(s.receipts).filter(r => r.status === 'queued' || r.status === 'routed').length >= this.opt('inboxMax'))
+      throw Object.assign(new Error('inbox_full'), { code: 'inbox_full', status: 429 });
     const id = 'inbox_' + (++s.user_seq), seq = ++s.seq, at = now();
     s.postbox.push({ id, type: kind, seq, at, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), origin_notes: [id], direct: true, depth: 0, bounces: 0, hops: 0 });
     s.receipts[id] = { id, kind, seq, at, status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' };

@@ -568,3 +568,36 @@ test('last_error: a failed postman call sets it; the re-sent call that answers c
   assert.equal(t.mesh.receipt(id).status, 'applied');
   assert.equal(t.mesh.status().last_error, null);
 });
+
+test('resume on its own: a loaded state with a queued note is pumped without start() (postman runs, receipt applied)', async () => {
+  const store = memStore();
+  store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 1, user_seq: 1, post_seq: 0, delivery_seq: 0,
+    postbox: [{ id: 'inbox_1', type: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', text: 'Mara is 40', origin_notes: ['inbox_1'], direct: true, depth: 0, bounces: 0, hops: 0 }],
+    receipts: { inbox_1: { id: 'inbox_1', kind: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' } } };
+  const t = make({ store, postman: body => ({ deliveries: body.items.map(i => ({ item: i.item, level: 1, fragment: i.text, about: [], why: 'l1' })), none: [] }), level: () => ({}) });
+  await t.mesh.idle();   // no start(): the load itself pumps the restored work
+  assert.ok(t.asks.some(a => a.who === 'postman'), 'the postman ran without start()');
+  assert.equal(t.mesh.status().started, true);
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('resume on its own: a loaded state with nothing pending is not pumped', async () => {
+  const store = memStore();
+  store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 0, user_seq: 0, post_seq: 0, delivery_seq: 0, postbox: [], receipts: {} };
+  const t = make({ store });
+  await t.mesh.idle();
+  assert.equal(t.asks.length, 0);
+  assert.equal(t.mesh.status().settled, true);
+});
+
+test('inbox_full: a full inbox throws code inbox_full with HTTP status 429; the refused note is not posted', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const t = make({ config: { ...CONFIG, inboxMax: 1 }, postman: async body => { await gate; return settle(body); } });
+  assert.equal(await t.mesh.inbox({ kind: 'note', text: 'one' }), 'inbox_1');
+  await assert.rejects(t.mesh.inbox({ kind: 'note', text: 'two' }), err => err.code === 'inbox_full' && err.status === 429 && err.message === 'inbox_full');
+  assert.equal(t.mesh.receipt('inbox_2'), null);
+  release();
+  await t.mesh.idle();
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+});
