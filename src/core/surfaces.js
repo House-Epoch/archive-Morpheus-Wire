@@ -119,6 +119,9 @@ const HUMAN = {
   WAVE_ITEM_MISMATCH: d => (d?.item_key || 'This item') + ' was approved for ' + (d?.models || []).filter(Boolean).join(' or ') + ' on route ' + (d?.route || '') + '; the job asked for ' + (d?.job_model || 'another model') + '.',
   WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new APPROVE.',
   EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new APPROVE.',
+  runway_not_supported_yet: () => 'Runway cannot pay for Morpheus Wire waves yet. Choose Higgsfield for this wave; nothing was submitted.',
+  wallet_billing_not_supported_for_waves: () => 'Morpheus Wallet cannot pay for Morpheus Wire waves yet. Choose Higgsfield for this wave; nothing was submitted.',
+  payer_provider_mismatch: d => 'This item would run on ' + (d?.provider || 'another provider') + ' but the wave is paid by ' + (d?.payer || 'another account') + '; nothing was submitted.',
 };
 export function envelope(code, error) {
   if (!DOMAIN_CODES[code]) return { kind: 'morpheus.error/v1', code, message: code, retryable: /revision_conflict/.test(code) };

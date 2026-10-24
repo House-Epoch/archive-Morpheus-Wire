@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { KINDS, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
+import { PAYERS } from '../execution/payer.js';
 
 // required_media, scoped to one workspace (docs/samo 01 §3): estimate the media the workspace still needs (or the stale
 // media to rebuild), freeze it for the APPROVE widget, and read it. Conversation confirmation is a separate Story Atom operation; previews never approve.
@@ -9,7 +10,9 @@ const scope = { project_id: projectId, workspace_id: workspaceId };
 const wave = z.enum(Object.keys(WAVES));
 const keys = z.array(z.string().regex(/^[a-z0-9_]+(:[a-z0-9_*]*){0,4}$/).max(200)).max(200).default([]);
 const kinds = z.array(z.enum(KINDS)).max(KINDS.length).default([]);
-const shape = { ...scope, wave, kinds, include: keys, exclude: keys };
+// payer: the account the wave bills to (the Studio's Pay With). Optional; missing is today's behaviour, the owner's connection.
+const payer = z.enum(PAYERS).optional();
+const shape = { ...scope, wave, kinds, include: keys, exclude: keys, payer };
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const fmt = n => (Math.round(n * 100) / 100).toString();
 
@@ -27,26 +30,29 @@ export const waveTools = [
     name: 'estimate_wave', title: 'Estimate required media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
     description: 'The required media of one workspace for one wave, from Story Atom\'s required_media (or its stale_set for rebuild), each slot with its route, model and ' +
       'route-table price, and the estimate in Higgsfield credits. Waves: references, cover, storyboards, output (clips with their one dialogue extension, comic pages, voiceover), rebuild. ' +
-      'Scope: all (leave kinds, include and exclude empty), by kind (kinds: any of cast, location, prop, identity, state), or chosen (include and exclude take item keys or prefixes ending in ":"). Writes nothing.',
+      'Scope: all (leave kinds, include and exclude empty), by kind (kinds: any of cast, location, prop, identity, state), or chosen (include and exclude take item keys or prefixes ending in ":"). ' +
+      'payer (optional: higgsfield, wallet or runway) is echoed back, not billed. Writes nothing.',
     input: z.object(shape).strict(),
     run: async (ctx, p) => {
       if (p.wave === 'references') await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
       const e = await count(ctx, p);
-      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, title: WAVES[p.wave].title, ...e },
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, title: WAVES[p.wave].title, payer: p.payer ?? null, ...e },
         summary: WAVES[p.wave].title + ' for ' + p.workspace_id + ': ' + plural(e.items.length, 'item') + (e.all > e.items.length ? ' of ' + e.all : '') + ', about ' + fmt(e.estimate_credits) + ' credits.' };
     },
   },
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
     description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. The person may approve by APPROVE button or contextual Story Atom chat/voice confirmation of the presented canonical wave estimate; ' +
-      'then each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
+      'then each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting. ' +
+      'payer (optional: higgsfield, wallet or runway) is the account the wave bills to; it is stored on the wave and bound into the approval. Missing = the owner\'s provider connection. ' +
+      'Dispatch refuses wallet and runway, and a payer that does not match the item\'s provider.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
       if (p.wave === 'references') await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
       const e = await count(ctx, p);
       if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make' },
         summary: 'Nothing in this wave is missing; no approval is needed.' };
-      const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
+      const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key, payer: p.payer ?? null });
       return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w) },
         summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for person approval: button or contextual chat/voice via story_atom_approval.' };
     },
