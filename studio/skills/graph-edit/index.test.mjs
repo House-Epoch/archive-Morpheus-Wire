@@ -572,3 +572,58 @@ test('plan survives a store reload: the plan is read from disk by a new store, t
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// Two nodes share one name: the question says which is which by moment count, and the answer goes back to the same op.
+const twoOwners = () => {
+  const nodes = base().nodes;
+  nodes.character_adult.time_point_ids = ['time_point_0002'];
+  nodes.character_adult_b = { node: 'character_adult_b', kind: 'characters', name: 'as an adult business owner', version: 1, fields: {}, time_point_ids: ['time_point_0004', 'time_point_0005', 'time_point_0006'], retired: false, semantic_relations: [] };
+  return nodes;
+};
+
+test('two same-named matches: the question says which is which by moments, and the options are kept for the answer', async () => {
+  const g = fakeGraph({ nodes: twoOwners() });
+  const out = await graphEdit({ ctx: g.ctx, ...input('rename', { node: 'as an adult business owner', name: 'Mr. Grant' }) });
+  assert.deepEqual(out, { ask: 'Which one do you mean: the one in a single scene or the one in most of the story?', choices: ['the one in a single scene', 'the one in most of the story'] });
+  assert.equal(g.writes().length, 0);
+  const plan = await g.ctx.store.readGraphPlan('u1', P);
+  assert.equal(plan.kind, 'choice');
+  assert.deepEqual(plan.options.map(o => o.node), ['character_adult', 'character_adult_b']);
+});
+
+test('the person answers in words: the same op runs on the node they meant, and the read shows the rename', async () => {
+  const g = fakeGraph({ nodes: twoOwners() });
+  await graphEdit({ ctx: g.ctx, ...input('rename', { node: 'as an adult business owner', name: 'Mr. Grant' }) });
+  await says(g, 'The one in most of the story.');
+  const out = await graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'The one in most of the story.' }) });
+  assert.equal(g.N.character_adult_b.name, 'Mr. Grant');
+  assert.equal(g.N.character_adult.name, 'as an adult business owner');
+  assert.deepEqual(out, { done: ['It is now called Mr. Grant.'], not_done: [], tell: 'It is now called Mr. Grant.' });
+  assert.equal(await g.ctx.store.readGraphPlan('u1', P), null);
+});
+
+test('the person answers with an option index: index 1 is the second choice, the one in most of the story', async () => {
+  const g = fakeGraph({ nodes: twoOwners() });
+  await graphEdit({ ctx: g.ctx, ...input('rename', { node: 'as an adult business owner', name: 'Mr. Grant' }) });
+  await says(g, 'the small one');
+  await graphEdit({ ctx: g.ctx, ...input('rename', { choice: 1 }) });
+  assert.equal(g.N.character_adult_b.name, 'Mr. Grant');
+  assert.equal(g.N.character_adult.name, 'as an adult business owner');
+});
+
+test('an answer that matches no option: the same question again with the same choices, and nothing written', async () => {
+  const g = fakeGraph({ nodes: twoOwners() });
+  await graphEdit({ ctx: g.ctx, ...input('rename', { node: 'as an adult business owner', name: 'Mr. Grant' }) });
+  await says(g, 'Julie');
+  const out = await graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'Julie' }) });
+  assert.deepEqual(out, { ask: 'Which one do you mean: the one in a single scene or the one in most of the story?', choices: ['the one in a single scene', 'the one in most of the story'] });
+  assert.equal(g.writes().length, 0);
+  assert.equal((await g.ctx.store.readGraphPlan('u1', P)).kind, 'choice');
+});
+
+test('an answer with no question on record: refused, nothing written', async () => {
+  const g = fakeGraph({ nodes: twoOwners() });
+  await says(g, 'The one in most of the story.');
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'The one in most of the story.' }) }), /no_pending_choice/);
+  assert.equal(g.writes().length, 0);
+});
