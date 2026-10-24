@@ -28,6 +28,7 @@ const LABELS: Record<string, [string, string]> = {
   graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
   build_graph: ['Preparing your story graph', 'Prepared your story graph'],
   build_graph_status: ['Checking how the graph is going', 'Checked how the graph is going'],
+  graph_note: ['Passing this to your story graph', 'Passed to your story graph'],
   workspace: ['Checking what you have made', 'Checked what you have made'],
   media: ['Checking your images and video', 'Checked your images and video'],
   wave: ['Working out the cost', 'Worked out the cost'],
@@ -35,7 +36,7 @@ const LABELS: Record<string, [string, string]> = {
 };
 const FAILED: Record<string, string> = {
   add_source: "Couldn't add the script", build_graph: "Couldn't prepare your story graph",
-  wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
+  graph_note: "Couldn't pass that to your story graph", wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
 };
 const chipText = (t: ToolChip) => {
   const [running, done] = LABELS[t.name] ?? ['Working on it', 'Done'];

@@ -428,7 +428,10 @@ function chatGraphNote(person) {
   return {
     status: async project => { const loop = await graphNoteFor(person, project); await loop.ready; return view(loop); },
     resume: async project => { const loop = await started(project); await loop.start(); return view(loop); },
-    inbox: async (project, item) => { const loop = await started(project); const id = await loop.inbox(item); return { id, status: view(loop) }; },
+    inbox: async (project, item) => {
+      // The same limits as the inbox route and a new pregraph.
+      if (String(item?.text ?? '').length > PREGRAPH_MAX_CHARS || String(item?.text ?? '').split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+      const loop = await started(project); const id = await loop.inbox(item); return { id, status: view(loop) }; },
   };
 }
 const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNoteEvents.get(project) || []).slice(-8) });
