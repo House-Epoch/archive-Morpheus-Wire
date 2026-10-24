@@ -18,6 +18,7 @@ import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
@@ -33,6 +34,7 @@ import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
 import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
+import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -332,7 +334,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -499,6 +501,8 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    activeBuild: () => activeBuildOf(pregraphs, person.id),
+    builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {
@@ -509,6 +513,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
   };
 }
 
@@ -574,7 +579,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
@@ -791,6 +796,11 @@ app.post('/studio-api/images/:id/decline', route(async (req, res) => {
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
   await sendImageFile(res, file);
+}));
+app.get('/studio-api/explore/:id', route(async (req, res) => {
+  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  if (!file) throw fail(404, 'not_found');
+  await sendImageFile(res, { path: file, contentType: 'image/png' });
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));

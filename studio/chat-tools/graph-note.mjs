@@ -25,23 +25,54 @@ function progress(status) {
   return { started: Boolean(s.started), running: Boolean(s.running), settled, notes_waiting: waiting, notes_applied: applied, notes_failed: failed, tell };
 }
 
-/** One note's receipt in plain words: applied, still working, or failed. */
-function receiptTell(status) {
-  if (status === 'applied') return 'Added.';
-  if (status === 'failed') return "That didn't land. Do you want me to send it again?";
-  return 'Still working on that.';
+const NO_WRITE = /nothing new to write|no change|nothing to write|did not change/i;
+
+/**
+ * Writes made by a receipt's settled deliveries and ripples. A delivery or ripple counts only when it is applied. Its
+ * `applied` text either carries counts ("2 added, 0 updated, 1 linked") or is one line from the specialist (one write);
+ * "nothing new to write" and empty text count as none.
+ */
+export function writesIn(receipt) {
+  const items = [...(Array.isArray(receipt?.deliveries) ? receipt.deliveries : []), ...(Array.isArray(receipt?.ripples) ? receipt.ripples : [])];
+  let n = 0;
+  for (const d of items) {
+    if (!d || d.status !== 'applied') continue;
+    const text = typeof d.applied === 'string' ? d.applied.trim() : '';
+    if (!text || NO_WRITE.test(text)) continue;
+    const counts = [...text.matchAll(/(\d+) (added|updated|linked)/g)].map(m => Number(m[1]));
+    n += counts.length ? counts.reduce((a, b) => a + b, 0) : 1;
+  }
+  return n;
+}
+
+/**
+ * One note's receipt in plain words. Applied with no write says the story did not change (never "Added."). A held or
+ * unplaced part adds a line. Still working and failed keep their plain lines.
+ */
+export function receiptOut(receipt) {
+  const status = receipt?.status;
+  const closer = (Array.isArray(receipt?.held) && receipt.held.length) || (Array.isArray(receipt?.unplaced) && receipt.unplaced.length);
+  const part = closer ? ' Part of it needs a closer look.' : '';
+  if (status === 'applied') {
+    const changed = writesIn(receipt) > 0;
+    const tell = changed
+      ? 'Added.' + part
+      : 'That note did not change the story.' + part + ' Do you want me to try saying it another way?';
+    return { changed, tell };
+  }
+  if (status === 'failed') return { changed: null, tell: "That didn't land. Do you want me to send it again?" };
+  return { changed: null, tell: 'Still working on that.' };
 }
 
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: "Story details and corrections for a built graph. note: their words unchanged, kind correction if the graph is wrong, else note. "
-      + 'receipt (id), status, start. Not for new scenes (add_source).',
+    description: 'Story details and corrections for a built graph. note: their words, unchanged. receipt, status, start. Not for new scenes (add_source).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
-      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: the person\'s words, unchanged.' },
-      kind: { type: 'string', enum: KINDS, description: 'For note: correction when the person says the graph is wrong, otherwise note. Defaults to note.' },
-      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: the note_id returned by note.' },
+      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: their words.' },
+      kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
+      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
       project_id: PID_NOTE,
     }, ['action']),
     async handler(ctx, a) {
@@ -53,7 +84,8 @@ export const TOOLS = [
         if (typeof a.id !== 'string' || !/^inbox_\d+$/.test(a.id)) throw new Error('invalid_id');
         const r = await ctx.graphNote.receipt(project, a.id);
         if (!r) throw new Error('not_found');
-        return { note_id: a.id, status: r.status, tell: receiptTell(r.status) };
+        const out = receiptOut(r);
+        return { note_id: a.id, status: r.status, changed: out.changed, tell: out.tell };
       }
       const kind = a.kind ?? 'note';
       if (!KINDS.includes(kind)) throw new Error('invalid_kind');
@@ -68,7 +100,7 @@ export const TOOLS = [
       return {
         accepted,
         note_id: out?.id ?? null,
-        tell: accepted ? "Got it - I'll update the story with that." : "That didn't land. Do you want me to send it again?",
+        tell: accepted ? 'Sent.' : "That didn't land. Do you want me to send it again?",
       };
     },
   },

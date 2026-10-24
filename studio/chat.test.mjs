@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SYSTEM, buildModelHistory, loadSkillNotes, runChatTurn, transcript } from './chat.mjs';
+import { CHECK_GUARD, FAIL_GUARD, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -134,9 +135,9 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 });
 
 test('SYSTEM is compact and carries the rules', () => {
-  const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
-  // Chat Lead decision (w1b-hp-fix): the cap stays 6500; the media review rules are worded to fit.
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  // Cap 6500. chat-3 layout (role, persona, rules, seven phases, twelve-line skill catalog, NOW line, no notes appended):
+  // measured 5326 with the STORY NOW line, 5389 with the COVER line, 5388 while the graph builds. Notes are Tier 2 now (skill tool).
   assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
@@ -144,6 +145,137 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
   assert.match(SYSTEM(null, []), /No project is open/);
+});
+
+test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
+  assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
+  assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
+  assert.match(s, /Offer options; write back only the pick\./);
+  assert.match(s, /Looks \(outfits, injuries, character pictures\): use states;/);
+});
+
+test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  const labels = ['1 STORY:', '2 GRAPH:', '3 COVER:', '4 CAST LOOKS:', '5 WORLD:', '6 STORYBOARD:', '7 VIDEO + FINAL CUT:'];
+  const at = labels.map(l => s.indexOf('\n' + l));
+  assert.ok(at.every(i => i > 0), 'every phase line present: ' + at);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
+  const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
+  assert.equal(phaseLines.length, 7);
+  for (const l of phaseLines) assert.match(l, /Exit: /, l);
+  assert.match(s, /You may swing back to an earlier phase to gather details\./);
+});
+
+test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips it', () => {
+  const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
+  for (const name of ['story-first.md', 'pre-graph.md', 'graph-note.md', 'add-source.md']) {
+    const raw = readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(raw, /^---\n[\s\S]*?\nversion: 4\n[\s\S]*?---\n/, name + ' frontmatter version');
+  }
+  assert.doesNotMatch(loadSkillNotes(dir), /version: [23]/);
+});
+
+test('the skills catalog: all thirteen names once each, in phase order, one line each', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  const names = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
+    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
+  const catalog = s.split('\n').filter(l => l.startsWith('- '));
+  assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
+  for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
+  assert.match(s, /Before a skill's first use, call skill load with its name; follow its steps\./);
+  assert.match(s, /Direct-tool skills \(build_graph, graph_note, add_source, fill_fields\) are called at once; load their steps only when unsure\./);
+});
+
+test('SYSTEM opens with the role line, verbatim', () => {
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+});
+
+test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
+  const dir = fileURLToPath(new URL('./chat-skills/', import.meta.url));
+  const notes = loadSkillNotes(dir);
+  assert.ok(notes.length > 500, 'notes exist: ' + notes.length);
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: 'STORY' });
+  for (const line of notes.split('\n').filter(l => l.length > 40)) assert.ok(!s.includes(line), 'note line in SYSTEM: ' + line.slice(0, 60));
+  assert.doesNotMatch(s, /How to run the story skills/);
+});
+
+test('PROMPT_VERSION is chat-5 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-5');
+  const store = createMemoryStore();
+  const recorded = [];
+  const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  const rec = recorded.find(r => r.kind === 'model');
+  assert.equal(rec.prompt_version, 'chat-5');
+});
+
+test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
+  const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
+  assert.match(s, /You drive and gatekeep the operation: lead, never wait to be led\./);
+  assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase briefly, say where we are, move on\./);
+  assert.match(s, /Do not move on while the phase Exit is missing; ask for that item\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
+  assert.match(s, /Never name phase codes, skills or tools; say where we are in plain words\./);
+  assert.doesNotMatch(s, /Never name phases, skills or tools/);
+});
+
+test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Passive replies \("ok", "sure", "you decide", "whatever", "I don't know", "sounds good"\): propose one concrete default; ask one question to confirm or change it\./);
+});
+
+test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars', async () => {
+  const { modelTools } = await import('./tools.mjs');
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
+  assert.ok(JSON.stringify(modelTools()).length < 12500, 'tool JSON length ' + JSON.stringify(modelTools()).length);
+  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+});
+
+test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
+  const running = { run_id: 'pg_1', project: P, status: 'running' };
+  const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
+  assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
+  assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
+  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
+  assert.equal(phaseOf({ project: P }), null, 'time points unknown');
+  assert.equal(phaseOf({ project: P, timePoints: 'many' }), null);
+});
+
+test('runChatTurn: the NOW line is read once per user turn (not per model loop); a failing lookup gives no NOW line', async () => {
+  const store = createMemoryStore();
+  let opens = 0, builds = 0, calls = 0;
+  const seen = [];
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => {
+      if (name === 'story_atom_projects' && args.action === 'open') { opens++; return { structuredContent: { time_points: 12 }, content: [] }; }
+      return { structuredContent: {}, content: [] };
+    },
+    activeBuild: async () => { builds++; return { run_id: 'pg_1', project: P, status: 'running' }; },
+  };
+  const callModel = async ({ messages }) => {
+    seen.push(messages[0].content);
+    calls++;
+    return calls === 1 ? { text: '', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} } : { text: 'done', calls: [], usage: {} };
+  };
+  await runChatTurn({ person, project: P, text: 'where are we?', store, ctx, callModel, model: 'm' });
+  assert.equal(calls, 2, 'two model loops in the turn');
+  assert.equal(opens, 1, 'time points read once');
+  assert.equal(builds, 1, 'build read once');
+  for (const s of seen) assert.match(s, /^Now: GRAPH \(building/m);
+
+  const broken = { ...mkCtx(store), sa: async () => { throw new Error('down'); } };
+  let system = null;
+  await runChatTurn({ person, project: P, text: 'hi again', store, ctx: broken, callModel: async ({ messages }) => { system = messages[0].content; return { text: 'ok', calls: [], usage: {} }; }, model: 'm' });
+  assert.doesNotMatch(system, /^Now: /m, 'no NOW line when the facts are unknown');
+  assert.match(system, /^Open project: /m, 'the turn still runs');
 });
 
 test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r', async () => {
@@ -161,24 +293,23 @@ test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r',
   }
 });
 
-test('SYSTEM states the direct-call rule: the skill tool comes first, no read_skill or graph reads before it', () => {
+test('SYSTEM states the direct-call rule: the skill tool is called at once, no read_skill or graph reads before it', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
+  assert.match(s, /Direct-call rule: a message matching a story skill gets that tool at once; no read_skill or graph reads first\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
-  assert.match(s, /New full script or an approved treatment: build_graph\./);
-  assert.match(s, /Story first: with no story yet \(an idea, a song, a few sentences\), never build;/);
-  assert.match(s, /read_skill only explains how things work\./);
-  assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
+  assert.match(s, /New full script or approved treatment: build_graph\./);
+  assert.match(s, /read_skill only explains how\./);
+  assert.match(s, /Fill-in \(direct call\):/);
 });
 
-test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
+test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, build_graph or graph_note note, say its "tell" line ONCE and END THE TURN\./);
-  assert.match(s, /Call status or receipt at most once per turn, only when asked how it is going/);
-  assert.match(s, /never again because the answer was "still running"/);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(during a build, a cover question\)\. Status or receipt at most once per turn, when asked\./);
+  assert.doesNotMatch(s, /END THE TURN/);
+  assert.match(s, /Status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
-  assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
+  assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
   assert.match(notes, /receipt and status: at most once per turn, only when the person asks/);
   assert.doesNotMatch(notes, /status until it reports done/);
@@ -243,29 +374,234 @@ test('attached script: a short one is answered from the text on the next turn to
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
 });
 
-test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
-  const s = SYSTEM(P, []);
-  assert.match(s, /You can never approve, and a chat/);
+test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Every reply ends with exactly one specific question, its last line; options go above it as a short list\. One "\?" per reply\. Never open or dead-end\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
+  assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying, during a build too\./);
+  assert.doesNotMatch(s, /One or two questions/);
+  assert.doesNotMatch(s, /At most 2/);
 });
 
-test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {
+test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Changes: say a change is made, sent or saved only from a tool result this turn\./);
+  assert.match(s, /Rename, merge, nest, link, unlink, retire or move: load graph-edit, run it at once\./);
+  assert.match(s, /Looks, ages, other story details: graph_note \(kind correction if wrong\)\./);
+  assert.match(s, /If no tool can make it, say plainly it cannot be done yet\./);
+});
+
+test('promise guard: a promised change with no tool call gets one extra call with the guard message, which calls graph_note', async () => {
   const store = createMemoryStore();
-  const ctx = { ...mkCtx(store), sa: async name => (name === 'story_atom_workspace'
-    ? { isError: true, content: [{ type: 'text', text: 'WORKSPACE_SAVE_FAILED: store unavailable' }] } : ok({})) };
+  const recorded = [], noted = [];
+  const ctx = {
+    ...mkCtx(store),
+    graphNote: {
+      status: async () => ({ started: true, running: true, settled: false, receipts: [] }),
+      start: async () => ({ started: true, running: true }),
+      note: async (project, body) => { noted.push([project, body]); return { id: 'inbox_1' }; },
+      receipt: async () => null,
+    },
+  };
   const seen = [];
   const script = [
-    { text: '', calls: [toolCall('w1', 'workspace', { action: 'aspect', project_id: P, workspace_id: 'ws_1', aspect_ratio: '9:16' })], usage: {} },
-    { text: 'The 9:16 shape did not save: the store was unavailable. Try again in a moment.', calls: [], usage: {} },
+    { text: 'I\'ll fix that now, the story is updated.', calls: [], usage: {} },
+    { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', kind: 'correction', text: 'That is not a character, it is Mr. Grant.' })], usage: {} },
+    { text: 'Sent. Is Mr. Grant the bakery owner?', calls: [], usage: {} },
+    { text: '', calls: [toolCall('f1', 'graph_find', { query: 'Mr. Grant' })], usage: {} },
+    { text: 'Mr. Grant is now one node. Is he the bakery owner?', calls: [], usage: {} },
   ];
   const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
-  await runChatTurn({ person, project: P, text: 'Make it tall', store, ctx, callModel, model: 'm' });
-  const entries = await store.readChat('u1', P);
-  const toolEntry = entries.find(e => e.role === 'tool');
-  assert.equal(toolEntry.ok, false);
-  assert.match(toolEntry.content, /WORKSPACE_SAVE_FAILED/);
-  const fed = seen[1].find(m => m.role === 'tool');
-  assert.match(fed.content, /WORKSPACE_SAVE_FAILED/);
-  const shown = transcript(entries)[1].tools[0];
-  assert.equal(shown.state, 'failed');
-  assert.match(transcript(entries)[1].content, /did not save/);
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx, callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(seen.length, 5, 'promise, guard call, graph_note, reply, check call, final reply');
+  assert.deepEqual(seen[1].at(-1), { role: 'system', content: PROMISE_GUARD });
+  assert.ok(!seen[2].some(m => m.content === PROMISE_GUARD), 'the guard message is not sent after the guard call');
+  assert.deepEqual(seen[3].at(-1), { role: 'system', content: CHECK_GUARD });
+  assert.deepEqual(noted, [[P, { text: 'That is not a character, it is Mr. Grant.', kind: 'correction' }]]);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 1);
+  assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 1);
+  const stored = await store.readChat('u1', P);
+  assert.ok(!stored.some(e => String(e.content).includes(PROMISE_GUARD)), 'the guard message is never persisted');
+});
+
+test('promise guard: does not fire when a tool was called in the turn', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: 'I\'ve changed the cast list. Who is Rosa?', calls: [], usage: {} },
+  ];
+  let n = 0;
+  const callModel = async () => { n++; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'go', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 2);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 0);
+});
+
+test('promise guard: does not fire on a plain question', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  let n = 0;
+  const callModel = async () => { n++; return { text: 'Who is Rosa in the story, and where does she live?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'Tell me about Rosa.', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 1);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 0);
+});
+
+test('promise guard: fires at most once per turn, even when the guard reply promises again', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  let n = 0;
+  const callModel = async () => { n++; return { text: 'I\'ve fixed it.', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'Fix it.', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 2);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 1);
+});
+
+test('oneQuestion: exactly one "?" and the reply ends with it', () => {
+  assert.ok(oneQuestion('Some looks:\n- grey\n- warm\n\nWhich one fits Julie?'));
+  assert.ok(oneQuestion('Which one fits **Julie**?**'));
+  assert.ok(!oneQuestion('What is the song? Which mood fits?'));
+  assert.ok(!oneQuestion('Which look fits?\n- grey\n- warm'));
+  assert.ok(!oneQuestion('Saved.'));
+});
+
+test('question guard (on in the server): a reply that breaks the one-question rule is rewritten once, saved and swapped in the page', async () => {
+  const store = createMemoryStore();
+  const sent = [], recorded = [], seen = [];
+  const script = [
+    { text: 'What is the song? Which of these fits?\n- dark\n- bright', calls: [], usage: {} },
+    { text: 'Some moods:\n- dark\n- bright\n\nWhich mood fits the song?', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'A music video, no story yet.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].messages[0], { role: 'system', content: ONE_QUESTION_FIX });
+  assert.equal(seen[1].tools, undefined, 'the rewrite call has no tools');
+  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: 'What is the song? Which of these fits?\n- dark\n- bright', text: 'Some moods:\n- dark\n- bright\n\nWhich mood fits the song?' }]);
+  const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
+  assert.equal(stored.at(-1).content, 'Some moods:\n- dark\n- bright\n\nWhich mood fits the song?');
+  assert.deepEqual(recorded.filter(r => r.kind === 'question_guard'), [{ kind: 'question_guard', ok: true }]);
+});
+
+test('question guard: a good reply costs no extra call; a failed rewrite keeps the original; off by default', async () => {
+  for (const [questionGuard, replies, calls, kept] of [
+    [true, [{ text: 'Which look fits Julie?', calls: [] }], 1, 'Which look fits Julie?'],
+    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.'],
+    [false, [{ text: 'Saved.', calls: [] }], 1, 'Saved.'],
+  ]) {
+    const store = createMemoryStore();
+    let n = 0;
+    const callModel = async () => { n++; return replies.shift(); };
+    await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard });
+    assert.equal(n, calls);
+    assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, kept);
+  }
+});
+
+// A graph_note context for the correction and failure tests: the loop is running, and a note is accepted.
+const noteCtx = store => ({
+  ...mkCtx(store),
+  graphNote: {
+    status: async () => ({ running: true }),
+    start: async () => ({ running: true }),
+    note: async () => ({ id: 'inbox_1' }),
+    receipt: async () => null,
+  },
+});
+const correction = (id = 'g1') => toolCall(id, 'graph_note', { action: 'note', kind: 'correction', text: 'That is not a character, it is Mr. Grant.' });
+const lookUp = (id = 'f1') => toolCall(id, 'graph_find', { query: 'Mr. Grant' });
+
+test('check guard: a correction with no graph_find after it gets one call that looks the name up, then the answer', async () => {
+  const store = createMemoryStore();
+  const recorded = [], seen = [];
+  const script = [
+    { text: '', calls: [correction()], usage: {} },
+    { text: 'Sent. Is Mr. Grant the bakery owner?', calls: [], usage: {} },
+    { text: '', calls: [lookUp()], usage: {} },
+    { text: 'Mr. Grant is now one node. Is he the bakery owner?', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(seen.length, 4, 'correction, reply, check call, final reply');
+  assert.deepEqual(seen[2].at(-1), { role: 'system', content: CHECK_GUARD });
+  assert.ok(!seen[3].some(m => m.content === CHECK_GUARD), 'the check message is not sent after the check call');
+  assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 1);
+  assert.ok(!(await store.readChat('u1', P)).some(e => String(e.content).includes(CHECK_GUARD)), 'the check message is never persisted');
+});
+
+test('check guard: does not fire when graph_find already followed the correction', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  const script = [
+    { text: '', calls: [correction()], usage: {} },
+    { text: '', calls: [lookUp()], usage: {} },
+    { text: 'Still separate. I couldn\'t change it yet. Is Mr. Grant the bakery owner?', calls: [], usage: {} },
+  ];
+  let n = 0;
+  const callModel = async () => { n++; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 3);
+  assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 0);
+});
+
+test('check guard: does not fire for a note that is not a correction', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  const script = [
+    { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', text: 'Julie lives above the bakery.' })], usage: {} },
+    { text: 'Sent. Which scene is next?', calls: [], usage: {} },
+  ];
+  let n = 0;
+  const callModel = async () => { n++; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'Julie lives above the bakery.', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 2);
+  assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 0);
+});
+
+test('check guard: fires at most once per turn, even when the check reply skips the look-up', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  const script = [
+    { text: '', calls: [correction()], usage: {} },
+    { text: 'Sent. Who is Mr. Grant?', calls: [], usage: {} },
+    { text: 'Mr. Grant is now one node. Who else?', calls: [], usage: {} },
+  ];
+  let n = 0;
+  const callModel = async () => { n++; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 3);
+  assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 1);
+});
+
+test('fail guard: a claim after a failed tool call gets one call that fixes it or says what was not saved', async () => {
+  const store = createMemoryStore();
+  const recorded = [], seen = [];
+  const script = [
+    { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', text: '' })], usage: {} },
+    { text: 'Got it. I\'ll update the story with that.', calls: [], usage: {} },
+    { text: 'The note did not save. Which name is it?', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'x', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(seen.length, 3, 'failed call, claim, guard reply');
+  assert.deepEqual(seen[2].at(-1), { role: 'system', content: FAIL_GUARD });
+  assert.equal(recorded.filter(r => r.kind === 'fail_guard').length, 1);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'tool').at(0).ok, false);
+});
+
+test('fail guard: does not fire when the reply makes no claim, and fires at most once per turn', async () => {
+  for (const [replies, calls, guards] of [
+    [[{ text: 'That did not save. Which name is it?', calls: [] }], 2, 0],
+    [[{ text: 'Got it. I\'ve saved it.', calls: [] }, { text: 'I\'ve saved it again.', calls: [] }], 3, 1],
+  ]) {
+    const store = createMemoryStore();
+    const recorded = [];
+    const script = [{ text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', text: '' })], usage: {} }, ...replies.map(r => ({ ...r, usage: {} }))];
+    let n = 0;
+    const callModel = async () => { n++; return script.shift(); };
+    await runChatTurn({ person, project: P, text: 'x', store, ctx: noteCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+    assert.equal(n, calls);
+    assert.equal(recorded.filter(r => r.kind === 'fail_guard').length, guards);
+  }
 });
