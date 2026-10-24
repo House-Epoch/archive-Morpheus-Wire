@@ -36,6 +36,8 @@ export const CONFIG = {
   bindingDoubled: env.BINDING_DOUBLED === '1',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
+  // Time Graph batch save: the most time points one Story Atom write carries.
+  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 16),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
@@ -677,6 +679,18 @@ export async function runPregraph({ client, project, report = () => {}, record =
       if (Date.now() - t0 >= waitMs || aborted()) break;
       await sleep(pollMs);
     }
+    if (extra.batch_time_points) {
+      // A batch replay is safe (Story Atom runs one submit per project at a time and writes no time point twice), so a
+      // resubmit whose answer is lost too goes again, up to batchResubmits times, instead of ending the run.
+      for (let n = 1; ; n++) {
+        try { return { reply: await client.call('story_atom_submit', args) }; }
+        catch (error) {
+          if (aborted() || n >= (config.batchResubmits ?? 10) || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+          report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200), resubmit: n });
+          await sleep(Math.min(30000, (config.resubmitBaseMs ?? 1000) * 2 ** n));
+        }
+      }
+    }
     reply = await client.call('story_atom_submit', args);
     if (reply?.structuredContent?.already_applied && reply.structuredContent.accepted === false) {
       report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0, replay: true });
@@ -791,7 +805,10 @@ export async function runPregraph({ client, project, report = () => {}, record =
         if (!ready.length) await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
         if (aborted()) return bail({ stopped: true });
         if (!ready.length) continue;
-        const take = ready.splice(0).sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
+        // at most stage1SaveMax time points per write (story order): every saved batch lands whole well inside Story Atom's
+        // answer window, even when Story Atom writes row by row (seen live: 834 points in one write ran for many minutes)
+        ready.sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
+        const take = ready.splice(0, Math.max(1, config.stage1SaveMax ?? 16));
         const forms = formsOf(job, take), ids = take.map(r => r.time_point);
         const s0 = Date.now();
         const { reply, recovered, moved } = await submit(job, forms, { batch_time_points: ids });
