@@ -1,0 +1,125 @@
+// MEDIA INPUTS - the reads Morpheus Wire asks for before it prompts a route (spec round 2). Read only; nothing is written.
+//   styleReference: the STYLE REFERENCE of a workspace = the current style_ref link on its media_style node (the workspace
+//                   keeps only which media style it uses); the project STYLE LINE = the style_line field of that node.
+//   locationSlice: a location's FULL slice (node fields, description, sub-locations, contained props, fixtures, layout
+//                  notes, interior|exterior) with every person and their actions stripped: the dollhouse has no people.
+//   identityFields: a cast identity's CHARACTER NAME, APPEARANCE, AGE, WARDROBE and NOTABLE MARK, mapped from existing fields.
+// graphFields is the one internal read (POST /internal/graph_fields) that Morpheus Wire calls for these.
+import { currentLinks } from './stale.mjs';
+import { getWorkspace } from './workspaces.mjs';
+import { getProject } from './projects.mjs';
+import { splitLook } from './state-suggest.mjs';
+
+const LOCATION = 'locations';
+const CAST = 'characters';
+const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
+const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
+const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Drops every sentence that names a person (a cast or identity name, whole word, any case). A text with no sentence left
+ * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
+ */
+export function stripPeople(text, names = []) {
+  const t = clean(text);
+  if (!t) return null;
+  const people = names.map(n => clean(n)).filter(n => n && n.length > 1);
+  const pattern = people.length ? new RegExp(`\\b(?:${people.map(escapeRe).join('|')})\\b`, 'i') : null;
+  return t.split(/(?<=[.!?])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
+}
+
+/**
+ * The STYLE REFERENCE of a workspace (core default when workspaceId is null). Its media style node is the workspace's, else
+ * the project default. The style image is that node's current style_ref link (this workspace's link first, then the newest).
+ * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
+ */
+export async function styleReference(store, project_id, workspace_id = null) {
+  const ws = workspace_id ? await getWorkspace(store, project_id, workspace_id) : null;
+  const project = await getProject(store, project_id);
+  const id = ws?.media_style || project.default_media_style || null;
+  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  const styleNode = row?.kind === 'media_style' ? row : null;
+  const current = currentLinks(styleNode?.media || []).filter(l => l.role === 'style_ref' && !l.stale)
+    .sort((a, b) => Number(b.workspace_id === ws?.id) - Number(a.workspace_id === ws?.id) || String(b.at || '').localeCompare(String(a.at || '')));
+  const link = current[0] || null;
+  const legacy = !link && ws?.style_ref ? ws.style_ref : null;
+  return {
+    media_style: styleNode?.id ?? null,
+    style_ref: link?.media_id ?? legacy,
+    style_ref_source: link ? 'media_style' : legacy ? 'legacy_workspace' : null,
+    style_line: clean(styleNode?.fields?.style_line),
+  };
+}
+
+/**
+ * A location's full slice, people stripped. Sub-locations (any depth) and the props placed at the location's time points
+ * (or its sub-locations') are contained. contents = the tags a route reads: interior|exterior, description, appearance,
+ * layout notes, fixtures, then one line per sub-location and per prop. Returns null when node is not a location.
+ */
+export async function locationSlice(store, project_id, nodeId) {
+  const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const loc = nodes.find(n => n.id === nodeId && n.kind === LOCATION);
+  if (!loc) return null;
+  const people = nodes.filter(n => n.kind === CAST).map(n => n.name);
+  const text = v => stripPeople(v, people);
+  const inside = new Set([loc.id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of nodes) if (n.kind === LOCATION && !inside.has(n.id) && inside.has(n.fields?.parent)) { inside.add(n.id); grew = true; }
+  }
+  const here = tps.filter(t => inside.has(t.location));
+  const pointIds = new Set(here.map(t => t.id));
+  const pointProps = new Set(here.flatMap(t => asIds(t.props)));
+  const place = n => ({
+    node: n.id, name: clean(n.name), interior_exterior: n.fields?.interior_exterior ?? null,
+    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(n.fields?.notes),
+    fixtures: asStrings(n.fields?.contents).map(text).filter(Boolean),
+  });
+  const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
+  const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
+    .map(p => ({ node: p.id, name: clean(p.name), description: text(p.description), appearance: text(p.fields?.appearance) }));
+  const slice = { ...place(loc), sub_locations: subs.map(place), props };
+  const tags = [
+    slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
+    ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
+    ...slice.sub_locations.flatMap(s => s.fixtures),
+    ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
+  ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
+  return { node: loc.id, contents: [...new Set(tags)], slice };
+}
+
+/**
+ * A cast identity's fields. Age: the age field, else the age stated in the appearance (an age variant falls back to its base's
+ * appearance). Wardrobe: the wardrobe nodes worn by this identity or its base. Notable mark: the lasting marks, joined.
+ */
+export async function identityFields(store, project_id, nodeId) {
+  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
+  const n = nodes.find(x => x.id === nodeId && x.kind === CAST);
+  if (!n) return null;
+  const base = n.fields?.identity_of ? nodes.find(x => x.id === n.fields.identity_of) : null;
+  const appearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance);
+  const own = Number(n.fields?.age);
+  const age = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own) ? own : (splitLook(appearance)?.age ?? null);
+  const owners = new Set([n.id, base?.id].filter(Boolean));
+  const wardrobe = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
+    .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
+  const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
+  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark };
+}
+
+/**
+ * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
+ * its contents (a location's tags) and its full location slice, or a cast identity's fields. A node that is neither is
+ * NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
+ */
+export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
+  const out = { project_id, workspace_id, ...(await styleReference(store, project_id, workspace_id)) };
+  if (!node) return out;
+  const loc = await locationSlice(store, project_id, node);
+  const who = loc ? null : await identityFields(store, project_id, node);
+  if (!loc && !who) throw new Error('NO_SUCH_NODE');
+  if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice });
+  if (who) out.identity = who;
+  return out;
+}
