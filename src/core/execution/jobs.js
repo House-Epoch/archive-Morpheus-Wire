@@ -12,6 +12,7 @@ import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
 import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
+import { assertPayer } from './payer.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -275,6 +276,8 @@ export async function executeProviderJob(ctx, p) {
   if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for the APPROVE widget; a chat yes is not approval' } });
   // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
   if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
+  // A wave job bills to the payer its wave was approved with, read here at dispatch. Refused before the claim: nothing is submitted or spent.
+  if (existing.wave_id) assertPayer((await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: existing.wave_id })).payer, existing.spec.provider);
   storyAtomUp(ctx);
   const provider = providerFor(existing.spec.provider);
   return ctx.providers.session(provider, ctx.owner, async session => {
