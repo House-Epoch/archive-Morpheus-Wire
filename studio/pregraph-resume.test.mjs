@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumeBlock, resumeDecision, primedSeen, resumeState } from './pregraph-resume.mjs';
+import { approveRun, resumeBlock, resumeDecision, primedSeen, resumeState } from './pregraph-resume.mjs';
 import { seenList, seenKey } from './pregraph-record.mjs';
 
 const P = 'project_julie_opening';
@@ -81,4 +81,44 @@ test('resumeState with no time points has nothing seeded and no words', () => {
   assert.deepEqual(s.seen, {});
   assert.equal(s.eventCount, 0);
   assert.equal(s.words, 0);
+});
+
+test('resumeState approved: false holds the run awaiting the press; the default still runs at once', () => {
+  assert.equal(resumeState({ id: 'pg_h', user: 'u1', project: P, timePoints: 40 }).status, 'running');
+  const held = resumeState({ id: 'pg_h', user: 'u1', project: P, timePoints: 40, approved: false });
+  assert.equal(held.status, 'awaiting_approval');
+  assert.equal(held.resumed, true);
+  assert.deepEqual(held.seen, primedSeen(40));
+});
+
+// The launch the server holds for a run: it flips the status the way launchPregraph does, and clears itself.
+function heldRun(calls) {
+  const state = resumeState({ id: 'pg_h', user: 'u1', project: P, timePoints: 40, approved: false });
+  state.launch = () => { calls.push(state.id); state.status = 'running'; delete state.launch; };
+  return state;
+}
+
+test('approveRun: the person\'s press launches a held resume exactly once', () => {
+  const calls = [];
+  const state = heldRun(calls);
+  assert.deepEqual(approveRun(state), { ok: true });
+  assert.deepEqual(calls, ['pg_h']);
+  assert.equal(state.status, 'running');
+});
+
+test('approveRun: a second press, or a run that is not awaiting approval, launches nothing', () => {
+  const calls = [];
+  const state = heldRun(calls);
+  approveRun(state);
+  assert.deepEqual(approveRun(state), { error: 'not_awaiting_approval' });
+  assert.deepEqual(calls, ['pg_h']);
+  const running = resumeState({ id: 'pg_r', user: 'u1', project: P, timePoints: 40 });
+  assert.deepEqual(approveRun(running), { error: 'not_awaiting_approval' });
+  assert.deepEqual(approveRun(null), { error: 'not_awaiting_approval' });
+});
+
+test('approveRun: a run awaiting approval with no launch function (lost on restart) cannot be approved', () => {
+  const state = resumeState({ id: 'pg_x', user: 'u1', project: P, timePoints: 40, approved: false });
+  assert.deepEqual(approveRun(state), { error: 'not_awaiting_approval' });
+  assert.equal(state.status, 'awaiting_approval');
 });

@@ -40,7 +40,7 @@ import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
-import { resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { approveRun, resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -414,10 +414,20 @@ function launchPregraph(person, state) {
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
 /**
+ * Holds a run for the person's Approve press (the chat's offer to resume): nothing launches here, the approve route runs `launch`.
+ * The press is the only start, so the hold is stamped as a new request (the 30-minute lapse counts from the offer).
+ */
+function holdForApproval(state, launch) {
+  Object.assign(state, { status: 'awaiting_approval', finished: null, requested: new Date().toISOString(), awaiting_resume: true });
+  state.launch = () => { delete state.awaiting_resume; launch(); };
+  persistRun(state);
+}
+/**
  * Resumes a run that did not finish, under the same id: the same state and checkpoint, no new project (the run's project
  * exists). The person's one active run is checked as for a new run; the status must be resumable (studio/run-journal.mjs).
+ * approved: false (the chat) holds the run for the card's press instead of launching it at once.
  */
-function resumePregraph(person, id) {
+function resumePregraph(person, id, { approved = true } = {}) {
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
@@ -428,9 +438,12 @@ function resumePregraph(person, id) {
   pregraphActive.add(person.id);
   const from_status = state.status;
   const steps_done = Object.keys(state.checkpoint ?? {});
-  state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
-  recordEvent(state, { type: 'resumed', from_status, steps_done });
-  launchPregraph(person, state);
+  const launch = () => {
+    state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
+    recordEvent(state, { type: 'resumed', from_status, steps_done });
+    launchPregraph(person, state);
+  };
+  if (approved) launch(); else holdForApproval(state, launch);
   return { id: state.id, project: state.project, status: state.status };
 }
 /**
@@ -473,8 +486,9 @@ app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json(pregraphView(await personFor(req), req.params.id));
 }));
 // Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
-// Story Atom's current job, with no new project, no add-scene offer and no approval card. Answers 409 with the live run's id when this project already has one.
-async function resumeRun(person, project) {
+// Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
+// approved: false (the chat) holds the new run for the card's Continue building press; Try again (the default) launches it.
+async function resumeRun(person, project, { approved = true } = {}) {
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
@@ -489,10 +503,11 @@ async function resumeRun(person, project) {
     const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
     if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
     const id = 'pg_' + randomUUID();
-    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points });
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
     pregraphs.set(id, state);
     logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
-    launchPregraph(person, state);
+    const launch = () => launchPregraph(person, state);
+    if (approved) launch(); else holdForApproval(state, launch);
     return { run: { id, project, status: state.status } };
   } catch (error) {
     pregraphActive.delete(person.id);
@@ -509,8 +524,8 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  if (state.status !== 'awaiting_approval' || !state.launch) throw fail(409, 'not_awaiting_approval');
-  state.launch();
+  const decision = approveRun(state);
+  if (decision.error) throw fail(409, decision.error);
   res.json({ id: state.id, project: state.project, status: state.status });
 }));
 app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
@@ -567,7 +582,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
 const store = createFileStore(path.dirname(COSTS));
 const chatBusy = new Map();
-/** What the chat's tools run against: this person's services only; startPregraph always waits for their Approve press. */
+/** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
 function chatCtx(person, project) {
   const media = mediaTools(person, mcp);
   return {
@@ -582,8 +597,8 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
-    resumePregraph: id => resumePregraph(person, id),
-    resumeProject: project => resumeRun(person, project),
+    resumePregraph: id => resumePregraph(person, id, { approved: false }),
+    resumeProject: project => resumeRun(person, project, { approved: false }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {

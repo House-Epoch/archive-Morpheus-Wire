@@ -188,7 +188,8 @@ const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): 
 // A build notice for the chat: the Approve press ('started'), then each ticker step that turns green. The room sends it as a hidden turn.
 type Notice = { run: string; step: 'started' | NoticeStep };
 
-function ApproveRun({ token, run, project, status, onOpen, onNotice }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
+// offer: a cut-off build the chat offered to continue (build_graph resume: true); its press is the same approve call, labelled Continue building.
+function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
   // The run the card follows: the one the build started with, or the run a Try again resumed (it replaces this one).
   const [runId, setRunId] = useState(run);
@@ -317,10 +318,10 @@ function ApproveRun({ token, run, project, status, onOpen, onNotice }: { token: 
     <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
       <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>
       {phase === 'waiting' ? <>
-        <p>Your story is ready. Builds the story graph from it. Uses credits.</p>
+        <p>{offer ? 'Your story is ready to continue. Picks up where it stopped. Uses credits.' : 'Your story is ready. Builds the story graph from it. Uses credits.'}</p>
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={declining} onClick={decline}>Not yet</button>
-          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">Approve</button>
+          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">{offer ? 'Continue building' : 'Approve'}</button>
         </div>
       </> : <>
         {showTicker ? <ol className="st-ticker" aria-label="Build steps" data-testid="build-ticker">
@@ -635,7 +636,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onNotice={queueNotice} />)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} offer={t.structured?.resume === true} onOpen={onOpen} onNotice={queueNotice} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}

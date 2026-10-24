@@ -9,9 +9,11 @@ const RESUME_ID = { type: 'string', pattern: '^pg_[0-9a-f-]{36}$', maxLength: 80
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
-  awaiting_approval: name => `Your story is ready. Press Approve on the card to build the graph for ${name}.`,
-  running: name => `The graph for ${name} is being built. Meanwhile, let's work on the details.`,
-  done: name => `The graph for ${name} is ready.`,
+  awaiting_approval: () => 'Your story is ready. Press Approve on the card to build your story.',
+  // A cut-off build waiting for its press: the card's button is Continue building (the card reads resume: true).
+  resumeReady: () => 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.',
+  running: name => `Your story for ${name} is being built. Meanwhile, let's work on the details.`,
+  done: name => `Your story for ${name} is ready.`,
   interrupted: () => 'The build was interrupted before it finished. Do you want me to resume it?',
   stopped: () => 'The build stopped before it finished. Do you want me to try again?',
   blocked: () => 'The build stopped before it finished. Do you want me to try again?',
@@ -37,15 +39,16 @@ function countsOf(view) {
 }
 
 /**
- * Resumes an unfinished project's build through the R1 resume logic: no new approval card (the person approved the original build),
- * the run continues at Story Atom's current job. A build already running for this person answers with its id, or busy.
+ * Offers to resume an unfinished project's build. The model never launches it: the run waits as awaiting_approval and the
+ * card's Continue building press (POST .../approve) starts it at Story Atom's current job. A build already running for this
+ * person answers with its id, or busy.
  */
 async function resumeOf(ctx, project) {
   const r = await ctx.resumeProject(project);
   if (r.blocked) return r.blocked.id
     ? { status: 'already_building', run_id: r.blocked.id, project_id: project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
     : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
-  return { run_id: r.run.id, project_id: project, status: 'running', tell: 'Picking your story up where it stopped.' };
+  return { run_id: r.run.id, project_id: project, status: r.run.status, resume: true, tell: TELL.resumeReady() };
 }
 
 /**
@@ -114,10 +117,12 @@ export const TOOLS = [
     description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
     async handler(ctx, a) {
-      // A run_id resumes that run under the same id: no new project, no Approve (the person approved it when it first started).
+      // A run_id offers to resume that run under the same id (no new project). Nothing launches here: the card's press does.
       if (a.run_id !== undefined) {
+        const active = ctx.activeBuild?.() ?? null;
+        if (active) return alreadyBuilding(ctx, a, active);
         const r = await ctx.resumePregraph(a.run_id);
-        return { run_id: r.id, project_id: r.project, status: r.status, tell: TELL.running('this project') };
+        return { run_id: r.id, project_id: r.project, status: r.status, resume: true, tell: TELL.resumeReady() };
       }
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
@@ -167,7 +172,8 @@ export const TOOLS = [
         project_id,
         status,
         counts,
-        tell: status === 'expired' ? await expiredTell(ctx, project_id) : tellOf(status, name, counts),
+        tell: status === 'expired' ? await expiredTell(ctx, project_id)
+          : v.awaiting_resume && status === 'awaiting_approval' ? TELL.resumeReady() : tellOf(status, name, counts),
       };
     },
   },
