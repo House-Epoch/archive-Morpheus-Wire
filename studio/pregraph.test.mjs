@@ -294,3 +294,87 @@ test('CONFIG stage2Mode defaults to binding when PREGRAPH_STAGE2_MODE is unset',
   assert.equal(out, 'binding');
   assert.equal(CONFIG.stage2Mode, process.env.PREGRAPH_STAGE2_MODE || 'binding');
 });
+
+const batchHarness = async ({ failOnce = [], loseFirst = false, saveMs = 30 } = {}) => {
+  const tps = [1, 2, 3, 4, 5, 6].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
+  const job = { stage: 'extract', job: 'extract_time_point_0001', time_points: 'time_point_0001..time_point_0004', windows: { size: 4, total: 2, staged: 0, open: ['extract_time_point_0001', 'extract_time_point_0005'] },
+    instructions: 'extract it', forms: { characters: { fields: { name: {} }, known_nodes: [] }, time_point: { fields: {} } } };
+  const log = [], submits = [], saved = new Set(), names = [];
+  let lost = loseFirst;
+  const client = { call: async (name, a) => {
+    names.push(name);
+    if (name === 'story_atom_next') return sc(saved.size === tps.length ? { done: true, stage: 'satisfied', validation: { problems: [] } } : job);
+    if (name === 'story_atom_projects') return sc({ time_points: tps.length });
+    if (name === 'story_atom_source') return sc({ source: [...tps].reverse() });
+    if (name === 'story_atom_submit') {
+      submits.push(a); log.push('submit:' + a.batch_time_points.join(','));
+      await new Promise(r => setTimeout(r, saveMs));
+      const fresh = a.batch_time_points.filter(id => !saved.has(id));
+      fresh.forEach(id => saved.add(id));
+      if (lost) { lost = false; throw new Error('The operation was aborted due to timeout'); }
+      const all = saved.size === tps.length;
+      return sc({ accepted: true, batch: true, saved: fresh.length, ...(fresh.length ? {} : { already_applied: true }), last_submit: { written: fresh.length },
+        next: all ? { done: true, stage: 'satisfied' } : job });
+    }
+    if (name === 'story_atom_change' || name === 'story_atom_graph') return sc({ written: 0, nodes: [], edges: [] });
+    throw new Error('unexpected ' + name);
+  } };
+  const tries = {};
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, callModel: async a => {
+    const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
+    tries[n] = (tries[n] || 0) + 1;
+    await new Promise(r => setTimeout(r, n * 15));
+    log.push('model' + n);
+    if (failOnce.includes(n) && tries[n] === 1) throw new Error('model down');   // not a transport error: stage1Call does not retry it itself
+    return { text: JSON.stringify({ characters: ['Ann'], action: 'act ' + n }), input: 100, output: 12 };
+  } };
+  const events = [], rows = [];
+  const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), report: e => events.push(e), config });
+  return { r, submits, saved, tries, events, rows, log, names, tps };
+};
+
+test('Time Graph batch save: whatever is ready goes as one batch while the next calls are still out; every point once', async () => {
+  const h = await batchHarness({ failOnce: [2] });
+  const sent = h.submits.flatMap(x => x.batch_time_points);
+  assert.equal(sent.length, 6, 'every time point saved exactly once');
+  assert.deepEqual([...new Set(sent)].sort(), h.tps.map(t => t.time_point));
+  assert.ok(h.submits.length < 6, 'answers that arrive during a save ride in the next batch: ' + h.submits.length + ' submits');
+  assert.ok(h.submits.some(x => x.batch_time_points.length > 1));
+  assert.ok(h.log.indexOf('submit:time_point_0001') >= 0 && h.log.indexOf('submit:time_point_0001') < h.log.indexOf('model6'), 'the first batch is saved before the last call is back');
+  assert.ok(h.submits.every(x => !x.all_windows && x.job === 'extract_time_point_0001'));
+  assert.deepEqual(h.tries, { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1 }, 'only the failed call goes again');
+  for (const x of h.submits) assert.deepEqual(x.forms.time_point.map(t => t.time_point), x.batch_time_points, 'each batch in story order, its own points only');
+  const patches = h.events.filter(e => e.type === 'stage1_batch_saved');
+  assert.equal(patches.length, h.submits.length, 'one patch event per saved batch');
+  assert.equal(patches.at(-1).saved, 6);
+  assert.deepEqual(patches.flatMap(e => e.time_points).sort(), h.tps.map(t => t.time_point), 'each patch names its own time points');
+  assert.ok(h.events.some(e => e.type === 'stage1_retry'));
+  assert.ok(h.rows.filter(x => x.kind === 'stage1_submit').every(x => x.batch >= 1));
+});
+
+test('Time Graph batch save: a lost batch answer is resubmitted at once (no cursor watch), and the replay writes nothing', async () => {
+  const h = await batchHarness({ loseFirst: true });
+  assert.equal(h.r.blocked, undefined);
+  assert.deepEqual(h.submits[1].batch_time_points, h.submits[0].batch_time_points, 'the same batch again');
+  assert.ok(h.events.some(e => e.type === 'submit_answer_lost'));
+  const sent = new Set(h.submits.flatMap(x => x.batch_time_points));
+  assert.equal(sent.size, 6);
+  assert.equal(h.saved.size, 6);
+});
+
+test('Time Graph batch save falls back to the per-job loop when Story Atom offers no windows (older Story Atom)', async () => {
+  const tps = [1, 2].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text ${i}` }));
+  const jobs = [1, 2].map(i => ({ stage: 'extract', job: 'extract_' + i, time_points: `time_point_000${i}..time_point_000${i}`, instructions: 'x', forms: { time_point: { fields: {} } } }));
+  let cursor = 0; const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(cursor < 2 ? jobs[cursor] : { done: true, stage: 'satisfied', validation: { problems: [] } });
+    if (name === 'story_atom_projects') return sc({ time_points: 2 });
+    if (name === 'story_atom_source') return sc({ source: tps });
+    if (name === 'story_atom_submit') { submits.push(a); cursor++; return sc({ accepted: true, last_submit: { written: 1 } }); }
+    if (name === 'story_atom_change' || name === 'story_atom_graph') return sc({ written: 0, nodes: [], edges: [] });
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"action":"a"}', input: 1, output: 1 }) };
+  await runPregraph({ client, project: 'p', config });
+  assert.deepEqual(submits.map(s => [s.job, s.all_windows]), [['extract_1', undefined], ['extract_2', undefined]]);
+});

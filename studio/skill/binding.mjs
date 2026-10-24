@@ -524,6 +524,9 @@ async function guard(ctx, label, fn, fallback) {
 }
 
 // ---------------------------------------------------------------- doubled call + tie-break
+// Off by default (Nik, FINAL: no tie-break step, two full passes instead); config.bindingDoubled / BINDING_DOUBLED=1 restores it.
+const doubledOn = ctx => ctx.config?.bindingDoubled === true;
+const passesOf = ctx => Math.max(1, Math.floor(Number(ctx.config?.bindingPasses ?? 2)) || 2);
 /**
  * Run one binding call twice with identical input, compare, tie-break only what differs.
  * o: {round, kind, job, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra}
@@ -541,6 +544,12 @@ async function resolveDoubled(ctx, o) {
   const emit = n => ({ ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])) });
   // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
   const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
+  if (!doubledOn(ctx)) {
+    // Nik (FINAL): one call per row or chunk, no doubled pair and no tie-break; the second full pass is the check.
+    const S = norm(await callBinding(ctx, { round: o.round, kind: o.kind, job: o.job, body: o.body }));
+    return S ? { merged: emit(S), raw: allRaw(S), disputed: 0, tiebreak: false, doubled: false }
+      : { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
+  }
   const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, body: o.body })))).map(norm);
   if (!A && !B) return { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
   if (!A || !B) return { merged: emit(A ?? B), raw: allRaw(A ?? B), disputed: 0, tiebreak: false, doubled: false };
@@ -651,8 +660,12 @@ async function todRow(ctx, g, ev) {
   const tpView = t => ({ id: t.id, text: t.text, ...(current(t) ? { time_of_day: current(t) } : {}) });
   const body = { time_points: tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
   const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = tps.map(t => t.id);
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(d =>
-    d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
+  const read = d => (d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
+  if (!doubledOn(ctx)) {
+    const S = read(await callBinding(ctx, { round: 1, kind: 'time_of_day', job: 'time_of_day', body }));
+    return S ? { readings: S.readings, groups: S.groups, stats: { doubled: false } } : { readings: new Map(), groups: [], stats: { failed: true } };
+  }
+  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(read);
   if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true } };
   if (!A || !B) { const S = A ?? B; return { readings: S.readings, groups: S.groups, stats: { doubled: false } }; }
 
@@ -1636,23 +1649,34 @@ export async function runBinding(input) {
   const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
   const M = await import('./mentions.mjs');
   const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
-  const r0 = await row({ loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });
-  const t0 = Date.now();
-  const round1 = await runRound1(ctx);
-  const t1 = Date.now();
-  const r1 = await row({ loop: 'R1', round: 1, label: 'Binding Round 1 (groups + mentions + parents)', before: r0?.counts, wall_ms: t1 - t0, extra: { mentions: round1.mentions ?? null, parents: round1.parents ?? null } });
-  if (ctx.signal?.aborted) return { round1, round2: null, mvg_ms: null };
-  const round2 = await runRound2(ctx);
-  const t2 = Date.now();
-  const r2 = await row({ loop: 'R2', round: 2, label: 'Binding Round 2 (dialogue, action, wardrobe owners)', before: r1?.counts, wall_ms: t2 - t1 });
-  const final = r2?.row ?? r1?.row ?? null;
+  // Nik (FINAL): TWO full passes, R1 -> R2 -> R1 -> R2; each round reads the graph fresh, so the second R1 sees the
+  // owners R2 wrote. Calls inside a round run in parallel. config.bindingPasses / BINDING_PASSES sets the count.
+  const passes = passesOf(ctx);
+  let prev = await row({ loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });
+  const t0 = Date.now(), ms = { round1: 0, round2: 0 };
+  let round1 = null, round2 = null, t = t0;
+  for (let pass = 1; pass <= passes; pass++) {
+    const tag = pass === 1 ? '' : ` (pass ${pass})`;
+    round1 = await runRound1(ctx);
+    let now = Date.now(); ms.round1 += now - t;
+    prev = await row({ loop: pass === 1 ? 'R1' : `R1.${pass}`, round: 1, label: `Binding Round 1 (groups + mentions + parents)${tag}`, before: prev?.counts, wall_ms: now - t,
+      extra: { pass, mentions: round1.mentions ?? null, parents: round1.parents ?? null } }) ?? prev;
+    t = now;
+    if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
+    round2 = await runRound2(ctx);
+    now = Date.now(); ms.round2 += now - t;
+    prev = await row({ loop: pass === 1 ? 'R2' : `R2.${pass}`, round: 2, label: `Binding Round 2 (dialogue, action, wardrobe owners)${tag}`, before: prev?.counts, wall_ms: now - t, extra: { pass } }) ?? prev;
+    t = now;
+    if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
+  }
+  const final = prev?.row ?? null;
   const done = {
-    project: ctx.project, r1_loops: 1, r2_loops: 1, marked: round1.marked?.marked ?? 0,
+    project: ctx.project, r1_loops: passes, r2_loops: passes, passes, doubled: doubledOn(ctx), marked: round1.marked?.marked ?? 0,
     unresolved_extras: final?.unresolved_extras ?? [], unresolved_locations: final?.unresolved_locations ?? [], at: new Date().toISOString(),
   };
   ctx.report({ type: 'binding_loops_done', ...done });
   await ctx.record({ kind: 'binding_loops_done', ...done });
-  const mvg = { ms_round1: t1 - t0, ms_round2: t2 - t1, ms_total: t2 - t0 };
+  const mvg = { ms_round1: ms.round1, ms_round2: ms.round2, ms_total: t - t0 };
   ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
   return { round1, round2, mvg_ms: mvg.ms_total };
