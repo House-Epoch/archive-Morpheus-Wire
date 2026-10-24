@@ -56,6 +56,7 @@ function apply(forms, N, M, Pa, refuse, rejected) {
   for (const kind of ['characters', 'locations', 'props']) {
     for (const e of forms[kind] ?? []) {
       const n = N[e.node];
+      if (refuse[e.node]) { rejected.push({ kind: 'invalid_form', node: e.node, message: refuse[e.node] }); continue; }
       if ('name' in e) n.name = e.name;
       if ('parent' in e) n.fields.parent = e.parent;
       if ('owner' in e) n.fields.owner = e.owner;
@@ -63,6 +64,11 @@ function apply(forms, N, M, Pa, refuse, rejected) {
       if ('time_points' in e) n.time_point_ids = [...e.time_points];
       n.version += 1;
     }
+  }
+  for (const e of forms.characters ?? []) {
+    if (!('notes' in e) || refuse[e.node]) continue;   // Story Atom appends a notes line, skipping an exact repeat
+    const have = (N[e.node].fields.notes ?? '').split('\n').filter(Boolean);
+    N[e.node].fields.notes = [...new Set([...have, e.notes])].join('\n');
   }
   for (const e of forms.semantic_relation ?? []) {
     const rel = (N[e.node].semantic_relations ??= []);
@@ -116,11 +122,78 @@ test('rename: the new name goes in the characters form, and the read shows it', 
   assert.equal(out.tell, 'It is now called Juliet.');
 });
 
-test('link persona (refers_to) between two characters: the source time points go in full', async () => {
+test('link refers_to between two characters: the source time points go in full', async () => {
   const g = fakeGraph();
-  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'refers_to' }) });
   assert.deepEqual(g.writes()[0].forms, { semantic_relation: [{ node: 'character_grant', operation: 'add', relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0001', 'time_point_0002'] }] });
   assert.deepEqual(out.done, ['Mr. Grant is now linked to Julie.']);
+});
+
+test('link persona: a "persona of" note goes on both characters, with each other name', async () => {
+  const g = fakeGraph();
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.deepEqual(g.writes()[0].forms, { characters: [
+    { node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' },
+    { node: 'character_julie', expected_version: 2, notes: 'persona of Mr. Grant (character_grant)' },
+  ] });
+  assert.equal(g.N.character_grant.fields.notes, 'persona of Julie (character_julie)');
+  assert.equal(g.N.character_julie.fields.notes, 'persona of Mr. Grant (character_grant)');
+  assert.deepEqual(out.done, ['Mr. Grant and Julie are now personas of each other.']);
+  assert.equal(g.N.character_grant.semantic_relations.length, 0);
+});
+
+test('link persona: the note is appended to existing notes, and the form carries only the new line', async () => {
+  const g = fakeGraph();
+  g.N.character_grant.fields.notes = 'age: 60';
+  await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.deepEqual(g.writes()[0].forms.characters[0], { node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' });
+  assert.equal(g.N.character_grant.fields.notes, 'age: 60\npersona of Julie (character_julie)');
+});
+
+test('link persona: already in both notes → nothing is written', async () => {
+  const g = fakeGraph();
+  g.N.character_grant.fields.notes = 'persona of Julie (character_julie)';
+  g.N.character_julie.fields.notes = 'persona of Mr. Grant (character_grant)';
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.done, ['Mr. Grant and Julie are already personas of each other.']);
+});
+
+test('link persona: only the missing side is written when one note is already there', async () => {
+  const g = fakeGraph();
+  g.N.character_julie.fields.notes = 'persona of Mr. Grant (character_grant)';
+  await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.deepEqual(g.writes()[0].forms, { characters: [{ node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' }] });
+});
+
+test('link persona: a read-back that does not show the notes is not claimed', async () => {
+  const g = fakeGraph({ drop: true });
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.deepEqual(out.done, []);
+  assert.deepEqual(out.not_done, ['Mr. Grant and Julie are not marked as personas yet.']);
+  assert.doesNotMatch(out.tell, /now/);
+});
+
+test('link persona: a refused write is reported as not done', async () => {
+  const g = fakeGraph({ refuse: { character_grant: 'refused' } });
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.deepEqual(out.done, []);
+  assert.equal(out.not_done.length, 1);
+  assert.match(out.not_done[0], /not linked as personas/);
+});
+
+test('link persona: a place cannot be a persona', async () => {
+  const g = fakeGraph();
+  const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Bathroom', target: 'Julie', relation: 'persona' }) });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.not_done, ["Bathroom and Julie can't be linked as personas."]);
+});
+
+test('unlink persona: not supported yet, and nothing is written', async () => {
+  const g = fakeGraph();
+  const out = await graphEdit({ ctx: g.ctx, ...input('unlink', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.not_done, ['Removing a persona note from Mr. Grant is not supported yet.']);
 });
 
 test('unlink refers_to: the remove form carries the source time points, and the read shows it gone', async () => {

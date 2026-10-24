@@ -140,6 +140,24 @@ async function placeIn(ctx, project, c, tp, on) {
   return on ? outcome([`${c.name} is now in that part of the story.`], []) : outcome([`${c.name} is no longer in that part of the story.`], []);
 }
 
+// A persona link is a "persona of <name> (<node id>)" line in the notes of BOTH characters, the convention of the Story Atom lead
+// (storyatom-loop: studio/skill/binding.mjs writePersonas). It is not a refers_to fact. Story Atom appends note lines and skips exact repeats.
+const personaLine = other => `persona of ${other.name} (${other.node})`;
+const notesOf = n => String(n?.fields?.notes ?? '');
+const hasNoteLine = (n, line) => notesOf(n).split('\n').some(l => l.trim() === line);
+async function persona(ctx, project, c, t) {
+  if (c.kind !== 'characters' || t.kind !== 'characters') return outcome([], [`${c.name} and ${t.name} can't be linked as personas.`]);
+  const pairs = [[c, t], [t, c]];
+  const todo = pairs.filter(([n, o]) => !hasNoteLine(n, personaLine(o)));
+  if (!todo.length) return outcome([`${c.name} and ${t.name} are already personas of each other.`], []);
+  const no = await write(ctx, project, { characters: todo.map(([n, o]) => ({ node: n.node, expected_version: n.version, notes: personaLine(o) })) });
+  if (no) return outcome([], [`${c.name} and ${t.name} are not linked as personas: ${refusal(no)}`]);
+  const back = { [c.node]: await readNode(ctx, project, c.node), [t.node]: await readNode(ctx, project, t.node) };
+  return pairs.every(([n, o]) => hasNoteLine(back[n.node], personaLine(o)))
+    ? outcome([`${c.name} and ${t.name} are now personas of each other.`], [])
+    : outcome([], [`${c.name} and ${t.name} are not marked as personas yet.`]);
+}
+
 async function link(ctx, project, a) {
   const rel = relationOf(a);
   const x = await pick(ctx, project, a.node);
@@ -149,6 +167,7 @@ async function link(ctx, project, a) {
   const y = await pick(ctx, project, a.target);
   if (y.stop) return y.stop;
   const t = y.node;
+  if (rel === 'persona') return persona(ctx, project, c, t);
   if (rel === 'owner') {
     if (c.kind !== 'props') return outcome([], [`${c.name} can't have an owner.`]);
     if (t.kind !== 'characters') return outcome([], [`Only a character can own ${c.name}.`]);
@@ -158,7 +177,7 @@ async function link(ctx, project, a) {
     const now = await readNode(ctx, project, c.node);
     return now?.fields?.owner === t.node ? outcome([`${t.name} now owns ${c.name}.`], []) : outcome([], [`${t.name} does not own ${c.name} yet.`]);
   }
-  // refers_to; persona is refers_to between two characters
+  // refers_to between a character or place and another
   if (!REF_KINDS.includes(c.kind) || !REF_KINDS.includes(t.kind)) return outcome([], [`${c.name} and ${t.name} can't be linked that way.`]);
   if (!c.time_point_ids.length) return outcome([], [`${c.name} has no part of the story to tie the link to yet.`]);
   if (linked(c, t)) return outcome([`${c.name} is already linked to ${t.name}.`], []);
@@ -177,6 +196,7 @@ async function unlink(ctx, project, a) {
   const y = await pick(ctx, project, a.target);
   if (y.stop) return y.stop;
   const t = y.node;
+  if (rel === 'persona') return outcome([], [`Removing a persona note from ${c.name} is not supported yet.`]);
   if (rel === 'owner') {
     if (c.kind !== 'props' || c.fields?.owner !== t.node) return outcome([], [`${t.name} does not own ${c.name}.`]);
     const no = await write(ctx, project, { props: [{ node: c.node, owner: '' }] });
