@@ -55,11 +55,11 @@ export function higgsfieldClient({ key, fetchImpl = fetch, base = 'https://api.h
 }
 
 /**
- * The person's own Higgsfield account, called through Morpheus Wire. Morpheus holds the person's sealed OAuth grant and makes
+ * The person's own Higgsfield account, read through Morpheus Wire. Morpheus holds the person's sealed OAuth grant and makes
  * the call with it; the Studio sends the person's cloud session and never sees the token or the business key.
- *   balance(person)                    -> { credits }        the account's live credits
- *   submitFlare(person, body, key)     -> { request_id }     the same flare body; key is the idempotency key
- *   status(person, request_id)         -> provider status    request_id validated as a uuid
+ *   balance(person)                    -> { credits }        the account's live credits (GET /providers/higgsfield/balance)
+ * Images do NOT go through a bare route here: they run as Morpheus Wire provider jobs (prepare, the person's Approve,
+ * execute, collect) from images.mjs, so every paid request has a job and an approval. The image routes are 501 on Morpheus Wire.
  * call(person, method, path, { body, idempotencyKey }) is supplied by the server and throws with .status on failure
  * (a person without a Higgsfield connection is 409 payer_not_connected, and never reaches the provider).
  */
@@ -69,13 +69,6 @@ export function higgsfieldAccount({ call }) {
       const data = await call(person, 'GET', '/higgsfield/balance');
       if (typeof data?.credits !== 'number' || !Number.isFinite(data.credits)) throw Object.assign(new Error('balance_unavailable'), { status: 502 });
       return { credits: data.credits };
-    },
-    submitFlare(person, body, idempotencyKey) {
-      return call(person, 'POST', '/higgsfield/images', { body, idempotencyKey: String(idempotencyKey) });
-    },
-    status(person, request_id) {
-      if (typeof request_id !== 'string' || !REQUEST_ID.test(request_id)) throw bad('invalid_request_id');
-      return call(person, 'GET', '/higgsfield/images/' + request_id);
     },
   };
 }

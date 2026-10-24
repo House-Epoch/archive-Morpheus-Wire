@@ -868,7 +868,10 @@ const imagePayer = async (user, person) => {
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
-  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), account: higgsfieldAccountClient, reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
+  mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
+  jobRoute: { route: env.STUDIO_HF_IMAGE_ROUTE || null, tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' },
   payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
@@ -879,7 +882,8 @@ app.post('/studio-api/images/:id/approve', route(async (req, res) => {
   res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
 }));
 app.post('/studio-api/images/:id/decline', route(async (req, res) => {
-  res.json(await images.decline((await personFor(req)).id, req.params.id));
+  const person = await personFor(req);
+  res.json(await images.decline(person.id, req.params.id, { person: livePerson(person) }));
 }));
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);

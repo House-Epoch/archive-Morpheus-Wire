@@ -1,6 +1,9 @@
 // Studio image generation (GPT Image 2.5 Flare). Billed by the person's saved payer: the dev wallet, on the Studio's business
-// key (held, then settled), or the person's own Higgsfield account through Morpheus Wire (no wallet debit, no business key).
-// See payerRoute in higgsfield.mjs.
+// key (held, then settled), or the person's own Higgsfield account through Morpheus Wire's provider JOB path (no wallet debit,
+// no business key). See payerRoute in higgsfield.mjs.
+// Higgsfield job path (lead ruling): request freezes the job with prepare_provider_job (no spend); the person's Approve press
+// runs execute_provider_job; then the job is polled with collect/read_provider_job until ingested; the stored media is
+// downloaded from get_media_delivery and kept as the image. Decline cancels the frozen job (cancel_provider_job).
 //   request(user, opts) -> view          creates an 'awaiting_approval' record with the payer shown on its card; holds and submits nothing
 //   get(user, id) -> view, decline(user, id) -> view, approve(user, id, { person }) -> view (job runs in the background)
 //   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType }
@@ -54,19 +57,52 @@ const MSG = {
   canceled: 'The image was canceled. Your credits were returned.',
   unsaved: 'The image was made but could not be saved.',
   notConnected: 'Your Higgsfield account is not connected. Nothing was charged.',
+  notApproved: 'The image was not approved on the card. Nothing was submitted or charged.',
+  jobRefused: 'The image could not be made on your Higgsfield account. Nothing was submitted.',
+  jobFailed: 'The image could not be made on your Higgsfield account.',
+  jobUnsaved: 'The image was made but could not be saved.',
+};
+
+/** The coded message of a failed Morpheus Wire call (dataOfResult), for a card that did not run. */
+const jobCode = error => error?.code || error?.message || 'tool_error';
+const jobFailure = error => {
+  const code = jobCode(error);
+  if (code === 'provider_not_connected' || code === 'payer_not_connected') return MSG.notConnected;
+  if (code === 'APPROVAL_REQUIRED') return MSG.notApproved;
+  return MSG.jobRefused;
+};
+
+/** Data of a Morpheus Wire tool result; an error result throws with .code (the coded reason Morpheus gave). */
+export function dataOfResult(result) {
+  if (result?.isError) {
+    const sc = result.structuredContent;
+    const text = (result.content || []).map(c => c?.text).filter(Boolean).join(' ');
+    throw Object.assign(new Error(typeof sc?.code === 'string' && sc.code ? sc.code : (text.slice(0, 120) || 'tool_error')), { code: typeof sc?.code === 'string' ? sc.code : null });
+  }
+  let sc = result?.structuredContent;
+  if (sc === undefined || sc === null) { try { sc = JSON.parse((result?.content || []).find(c => c?.type === 'text')?.text ?? 'null'); } catch { sc = null; } }
+  return sc?.data ?? sc ?? {};
+}
+
+/** A delivery URL from get_media_delivery's raw result (the same places the Studio reads it elsewhere). */
+const deliveryUrl = result => {
+  const direct = result?._meta?.delivery_url || result?.structuredContent?.delivery_url || result?.structuredContent?.url;
+  return typeof direct === 'string' && direct.startsWith('https://') ? direct : null;
 };
 
 export function createImages({
-  dir, wallet, higgsfield, account = null, resolveRefs = async () => [], record = async () => {}, upload = null,
+  dir, wallet, higgsfield, mw = null, jobRoute = null, resolveRefs = async () => [], record = async () => {}, upload = null,
   payerOf = async () => ({ payer: 'wallet', usable: true }), // -> { payer, usable } for this user (and person, when given)
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
 }) {
-  // higgsfield: the business key, for the wallet payer only. account: the person's own Higgsfield (higgsfieldAccount), for the
-  // Higgsfield payer only. The two never stand in for each other.
-  const clientFor = rec => (rec.payer === 'higgsfield'
-    ? { submitFlare: (body, key) => account.submitFlare(people.get(rec.id), body, key), status: id => account.status(people.get(rec.id), id) }
-    : higgsfield);
+  // higgsfield: the business key, for the wallet payer only. mw(person, name, args) -> raw Morpheus Wire tool result, for the
+  // Higgsfield payer only: the person's own grant, used through the provider job tools. jobRoute: { route, tool } the job is
+  // frozen on (a free-form image route; null refuses the Higgsfield payer before any card). The two never stand in for each other.
+  const mwCall = async (person, name, args) => {
+    if (typeof mw !== 'function') throw Object.assign(new Error('higgsfield_unavailable'), { status: 503 });
+    return dataOfResult(await mw(person, name, args));
+  };
   const cache = new Map(); // `${user}/${id}` -> record
   const jobs = new Map(); // id -> promise
   const people = new Map(); // id -> the approving person (memory only: it carries their session, never written to disk)
@@ -158,8 +194,49 @@ export function createImages({
     }
   }
 
+  // Higgsfield payer: the frozen job (prepared at request time) is executed by the person's Approve press, then polled to ingest.
+  // Nothing here runs before approve(); a claimed job is never resubmitted (execute refuses it, and an unknown outcome stays
+  // unconfirmed). The business key is never used on this path.
+  async function runJob(rec) {
+    const person = people.get(rec.id);
+    const ref = { project_id: rec.project_id, job_id: rec.job_id };
+    let job;
+    try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: rec.job_version }); }
+    catch (error) { return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
+    await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: 'morpheus:execute_provider_job', image_id: rec.id, job_id: rec.job_id, quality: rec.quality, resolution: rec.resolution });
+    const deadline = Date.now() + timeoutMs;
+    while (job.state !== 'ingested') {
+      if (job.state === 'provider_failed') return finish(rec, 'failed', MSG.jobFailed);
+      if (job.state === 'cancelled' || job.state === 'needs_reconciliation' || Date.now() > deadline) return finish(rec, 'unconfirmed', MSG.unconfirmed);
+      try {
+        job = job.state === 'response_received'
+          ? await mwCall(person, 'collect_provider_job', { ...ref, wait_seconds: 5 })
+          : await mwCall(person, 'read_provider_job', ref);
+      } catch { /* tolerated until the deadline: the job is still on Morpheus Wire's side */ }
+      if (job.state !== 'ingested') await sleep(pollMs);
+    }
+    // The stored result is the image: its delivery link is read from Morpheus Wire and the bytes kept under the image id.
+    const media_id = job.media?.[0]?.media_id || null;
+    let saved = null;
+    try {
+      const url = deliveryUrl(await mw(person, 'get_media_delivery', { project_id: rec.project_id, media_id }));
+      const got = await download(url);
+      const file = path.join(userDir(rec.user), rec.id + got.ext);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file + '.tmp', got.bytes);
+      await rename(file + '.tmp', file);
+      saved = got;
+    } catch { saved = null; }
+    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, payer: 'higgsfield' });
+    return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
+      credits_spent: null, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
+      file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
+    });
+  }
+
   async function run(rec) {
-    const client = clientFor(rec);
+    if (rec.payer === 'higgsfield') return runJob(rec);
+    const client = higgsfield;
     // b) references
     rec.image_urls = [];
     if (rec.reference_media_ids.length) {
@@ -238,14 +315,40 @@ export function createImages({
         reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null,
         created: new Date().toISOString(), finished: null,
       };
+      if (payer === 'higgsfield') {
+        // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
+        // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
+        if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
+        if (!person) throw fail(409, 'payer_not_connected');
+        let job;
+        try {
+          job = await mwCall(person, 'prepare_provider_job', {
+            project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
+            arguments: { params: { aspect_ratio, resolution, quality } },
+            inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
+            idempotency_key: 'studio-' + id,
+          });
+        } catch (error) {
+          if (jobCode(error) === 'provider_not_connected') throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
+          throw Object.assign(fail(502, 'higgsfield_job_unavailable'), { code: jobCode(error) });
+        }
+        if (typeof job?.job_id !== 'string' || !Number.isInteger(job?.version)) throw fail(502, 'higgsfield_job_unavailable');
+        Object.assign(rec, { job_id: job.job_id, job_version: job.version, job_state: job.state });
+      }
       cache.set(user + '/' + id, rec);
       await persist(rec);
       return view(rec);
     },
     async get(user, id) { return view(await load(user, id)); },
-    async decline(user, id) {
+    async decline(user, id, { person } = {}) {
       const rec = await load(user, id);
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
+      // A frozen Higgsfield job that was never approved is cancelled on Morpheus Wire. Nothing was submitted, so a failed
+      // cancel changes nothing that was paid; the declined card stands either way.
+      if (rec.payer === 'higgsfield' && rec.job_id && typeof mw === 'function') {
+        try { await mwCall(person, 'cancel_provider_job', { project_id: rec.project_id, job_id: rec.job_id, expected_version: rec.job_version }); }
+        catch { /* the job stays frozen and unsubmitted on Morpheus Wire */ }
+      }
       rec.status = 'declined';
       rec.finished = new Date().toISOString();
       await persist(rec);

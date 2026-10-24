@@ -8,8 +8,10 @@ import { higgsfieldAccount, higgsfieldClient, payerRoute } from './higgsfield.mj
 import { createWaveApprovals } from './waves.mjs';
 
 const KEY = 'id:secret-studio-key';
-const REQ = '123e4567-e89b-12d3-a456-426614174000';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+const JOB = 'job_' + 'b2'.repeat(16);
+const MEDIA = 'media_' + 'c3'.repeat(16);
+const ROUTE = { route: 'studio_image', tool: 'generate_image' };
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
 /** Stub fetch for the business-key flare, its status and the image download; records every call. */
@@ -17,7 +19,7 @@ function stubFetch() {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), headers: init.headers || {} });
-    if (String(url).endsWith('marketing-studio/image/flare')) return json({ request_id: REQ });
+    if (String(url).endsWith('marketing-studio/image/flare')) return json({ request_id: '123e4567-e89b-12d3-a456-426614174000' });
     if (String(url).includes('/requests/')) return json({ status: 'completed', images: [{ url: 'https://cdn.example/out.png' }] });
     if (String(url) === 'https://cdn.example/out.png') return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
     throw new Error('unexpected ' + url);
@@ -26,24 +28,26 @@ function stubFetch() {
 }
 
 /**
- * Morpheus Wire's Higgsfield routes, as the Studio calls them (the person's own grant, held by Morpheus). Records every call
- * with its person, path and idempotency key. failSubmits: the first n submits throw `error`.
+ * Morpheus Wire's provider job tools on the person's grant, as the Studio calls them: mw(person, name, args) -> raw tool result.
+ *   prepareError / executeError: a coded error result (refused before anything is claimed or submitted).
+ *   end: the job's state once collected: 'ingested' (stored media), 'provider_failed', or 'needs_reconciliation'.
+ * Records every call with its person, tool name and arguments.
  */
-function stubAccount({ failSubmits = 0, error = null, credits = 42.5 } = {}) {
+function stubMw({ prepareError = null, executeError = null, end = 'ingested' } = {}) {
   const calls = [];
-  let submitCount = 0;
-  const call = async (person, method, pathname, opts = {}) => {
-    calls.push({ person, method, pathname, body: opts.body ?? null, idempotencyKey: opts.idempotencyKey ?? null });
-    if (method === 'POST' && pathname === '/higgsfield/images') {
-      submitCount++;
-      if (submitCount <= failSubmits) throw error;
-      return { request_id: REQ };
-    }
-    if (method === 'GET' && pathname === '/higgsfield/images/' + REQ) return { status: 'completed', images: [{ url: 'https://cdn.example/out.png' }] };
-    if (method === 'GET' && pathname === '/higgsfield/balance') return { credits };
-    throw new Error('unexpected ' + method + ' ' + pathname);
+  const ok = data => ({ structuredContent: data });
+  const coded = code => ({ isError: true, structuredContent: { code }, content: [{ type: 'text', text: code }] });
+  const mw = async (person, name, args) => {
+    calls.push({ person, name, args });
+    if (name === 'prepare_provider_job') return prepareError ? coded(prepareError) : ok({ job_id: JOB, version: 4, state: 'prepared' });
+    if (name === 'execute_provider_job') return executeError ? coded(executeError) : ok({ job_id: JOB, version: 5, state: 'response_received' });
+    if (name === 'collect_provider_job') return ok(end === 'ingested' ? { job_id: JOB, version: 6, state: 'ingested', media: [{ media_id: MEDIA }] } : { job_id: JOB, state: end });
+    if (name === 'read_provider_job') return ok({ job_id: JOB, state: end });
+    if (name === 'cancel_provider_job') return ok({ job_id: JOB, state: 'cancelled' });
+    if (name === 'get_media_delivery') return { structuredContent: {}, _meta: { delivery_url: 'https://cdn.example/out.png' } };
+    throw new Error('unexpected ' + name);
   };
-  return { account: higgsfieldAccount({ call }), calls, submits: () => calls.filter(c => c.method === 'POST') };
+  return { mw, calls, names: () => calls.map(c => c.name), count: name => calls.filter(c => c.name === name).length };
 }
 
 function fakeWallet() {
@@ -64,12 +68,12 @@ const noSleep = async () => {};
  * usable: whether the chosen account can serve this person (the business key set for the wallet; the person connected for
  * Higgsfield). The business-key client runs on the same fetch stub, so any call it makes shows up in stub.calls.
  */
-async function imagesWith({ dir, stub, wallet, payer, usable = true, account = stubAccount().account }) {
+async function imagesWith({ dir, stub, wallet, payer, usable = true, mwStub = stubMw(), jobRoute = ROUTE }) {
   const higgsfield = higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl });
   const state = { payer, usable, seen: [] };
   const payerOf = async (user, person) => { state.seen.push({ user, person }); return { payer: state.payer, usable: state.usable }; };
-  const images = createImages({ dir, wallet, higgsfield, account, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
-  return { images, state };
+  const images = createImages({ dir, wallet, higgsfield, mw: mwStub.mw, jobRoute, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
+  return { images, state, mw: mwStub };
 }
 
 async function codeOf(promise) {
@@ -88,8 +92,8 @@ test('payerRoute: wallet bills the wallet, higgsfield does not, runway is refuse
 
 test('wallet picked: the image holds and settles the Morpheus Wallet, submitted with the Studio key', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-w-'));
-  const stub = stubFetch(), wallet = fakeWallet(), mine = stubAccount();
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'wallet', account: mine.account });
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'wallet', mwStub: mw });
   const v = await images.request('u1', base);
   assert.equal(v.payer, 'wallet');
   await images.approve('u1', v.image_id, { person: 'p1' });
@@ -99,25 +103,30 @@ test('wallet picked: the image holds and settles the Morpheus Wallet, submitted 
   assert.equal(wallet.calls.release.length, 0);
   assert.equal(stub.submits().length, 1);
   assert.equal(stub.submits()[0].headers.Authorization, 'Key ' + KEY);
-  assert.equal(mine.calls.length, 0, 'the wallet path never calls the person\'s account');
+  assert.equal(mw.calls.length, 0, 'the wallet path never calls Morpheus Wire\'s provider jobs');
   assert.equal((await images.get('u1', v.image_id)).status, 'done');
 });
 
-test('higgsfield picked: generated on the person\'s own account through Morpheus, no wallet debit, the business key never used', async () => {
+test('higgsfield picked: the card freezes a job at request; nothing executes until the person approves, then the result is stored as the image', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-h-'));
-  const stub = stubFetch(), wallet = fakeWallet(), mine = stubAccount();
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', account: mine.account });
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(v.payer, 'higgsfield');
+  assert.equal(v.status, 'awaiting_approval');
+  // the card is a prepared job only: prepare is not a spend
+  assert.deepEqual(mw.names(), ['prepare_provider_job']);
+  assert.equal(mw.calls[0].person, 'P');
+  assert.equal(mw.calls[0].args.idempotency_key, 'studio-' + v.image_id);
+  assert.equal(mw.calls[0].args.provider, 'higgsfield');
+  assert.equal(mw.count('execute_provider_job'), 0, 'nothing executes before the Approve press');
+  // the person's Approve press: execute once, then collect, then the stored result's delivery link
   const running = await images.approve('u1', v.image_id, { person: 'P' });
   assert.equal(running.status, 'running');
   await images.jobOf(v.image_id);
-  // the person's account: one submit keyed by the image id, and status reads, all made as this person
-  assert.equal(mine.submits().length, 1);
-  assert.equal(mine.submits()[0].person, 'P');
-  assert.equal(mine.submits()[0].idempotencyKey, v.image_id);
-  assert.equal(mine.submits()[0].body.prompt, base.prompt);
-  assert.ok(mine.calls.some(c => c.method === 'GET' && c.pathname === '/higgsfield/images/' + REQ && c.person === 'P'));
+  assert.deepEqual(mw.names(), ['prepare_provider_job', 'execute_provider_job', 'collect_provider_job', 'get_media_delivery']);
+  assert.equal(mw.calls[1].args.expected_version, 4);
+  assert.ok(mw.calls.every(c => c.person === 'P'), 'every Morpheus call is made as this person');
   // the business key: no flare submit, and no request anywhere carries the Studio key
   assert.equal(stub.submits().length, 0, 'the business-key flare endpoint is never called');
   assert.ok(stub.calls.every(c => !JSON.stringify(c.headers).includes(KEY)), 'the Studio key is never sent');
@@ -126,61 +135,125 @@ test('higgsfield picked: generated on the person\'s own account through Morpheus
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'done');
   assert.equal(done.payer, 'higgsfield');
-  assert.equal(done.credits_spent, 0.5);
+  assert.equal(done.media_id, MEDIA);
+  assert.equal(done.has_file, true);
+  assert.equal(done.credits_spent, null, 'the charge is the person\'s Higgsfield account, not a Studio credit');
   assert.ok(!JSON.stringify(done).includes(KEY), 'the key never appears in a view');
 });
 
-test('higgsfield picked: a Morpheus submit that reports not connected fails the image with no charge and no business-key call', async () => {
+test('higgsfield picked: decline cancels the frozen job and nothing executes', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hd-'));
+  const mw = stubMw();
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  const v = await images.request('u1', base, { person: 'P' });
+  assert.equal((await images.decline('u1', v.image_id, { person: 'P' })).status, 'declined');
+  assert.deepEqual(mw.names(), ['prepare_provider_job', 'cancel_provider_job']);
+  assert.equal(mw.count('execute_provider_job'), 0);
+});
+
+test('higgsfield picked and not connected: request refuses with payer_not_connected before any Morpheus call or card', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nr-'));
+  const stub = stubFetch(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', usable: false, mwStub: mw });
+  assert.deepEqual(await codeOf(images.request('u1', base, { person: 'P' })), { code: 'payer_not_connected', status: 409 });
+  assert.equal(stub.calls.length, 0);
+  assert.equal(mw.calls.length, 0);
+});
+
+test('higgsfield picked and Morpheus says not connected when the card is frozen: payer_not_connected, no card', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-np-'));
+  const mw = stubMw({ prepareError: 'provider_not_connected' });
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  assert.deepEqual(await codeOf(images.request('u1', base, { person: 'P' })), { code: 'payer_not_connected', status: 409 });
+  assert.equal(mw.count('execute_provider_job'), 0);
+});
+
+test('higgsfield picked but not usable at the press: approve refuses with payer_not_connected and runs nothing', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nc-'));
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
+  const v = await ready.images.request('u1', base, { person: 'P' });
+  ready.state.usable = false; // the person's Higgsfield connection is gone before the press
+  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'P' })), { code: 'payer_not_connected', status: 409 });
+  assert.equal(mw.count('execute_provider_job'), 0);
+  assert.equal(stub.submits().length, 0);
+  assert.equal(wallet.calls.hold.length, 0);
+  assert.equal((await ready.images.get('u1', v.image_id)).status, 'awaiting_approval');
+});
+
+test('higgsfield picked and the connection is lost before dispatch: failed with no charge, never collected', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-hx-'));
   const stub = stubFetch(), wallet = fakeWallet();
-  const err = Object.assign(new Error('payer_not_connected'), { status: 409, code: 'payer_not_connected' });
-  const mine = stubAccount({ failSubmits: 99, error: err });
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', account: mine.account });
+  const mw = stubMw({ executeError: 'provider_not_connected' });
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   await images.approve('u1', v.image_id, { person: 'P' });
   await images.jobOf(v.image_id);
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'failed');
   assert.match(done.error, /not connected/);
+  assert.equal(mw.count('collect_provider_job'), 0);
   assert.equal(stub.submits().length, 0);
   assert.equal(wallet.calls.hold.length, 0);
 });
 
-test('higgsfield picked: a Morpheus 5xx on submit is retried with the same idempotency key, then the image completes', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hr-'));
-  const stub = stubFetch(), wallet = fakeWallet();
-  const flaky = Object.assign(new Error('providers_unavailable'), { status: 502, retryable: true });
-  const mine = stubAccount({ failSubmits: 1, error: flaky });
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', account: mine.account });
+test('higgsfield picked: a job that was never approved is refused by Morpheus Wire, the image fails, and nothing runs twice', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-ha-'));
+  const mw = stubMw({ executeError: 'APPROVAL_REQUIRED' });
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   await images.approve('u1', v.image_id, { person: 'P' });
   await images.jobOf(v.image_id);
-  const submits = mine.submits();
-  assert.equal(submits.length, 2);
-  assert.deepEqual(submits.map(c => c.idempotencyKey), [v.image_id, v.image_id]);
-  assert.equal((await images.get('u1', v.image_id)).status, 'done');
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error, /not approved/);
+  assert.equal(mw.count('execute_provider_job'), 1);
 });
 
-test('higgsfield picked but not usable: approve refuses with payer_not_connected and submits nothing', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nc-'));
-  const stub = stubFetch(), wallet = fakeWallet(), mine = stubAccount();
-  const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', account: mine.account });
-  const v = await ready.images.request('u1', base);
-  ready.state.usable = false; // the person's Higgsfield connection is gone before the press
-  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_not_connected', status: 409 });
-  assert.equal(mine.submits().length, 0);
-  assert.equal(stub.submits().length, 0);
+test('higgsfield picked: a provider failure on the job surfaces as a failed image with no media stored', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hf-'));
+  const mw = stubMw({ end: 'provider_failed' });
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  const v = await images.request('u1', base, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.jobOf(v.image_id);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error, /could not be made/);
+  assert.equal(done.has_file, false);
+  assert.equal(mw.count('get_media_delivery'), 0);
+});
+
+test('higgsfield picked: a job that needs reconciliation is unconfirmed and is never resubmitted', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hu-'));
+  const mw = stubMw({ end: 'needs_reconciliation' });
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  const v = await images.request('u1', base, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.jobOf(v.image_id);
+  assert.equal((await images.get('u1', v.image_id)).status, 'unconfirmed');
+  assert.equal(mw.count('execute_provider_job'), 1);
+});
+
+test('higgsfield picked with no job route set: refused before any card, nothing sent to Morpheus', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hr-'));
+  const mw = stubMw();
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw, jobRoute: null });
+  assert.deepEqual(await codeOf(images.request('u1', base, { person: 'P' })), { code: 'higgsfield_job_route_unset', status: 503 });
+  assert.equal(mw.calls.length, 0);
+});
+
+test('the payer changed after the card was shown: approve refuses with payer_changed, nothing moves', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pc-'));
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const { images, state } = await imagesWith({ dir, stub, wallet, payer: 'wallet', mwStub: mw });
+  const v = await images.request('u1', base);
+  state.payer = 'higgsfield';
+  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_changed', status: 409 });
   assert.equal(wallet.calls.hold.length, 0);
-  assert.equal((await ready.images.get('u1', v.image_id)).status, 'awaiting_approval');
-});
-
-test('higgsfield picked but not usable: request refuses before any card is made', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nr-'));
-  const stub = stubFetch(), mine = stubAccount();
-  const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', usable: false, account: mine.account });
-  assert.deepEqual(await codeOf(images.request('u1', base)), { code: 'payer_not_connected', status: 409 });
-  assert.equal(stub.calls.length, 0);
-  assert.equal(mine.calls.length, 0);
+  assert.equal(stub.submits().length, 0);
+  assert.equal(mw.calls.length, 0);
+  assert.equal((await images.get('u1', v.image_id)).status, 'awaiting_approval');
 });
 
 test('the readiness check receives the person, so it can read their own connection', async () => {
@@ -192,36 +265,19 @@ test('the readiness check receives the person, so it can read their own connecti
 
 test('runway picked: refused with runway_not_supported_yet, nothing held or submitted', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-rw-'));
-  const stub = stubFetch(), wallet = fakeWallet(), mine = stubAccount();
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'runway', account: mine.account });
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'runway', mwStub: mw });
   assert.deepEqual(await codeOf(images.request('u1', base)), { code: 'runway_not_supported_yet', status: 501 });
-  assert.equal(stub.calls.length + wallet.calls.hold.length + mine.calls.length, 0);
+  assert.equal(stub.calls.length + wallet.calls.hold.length + mw.calls.length, 0);
 });
 
-test('the payer changed after the card was shown: approve refuses with payer_changed, nothing moves', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pc-'));
-  const stub = stubFetch(), wallet = fakeWallet(), mine = stubAccount();
-  const { images, state } = await imagesWith({ dir, stub, wallet, payer: 'wallet', account: mine.account });
-  const v = await images.request('u1', base);
-  state.payer = 'higgsfield';
-  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_changed', status: 409 });
-  assert.equal(wallet.calls.hold.length, 0);
-  assert.equal(stub.submits().length, 0);
-  assert.equal(mine.calls.length, 0);
-  assert.equal((await images.get('u1', v.image_id)).status, 'awaiting_approval');
-});
+// ---- Higgsfield account client: the person's live balance, through Morpheus
 
-// ---- Higgsfield account client: the person's grant, through Morpheus
-
-test('higgsfieldAccount: balance, submit and status each go to Morpheus for this person and nowhere else', async () => {
-  const mine = stubAccount({ credits: 7 });
-  assert.deepEqual(await mine.account.balance('P'), { credits: 7 });
-  assert.equal(await mine.account.submitFlare('P', { prompt: 'x' }, 'img_1').then(r => r.request_id), REQ);
-  assert.deepEqual(await mine.account.status('P', REQ), { status: 'completed', images: [{ url: 'https://cdn.example/out.png' }] });
-  assert.deepEqual(mine.calls.map(c => [c.method, c.pathname, c.person]), [
-    ['GET', '/higgsfield/balance', 'P'], ['POST', '/higgsfield/images', 'P'], ['GET', '/higgsfield/images/' + REQ, 'P'],
-  ]);
-  assert.throws(() => mine.account.status('P', '../../etc'), { message: 'invalid_request_id', status: 400 });
+test('higgsfieldAccount: the balance goes to Morpheus for this person and nowhere else', async () => {
+  const calls = [];
+  const account = higgsfieldAccount({ call: async (person, method, pathname) => { calls.push([method, pathname, person]); return { credits: 7 }; } });
+  assert.deepEqual(await account.balance('P'), { credits: 7 });
+  assert.deepEqual(calls, [['GET', '/higgsfield/balance', 'P']]);
 });
 
 test('higgsfieldAccount: a balance without a number is an error, never a guess', async () => {
