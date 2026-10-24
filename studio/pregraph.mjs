@@ -345,6 +345,7 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
   const forms = {};
   const create = (kind, entry) => { if (has(kind)) (forms[kind] ||= []).push(fieldsOf?.[kind] ? notesForMisfits(entry, fieldsOf[kind]) : entry); };
   const names = { characters: [], locations: [], props: [] };
+  const timeNotes = [];   // a known name's fields: labelled text lines on the time point (never a second node, never an update)
   for (const kind of NAMED) {
     const have = knownKeys(kind), first = new Map();   // key -> the first entry of this answer, with the later entries of the same name
     for (const raw of listOf(a[kind])) {
@@ -358,9 +359,8 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
       // a same name again in this answer: its fields are kept as notes on the first entry
       const more = later.flatMap(fieldLines);
       if (!have.has(key)) { create(kind, { name, ...rest, time_points: [tp], ...(more.length ? { notes: more.join('\n') } : {}) }); continue; }
-      // a name the graph already holds: its fields go to that node as an update (id and version), never only its name
-      const lines = [...fieldLines(rest), ...more];
-      if (lines.length) { const k = (known[kind] || []).find(n => normName(n.name) === key); create(kind, k?.node ? { node: k.node, expected_version: k.version, notes: lines.join('\n') } : { name, time_points: [tp], notes: lines.join('\n') }); }
+      // a name the graph already holds: no second node and no update (parallel calls race on versions); its fields are text on the time point
+      for (const line of [...fieldLines(rest), ...more]) timeNotes.push(`time graph (known ${name}): ${line}`);
     }
   }
   const lines = [];
@@ -378,13 +378,14 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
     lines.push(line); create('dialogue', { name: line, time_points: [tp] });
   }
   const tod = single('time_of_day', a.time_of_day);
-  if (has('time_point')) {
+  if (has('time_point') || timeNotes.length) {
     const entry = { time_point: tp };
     if (names.locations.length) entry.location = names.locations[0];
     if (names.characters.length) entry.cast = names.characters;
     if (names.props.length) entry.props = names.props;
     if (action) entry.action = action;
     if (lines.length) entry.dialogue = lines;
+    if (timeNotes.length) entry.notes = timeNotes.join('\n');
     const entries = [];
     if (Object.keys(entry).length > 1) entries.push(entry);
     // A separate entry, so a value Story Atom's enum refuses never costs the rest of the time point (transport only).
