@@ -7,6 +7,7 @@ import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
+import { answerStage } from '../answers-log.mjs';
 import { countTokens } from '../windows.mjs';
 import { loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, fieldSchema, ENUM_BUDGET, renderShape, newVsReused, nameKey, loadPrompt, tier1Text,
   prepareWrite, sendDeferredNotes, deferredForms, kindFieldNames } from './schema.mjs';
@@ -388,18 +389,18 @@ export class GraphNoteBase {
    * no answer (live Julie L4: 32768/32768 reasoning), once more at the same effort with twice the budget (onSpent(res, maxTokens)
    * is awaited first). Returns {res, error, maxTokens, budgetRetry}; res null = no answer.
    */
-  async _askModel(stage, { tier1, tier2, tier3, format }, { effort, onSpent = null } = {}) {
+  async _askModel(stage, { tier1, tier2, tier3, format }, { effort, onSpent = null, job = null } = {}) {
     const config = this.config;
     let res = null, error = '', maxTokens = config.repairMaxTokens, budgetRetry = false;
     for (let attempt = 1; attempt <= 2 && !res; attempt++) {
-      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config, stage: answerStage(stage), job }); }
       catch (e) { error = String(e?.message ?? e); if (!e?.transport || this._stopped()) break; } // one retry, on transport failure only
     }
     const spent = o => o && !/\{/.test(String(o.text ?? '')) && Number(o.reasoning) > 0 && Number(o.reasoning) >= Number(o.output) * 0.98;
     if (spent(res?.out) && !this._stopped()) {
       if (onSpent) await onSpent(res, maxTokens);
       maxTokens = maxTokens * 2; budgetRetry = true; res = null;
-      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config, stage: answerStage(stage), job }); }
       catch (e) { error = String(e?.message ?? e); }
     }
     return { res, error, maxTokens, budgetRetry };

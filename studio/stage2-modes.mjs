@@ -80,6 +80,7 @@ export async function callJob({ pass, round, job, system, user, offered, ctx }) 
     let out;
     try {
       out = await ask({ model: config.repairModel, system, prompt, effort: config.repairEffort, maxTokens: config.repairMaxTokens, signal, config });
+      config.answersLog?.({ stage: 'stage2_' + pass, job, model: config.repairModel, answer: out?.text });   // directive 72b: raw answer, before parsing
     } catch {
       outcome = 'failed';
       continue;

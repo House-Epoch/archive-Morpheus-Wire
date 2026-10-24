@@ -10,6 +10,7 @@
 // Latest note wins: a replaced description/field value is overwritten on the node (no "Earlier version" lines in its notes); the
 // prior value stays readable in Story Atom's node versions (directive 57). No cost rows (directive 55g): operational events only, through report().
 import { answerOf } from '../pregraph.mjs';
+import { answerStage } from '../answers-log.mjs';
 import { schemaBlock, rosterBlock, S, idField, ENUM_BUDGET, loadPrompt, tier1Text } from './schema.mjs';
 import { GraphNoteBase, LEVEL_NAMES, PART_SIZE, levelKinds, levelRelations, levelFormat, toForms, mergeUpdate, indexOf, resolveNode, fitFields,
   inferredPrefix, canonOfGraph, attachDeferred } from './graph-note.mjs';
@@ -259,11 +260,11 @@ export class GraphNoteMesh extends GraphNoteBase {
     this._tasks.add(task);
   }
 
-  _ask(stage, { tier1, tier2, tier3, format }) {
+  _ask(stage, { tier1, tier2, tier3, format }, job = null) {
     return (async () => {
       this._inFlight++;
       try {
-        const { res, error } = await this._askModel(stage, { tier1, tier2, tier3, format }, { effort: this.config.graphNoteEffort ?? this.opt('effort') });
+        const { res, error } = await this._askModel(stage, { tier1, tier2, tier3, format }, { effort: this.config.graphNoteEffort ?? this.opt('effort'), job });
         if (!res?.out) throw new Error('model call failed: ' + error);
         return answerOf(res.out.text);
       } finally { this._inFlight--; }
@@ -467,7 +468,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       s.postman_log = [...arr(s.postman_log), a].slice(-POSTMAN_LOG_MAX);
       this._emit('postman_answer', { run: a.run, call, deliveries: a.deliveries, none: a.none });
     };
-    const askPostman = async (call, args) => { const d = await this._ask('graph_note_postman', args); record(call, d); take(d); s.last_error = null; };   // a good answer clears the last error
+    const askPostman = async (call, args) => { const d = await this._ask('graph_note_postman', args, batch.map(i => i.id).join(',')); record(call, d); take(d); s.last_error = null; };   // a good answer clears the last error
     try { await askPostman(1, { tier1, tier2, tier3: JSON.stringify({ items: batch.map(i => this._postView(i, graph)) }), format }); }
     catch (e) { s.last_error = String(e?.message ?? e).slice(0, 600); this._emit('postman_failed', { items: batch.map(i => i.id), error: s.last_error }); }
     let missing = batch.filter(i => must(i) && !got.get(i.id).length);
@@ -567,7 +568,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       const bodies = batch.some(i => i.type === 'full_pass') ? this._fullBodies(L, graph, defs, items) : [this._affectedBody(L, graph, defs, items)];
       for (const body of bodies) {
         if (this._stopped()) throw new Error('aborted');
-        const decision = await this._ask(stage, { tier1, tier2, tier3: JSON.stringify(body), format });
+        const decision = await this._ask(stage, { tier1, tier2, tier3: JSON.stringify(body), format }, batch.map(i => i.item).join(','));
         await this._locked(() => this._apply(L, defs, batch, decision, ctx, acc));
       }
       const changed = [...acc.changed.values()];

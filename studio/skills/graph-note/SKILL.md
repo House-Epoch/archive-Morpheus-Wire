@@ -40,6 +40,7 @@ After the minimum viable graph (MVG) exists, the graph grows level by level thro
   - `ripples[]`: `{ id, level, from_level, fragment, status, applied, at, depth, pointer }`. Status values: `queued`, `running`, `applied`, `failed`, `capped`. A capped ripple has `id: null`.
   - `pointer`: for a direct item `{ item, part, of, spans }`, where `spans[k]` is `[start, end]` of fragment line k in the item text, or null if not verbatim (`spansOf`, `graph-note-mesh.mjs:34-46`). For a ripple `{ item, from_level }`.
   - `landed: [{from_level, level, text, landed_on}]` is set when content has been forwarded more than `hopsMax` times (`graph-note-mesh.mjs:_landOverCap`). The cap stops its routing only: the text is written as a notes line on the node it is about, else on the nearest node of the level it was headed for, and `landed_on` names those nodes (`null` when that level has no node: the receipt is then the only place the text is kept). The receipt text says where it landed.
+- **Raw answers (directive 72b, logging only).** Every postman and level-specialist answer is appended, unchanged, to `answers.jsonl` in the operator's answers directory: `<ANSWERS_LOG_DIR or FILE_DIR/answers>/<project>.answers.jsonl`, one JSON line per call (`at, run, call_id, stage, job, model, answer`). Stages: `postman`, `specialist_L1`..`specialist_L6`, `graph_note_inbox` (sequential loop).
 
 ## How to run it
 One entry call: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Over HTTP (`studio/server.mjs`):

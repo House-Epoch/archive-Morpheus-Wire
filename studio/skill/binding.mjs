@@ -5,6 +5,7 @@
 // story_atom_change. Nothing is ever retired, deleted, renamed or split: identities are expressed as born_from (characters) and
 // same_as (every other kind), owners as spoken_by / done_by / involves / worn_by.
 import { answerOf } from '../pregraph.mjs';
+import { answersLogFor } from '../answers-log.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
   IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET,
@@ -503,7 +504,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     attempts++;
     let res;
     try {
-      res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
+      res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, stage: `binding_r${round}`, job });
     } catch {
       outcome = 'failed';
       continue;
@@ -1512,7 +1513,9 @@ async function runRound2(ctx) {
  * Binding), R1, R2 carry the counts (mentions.mjs emitLoop). No cost.
  */
 export async function runBinding(input) {
-  const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  // directive 72b: answersFile (a binding run's records prefix, see answersFileOf) turns on the raw-answer log; logging only
+  const config = input.answersFile && input.config && !input.config.answersLog ? { ...input.config, answersLog: answersLogFor(input.answersFile, input.project) } : input.config;
+  const ctx = { ...input, config, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
   const M = await import('./mentions.mjs');
   const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
   const r0 = await row({ loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });

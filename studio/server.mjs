@@ -25,6 +25,7 @@ import { graphNote } from './skills/graph-note/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
+import { answersLogFor, answersFileForProject } from './answers-log.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
@@ -44,6 +45,8 @@ const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
 const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data', 'studio-costs.jsonl');
+// Directive 72b: the raw answer of every model call, one answers.jsonl per project (ANSWERS_LOG_DIR, else FILE_DIR/answers). Logging only.
+const ANSWERS_DIR = env.ANSWERS_LOG_DIR ? path.resolve(env.ANSWERS_LOG_DIR) : path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data', 'answers');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
 // whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
 const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
@@ -330,7 +333,8 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
+  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record,
+    config: { ...CONFIG, answersLog: answersLogFor(answersFileForProject(state.project, ANSWERS_DIR), state.project) } })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
@@ -415,9 +419,9 @@ async function graphNoteFor(person, project) {
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report }) };
   const dir = path.join(path.dirname(COSTS), 'graph-note');
   const loop = GRAPH_NOTE_MODE === 'sequential'
-    ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' }, report,
+    ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh', answersLog: answersLogFor(answersFileForProject(project, ANSWERS_DIR), project) }, report,
       record: entry => recordCost({ user: person.id, ...entry }), store: fileStateStore(dir, project) })
-    : new GraphNoteMesh({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium' }, report,
+    : new GraphNoteMesh({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium', answersLog: answersLogFor(answersFileForProject(project, ANSWERS_DIR), project) }, report,
       store: fileStateStore(dir, project + '.mesh') });   // no record: the mesh writes no cost rows (directive 55g)
   graphNotes.set(project, { user: person.id, loop });
   graphNoteEvents.set(project, events);

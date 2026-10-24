@@ -97,13 +97,14 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
 // resume: run the pregraph in-process on an existing project as the dev test person (no operator needed).
 //   node --env-file=.env studio/pregraph-live.mjs resume <project_id>
 if (process.argv[2] === 'resume') (async () => {
-  const { runPregraph } = await import('./pregraph.mjs');
+  const { runPregraph, CONFIG } = await import('./pregraph.mjs');
+  const { answersLogFor } = await import('./answers-log.mjs');
   const { appendFileSync, mkdirSync } = await import('node:fs');
   mkdirSync('logs/pg', { recursive: true });
   const project = process.argv[3], stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const file = `logs/pg/${stamp}_resume-${project}.jsonl`;
   const sa = await storyAtom(await signIn());
-  const r = await runPregraph({ client: sa, project, report: e => { console.log('event', JSON.stringify(e).slice(0, 300)); appendFileSync(file, JSON.stringify({ event: e }) + '\n'); },
+  const r = await runPregraph({ client: sa, project, config: { ...CONFIG, answersLog: answersLogFor(file.replace(/\.jsonl$/, '.answers.jsonl'), project) }, report: e => { console.log('event', JSON.stringify(e).slice(0, 300)); appendFileSync(file, JSON.stringify({ event: e }) + '\n'); },
     record: async e => { appendFileSync(file, JSON.stringify({ cost: { ...e, metrics: undefined } }) + '\n'); } });
   console.log('result', JSON.stringify({ ...r, problems: r.problems?.slice(0, 10) }));
   console.log(JSON.stringify(await readBack(sa, project)));

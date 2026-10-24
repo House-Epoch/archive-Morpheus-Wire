@@ -429,14 +429,15 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
   // Tiered path (Time Graph Tier 1 is the same for every call); legacy system prompt only when no Story Atom checkout is readable.
   const tier1 = d ? timeGraphTier1(d) : stage1Prompt(n), format = d ? timeGraphFormat(d) : null;
   const system = tier1;
-  const t0 = Date.now();
+  const t0 = Date.now(), job = tps.map(t => t.time_point).join(',');
   let out = null, error = '', limited = 0, waited = 0, fields = { call_type: 'time_graph', response_format: 'none' };
   for (let attempt = 1; attempt <= 2 && !out; attempt++) {
     if (signal?.aborted) { error = 'aborted'; break; }
     try {
       const r = d
-        ? await tieredCall(ask, { callType: 'time_graph', tier1, tier2: '', tier3: prompt, format, model: config.stage1Model, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config })
+        ? await tieredCall(ask, { callType: 'time_graph', tier1, tier2: '', tier3: prompt, format, model: config.stage1Model, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config, stage: 'time_graph', job })
         : { out: await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }) };
+      if (!d) config.answersLog?.({ stage: 'time_graph', job, model: config.stage1Model, answer: r.out?.text });   // directive 72b: raw answer, before parsing
       out = r.out; if (r.fields) fields = r.fields;
     }
     catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (!e.transport || signal?.aborted) break; }
@@ -664,6 +665,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const t0 = Date.now();
     try {
       out = await ask({ model: config.repairModel, system: JOB_SYSTEM, prompt, effort: config.repairEffort, maxTokens: config.repairMaxTokens, signal, config });
+      config.answersLog?.({ stage: job.stage, job: job.job, model: config.repairModel, answer: out?.text });   // directive 72b: raw answer, before parsing
       const input = out.input ?? countTokens(JOB_SYSTEM) + countTokens(prompt), output = out.output ?? countTokens(out.text);
       Object.assign(row, { input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms: Date.now() - t0 });
       try {

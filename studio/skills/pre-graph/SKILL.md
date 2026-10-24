@@ -38,6 +38,7 @@ Turns a project's source text into its minimum viable graph (MVG). Step one is T
   - `status` (`index.mjs:22`) is one of `done`, `needs_repair`, `stage1_done`, `blocked`, `stopped`.
   - The route adds `failed` (a thrown error, `server.mjs:341-342`), `running`, `awaiting_approval`, `declined` and `expired`.
 - Records written through `record`: `model` (one per model call), `stage1_summary`, `stage1_submit`, `prevalidate`, `binding_write`, `binding_error`, `binding_loop` (rows R0, R1, R2), `binding_loops_done`, `mvg`.
+- Raw answers (directive 72b, logging only): every model answer of the run is appended, unchanged, to `answers.jsonl`, one JSON line per call (`at, run, call_id, stage, job, model, answer`). Operator run: `<ANSWERS_LOG_DIR or FILE_DIR/answers>/<project>.answers.jsonl`. Binding CLI run: its records file's prefix with `.answers.jsonl` (`answersFileOf`, `studio/answers-log.mjs`). Stages: `time_graph`, `binding_r1`, `binding_r2`, `stage2_<pass>`, the Story Atom job stage.
 
 ## How to run it
 One entry call: `preGraph({ client, project })` in `studio/skills/pre-graph/index.mjs`. Binding is the default. For the HTTP route the call is:
