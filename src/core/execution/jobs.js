@@ -1,6 +1,6 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, routeOf } from './routes.js';
+import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
@@ -58,6 +58,23 @@ export function setPath(args, field, value) {
   at[keys.at(-1)] = value;
   return out;
 }
+// 04 route table: the model and the aspect ratio belong to the route. A caller may leave them out (the route's own are
+// applied); any other value is refused with route_mismatch. A route marked aspect: 'workspace' takes any workspace ratio.
+export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
+export function routeArguments(name, route, args, promptField) {
+  if (!String(promptField).startsWith('params.')) return args;
+  const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
+  const ratio = route.args?.aspect_ratio;
+  const fields = [];
+  if (params.model !== undefined && params.model !== route.model) fields.push('model');
+  if (params.aspect_ratio !== undefined) {
+    const allowed = route.aspect === 'workspace' ? WORKSPACE_RATIOS.includes(params.aspect_ratio) : params.aspect_ratio === ratio;
+    if (!allowed) fields.push('aspect_ratio');
+  }
+  if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
+  const aspect = params.aspect_ratio ?? ratio;
+  return { ...args, params: { ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+}
 const VIDEO_TOOL = /video/i;
 // Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
 export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {}) {
@@ -83,7 +100,7 @@ export async function prepareProviderJob(ctx, p) {
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, p.prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, p.prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const inputs = [];
   for (const i of p.inputs || []) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
@@ -140,8 +157,73 @@ export async function executeProviderJob(ctx, p) {
   });
 }
 
-const flagFailure = (ctx, job, code) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'provider_failure', node: job.spec.association?.node ?? null,
-  message: 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.' });
+const flagKind = (ctx, job, kind, message) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node: job.spec.association?.node ?? null, message });
+const flagFailure = (ctx, job, code) => flagKind(ctx, job, 'provider_failure',
+  'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.');
+
+// 16: a job still running 15 minutes after its receipt is needs_check. It is never resubmitted; one flag says so.
+// The receipt time is the job's updated_at (set when the response was recorded). ctx.clock is injectable for tests.
+export const NEEDS_CHECK_MS = 15 * 60 * 1000;
+// Process-local until a persisted needs_check state exists (see the report): a restart may raise the flag once more.
+const needsCheckFlagged = new Set();
+
+// The fallback route on the same inputs: the job's own params (prompt, medias, ratio) with the route's fallback model and args.
+const fallbackArguments = job => ({ ...job.spec.arguments, params: { ...(job.spec.arguments.params || {}), ...providerArguments(job.spec.route, {}, { fallback: true }).arguments.params } });
+
+// A re-submission of the same frozen job (04, 03 retry once): the approval is the original item's, so the new job is
+// approved by the store (prepare_retry) and submitted through the same gate as any approved job. A job that is itself a
+// retry never retries again, so a chain is at most two submissions. Any refusal leaves the retry cancelled.
+async function resubmit(ctx, p, job, reason, args) {
+  if (job.retry_of) throw Object.assign(fail('retry_exhausted', 409), { details: { job_id: job.job_id } });
+  const retry = await execute(ctx, 'prepare_retry', { project_id: p.project_id, retry_of: job.job_id, reason, idempotency_key: 'retry-' + job.job_id,
+    spec: { ...job.spec, arguments: args } });
+  if (retry.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { job_id: retry.job_id } });
+  try {
+    const submitted = await executeProviderJob(ctx, { project_id: p.project_id, job_id: retry.job_id, expected_version: retry.version });
+    return { ...submitted, data: { ...submitted.data, retry_of: job.job_id, retry_reason: reason },
+      summary: `Job ${job.job_id} was re-submitted as ${retry.job_id} (${reason}). Collect the new job.` };
+  } catch (error) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw error;
+  }
+}
+
+// 16: the provider still runs after 15 minutes: needs_check, one flag, nothing else. Before that the job keeps polling.
+async function stillRunning(ctx, job, statuses, running) {
+  const elapsed = (ctx.clock ? ctx.clock() : Date.now()) - Date.parse(job.updated_at);
+  const provider = { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })) };
+  if (!(elapsed >= NEEDS_CHECK_MS)) return { ...jobResult(job, { ...provider, poll_after_seconds: 10 }),
+    summary: `The provider is still working (${running} of ${statuses.length} running). Nothing is stored yet.` };
+  if (!needsCheckFlagged.has(job.job_id)) {
+    await flagKind(ctx, job, 'needs_check', 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' has run at the provider for over 15 minutes. It was not resubmitted; check it at the provider.');
+    needsCheckFlagged.add(job.job_id);
+  }
+  return { ...jobResult(job, { ...provider, state: 'needs_check' }), summary: 'The provider has not finished after 15 minutes. Flagged for a check; nothing was resubmitted.' };
+}
+
+// 03/04: a definite provider failure (never an unknown submit outcome) gets the route's fallback once, on the same inputs.
+// If the fallback cannot start, or this job is already a retry, the job fails and is flagged.
+async function failedAtProvider(ctx, p, job, code) {
+  const route = routeOf(job.spec.route);
+  if (!job.retry_of && route?.fallback) {
+    try { return await resubmit(ctx, p, job, 'fallback', fallbackArguments(job)); }
+    catch { /* the fallback did not start: the failure stands */ }
+  }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+  await flagFailure(ctx, failed, code);
+  return jobResult(failed);
+}
+
+// 03 AUTO CHECKS: an output that fails its checks is never stored. It is retried ONCE with the same frozen spec (the
+// output arrived, so the submit outcome is known); a retry that fails its checks too is flagged and stops.
+async function failedChecks(ctx, p, job, problems) {
+  const found = problems.map(x => x?.code ?? x).join(', ');
+  try { return await resubmit(ctx, p, job, 'auto_check', job.spec.arguments); }
+  catch { /* no retry left or it could not start: stop below */ }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'auto_check_failed' });
+  await flagKind(ctx, failed, 'auto_check_failed', 'The output of job ' + job.job_id + ' failed its checks (' + found + ') and was not stored.');
+  return jobResult(failed);
+}
 
 // After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
 // then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
@@ -155,7 +237,7 @@ export async function collectProviderJob(ctx, p) {
   const io = ioFor(job.spec.provider);
   const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
-    if (job.response?.isError) { job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_reported_error' }); await flagFailure(ctx, job, 'provider_reported_error'); return jobResult(job); }
+    if (job.response?.isError) return failedAtProvider(ctx, p, job, 'provider_reported_error');
     throw fail('provider_receipt_unrecognized', 502);
   }
   const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
@@ -166,22 +248,23 @@ export async function collectProviderJob(ctx, p) {
     return pollStatuses(await session.call(io.pollTool, args), ids);
   });
   const running = statuses.filter(s => s.state === 'running');
-  if (running.length) {
-    return { ...jobResult(job, { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })), poll_after_seconds: 10 }),
-      summary: `The provider is still working (${running.length} of ${statuses.length} running). Nothing is stored yet.` };
-  }
+  if (running.length) return stillRunning(ctx, job, statuses, running.length);
   const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: n ? s.job_id + ':' + n : s.job_id, url })) : []));
   if (!outputs.length) {
-    const code = statuses.some(s => s.state === 'done') ? 'provider_output_missing' : 'provider_job_failed';
-    job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
-    await flagFailure(ctx, job, code);
+    if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed');
+    job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_output_missing' });
+    await flagFailure(ctx, job, 'provider_output_missing');
     return jobResult(job);
   }
   const kind = expectedKind(job.spec.tool);
+  // Every output is downloaded and checked before anything is stored: one failed check holds the whole job back.
+  const downloads = [];
+  for (const out of outputs) downloads.push({ out, file: await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind }) });
+  const problems = downloads.flatMap(({ file }) => file.problems ?? []);
+  if (problems.length) return failedChecks(ctx, p, job, problems);
   const media = [], links = [], files = [];
   let associationError = null;
-  for (const [k, out] of outputs.entries()) {
-    const file = await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind });
+  for (const [k, { out, file }] of downloads.entries()) {
     const slot = await execute(ctx, 'ingest_reserve', { project_id: p.project_id, job_id: job.job_id, provider_job_id: out.provider_job_id,
       filename: 'output_' + k + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size });
     if (!slot.media_id) break; // another collector finished this job
