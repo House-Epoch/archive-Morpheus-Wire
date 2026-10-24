@@ -41,6 +41,14 @@ makeReferences({ ctx, project_id: 'project_julie', scope: 'all', step: 'request'
 ```
 The entry calls `states` (`action: 'confirm'`) when states are given, then `wave` (`action: 'estimate' | 'request_approval'`, `wave: 'references'`, with `include` as `<node>:` prefixes when scope is chosen).
 
+The walk of the finished wave is `reviewReferences({ ctx, project_id, wave_id, action, decisions })`, descriptor `REVIEW_REFERENCES`. It calls the chat tool `review`:
+```
+reviewReferences({ ctx, project_id: 'project_julie', wave_id, action: 'results' })                           // one list, one total
+reviewReferences({ ctx, project_id: 'project_julie', wave_id, action: 'submit',
+                   decisions: [{ item: 'julie:back', decision: 'redo', note: 'coat' }, { item: 'julie:front', decision: 'keep' }] })
+```
+`results` takes no decisions. `submit` takes one decision per item, each item once, and returns the redo wave's approval card when anything was redone.
+
 ## What runs inside
 The steps of MEDIA_LOCKED §2, in order:
 1. **Confirm states.** Only the chosen states. (`states` tool, `confirm`.)
@@ -93,6 +101,7 @@ For the chat agent. The person hears "pictures" and "references", never waves, r
 - After request: "Approve the card to start. Nothing is made until you do."
 - Progress: stay quiet until the state changes.
 - Done: "The pictures are ready. Walk through them, and tell me which to redo."
+- Review: read the wave with `reviewReferences` `results` and tell the person the list and the total, one list and one total. Record their keep or redo with `submit`. Then say: "Only the pictures you rejected will be redone. Approve the card to start." Never say a picture is kept or redone before the review call returns ok.
 - Stopped: "Some pictures did not pass their checks. I've flagged them for a look." Offer to redo them.
 - Expired: "The approval window closed, so nothing was made. Do you want me to ask again?"
 

@@ -10,7 +10,7 @@ Nine skills: three Story Atom skills and six media skills. Each has a folder wit
 How they connect: pre-graph -> graph note <- add source. The Investigator is inside graph note.
 
 ## Media (six)
-Every media skill is chat-triggerable. Each one estimates first and writes nothing; a wave goes to the person as a card, and nothing is generated before they approve it. The skills call the chat tools `wave` and `states`; they do not call providers directly. Model routes follow MEDIA_LOCKED §8. Board rule: the director board is internal only; users see storyboard frames.
+Every media skill is chat-triggerable. Each one estimates first and writes nothing; a wave goes to the person as a card, and nothing is generated before they approve it. The skills call the chat tools `wave`, `states` and `review` (the walk of finished media); they do not call providers directly. Model routes follow MEDIA_LOCKED §8. Board rule: the director board is internal only; users see storyboard frames.
 
 - **generate-cast-references** (`generate-cast-references/`, entry `generateCastReferences()`): base turnaround sheet per cast member (2048x1152, from the locked cast template and the style reference). FIRST of the media skills. Doc: [generate-cast-references/SKILL.md](generate-cast-references/SKILL.md).
 - **generate-location-references** (`generate-location-references/`, entry `generateLocationReferences()`): dollhouse top-down, perspective icon and final top-down per location; sub-locations get their own perspective. Doc: [generate-location-references/SKILL.md](generate-location-references/SKILL.md).
@@ -21,4 +21,4 @@ Every media skill is chat-triggerable. Each one estimates first and writes nothi
 
 How the media skills connect: suggest-states -> make-references, which runs the reference steps of cast, location and prop as one wave (the three reference skills are its single-kind forms). build-storyboard runs after the references it uses (make-references, or the cast and location skills).
 
-Conversation-driven operation: the chat agent runs these skills from what the person says; each SKILL.md has a "Conversation-driven operation" section. Today, pre-graph is wired to chat through `build_graph`. The media entry modules are not yet registered as chat tools of their own; they make the same calls the chat already has (`wave`, `states`), so the chat can run them now.
+Conversation-driven operation: the chat agent runs these skills from what the person says; each SKILL.md has a "Conversation-driven operation" section. Today, pre-graph is wired to chat through `build_graph`. The media entry modules are not yet registered as chat tools of their own; they make the same calls the chat already has (`wave`, `states`, `review`), so the chat can run them now.

@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev:studio": "vite --mode studio",
     "studio": "node --env-file=.env studio/server.mjs",
-    "test:studio": "node --test \"studio/*.test.mjs\""
+    "test:studio": "node --test \"studio/*.test.mjs\" \"studio/skills/*/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",

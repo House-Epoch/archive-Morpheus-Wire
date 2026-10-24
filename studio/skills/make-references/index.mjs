@@ -3,8 +3,9 @@
 //   1. CONFIRM STATES: the person's chosen states (states tool, confirm). Only chosen states are ever made.
 //   2. DIFF, PRICE: the wave tool, wave "references", estimate. The service counts only what is missing or changed and prices it.
 //   3. ONE APPROVAL: the same wave, request_approval. Nothing is made before the person approves the card.
-// Generation, the basic checks, storing unmarked originals, dissection, linking and the walk of the results run in Morpheus Wire after approval.
-import { PROJECT, NODE, STEP, checkInput, checkList, callTool, waveArgs } from '../media-calls.mjs';
+// Generation, the basic checks, storing unmarked originals, dissection, linking run in Morpheus Wire after approval.
+// The walk of the results is reviewReferences: the chat review tool reads the finished wave as one list, and records keep or redo.
+import { PROJECT, NODE, STEP, WAVE_ID, DECISION, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
 
 /** What the chat agent is told about the skill. */
@@ -42,4 +43,34 @@ export async function makeReferences({ ctx, run = runTool, ...input } = {}) {
   }
   const wave = await callTool(ctx, 'wave', waveArgs({ project_id: a.project_id, wave: 'references', step: a.step ?? 'estimate', nodes: a.scope === 'chosen' ? a.nodes : undefined, exclude: a.exclude }), run);
   return { steps, wave };
+}
+
+/** What the chat agent is told about the walk of a finished references wave. */
+export const REVIEW_REFERENCES = {
+  name: 'make-references-review',
+  description: 'Walks a finished references wave: results reads every picture as one list with one total; submit records keep or redo for each item. Only the redone pictures are made again, as one wave the person approves.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      project_id: PROJECT,
+      wave_id: WAVE_ID,
+      action: { type: 'string', enum: ['results', 'submit'], description: 'results: the list and the total. submit: keep or redo for each item.' },
+      decisions: { type: 'array', items: DECISION, maxItems: 500, description: 'For submit: one keep or redo per item of the list, each item once.' },
+    },
+    required: ['project_id', 'wave_id', 'action'],
+    additionalProperties: false,
+  },
+  output: 'results: the wave as the review tool returns it (one list, one total). submit: the decided count, and when anything was redone, the approval card of the redo wave.',
+};
+
+/**
+ * Reads or records the review of a finished references wave through the chat review tool. `ctx` is the chat context; `run` is the tool
+ * runner (a test seam). Throws invalid_request on bad input (decisions with results, submit without decisions, a repeated item), or the
+ * review tool's own error code.
+ */
+export async function reviewReferences({ ctx, run = runTool, ...input } = {}) {
+  const a = checkInput(REVIEW_REFERENCES.input_schema, input);
+  if (a.action === 'submit') checkDecisions(a.decisions);
+  else if (a.decisions !== undefined) throw Object.assign(new Error('invalid_request'), { code: 'invalid_request', details: { errors: ['decisions need action submit'] } });
+  return callTool(ctx, 'review', reviewArgs(a), run);
 }

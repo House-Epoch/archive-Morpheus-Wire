@@ -360,6 +360,35 @@ export const TOOLS = [
     },
   },
   {
+    name: 'review',
+    description: 'results: one wave as one list, one total. submit: keep or redo per item; only rejected items are redone, as one wave the person Approves. approve_storyboard: once every frame is kept. Video only after the storyboard is approved. Speak of frames only.',
+    params: obj({ action: { type: 'string', enum: ['results', 'submit', 'approve_storyboard'] }, project_id: PID_NOTE,
+      wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$', description: 'The finished wave, for results and submit.' },
+      decisions: { type: 'array', maxItems: 500, description: 'For submit only: one decision per item of the results list, each item once.',
+        items: obj({ item: { type: 'string', minLength: 1, maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) },
+      workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'The workspace of the storyboard, for approve_storyboard.' },
+      storyboard: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'The storyboard node, for approve_storyboard.' } }, ['action']),
+    async handler(ctx, a) {
+      const project_id = needProject(ctx, a);
+      if (a.action !== 'submit' && a.decisions !== undefined) throw new Error('decisions_only_for_submit');
+      if (a.action === 'results') {
+        if (!a.wave_id) throw new Error('wave_id_required');
+        return mw(ctx, 'review_results', { project_id, wave_id: a.wave_id });
+      }
+      if (a.action === 'submit') {
+        if (!a.wave_id) throw new Error('wave_id_required');
+        if (!a.decisions?.length) throw new Error('decisions_required');
+        if (new Set(a.decisions.map(d => d.item)).size !== a.decisions.length) throw new Error('duplicate_item');
+        const out = await mw(ctx, 'submit_review', { project_id, wave_id: a.wave_id, decisions: a.decisions });
+        // A redo wave carries its approval card, like every wave; nothing runs before the person presses Approve.
+        return out && typeof out === 'object' && out.approve ? { ...out, ...waveCard(out) } : out;
+      }
+      if (!a.workspace_id) throw new Error('workspace_id_required');
+      if (!a.storyboard) throw new Error('storyboard_required');
+      return mw(ctx, 'approve_storyboard', { project_id, workspace_id: a.workspace_id, board: a.storyboard });
+    },
+  },
+  {
     name: 'read_skill',
     description: 'Load a procedure guide before using it. Load only what the task needs.',
     params: obj({ name: SKILL_NAME_SCHEMA(), offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 1, maximum: 12000 } }, ['name']),

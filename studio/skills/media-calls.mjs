@@ -51,3 +51,26 @@ export function waveArgs({ project_id, wave, step = 'estimate', nodes, exclude }
     ...(exclude?.length ? { exclude } : {}),
   };
 }
+
+export const WAVE_ID = { type: 'string', pattern: '^wave_[0-9a-f]{32}$', description: 'The finished wave to review.' };
+export const DECISION = {
+  type: 'object',
+  properties: {
+    item: { type: 'string', minLength: 1, maxLength: 200, description: 'An item key from the results list.' },
+    decision: { type: 'string', enum: ['keep', 'redo'] },
+    note: { type: 'string', maxLength: 500 },
+  },
+  required: ['item', 'decision'],
+  additionalProperties: false,
+};
+
+/** Throws invalid_request unless decisions hold 1 to 500 entries, each item once (the validator has no uniqueness rule for objects). */
+export function checkDecisions(decisions) {
+  if (!Array.isArray(decisions) || decisions.length < 1 || decisions.length > 500) throw invalid({ errors: ['decisions: needs 1 to 500 items'] });
+  if (new Set(decisions.map(d => d.item)).size !== decisions.length) throw invalid({ errors: ['decisions: each item once'] });
+}
+
+/** The review tool's arguments: only the fields the action takes (undefined ones are left out). */
+export function reviewArgs({ project_id, action, wave_id, decisions, workspace_id, storyboard }) {
+  return Object.fromEntries(Object.entries({ action, project_id, wave_id, decisions, workspace_id, storyboard }).filter(([, v]) => v !== undefined));
+}

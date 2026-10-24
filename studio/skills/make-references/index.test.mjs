@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAKE_REFERENCES, makeReferences } from './index.mjs';
+import { MAKE_REFERENCES, REVIEW_REFERENCES, makeReferences, reviewReferences } from './index.mjs';
 
 // Answers each tool by name; the states confirm and the wave both succeed by default.
 const stub = (replies = {}) => {
@@ -64,4 +64,51 @@ test('a failing states confirm stops the pipeline before the wave is priced', as
   const s = stub({ states: { ok: false, data: { error: 'invalid_arguments' } } });
   await assert.rejects(makeReferences({ ctx: {}, run: s.run, project_id: PROJECT, scope: 'all', confirmed_states: ['julie_wet_hair'] }), e => e.code === 'invalid_arguments');
   assert.deepEqual(s.calls.map(([n]) => n), ['states']);
+});
+
+const WAVE = 'wave_' + 'c'.repeat(32);
+
+test('review descriptor: results and submit only, one wave, never a board', () => {
+  assert.equal(REVIEW_REFERENCES.name, 'make-references-review');
+  assert.deepEqual(REVIEW_REFERENCES.input_schema.required, ['project_id', 'wave_id', 'action']);
+  assert.deepEqual(REVIEW_REFERENCES.input_schema.properties.action.enum, ['results', 'submit']);
+  assert.doesNotMatch(JSON.stringify(REVIEW_REFERENCES), /director|board/i);
+});
+
+test('results reads the wave through the review tool with no decisions', async () => {
+  const s = stub({ review: { ok: true, data: { title: 'References', rows: [], total: { rows: 0 } } } });
+  const out = await reviewReferences({ ctx: {}, run: s.run, project_id: PROJECT, wave_id: WAVE, action: 'results' });
+  assert.deepEqual(s.calls, [['review', { action: 'results', project_id: PROJECT, wave_id: WAVE }]]);
+  assert.equal(out.title, 'References');
+});
+
+test('submit sends one decision per item to the review tool', async () => {
+  const s = stub();
+  const decisions = [{ item: 'julie:front', decision: 'keep' }, { item: 'julie:back', decision: 'redo', note: 'coat' }];
+  await reviewReferences({ ctx: {}, run: s.run, project_id: PROJECT, wave_id: WAVE, action: 'submit', decisions });
+  assert.deepEqual(s.calls, [['review', { action: 'submit', project_id: PROJECT, wave_id: WAVE, decisions }]]);
+});
+
+test('review refusals come before any call: submit without decisions, repeats, decisions with results, bad values, bad wave', async () => {
+  const dup = [{ item: 'julie:front', decision: 'keep' }, { item: 'julie:front', decision: 'redo' }];
+  const bad = [
+    { project_id: PROJECT, wave_id: WAVE, action: 'submit' },
+    { project_id: PROJECT, wave_id: WAVE, action: 'submit', decisions: [] },
+    { project_id: PROJECT, wave_id: WAVE, action: 'submit', decisions: dup },
+    { project_id: PROJECT, wave_id: WAVE, action: 'results', decisions: dup },
+    { project_id: PROJECT, wave_id: WAVE, action: 'submit', decisions: [{ item: 'julie:front', decision: 'approve' }] },
+    { project_id: PROJECT, wave_id: 'wave_short', action: 'results' },
+    { project_id: PROJECT, wave_id: WAVE, action: 'approve' },
+    { project_id: PROJECT, action: 'results' },
+  ];
+  for (const input of bad) {
+    const s = stub();
+    await assert.rejects(reviewReferences({ ctx: {}, run: s.run, ...input }), e => e.code === 'invalid_request', JSON.stringify(input));
+    assert.equal(s.calls.length, 0, JSON.stringify(input));
+  }
+});
+
+test('a refused review call keeps the tool error as the code', async () => {
+  const s = stub({ review: { ok: false, data: { error: 'STORYBOARD_NOT_READY' } } });
+  await assert.rejects(reviewReferences({ ctx: {}, run: s.run, project_id: PROJECT, wave_id: WAVE, action: 'results' }), e => e.code === 'STORYBOARD_NOT_READY');
 });
