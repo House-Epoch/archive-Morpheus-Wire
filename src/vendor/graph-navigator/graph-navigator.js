@@ -131,7 +131,11 @@ var f = [
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
           <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
-          <div data-win class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-focus/70"></div>
+          <div data-win title="Drag to move the window, drag an edge to resize it" style="height:14px;background:rgba(92,200,255,.14);border:1px solid rgba(92,200,255,.55);touch-action:none" class="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full active:cursor-grabbing">
+            <div data-win-line style="position:absolute;left:16px;right:16px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
+            <div data-win-edge="l" style="position:absolute;left:-5px;top:-5px;bottom:-5px;width:14px;cursor:ew-resize"></div>
+            <div data-win-edge="r" style="position:absolute;right:-5px;top:-5px;bottom:-5px;width:14px;cursor:ew-resize"></div>
+          </div>
           <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
         </div>
       </div>
@@ -1196,6 +1200,30 @@ var f = [
 		let i = () => {
 			r = this.timelineDragActive = !1, this.keepLayout || (this.userLayoutChange(), this.reheat(.18));
 		};
+		// MW patch (viewer-latency): the window strip is draggable. Its body moves the window along the timeline, an
+		// edge resizes it while the other edge stays put. Moves are in whole time points from where the drag started.
+		let winDrag = null;
+		this.el.win.addEventListener("pointerdown", (e) => {
+			e.stopPropagation(), e.preventDefault();
+			let [t, r] = this.windowRange();
+			winDrag = {
+				mode: e.target.dataset?.winEdge ?? "move",
+				p: n(e),
+				lo: t,
+				hi: r,
+				center: this.center
+			}, this.timelineDragActive = !0, this.el.win.setPointerCapture(e.pointerId);
+		}), this.el.win.addEventListener("pointermove", (e) => {
+			if (!winDrag) return;
+			let t = Math.round(n(e) - winDrag.p), r = Math.max(0, this.tps.length - 1);
+			if (winDrag.mode === "move") return this.setWindow(winDrag.center + t);
+			let o = winDrag.mode === "l" ? Math.max(0, Math.min(winDrag.hi, winDrag.lo + t)) : winDrag.lo, s = winDrag.mode === "r" ? Math.max(winDrag.lo, Math.min(r, winDrag.hi + t)) : winDrag.hi, c = s - o + 1;
+			this.setWindow(o + Math.floor((c - 1) / 2), c);
+		});
+		let winUp = () => {
+			winDrag && (winDrag = null, i());
+		};
+		this.el.win.addEventListener("pointerup", winUp), this.el.win.addEventListener("pointercancel", winUp);
 		this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
@@ -1371,14 +1399,16 @@ var f = [
 			return;
 		}
 		let n = this.el.track.getBoundingClientRect(), r = this.el.bar.getBoundingClientRect(), i = (e) => n.left - r.left + e / Math.max(t - 1, 1) * n.width, [a, o] = this.windowRange();
-		this.el.win.style.opacity = "0", this.el.thumb.style.opacity = "1";
+		this.el.win.style.opacity = this.el.thumb.style.opacity = "1";
 		let s = {
 			type: "spring",
 			stiffness: 420,
 			damping: 38
 		}, c = {
-			left: `${i(a)}px`,
-			width: `${Math.max(3, i(o) - i(a))}px`
+			// MW patch (viewer-latency): the strip reaches 16 px past each end of the window (the inner line is the
+			// exact range), so its edges stay outside the knob and can be grabbed at any zoom.
+			left: `${i(a) - 16}px`,
+			width: `${Math.max(3, i(o) - i(a)) + 32}px`
 		}, l = { left: `${i(this.center)}px` };
 		e ? this.barMotion = [d(this.el.win, c, s), d(this.el.thumb, l, s)] : (Object.assign(this.el.win.style, c), Object.assign(this.el.thumb.style, l));
 		let u = this.stats();
