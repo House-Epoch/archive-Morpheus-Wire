@@ -28,8 +28,8 @@ export const CONFIG = {
   // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
-  // Stage 2 mode after Stage 1: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
-  stage2Mode: env.PREGRAPH_STAGE2_MODE || 'cloud',
+  // Stage 2 mode after Stage 1 (DEFAULT 'binding': Time Graph -> Graph Binding R1 + R2 = MVG, Lead decision). Others: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
+  stage2Mode: env.PREGRAPH_STAGE2_MODE || 'binding',
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
@@ -637,7 +637,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
 
-  const mode = stage2Mode ?? config.stage2Mode ?? 'cloud';
+  const mode = stage2Mode ?? config.stage2Mode ?? 'binding';
   if (mode !== 'cloud' && !done(job)) {
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();

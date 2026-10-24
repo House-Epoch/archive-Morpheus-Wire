@@ -29,7 +29,7 @@ Turns a project's source into the minimum viable graph (MVG). A thin wrapper ove
   - Provider: `PREGRAPH_PROVIDER` (`replicate` default, or `openai`); key `REPLICATE_API_TOKEN` or `OPENAI_API_KEY`; `OPENAI_BASE_URL`.
   - Models: `PREGRAPH_STAGE1_MODEL` and `PREGRAPH_REPAIR_MODEL`, both default `gpt-6-luna`.
   - Effort and sizes: `PREGRAPH_STAGE1_EFFORT` (default `low`), `PREGRAPH_REPAIR_EFFORT` (default `high`), `PREGRAPH_STAGE1_BATCH` (default 2 time points per call), `PREGRAPH_PARALLEL` (default 0 = all calls at once), `PREGRAPH_STAGE1_MAX_TOKENS` (default 700 per time point), `PREGRAPH_REPAIR_MAX_TOKENS` (default 32768).
-  - Mode: `PREGRAPH_STAGE2_MODE`, default `cloud`. See the warning under "How Chat Lead wires it".
+  - Mode: `PREGRAPH_STAGE2_MODE`, default `binding` (`pregraph.mjs:32`; the fallback in `runPregraph` is also `binding`, `pregraph.mjs:640`). Other values: `cloud`, `cloud-parallel`, `proposed4` (`STAGE2_MODES`, `stage2-modes.mjs:11`). The route and chat runs take this default unless the route body sets `stage2_mode` (`server.mjs:296`, `CONFIG.stage2Mode` fallback).
   - `GRAPH_NOTE_AUTOSTART=0` turns off the Graph Note autostart.
   - Binding effort: `config.bindingEffort ?? 'high'` (`binding.mjs:465`). No env var sets it, and `CONFIG` has no such key, so every binding call runs at `high` (VERIFIED by grep of the repo).
 
@@ -63,7 +63,8 @@ Turns a project's source into the minimum viable graph (MVG). A thin wrapper ove
 No loops: one Round 1 and one Round 2 (OVERRIDE 8 = directive 58; `binding.mjs:1097`). A call that does not parse is retried up to 3 times (`ATTEMPTS`, `binding.mjs:20`, :469). That is the only retry in binding.
 
 ## Failure and resume
-- Every binding step runs under `guard` (`binding.mjs:502`). A thrown step is logged as `binding_error` and the run continues with an empty result. `mvg` still fires, so `mvg` means both rounds ran to the end, not that every write landed. Check the `binding_error` and `binding_write` rows.
+- Every binding step runs under `guard` (`binding.mjs:502`). A thrown step is logged as `binding_error` and the run continues with an empty result.
+- KNOWN CAVEAT (VERIFIED, lead-accepted): `mvg` still fires after a guarded failure (`binding.mjs:1123`), so `mvg` means both rounds ran to the end, not that every write landed. A run can report `mvg` and `done` with `binding_error` rows present. Check the `binding_error` and `binding_write` rows before treating the MVG as complete. Callers that need a clean MVG must gate on zero `binding_error` rows.
 - Errors that are not guarded propagate. Examples: the first `readGraph` in Round 1 (`binding.mjs:817`) and `runStage2Mode` itself. The route then reports `failed` (`server.mjs:341`).
 - Stage 1: a job that names unknown time points, or a refused submit, stops the run as `blocked` (`pregraph.mjs` runPregraph). A failed Stage 1 call makes at most 2 attempts (`stage1Call` loop, `pregraph.mjs:433`) and then records an empty answer for its time points.
 - Submit `INTERNAL_ERROR` or a lost answer: watch the cursor for 90 s, or 900 s for a lost answer, then resubmit once (`pregraph.mjs`, `submit`).
@@ -71,13 +72,13 @@ No loops: one Round 1 and one Round 2 (OVERRIDE 8 = directive 58; `binding.mjs:1
 - Abort: DELETE on a running run aborts it and the run ends `stopped`.
 - Resume: a `project_id` run continues from Story Atom's current job. If the project is already past Stage 1, Stage 1 is skipped and binding runs again over the current graph (`pregraph.mjs`, `job.stage === 'extract'` check).
 - INFERRED, not tested: re-running binding on a bound project is safe. Notes lines are de-duplicated (`hasNote`, `mentions.mjs` markUnresolved), but re-added `refers_to` and semantic links were not checked.
-- Graph Note autostart: only after a run with `stage2_mode === 'binding'` reports `mvg` (`server.mjs:337`). A failure is reported as `graph_note_autostart_failed` (:338).
+- Graph Note autostart: after a run with `stage2_mode === 'binding'` (the default) reports `mvg` (`server.mjs:337`). A failure is reported as `graph_note_autostart_failed` (:338).
 
 ## How to run
 1. Tests: `node --test studio/skills/pre-graph/index.test.mjs`.
 2. Direct: `preGraph({ client, project })`. Binding is the default here.
-3. HTTP: `POST /studio-api/pregraph` with `{project_id}` or `{name, text}` AND `"stage2_mode": "binding"`. Without the explicit field the run uses `PREGRAPH_STAGE2_MODE` (default `cloud`), because the route always passes the mode through (`server.mjs` launchPregraph). The route starts the run at once (`server.mjs:351-354`). Poll `GET /studio-api/pregraph/:id` for status and the last 8 events.
-4. Chat path: `startPregraph` with `approved: false` (`server.mjs` chatCtx) gives status `awaiting_approval`. Only `POST /:id/approve` launches it (`server.mjs:378-385`). An unapproved run lapses after 30 minutes (`server.mjs:251`).
+3. HTTP: `POST /studio-api/pregraph` with `{project_id}` or `{name, text}`. No `stage2_mode` is needed: the run uses binding by default (`PREGRAPH_STAGE2_MODE` unset, `server.mjs:296`). The route starts the run at once (`server.mjs:351-354`). Poll `GET /studio-api/pregraph/:id` for status and the last 8 events.
+4. Chat path: `startPregraph` with `approved: false` (`server.mjs:467-468`) gives status `awaiting_approval`; the chat forwards no `stage2_mode`, so the run is binding by default. Only `POST /:id/approve` launches it (`server.mjs:378-385`). An unapproved run lapses after 30 minutes (`server.mjs:251`).
 
 ## How to verify
 - There is no "health row" in the code. `/studio-api/health` (`server.mjs:168`) reports provider and model status only. Verify with the record stream instead.
@@ -100,9 +101,9 @@ Single source of truth, `studio/skill/prompts/`:
 Loaded through `loadPrompt` (`schema.mjs:321`) and `tier1For` (`binding.mjs:101-110`).
 
 ## Graph Note autostart
-After a binding run reports `mvg`, the server starts the Graph Note loop for the project unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337`). A failure is reported as `graph_note_autostart_failed`.
+Binding is the default for both the route and chat, so after a run reports `mvg` the server starts the Graph Note loop for the project unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337`). Because `mvg` can fire after a guarded failure, check for `binding_error` rows first (see Failure and resume). A failure is reported as `graph_note_autostart_failed`.
 
 ## How Chat Lead wires it
 - A chat tool calls `startPregraph` through `chatCtx`. It must start the run with `approved: false` (status `awaiting_approval`). Only the person's `POST /:id/approve` launches it, and an unapproved run lapses after 30 minutes.
-- WARNING, verified: `chatCtx` forwards only `project_id`, or `name` and `text`, and drops `stage2_mode` (`server.mjs:467-468`). A chat run therefore takes the default mode `cloud`, not `binding`, unless `PREGRAPH_STAGE2_MODE=binding` is set. The chat wiring must pass `stage2_mode: 'binding'` explicitly. This doc does not change `server.mjs`.
-- Direct callers of `preGraph()` get `binding` by default.
+- Default, verified: `chatCtx` forwards only `project_id`, or `name` and `text` (`server.mjs:467-468`). `state.stage2_mode` is then `undefined ?? CONFIG.stage2Mode` (`server.mjs:296`), which is `binding`. The chat therefore runs binding with no change to `server.mjs`. Pass `stage2_mode` only to choose another mode.
+- Direct callers of `preGraph()` get `binding` by default (`index.mjs:28`).
