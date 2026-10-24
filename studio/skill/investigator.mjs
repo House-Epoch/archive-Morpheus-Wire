@@ -345,7 +345,10 @@ export class Investigator {
     const a = answer && typeof answer === 'object' ? answer : {};
     const related = new Map(body.related.map(r => [r.id, r]));
     const texts = body.windows.map(w => w.window);
-    const steps = arr(a.evidence_chain).filter(s => s && typeof s.quote === 'string').map(s => ({ time_point: str(s.time_point), quote: s.quote, step: str(s.step), verified: quoteIn(s.quote, texts) }));
+    // every step the model gave is kept (directive 69): a step with no quote is recorded as it is; a non-object element as raw
+    const steps = arr(a.evidence_chain).map(s => s && typeof s === 'object'
+      ? { time_point: str(s?.time_point), quote: str(s?.quote), step: str(s?.step), verified: quoteIn(str(s?.quote), texts) }
+      : { raw: String(s) });
     const target = str(a.target_id);
     const reason = str(a.reason).slice(0, 300);
     if (a.decision === 'attach') {
@@ -357,7 +360,7 @@ export class Investigator {
   /** The correction into the mesh postbox: the owning level's specialist writes the link, and the mark closes the flag. */
   async _post(f, v, g) {
     if (!this.mesh) return;
-    const trail = v.chain.map(s => `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
+    const trail = v.chain.map(s => s.raw !== undefined ? s.raw : `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
     const text = v.decision === 'attach'
       ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name ?? ''}". Evidence: ${trail}. Write this link on ${f.id}. The flag is closed by the mark on ${f.id}.`
       : `Investigator (flag ${f.id}): the evidence does not support one target for "${f.name}"; it stays as it is (${f.kind} node). The flag is closed by the mark on ${f.id}.${v.reason ? ' ' + v.reason : ''}`;

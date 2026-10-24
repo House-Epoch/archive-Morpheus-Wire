@@ -229,6 +229,29 @@ test('directive 69: a model attach with a target outside the related set and a q
   assert.deepEqual(corrections[0].about, ['location_a_motel', 'character_not_related']);
 });
 
+test('directive 69: a step the model gave with no quote, or a non-object element, is still recorded as given', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'location_a_motel') });
+  const corrections = [];
+  const mesh = { correction: async c => { corrections.push(c); } };
+  const answer = { decision: 'attach', relation: 'part_of', target_id: 'character_rosa', evidence_chain: [
+    { time_point: 'time_point_0002', step: 'a motel sign, no quote given' },
+    'a bare string step',
+    { time_point: 'time_point_0003', quote: 'The man in the jacket said that Rosa should leave', step: 'verbatim' }], reason: 'x' };
+  const t = makeAsk();
+  const ask = async args => (args.system.includes(INVESTIGATOR_MARK) ? reply(answer) : t.ask(args));
+  const inv = new Investigator({ project: 'project_x', client: sa, ask, config: CONFIG, mesh, defs });
+  await inv.start();
+  await inv.idle();
+  inv.stop();
+  const f = inv.flags.get('location_a_motel');
+  assert.equal(f.decision, 'attach');
+  assert.equal(f.steps.length, 3, 'all three steps are kept');
+  assert.deepEqual(f.steps[0], { time_point: 'time_point_0002', quote: '', step: 'a motel sign, no quote given', verified: false }, 'the step with no quote is recorded');
+  assert.deepEqual(f.steps[1], { raw: 'a bare string step' }, 'a non-object element is recorded as raw');
+  assert.equal(f.steps[2].verified, true);
+  assert.match(corrections[0].text, /a motel sign, no quote given/, 'the step is in the correction trail');
+});
+
 test('directive 69: an answer that cannot be parsed is a call error (the flag closes with the error, nothing is written)', async () => {
   const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'location_a_motel') });
   const corrections = [];
