@@ -78,9 +78,10 @@ test('supabase filter encoding quotes in-lists and nulls', () => {
 });
 
 test('createStore picks Supabase only when both variables are set', () => {
-  assert.equal(createStore({}).kind, 'memory');
-  assert.equal(createStore({ SUPABASE_URL: 'https://x.supabase.co' }).kind, 'memory');
-  assert.equal(createStore({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_x' }).kind, 'supabase');
+  // SA_COMMIT_SAVE defaults to 1 (commit wrapper); 0 keeps the bare base store this test is about
+  assert.equal(createStore({ SA_COMMIT_SAVE: '0' }).kind, 'memory');
+  assert.equal(createStore({ SA_COMMIT_SAVE: '0', SUPABASE_URL: 'https://x.supabase.co' }).kind, 'memory');
+  assert.equal(createStore({ SA_COMMIT_SAVE: '0', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_x' }).kind, 'supabase');
 });
 
 test('store tables cover every migration table', async () => {

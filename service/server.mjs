@@ -7,7 +7,7 @@ import { sweepInterruptedRuns } from './sa/runs.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { createApp } from './app.mjs';
 
-const PORT = Number(process.env.PORT || process.env.SA_PORT || 7788);
+const PORT = Number(process.env.PORT || process.env.SA_PORT || 3216);
 const store = createStore();
 
 // commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving, or stop (stale reads otherwise)

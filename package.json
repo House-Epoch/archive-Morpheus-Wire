@@ -17,6 +17,7 @@
   },
   "scripts": {
     "serve": "node service/server.mjs",
+    "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
     "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
     "test": "node --test \"test/**/*.test.mjs\""
   },
