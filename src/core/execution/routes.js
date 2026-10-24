@@ -33,8 +33,10 @@ export const ROUTES = Object.freeze({
   wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
   condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
   prop_mode: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
-  // Step 1 of a location: dollhouse top-down draft, text only (spec: LOCATION step 1). Step 2 (icon) and step 3 (final) are edits.
-  location_draft: text('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
+  // Step 1 of a location: dollhouse top-down draft, text only, on Nano Banana (GENERATE header, audit row H5: all three
+  // location steps stay on nano_banana_2_1). No media inputs, so no media_role. Steps 2 and 3 are edits.
+  location_draft: { tool: 'generate_image', model: NANO, args: { aspect_ratio: '16:9' }, fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' },
+    wave: 'references', size: LANDSCAPE, max_jobs: 2 },
   location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   location_state: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),

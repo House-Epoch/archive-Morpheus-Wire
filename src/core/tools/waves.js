@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WAVES, estimate, selected, waveItems } from '../execution/waves.js';
+import { KINDS, WAVES, estimate, selected, waveItems } from '../execution/waves.js';
 import { projectId, waveId, workspaceId } from '../ids.js';
 
 // required_media, scoped to one workspace (docs/samo 01 §3): estimate the media the workspace still needs (or the stale
@@ -7,12 +7,13 @@ import { projectId, waveId, workspaceId } from '../ids.js';
 const scope = { project_id: projectId, workspace_id: workspaceId };
 const wave = z.enum(Object.keys(WAVES));
 const keys = z.array(z.string().regex(/^[a-z0-9_]+(:[a-z0-9_*]*){0,4}$/).max(200)).max(200).default([]);
-const shape = { ...scope, wave, include: keys, exclude: keys };
+const kinds = z.array(z.enum(KINDS)).max(KINDS.length).default([]);
+const shape = { ...scope, wave, kinds, include: keys, exclude: keys };
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const fmt = n => (Math.round(n * 100) / 100).toString();
 
 async function count(ctx, p) {
-  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave);
+  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds });
   const chosen = selected(items, p);
   return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
 }
@@ -25,7 +26,7 @@ export const waveTools = [
     name: 'estimate_wave', title: 'Estimate required media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
     description: 'The required media of one workspace for one wave, from Story Atom\'s required_media (or its stale_set for rebuild), each slot with its route, model and ' +
       'route-table price, and the estimate in Higgsfield credits. Waves: references, cover, storyboards, output (clips with their one dialogue extension, comic pages, voiceover), rebuild. ' +
-      'include and exclude take item keys or prefixes ending in ":". Writes nothing.',
+      'Scope: all (leave kinds, include and exclude empty), by kind (kinds: any of cast, location, prop, identity, state), or chosen (include and exclude take item keys or prefixes ending in ":"). Writes nothing.',
     input: z.object(shape).strict(),
     run: async (ctx, p) => {
       const e = await count(ctx, p);

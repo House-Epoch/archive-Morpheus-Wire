@@ -1,21 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, SEEDREAM, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
+import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { priceSlot, waveItems, KINDS } from '../src/core/execution/waves.js';
 import { castSidebarLayout, BOARD } from '../src/core/compose/director-board.js';
+import { waveTools } from '../src/core/tools/waves.js';
 
 const WS = 'workspace_0001';
 
 // Rectangles overlap when they share area (touching edges are fine).
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test('location step 1 is a text-only Seedream draft; steps 2 and 3 stay edits', () => {
+test('location step 1 is a text-only Nano Banana draft with the GPT fallback; steps 2 and 3 stay edits', () => {
   const draft = ROUTES.location_draft;
-  assert.equal(draft.model, SEEDREAM);
-  assert.equal(draft.fallback, null);
-  assert.equal(draft.args.aspect_ratio, '16:9');
-  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: SEEDREAM, aspect_ratio: '16:9' });
-  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1);
+  assert.equal(draft.model, NANO);
+  assert.equal(draft.fallback, GPT);
+  assert.deepEqual(draft.fallback_args, { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' });
+  assert.equal(draft.media_role, undefined, 'text only: no image inputs');
+  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9' });
+  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
 
   assert.equal(ROUTES.location_icon.model, NANO);
   assert.equal(ROUTES.location_icon.fallback, GPT);
@@ -133,4 +135,14 @@ test('make-references refuses an unknown kind', async () => {
     return true;
   });
   assert.deepEqual(KINDS, ['cast', 'location', 'prop', 'identity', 'state']);
+});
+
+test('the wave tools take kinds: optional, the five kinds only; default is all kinds', () => {
+  const base = { project_id: 'project_0001', workspace_id: 'workspace_0001', wave: 'references' };
+  const estimate = waveTools.find(t => t.name === 'estimate_wave');
+  assert.deepEqual(estimate.input.parse(base).kinds, []);
+  assert.deepEqual(estimate.input.parse({ ...base, kinds: ['cast', 'prop'] }).kinds, ['cast', 'prop']);
+  assert.throws(() => estimate.input.parse({ ...base, kinds: ['vehicle'] }));
+  const request = waveTools.find(t => t.name === 'request_wave_approval');
+  assert.deepEqual(request.input.parse({ ...base, kinds: ['state'], idempotency_key: 'idem-000001' }).kinds, ['state']);
 });
