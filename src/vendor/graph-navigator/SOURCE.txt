@@ -6,5 +6,8 @@ MW patch (graph-behavior, 2026-10-23): drawLabels shows only the selected/hovere
 MW patch (viewer-latency, 2026-10-24): sync() applies a revision in place with no synchronous physics (existing points held
 still while it settles, new points seeded at their time point or beside their neighbours, merged names glide into their
 survivor, removed points fade); load() paints at once with one overlapping reveal and settles in time-sliced steps; the
-window settle runs in 8 ms slices; warmUp() primes the renderer; speech bubbles keep their own text objects. Each change
+window settle runs in 8 ms slices; warmUp() primes the renderer; speech bubbles keep their own text objects. Later the
+same day (Nik's dump override): no reveal or entrance animation; new points settle within about 10 ms before they are first
+drawn and then stay; time point columns are sized for the full window so arrivals never re-space them; a new time point
+starts in its column; bubbles on screen keep their size when a patch lands. Each change
 is marked "MW patch (viewer-latency)" in graph-navigator.js. Re-apply after a rebuild (or upstream it to storyatom-cloud-mcp).
