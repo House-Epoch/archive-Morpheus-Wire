@@ -7,8 +7,8 @@
 // may point anywhere. After writing, a specialist posts a change report to the postman, which delivers ripples to the levels
 // that depend on the change (capped per origin note). Every user item gets a receipt. Model calls run in parallel; the Story
 // Atom write phase of each batch is serialized (one write lock), so parallel specialists never race on node versions.
-// Latest note wins: a replaced description/field value is kept in the node's notes as "Earlier version (<script | inbox_N>, <at>): ...".
-// Nothing is deleted or dropped. No cost rows (directive 55g): operational events only, through report().
+// Latest note wins: a replaced description/field value is overwritten on the node (no "Earlier version" lines in its notes); the
+// prior value stays readable in Story Atom's node versions (directive 57). No cost rows (directive 55g): operational events only, through report().
 import { answerOf } from '../pregraph.mjs';
 import { schemaBlock, rosterBlock, S, idField, ENUM_BUDGET, loadPrompt, tier1Text } from './schema.mjs';
 import { GraphNoteBase, LEVEL_NAMES, PART_SIZE, levelKinds, levelRelations, levelFormat, toForms, mergeUpdate, indexOf, resolveNode, fitFields,
@@ -102,27 +102,24 @@ export function meshRoster(graph, defs) {
 /**
  * Replacement of descriptions / field values (set_description, set_fields), latest note wins. cands: [{node, field, value, seq,
  * label, at, item}] for ONE node (field 'description' or a field name); node as read; prov: {field: {seq, label, at}} (who set the
- * current value; none = the script). Per field the highest seq wins; every value that loses or is replaced is returned as a notes
- * line "Earlier version (<label>, <at>): [field: ]value". Returns {set: {field: value}, lines, prov: {field: winner}}.
+ * current value; none = the script). Per field the highest seq wins. The node holds only the current value: nothing is written to its
+ * notes; a replaced or losing value stays readable in Story Atom's node versions (directive 57). Returns {set: {field: value}, prov: {field: winner}}.
  */
-export function resolveReplacements(node, cands, prov = {}, scriptAt = 'before Graph Note') {
+export function resolveReplacements(node, cands, prov = {}) {
   const byField = new Map();
   for (const c of cands) { if (!byField.has(c.field)) byField.set(c.field, []); byField.get(c.field).push(c); }
-  const set = {}, lines = [], won = {};
-  const line = (label, at, field, value) => `Earlier version (${label}, ${at}): ${field === 'description' ? '' : field.replace(/_/g, ' ') + ': '}${asText(value)}`;
+  const set = {}, won = {};
   for (const [field, list] of byField) {
     list.sort((a, b) => a.seq - b.seq);
     const winner = list.at(-1);
-    for (const c of list.slice(0, -1)) if (JSON.stringify(c.value) !== JSON.stringify(winner.value)) lines.push(line(c.label, c.at, field, c.value));
     const current = field === 'description' ? node.description : node.fields?.[field];
     const p = prov[field];
     if (JSON.stringify(current ?? null) === JSON.stringify(winner.value)) continue;   // already the value
-    if (p && p.seq > winner.seq) { lines.push(line(winner.label, winner.at, field, winner.value)); continue; }   // a newer note already set it: the older one is text
-    if (!isEmpty(current)) lines.push(line(p?.label ?? 'script', p?.at ?? scriptAt, field, current));
+    if (p && p.seq > winner.seq) continue;   // a newer note already set it: the older one is not written
     set[field] = winner.value;
     won[field] = { seq: winner.seq, label: winner.label, at: winner.at, item: winner.item };
   }
-  return { set, lines, prov: won };
+  return { set, prov: won };
 }
 
 const freshMesh = project => ({
@@ -613,7 +610,7 @@ export class GraphNoteMesh extends GraphNoteBase {
         if (extra.length) u.fields = { ...(u.fields ?? {}), ...Object.fromEntries(Object.entries(u.set_fields ?? {}).filter(([k, v]) => !isEmpty(v) && !(k in keep))) };   // not a field of the kind: text, via the merge
       }
       const prov = this.state.provenance[id] ?? {};
-      const rep = resolveReplacements(n, cands, prov, n.updated_at ?? n.created_at ?? 'before Graph Note');
+      const rep = resolveReplacements(n, cands, prov);
       const virtual = { ...n, description: 'description' in rep.set ? rep.set.description : n.description, fields: { ...(n.fields ?? {}), ...Object.fromEntries(Object.entries(rep.set).filter(([k]) => k !== 'description')) } };
       let entry = null;
       for (const u of list) {
@@ -624,12 +621,10 @@ export class GraphNoteMesh extends GraphNoteBase {
         if (e.born_from) virtual.born_from = e.born_from;
         entry = { ...(entry ?? {}), ...e, notes: [entry?.notes, e.notes].filter(Boolean).join('\n') || undefined };
       }
-      if (Object.keys(rep.set).length || rep.lines.length) {
+      if (Object.keys(rep.set).length) {   // replacements overwrite the current value; no notes line is written for them (directive 57)
         entry ??= { node: id, expected_version: n.version };
         if ('description' in rep.set && !('description' in entry)) entry.description = rep.set.description;
         for (const [k, v] of Object.entries(rep.set)) if (k !== 'description' && !(k in entry)) entry[k] = v;
-        entry.notes = [rep.lines.join('\n'), entry.notes].filter(Boolean).join('\n');
-        stats.notes_written += rep.lines.length;
         if (Object.keys(rep.prov).length) this.state.provenance[id] = { ...prov, ...rep.prov };
       }
       if (entry) { if (!entry.notes) delete entry.notes; upd.push(entry); }
