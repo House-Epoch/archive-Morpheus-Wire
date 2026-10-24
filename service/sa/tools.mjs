@@ -4,7 +4,7 @@
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
-import { createProject, ownedProject, listProjects } from './projects.mjs';
+import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
@@ -96,8 +96,9 @@ export const TOOLS = [
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
-  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces).',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open'] }, name: s('Name for create.'), project_id: project }, ['action']) },
+  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
+      'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
     description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
     inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
@@ -108,9 +109,12 @@ export const TOOLS = [
       'suggest (after the pre-graph is complete): the possible states, each with a summary, confidence and whether it is stated or inferred. Read them out in plain words ("I\'m noticing these changes, I recommend these states"). ' +
       'accept takes suggestion indexes (1-based, as listed) or keys and makes each a confirmed state; decline makes each a dropped state (history, never generated). ' +
       'confirm / drop take state ids (drop keeps the state as history, never generated). add creates a state from the person\'s own words; swap replaces one state\'s differences. ' +
+      'explore takes one state id or one suggestion (index or key) and returns a draft look description built from the evidence and the identity fields, to talk through and refine. ' +
+      'It makes no image and no model call; it stores nothing except an optional explore_note. ' +
       'Never generate or confirm a state the person did not choose. Never read ids or keys aloud: say the cast member\'s name and the change.',
     inputSchema: obj({ project_id: project,
-      action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] },
+      action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap', 'explore'] },
+      explore_note: s('For explore: the person\'s note on the look, kept in the node\'s explore_notes (optional, nothing else is stored).'),
       suggestions: { type: 'array', items: { type: ['integer', 'string'] }, description: 'For accept and decline: suggestion indexes (1-based) or keys, from suggest.' },
       decide: { type: 'boolean', description: 'For suggest, accept and decline: run DECIDE (one model call per cast with triggers, cached). Default true.' },
       states: { type: 'array', items: { type: 'string' }, description: 'State ids to confirm or drop.' },
@@ -228,7 +232,12 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_projects': {
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({ project_id: p.id, name: p.name, cover_media_id: p.cover_media_id ?? null })) };
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
-      if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job }; }
+      if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
+        story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
+      if (a.action === 'confirm_story') {
+        const p = await markStoryConfirmed(store, user, a.project_id);
+        return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };
+      }
       fail('UNKNOWN_ACTION');
     }
     case 'story_atom_workspace': {
@@ -251,7 +260,8 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_states': {
       await owned();
       return statesAction(store, { project_id: a.project_id, user, action: a.action, states: a.states, state: a.state, of_node: a.of_node,
-        differences: a.differences, time_points: a.time_points, suggestions: a.suggestions, decide: a.decide, callModel: deps.callModel });
+        differences: a.differences, time_points: a.time_points, suggestions: a.suggestions, decide: a.decide, callModel: deps.callModel,
+        explore_note: a.explore_note });
     }
     case 'story_atom_flags': {
       await owned();

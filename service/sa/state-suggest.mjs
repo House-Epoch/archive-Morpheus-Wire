@@ -20,6 +20,19 @@ export const HINT_WEIGHT = Object.freeze({ A: 0.5, B: 0.4, C: 0.2, D: 0.5 });
 export const DECIDE_ANSWERS = Object.freeze(['SAME', 'NEW', 'BACK TO']);
 const DECIDE_PROMPT = readFileSync(new URL('../../skill/prompts/decide_states.md', import.meta.url), 'utf8').trim();
 
+// Time of day and lighting are never a state (MEDIA_LOCKED 4.7). A location state that says only these is refused (LOCATION_STATE_NOT_PHYSICAL).
+export const TIME_OR_LIGHT_WORDS = Object.freeze(['morning', 'mornings', 'night', 'nights', 'dusk', 'dusks', 'dawn', 'dawns', 'evening', 'evenings',
+  'noon', 'noons', 'sunset', 'sunsets', 'sunrise', 'sunrises', 'lighting', 'dark', 'daylight']);
+// connecting words a time-or-lighting description may use around those words (no physical content of their own)
+const TIME_OR_LIGHT_FILLER = new Set(['a', 'an', 'the', 'of', 'in', 'at', 'on', 'it', 'is', 'are', 'was', 'its', 'now', 'during', 'this', 'that',
+  'be', 'by', 'and', 'or', 'to', 'through', 'outside', 'inside', 'time', 'hour', 'hours', 'day', 'light', 'lit', 'sun', 'moon', 'sky', 'scene']);
+const TIME_OR_LIGHT = new Set(TIME_OR_LIGHT_WORDS);
+// true when the text names time of day or lighting and nothing else: "it is dark", "dusk light". "dark, broken windows" is physical, so false
+export const isTimeOrLightOnly = text => {
+  const words = norm(text).split(' ').filter(Boolean);
+  return words.some(w => TIME_OR_LIGHT.has(w)) && words.every(w => TIME_OR_LIGHT.has(w) || TIME_OR_LIGHT_FILLER.has(w));
+};
+
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const BODY_WORDS = ['takes off', 'puts on', 'changes', 'dresses', 'undresses', 'removes', 'wears', 'injur', 'bleed', 'wound',
   'cut', 'wet', 'soaked', 'dirty', 'shave', 'haircut', 'ages', 'years later', 'older'];
@@ -192,8 +205,9 @@ function suggestionsForCast(cast, ctx, cand) {
     if (s.decision === 'BACK TO' || !g.decision) g.decision = s.decision;
     g.back_to = g.back_to ?? s.back_to;
   }
-  const states = [...groups.values()].map(g => suggestion(cast, 'state', { hints: g.hints, points: [...g.points.values()], look: g.look,
-    stated: g.stated, decision: g.decision, back_to: g.back_to }));
+  // a look that is only time of day or lighting is never proposed as a state (4.7)
+  const states = [...groups.values()].filter(g => !(typeof g.look === 'string' && isTimeOrLightOnly(g.look))).map(g => suggestion(cast, 'state', {
+    hints: g.hints, points: [...g.points.values()], look: g.look, stated: g.stated, decision: g.decision, back_to: g.back_to }));
   const covered = new Set(ctx.states.filter(n => n.fields?.of_node === cast.id && (n.fields?.confirmed === true || n.fields?.dropped === true))
     .flatMap(n => n.time_points || []));
   const open = states.filter(s => !s.time_points.every(t => covered.has(t)));
@@ -276,14 +290,14 @@ export function suggestionView(list) {
     hints: [...new Set(s.hints.map(h => h.type))], decision: s.decision, back_to: s.back_to, summary: summaryOf(s) }));
 }
 
-/** Resolves picks (1-based index or key) to suggestions. Refuses the whole batch when one pick is unknown or not a state. */
-export function pickSuggestions(list, picks) {
+/** Resolves picks (1-based index or key) to suggestions. Refuses the whole batch when one pick is unknown or not of a kind allowed (default: state). */
+export function pickSuggestions(list, picks, kinds = ['state']) {
   const out = [];
   for (const p of picks) {
     const idx = Number(p);
     const hit = String(p).trim() !== '' && Number.isInteger(idx) ? list[idx - 1] : list.find(s => s.key === p);
     if (!hit) throw new Error('NO_SUCH_SUGGESTION');
-    if (hit.kind !== 'state') throw new Error('NOT_A_STATE');
+    if (!kinds.includes(hit.kind)) throw new Error('NOT_A_STATE');
     if (!out.includes(hit)) out.push(hit);
   }
   return out;

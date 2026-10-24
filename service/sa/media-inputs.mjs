@@ -7,7 +7,7 @@
 // graphFields is the one internal read (POST /internal/graph_fields) that Morpheus Wire calls for these.
 import { currentLinks } from './stale.mjs';
 import { getWorkspace } from './workspaces.mjs';
-import { getProject } from './projects.mjs';
+import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 
 const LOCATION = 'locations';
@@ -114,7 +114,8 @@ export async function identityFields(store, project_id, nodeId) {
  * NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
  */
 export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
-  const out = { project_id, workspace_id, ...(await styleReference(store, project_id, workspace_id)) };
+  const project = await getProject(store, project_id);
+  const out = { project_id, workspace_id, story_confirmed: storyConfirmed(project), ...(await styleReference(store, project_id, workspace_id)) };
   if (!node) return out;
   const loc = await locationSlice(store, project_id, node);
   const who = loc ? null : await identityFields(store, project_id, node);

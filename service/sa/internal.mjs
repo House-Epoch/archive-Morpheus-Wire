@@ -5,8 +5,9 @@
 //   POST /internal/verify_token   {token} → {active, user_id, scopes, ...}   (service token only)
 //   POST /internal/required_media {project_id, workspace_id} → {items:[{node, slot, kind, ...}]}
 //   POST /internal/stale_set      {project_id, workspace_id} → {items:[{node, media_id, reason}]}
-//   POST /internal/graph_fields   {project_id, workspace_id?, node?} → {style_line, media_style, style_ref, contents?, location?, identity?}
-//                                  (the inputs a route needs: STYLE LINE and style reference; a location's slice; a cast identity's fields)
+//   POST /internal/graph_fields   {project_id, workspace_id?, node?} → {style_line, media_style, style_ref, story_confirmed, contents?, location?, identity?}
+//                                  (the inputs a route needs: STYLE LINE, style reference and story_confirmed (bool, the person confirmed the story
+//                                  after the pre-graph; make-references is gated on it); a location's slice; a cast identity's fields)
 //   POST /internal/link_media     {project_id, link_id, node, media_id, role, workspace_id, time_point, rebase, slot?}
 //   POST /internal/raise_flag     {project_id, source:"system", kind, node, message} → {ok, flag_id}
 //   POST /internal/frame_flag     {project_id, workspace_id, time_point, value}

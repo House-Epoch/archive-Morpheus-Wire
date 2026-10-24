@@ -8,11 +8,16 @@ import { createNode, updateNodeMerged } from './nodes.mjs';
 import { NOTES_DESCRIPTION, noteLine, mergeNotes, replaceNotesText } from './notes.mjs';
 import { raiseFlag } from './flags.mjs';
 import { stateId } from './ids.mjs';
-import { assertMature, suggestStates, suggestionView, pickSuggestions, readSuggestions } from './state-suggest.mjs';
+import { assertMature, suggestStates, suggestionView, pickSuggestions, readSuggestions, isTimeOrLightOnly } from './state-suggest.mjs';
+import { identityFields } from './media-inputs.mjs';
+
+const LOCATION_KIND = 'locations';
+// a location state is a physical change of the place only: time of day and lighting are never a state (MEDIA_LOCKED 4.6, 4.7)
+const assertPhysicalLocation = text => { if (isTimeOrLightOnly(text)) throw new Error('LOCATION_STATE_NOT_PHYSICAL'); };
 
 export const STATE_FIELDS = Object.freeze({
   of_node: { type: 'ref', kinds: STATE_BASE_KINDS, required: true, description: 'The cast member, location, prop or wardrobe this state changes (its base).' },
-  differences: { type: 'text', required: true, description: 'Only what differs from the base, in plain words (wet hair, broken arm).' },
+  differences: { type: 'text', required: true, description: 'Only what differs from the base, in plain words (wet hair, broken arm). A location state is a physical change only: time of day or lighting is refused.' },
   time_points: { type: 'ref[]', kinds: 'time_points', required: true, description: 'Every time point where this state shows.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
   notes: { type: 'text', description: NOTES_DESCRIPTION },
@@ -37,6 +42,12 @@ export async function submitStateForm(store, { project_id, entries, written_by =
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
   const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
+  // refused before any write: a location state that says only time of day or lighting (the same check again below, per entry)
+  for (const raw of asList(entries)) {
+    const { entry: e0, values } = splitEntry(STATE_KIND, raw, graph, STATE_FIELDS);
+    const ofNode = values.of_node ?? (typeof e0.node === 'string' ? graph.nodes.get(e0.node)?.fields?.of_node : undefined);
+    if (graph.nodes.get(ofNode)?.kind === LOCATION_KIND && typeof values.differences === 'string') assertPhysicalLocation(values.differences);
+  }
   for (const [index, raw] of asList(entries).entries()) {
     const { entry: e0, values, lines } = splitEntry(STATE_KIND, raw, graph, STATE_FIELDS);
     let current = typeof e0.node === 'string' ? graph.nodes.get(e0.node) : null;
@@ -45,6 +56,7 @@ export async function submitStateForm(store, { project_id, entries, written_by =
     const ofNode = values.of_node ?? current?.fields?.of_node;
     const base = typeof ofNode === 'string' ? graph.nodes.get(ofNode) : null;
     const noteLines = [...(typeof values.notes === 'string' ? [values.notes] : []), ...lines];
+    if (base && base.kind === LOCATION_KIND && typeof values.differences === 'string') assertPhysicalLocation(values.differences);
     if (!base || !STATE_BASE_KINDS.includes(base.kind)) {
       // no base to be born from: the state lands as a loose free-text node, every field kept as text
       const loose = looseEntry('state', raw);
@@ -147,6 +159,8 @@ const SUGGEST_HOW = 'Read these out in plain words, one cast member at a time: t
 const SUGGEST_FIRST_PASS = 'These suggestions are a first pass: DECIDE did not run (no model client), so they rest on the deterministic read alone. ' +
   'Say that they are a first pass before reading them out. ' + SUGGEST_HOW;
 const INFERRED_DIFFERENCES = 'a change the setting suggests (inferred)';
+const EXPLORE_HOW = 'This is a draft to talk through, not an image and not a state. Read the draft in plain words and ask what the person wants to change. ' +
+  'Only a state the person then confirms (accept, confirm or add) is ever generated.';
 
 // accept / decline: every pick is checked before any write, then each chosen suggestion becomes a state through the STATE FORM,
 // pinned to its time point ids. accept confirms it; decline records it as dropped, so the same change is not suggested again.
@@ -159,6 +173,49 @@ async function takeSuggestions(store, { project_id, user, picks, decide, callMod
   return out;
 }
 
+// EXPLORE (MEDIA_LOCKED 6.4): the target is one state, or one suggestion (identity included: an age variant can be talked through too).
+// Suggestions are read as the chat read them (DECIDE from its cache only, never a model call); the graph is read, never written here.
+async function exploreTarget(store, project_id, { state, suggestions, decide }) {
+  if (typeof state === 'string' && state) {
+    const n = await stateNode(store, project_id, state);
+    return { node_id: n.id, key: `state:${n.id}`, cast: n.fields?.of_node ?? null, look: n.fields?.differences ?? null, stated: true,
+      time_points: n.time_points ?? [], hints: [] };
+  }
+  const picks = Array.isArray(suggestions) ? suggestions : [suggestions];
+  if (picks.length !== 1 || picks[0] === null || picks[0] === undefined || picks[0] === '') throw new Error('NO_SUGGESTIONS');
+  await assertMature(store, project_id);
+  const [hit] = pickSuggestions(await readSuggestions(store, project_id, { decide, callModel: null }), picks, ['state', 'identity']);
+  return { node_id: hit.cast, key: hit.key, cast: hit.cast, look: hit.look, stated: hit.stated, time_points: hit.time_points, hints: hit.hints };
+}
+
+// the draft: a plain description the chat can talk through and refine. Built from the base identity fields and the evidence only.
+async function exploreDraft(store, project_id, t) {
+  const base = t.cast ? await store.get('sa_nodes', { project_id, id: t.cast }) : null;
+  const who = t.cast ? await identityFields(store, project_id, t.cast) : null;
+  const name = base?.name ?? who?.character_name ?? 'Unnamed';
+  const look = t.look ?? 'a change the setting suggests (inferred)';
+  const evidence = [...new Set(t.hints.map(h => h.detail))];
+  const parts = [`${name}: ${look}.`];
+  if (who?.appearance) parts.push(`Base look: ${who.appearance}.`);
+  if (who?.age != null) parts.push(`Age: ${who.age}.`);
+  if (who?.wardrobe) parts.push(`Wardrobe: ${who.wardrobe}.`);
+  if (who?.notable_mark) parts.push(`Notable marks: ${who.notable_mark}.`);
+  if (evidence.length) parts.push(`Evidence: ${evidence.join('; ')}.`);
+  const { node: _node, ...identity } = who ?? {};
+  return { draft: parts.join(' '), subject: name, look, basis: t.stated ? 'stated' : 'inferred', evidence, time_points: t.time_points,
+    ...(who ? { identity } : {}) };
+}
+
+// the only write EXPLORE can make: one note in the explore_notes of the node it explored (one note per key, the latest kept).
+// Not a content write, so no version and no stale media, the same as a choice.
+async function keepExploreNote(store, project_id, t, note) {
+  const node = await store.get('sa_nodes', { project_id, id: t.node_id });
+  if (!node) throw new Error('NO_SUCH_STATE');
+  const kept = (Array.isArray(node.fields?.explore_notes) ? node.fields.explore_notes : []).filter(n => n?.key !== t.key);
+  await store.update('sa_nodes', { project_id, id: node.id }, { fields: { ...node.fields, explore_notes: [...kept, { key: t.key, note: note.trim(), at: new Date().toISOString() }] } });
+  return true;
+}
+
 /**
  * story_atom_states: the CONFIRM STATES gate. list shows each cast's states; confirm / drop take state ids (drop keeps the
  * state as history, never generated); add creates a state from the person's words through the STATE FORM; swap replaces
@@ -167,9 +224,9 @@ async function takeSuggestions(store, { project_id, user, picks, decide, callMod
  * With decide on and no callModel, DECIDE is skipped (decide: 'skipped_no_model') and the deterministic suggestions are a first pass.
  */
 export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null,
-  suggestions = [], decide = true, callModel = null }) {
+  suggestions = [], decide = true, callModel = null, explore_note = null }) {
   const ids = Array.isArray(states) ? states : [states];
-  let changed = [], view = null, flags = null, skipped = false;
+  let changed = [], view = null, flags = null, skipped = false, explored = null;
   const suggestAgain = async () => {
     const r = await suggestStates(store, project_id, { decide, callModel });
     view = suggestionView(r.suggestions); flags = r.flags; skipped = r.decide === 'skipped_no_model';
@@ -213,10 +270,19 @@ export async function statesAction(store, { project_id, user, action, states = [
       await suggestAgain();   // the flag closes for any cast with nothing left to suggest
       break;
     }
+    case 'explore': {
+      // no callModel here on purpose: EXPLORE never makes a paid call
+      const t = await exploreTarget(store, project_id, { state, suggestions, decide });
+      const draft = await exploreDraft(store, project_id, t);
+      const noted = typeof explore_note === 'string' && explore_note.trim() ? await keepExploreNote(store, project_id, t, explore_note) : false;
+      explored = { ...draft, noted };
+      break;
+    }
     default: throw new Error('UNKNOWN_ACTION');
   }
   const current = await listStates(store, project_id);
   return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how,
+    ...(explored ? { explore: explored, explore_how: EXPLORE_HOW } : {}),
     ...(view ? { suggestions: view, flags, suggest_how: skipped ? SUGGEST_FIRST_PASS : SUGGEST_HOW } : {}),
     ...(view && skipped ? { decide: 'skipped_no_model' } : {}) };
 }
