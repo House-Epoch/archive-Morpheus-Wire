@@ -1,0 +1,271 @@
+{
+  "_comment": "Real event stream of one Story Atom build (project_loop_lead_full_skill_julie_run_2), in order, from waiting to done. Source: _loop/runs/full2.events.jsonl, the run record (one line per event; 28 events, every step present). Use this one for the full-path tests: build-events.json is a poll-sampled log and misses events.",
+  "events": [
+    {
+      "at": "2026-10-23T21:37:41.692Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:37:47.649Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:37:50.944Z",
+      "type": "waiting",
+      "status": "NOT SATISFIED"
+    },
+    {
+      "at": "2026-10-23T21:37:54.328Z",
+      "type": "stage1",
+      "windows": 172,
+      "calls": 86,
+      "batch": 2,
+      "parallel": 86
+    },
+    {
+      "at": "2026-10-23T21:38:04.965Z",
+      "type": "progress",
+      "job": "extract_time_point_0049",
+      "stage": "stage1",
+      "time_points": 56,
+      "flagged": 0,
+      "jobs": 7
+    },
+    {
+      "at": "2026-10-23T21:38:05.499Z",
+      "type": "stage1_wave_done",
+      "calls": 86,
+      "wave_ms": 11171
+    },
+    {
+      "at": "2026-10-23T21:38:05.671Z",
+      "type": "progress",
+      "job": "extract_time_point_0057",
+      "stage": "stage1",
+      "time_points": 64,
+      "flagged": 0,
+      "jobs": 8
+    },
+    {
+      "at": "2026-10-23T21:38:05.843Z",
+      "type": "progress",
+      "job": "extract_time_point_0065",
+      "stage": "stage1",
+      "time_points": 72,
+      "flagged": 0,
+      "jobs": 9
+    },
+    {
+      "at": "2026-10-23T21:38:06.062Z",
+      "type": "progress",
+      "job": "extract_time_point_0073",
+      "stage": "stage1",
+      "time_points": 80,
+      "flagged": 0,
+      "jobs": 10
+    },
+    {
+      "at": "2026-10-23T21:38:06.294Z",
+      "type": "progress",
+      "job": "extract_time_point_0081",
+      "stage": "stage1",
+      "time_points": 88,
+      "flagged": 0,
+      "jobs": 11
+    },
+    {
+      "at": "2026-10-23T21:38:06.519Z",
+      "type": "progress",
+      "job": "extract_time_point_0089",
+      "stage": "stage1",
+      "time_points": 96,
+      "flagged": 0,
+      "jobs": 12
+    },
+    {
+      "at": "2026-10-23T21:38:06.772Z",
+      "type": "progress",
+      "job": "extract_time_point_0097",
+      "stage": "stage1",
+      "time_points": 104,
+      "flagged": 0,
+      "jobs": 13
+    },
+    {
+      "at": "2026-10-23T21:38:08.041Z",
+      "type": "progress",
+      "job": "extract_time_point_0137",
+      "stage": "stage1",
+      "time_points": 144,
+      "flagged": 0,
+      "jobs": 18
+    },
+    {
+      "at": "2026-10-23T21:38:08.309Z",
+      "type": "progress",
+      "job": "extract_time_point_0145",
+      "stage": "stage1",
+      "time_points": 152,
+      "flagged": 0,
+      "jobs": 19
+    },
+    {
+      "at": "2026-10-23T21:38:08.619Z",
+      "type": "progress",
+      "job": "extract_time_point_0153",
+      "stage": "stage1",
+      "time_points": 160,
+      "flagged": 0,
+      "jobs": 20
+    },
+    {
+      "at": "2026-10-23T21:38:08.947Z",
+      "type": "progress",
+      "job": "extract_time_point_0161",
+      "stage": "stage1",
+      "time_points": 168,
+      "flagged": 0,
+      "jobs": 21
+    },
+    {
+      "at": "2026-10-23T21:38:09.177Z",
+      "type": "progress",
+      "job": "extract_time_point_0169",
+      "stage": "stage1",
+      "time_points": 172,
+      "flagged": 0,
+      "jobs": 22
+    },
+    {
+      "at": "2026-10-23T21:38:09.676Z",
+      "type": "time_graph_presence",
+      "nodes_extended": 34,
+      "time_points_added": 274,
+      "unresolved": 0,
+      "written": 34,
+      "rejected": 0,
+      "ms": 498
+    },
+    {
+      "at": "2026-10-23T21:38:11.577Z",
+      "type": "time_graph_owners",
+      "given": 300,
+      "resolved": 298,
+      "unresolved": 2,
+      "written": 287,
+      "rejected": 0,
+      "by_relation": {
+        "spoken_by": {
+          "given": 158,
+          "resolved": 158,
+          "written": 158,
+          "rejected": 0
+        },
+        "done_by": {
+          "given": 110,
+          "resolved": 108,
+          "written": 103,
+          "rejected": 0
+        },
+        "held_by": {
+          "given": 20,
+          "resolved": 20,
+          "written": 19,
+          "rejected": 0
+        },
+        "worn_by": {
+          "given": 12,
+          "resolved": 12,
+          "written": 7,
+          "rejected": 0
+        }
+      }
+    },
+    {
+      "at": "2026-10-23T21:38:11.577Z",
+      "type": "stage2_mode",
+      "mode": "binding"
+    },
+    {
+      "at": "2026-10-23T21:39:34.380Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 1,
+      "phase": "characters",
+      "written": 12,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:39:34.621Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 1,
+      "phase": "locations",
+      "written": 10,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:39:34.909Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 1,
+      "phase": "props",
+      "written": 19,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:39:35.534Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 1,
+      "phase": "time_of_day",
+      "written": 170,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:42:16.586Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 2,
+      "phase": "levels",
+      "written": 4,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:42:19.044Z",
+      "type": "binding_write",
+      "mode": "binding",
+      "round": 2,
+      "phase": "semantic",
+      "written": 647,
+      "rejected": 0,
+      "unresolved": 0
+    },
+    {
+      "at": "2026-10-23T21:42:19.044Z",
+      "type": "mvg",
+      "project": "project_loop_lead_full_skill_julie_run_2",
+      "ms_round1": 83957,
+      "ms_round2": 163509,
+      "ms_total": 247466
+    },
+    {
+      "at": "2026-10-23T21:42:23.973Z",
+      "type": "done",
+      "story_atom_stage": "satisfied",
+      "validator": {
+        "missing_born_from": 571
+      },
+      "time_points": 172,
+      "flagged": 0,
+      "jobs": 22
+    }
+  ]
+}

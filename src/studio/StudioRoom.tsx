@@ -8,6 +8,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
+import { FAILED_STATUSES, tickerOf, type SeenKey } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -158,42 +159,143 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   );
 }
 
-/** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
-function ApproveRun({ token, run, project, onOpen }: { token: string; run: string; project: string; onOpen: (id: string) => void }) {
-  const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
+/**
+ * The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. After Approve the card
+ * follows the build to its end (starting, building, then ready or didn't finish), so there is no silent gap.
+ */
+// 'partial': a stage-1-only run ended normally (its first part is done); it is not a failure and is not red.
+type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
+const DIDNT_FINISH = "This didn't finish.";
+const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
+/** The phase a run's status and events read as; null while the run has no event yet (still starting). */
+function phaseOf(status: string, events: unknown[]): BuildPhase | null {
+  if (status === 'done') return 'done';
+  if (status === 'stage1_done') return 'partial';
+  if (FAILED_STATUSES.includes(status)) return 'failed';
+  if (status === 'declined') return 'declined';
+  return events.length > 0 ? 'building' : null;
+}
+/** The phase a card starts in, from the status stored with its message (a running build starts in building). */
+const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : phaseOf(status, []) ?? 'waiting');
+type RunSnapshot = { status: string; events: unknown[]; seen?: SeenKey[] };
+// The run's keys as the server sends them; a run view without them (an older server) leaves the ticker to the events.
+const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
+  ? v.filter((k): k is SeenKey => !!k && typeof k === 'object' && typeof (k as SeenKey).key === 'string' && typeof (k as SeenKey).first === 'number' && typeof (k as SeenKey).last === 'number')
+  : undefined;
+const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [], seen: seenOfView(v.seen) });
+
+function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; }) {
+  const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
+  // The last read of the run: its status and events drive the ticker (rebuilt from the same events after a reload).
+  const [snap, setSnap] = useState<RunSnapshot>({ status, events: [] });
+  // Polling starts once the approve call has answered (or at once for a build that is already running).
+  const [polling, setPolling] = useState(() => startPhase(status) === 'building');
+  const [declining, setDeclining] = useState(false);
   // The project the build actually runs in, when it is not the one open here (the safety net for a build started elsewhere).
   const [elsewhere, setElsewhere] = useState<string | null>(null);
-  const act = (approve: boolean) => {
-    setState('busy');
-    fetch('/studio-api/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE', headers: { Authorization: 'Bearer ' + token } })
-      .then(async r => {
-        const b = await r.json().catch(() => ({})) as { error?: string; project?: string };
-        if (!r.ok) throw Error(b.error || 'It did not go through.');
-        if (approve && typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
-        setState(approve ? 'approved' : 'declined');
+
+  // The stored status is the one from the build_graph result, so a card reloaded before its approval may be stale: read the run once.
+  useEffect(() => {
+    if (status !== 'awaiting_approval') return;
+    let alive = true;
+    fetch(runUrl(run), { headers: { Authorization: 'Bearer ' + token } })
+      .then((r): Promise<{ status?: unknown; events?: unknown } | null> => (r.ok ? r.json() : Promise.resolve(null)))
+      .then(v => {
+        if (!alive || !v) return;
+        const read = snapshotOf(v);
+        setSnap(read);
+        const next = read.status === 'running' ? 'building' : phaseOf(read.status, read.events);
+        if (next === 'building') { setPhase('building'); setPolling(true); } else if (next) setPhase(next);
       })
-      .catch(e => setState(e.message));
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  // Follows the run: every 2 s while it starts (its first event hands off to building), every 5 s while it builds, until it ends.
+  useEffect(() => {
+    if (!polling || (phase !== 'starting' && phase !== 'building')) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const delay = phase === 'starting' ? 2000 : 5000;
+    const tick = () => {
+      fetch(runUrl(run), { headers: { Authorization: 'Bearer ' + token } })
+        .then(async (r): Promise<BuildPhase | null> => {
+          if (r.status === 404) return 'failed';
+          if (!r.ok) return null;
+          const read = snapshotOf(await r.json().catch(() => ({})) as { status?: unknown; events?: unknown });
+          setSnap(read);
+          return phaseOf(read.status, read.events);
+        })
+        .then(next => {
+          if (!alive) return;
+          if (next === 'building') setPhase('building');
+          else if (next) { setPhase(next); return; }
+          timer = setTimeout(tick, delay);
+        })
+        .catch(() => { if (alive) timer = setTimeout(tick, delay); });
+    };
+    tick();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [polling, phase, run, token]);
+
+  const approve = () => {
+    // The buttons leave in this same render, before the call answers.
+    setPhase('starting');
+    fetch(runUrl(run) + '/approve', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
+      .then(async r => {
+        const b = await r.json().catch(() => ({})) as { project?: unknown };
+        if (!r.ok) throw Error('approve');
+        if (typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
+        setPolling(true);
+      })
+      .catch(() => setPhase('failed'));
   };
+  const decline = () => {
+    setDeclining(true);
+    fetch(runUrl(run), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+      .then(r => { if (!r.ok) throw Error('decline'); setPhase('declined'); })
+      .catch(() => setPhase('failed'))
+      .finally(() => setDeclining(false));
+  };
+
+  // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
+  const ticker = tickerOf(snap.events, snap.status, snap.seen);
+  const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
+  const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'partial' || phase === 'failed');
+  const stopped = ticker.steps.some(s => s.state === 'failed');
+  const badge = phase === 'waiting' ? <StateBadge tone="amber" label="Needs your approval" />
+    : phase === 'starting' ? <StateBadge tone="cyan" label="Starting" />
+    : phase === 'building' ? <StateBadge tone="mint" label="Building" />
+    : phase === 'done' ? <StateBadge tone="mint" label="Ready" />
+    : phase === 'partial' ? <StateBadge tone="mint" label="First part done" />
+    : phase === 'declined' ? <StateBadge tone="muted" label="Not approved" />
+    : <StateBadge tone="red" label="Didn't finish" />;
+  const line = starting ? 'Starting your story'
+    : phase === 'building' ? 'Building your story. Watch it grow in the graph.'
+    : phase === 'done' ? 'Your story graph is ready.'
+    : phase === 'partial' ? 'The first part is done.'
+    : phase === 'declined' ? 'Not started.'
+    : phase === 'failed' ? (stopped ? 'This step stopped.' : DIDNT_FINISH) : '';
+  const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'partial' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
   return (
-    <div className="st-approve" role="group" aria-label="Approve the graph build">
-      <div className="st-card-head"><strong>Build the graph</strong>
-        {state === 'waiting' ? <StateBadge tone="amber" label="Needs your approval" />
-          : state === 'busy' ? <StateBadge tone="cyan" label="Making…" />
-          : state === 'approved' ? <StateBadge tone="mint" label="Approved" />
-          : state === 'declined' ? <StateBadge tone="muted" label="Not approved" />
-          : <StateBadge tone="red" label="Didn't finish" />}</div>
-      <p>Reads your script and builds the story graph. Uses credits.</p>
-      {state === 'waiting' || state === 'busy' ? (
+    <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
+      <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>
+      {phase === 'waiting' ? <>
+        <p>Your story is ready. Builds the story graph from it. Uses credits.</p>
         <div className="cc-actions">
-          <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
-          <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
+          <button type="button" className="cc-btn-quiet" disabled={declining} onClick={decline}>Not yet</button>
+          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">Approve</button>
         </div>
-      ) : <>
-        <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>
-          {state === 'approved' ? (elsewhere ? `The graph is building in ${knownNames.get(elsewhere) || 'another project'}.` : 'Approved. The graph is building.') : state === 'declined' ? 'Not started.' : state}
-        </p>
-        {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
+      </> : <>
+        {showTicker ? <ol className="st-ticker" aria-label="Build steps" data-testid="build-ticker">
+          {ticker.steps.map(s => <li key={s.label} data-state={s.state} aria-current={s.state === 'active' ? 'step' : undefined}>
+            <span className="st-tick-mark" aria-hidden="true">{s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : null}</span>{s.label}
+          </li>)}
+        </ol> : null}
+        <p role="status" className={lineClass} data-testid="build-card-state">{starting ? <span className="st-spin" aria-hidden="true" /> : null}{line}</p>
+        {phase === 'failed' && stopped ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry} data-testid="build-retry">Try again</button></div> : null}
       </>}
+      {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
     </div>
   );
 }
@@ -477,7 +579,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} onOpen={onOpen} />)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? 'awaiting_approval')} onOpen={onOpen} onRetry={() => { if (!busy && !loading) submit('Build the graph again.', null, messages); }} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
