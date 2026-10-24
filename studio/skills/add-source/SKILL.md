@@ -61,7 +61,7 @@ GET  /studio-api/add-source/:project           -> status "done" (or "running", "
 - Logging: every model answer, raw, goes to `answers.jsonl` beside the cost log `studio-costs.jsonl` (directive 72b). Logging only.
 
 ## Rules it keeps
-- Prompts guide, nothing is gated. Nothing the model writes is refused, held, dropped, filtered or rewritten by code. The form is stored exactly as the model wrote it; the context text is the form's own words.
+- The gates are in code: nothing is written without the person's confirmed placement (`confirmed_after`); `null` and an unknown time point are refused; a missing project, client or text is `invalid_request`. The form is not rewritten: it is stored as the model wrote it, and the context text is built from the form's own words.
 - Evidence only: each placement, identity, place, time of day and relation rests on a quote or a time point the model was given. An uncertain answer is a guess the person can correct; the person confirms every placement.
 - The person confirms the placement. The model suggests; submit needs the person's `after` value, and it may differ from the suggestion.
 - One writer per level: the model never writes. Writes go through Story Atom's add path and the postman.
