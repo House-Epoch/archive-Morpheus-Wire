@@ -353,8 +353,11 @@ export class GraphNoteLoop {
     return this.status();
   }
 
-  /** Adds a conversation note or added source; wakes the loop if idle. Returns the inbox id. */
-  async inbox(item) {
+  /**
+   * Adds a conversation note or added source; wakes the loop if idle. Returns the inbox id. With hold: true before start()
+   * (the MVG is still being built) the item only waits in the inbox: start()'s first loop takes it in before level 1.
+   */
+  async inbox(item, { hold = false } = {}) {
     await this.ready;
     const kind = item?.kind === 'source' ? 'source' : item?.kind === 'note' ? 'note' : null;
     const text = str(item?.text);
@@ -362,10 +365,11 @@ export class GraphNoteLoop {
     const s = this.state;
     if (s.inbox.filter(i => i.status === 'pending' || i.status === 'triaged').length >= (this.config.inboxMax ?? 50)) throw new Error('inbox_full');
     const id = 'inbox_' + (++s.inbox_seq);
-    s.inbox.push({ id, kind, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), status: 'pending', levels: [], pending_levels: [], at: new Date().toISOString() });
+    const held = hold && !s.started;
+    s.inbox.push({ id, kind, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), status: 'pending', ...(held ? { hold: true } : {}), levels: [], pending_levels: [], at: new Date().toISOString() });
     await this._save();
-    this._emit('inbox_added', { inbox: [id] });
-    this._kick();
+    this._emit('inbox_added', { inbox: [id], ...(held ? { held: true } : {}) });
+    if (!held) this._kick();
     return id;
   }
 
@@ -388,7 +392,7 @@ export class GraphNoteLoop {
   async _loop() {
     for (;;) {
       if (this._stopped()) { this.running = false; return; }
-      const pending = this.state.inbox.filter(i => i.status === 'pending');
+      const pending = this.state.inbox.filter(i => i.status === 'pending' && (this.state.started || !i.hold));
       if (pending.length) { await this._handleInbox(pending); continue; }
       const item = this.state.queue.shift();
       if (!item) { this.running = false; return; } // set in the same tick as the empty check, so a late inbox() always wakes the loop
@@ -638,11 +642,13 @@ export class GraphNoteLoop {
 
   // ---------------------------------------------------------------- inbox
   _settleInbox(L) {
+    const applied = [];
     for (const i of this.state.inbox) {
       if (i.status !== 'triaged') continue;
       i.pending_levels = arr(i.pending_levels).filter(x => x !== L);
-      if (!i.pending_levels.length) { i.status = 'applied'; i.applied_at = new Date().toISOString(); }
+      if (!i.pending_levels.length) { i.status = 'applied'; i.applied_at = new Date().toISOString(); applied.push(i.id); }
     }
+    if (applied.length) this._emit('inbox_applied', { inbox: applied, level: L });
   }
 
   async _handleInbox(items) {
@@ -674,7 +680,9 @@ export class GraphNoteLoop {
       await this._applyPlacements(arr(decision.placements).filter(p => tpSet.has(p?.time_point)));
       for (const it of items) { it.status = 'triaged'; it.triaged_at = new Date().toISOString(); it.pending_levels = [...it.levels]; for (const l of it.levels) levels.add(l); }
       this._requeue([...levels].sort((a, b) => a - b), ids);
-      for (const it of items) if (!it.pending_levels.length) { it.status = 'applied'; it.applied_at = new Date().toISOString(); }
+      const read = items.filter(it => !it.pending_levels.length);
+      for (const it of read) { it.status = 'applied'; it.applied_at = new Date().toISOString(); }
+      if (read.length) this._emit('inbox_applied', { inbox: read.map(i => i.id), level: null });
     } catch (e) {
       const error = String(e?.message ?? e).slice(0, 600);
       for (const it of items) { it.status = 'failed'; it.error = error; }

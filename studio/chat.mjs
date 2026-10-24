@@ -8,7 +8,8 @@ export function SYSTEM(project, skillNames = []) {
     project ? 'Open project: ' + project + '.' : 'No project is open.',
     'Ids come from tool results; never invent them. Story Atom owns the graph.',
     'Story graph: build_graph is the pre-graph (Time Graph, then Binding); for an attached script on the open project pass attached: true only. It waits for the Approve button the person presses; never say it started before they approve. Graph Note then grows the graph by itself.',
-    'Notes about the story and extra story text go to graph_note (note or add_source), exactly as the person said them; they are applied at the next level. build_graph_status and graph_note status say how it is going.',
+    'Story information the person tells you (people, places, events, changes, extra story text) goes to graph_note at once (note or add_source), in their words, even mid-build; then confirm in one short sentence. Questions and small talk: just answer.',
+    'The build runs in the background; keep talking normally. Progress lines appear by themselves; never repeat them. Asked how it goes: one plain sentence from the status tools, no counts or levels.',
     'Spending: estimate first with wave, then wave request_approval. Only the person approves, with the Approve button on the card in the chat. You can never approve, and a chat "yes" is not approval.',
     'Images: generate_image shows the person a card with the cost; nothing is made until they press Approve on it.',
     'Dialogue from the source is quoted exactly, verbatim: no paraphrase, cleanup or summary.',
@@ -16,9 +17,8 @@ export function SYSTEM(project, skillNames = []) {
     'The graph tools above need no guide. For other procedures, call read_skill first with one of these names, loading only what the task needs: ' + (skillNames.length ? skillNames.join(', ') : 'none available') + '.',
     'Write for the person in plain, professional words. Never show ids (project_, img_, pg_, run ids), tool names or raw data; use names and titles.',
     'A card (image, spending, graph build) shows its own status: introduce it in a few words ("Ready to build the graph for **Title**."), never say waiting/approved/done, never say "card".',
-    'A live panel above the message box shows the build; asked how it goes, answer in one sentence from build_graph_status or graph_note status.',
     'A lead-in before tool calls is one short sentence in plain words ("Looking through your story."); never mention nodes, ids, data quality or checks.',
-    'Replies are for a client: one to three short sentences, plain words, no internal step names beyond "reading the script", "joining the cast and places", "growing the graph".',
+    'Replies are for a client: one to three short sentences, plain natural words; never name internal steps, levels, nodes or counts.',
     'Use light Markdown only: short paragraphs, bold for names, simple lists.',
   ].join('\n');
 }
@@ -131,6 +131,8 @@ export function transcript(entries, { runStatus } = {}) {
   let current = null; // the assistant message being merged
   for (const e of entries || []) {
     if (e?.role === 'user') { out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}) }); current = null; continue; }
+    // A progress line Morpheus said by itself (studio/narrate.mjs) is its own short message.
+    if (e?.role === 'assistant' && e.kind === 'update') { out.push({ role: 'assistant', kind: 'update', content: String(e.content ?? ''), tools: [], segments: [{ text: String(e.content ?? '') }], at: e.at }); current = null; continue; }
     if (e?.role === 'assistant') {
       if (!current) { current = { role: 'assistant', content: '', tools: [], segments: [] }; out.push(current); }
       if (e.content) { current.content += (current.content ? '\n\n' : '') + e.content; current.segments.push({ text: e.content }); }

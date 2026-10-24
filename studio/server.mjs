@@ -22,6 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { graphNote } from './skills/graph-note/index.mjs';
+import { LINES, appliedLine, createNarrator, graphNoteKey, pregraphKey } from './narrate.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
@@ -327,17 +328,31 @@ function launchPregraph(person, state) {
   state.stop = stop;
   const live = livePerson(person);
   const record = entry => recordCost({ user: person.id, ...entry });
-  const report = e => { if (e?.type === 'mvg') state.mvg = true; state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+  // The chat hears about each stage in one plain line (studio/narrate.mjs), once per build.
+  const say = key => void narrator.say(person.id, state.project, state.id + ':' + key, LINES[key]);
+  const report = e => {
+    if (e?.type === 'mvg') state.mvg = true;
+    state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift();
+    const key = pregraphKey(e);
+    if (key) say(key);
+  };
+  say('started');
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.stage2_mode === 'binding' && state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
-        graphNoteFor(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
-      }
+        graphNoteFor(person, state.project).then(async l => {
+          await l.ready;
+          // Notes the person gave during the build wait in the inbox; this first loop takes them in before level 1.
+          const held = l.state.inbox.some(i => i.status === 'pending');
+          say(held ? 'first_version_notes' : 'first_version');
+          return l.start();
+        }).catch(e => { report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }); say('stopped'); });
+      } else if (!r.done && !r.stage1_done) say('stopped');
     })
-    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); if (!stop.signal.aborted) say('stopped'); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
 /** A run as its owner sees it: status, counts and the latest events. */
@@ -406,10 +421,20 @@ async function graphNoteFor(person, project) {
   if ((Number(opened.time_points) || 0) * 25 > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
   const live = livePerson(person);
   const events = [];
-  const report = e => { events.push({ at: new Date().toISOString(), ...e }); if (events.length > 60) events.shift(); };
+  let loop = null;
+  const report = e => {
+    events.push({ at: new Date().toISOString(), ...e }); if (events.length > 60) events.shift();
+    // Plain chat lines: halfway, complete, and each note or added source once it is in the graph.
+    const key = graphNoteKey(e, loop?.status());
+    if (key) void narrator.say(person.id, project, 'gn:' + key, LINES[key]);
+    if (e?.type === 'graph_note' && e.event === 'inbox_applied') for (const id of e.inbox || []) {
+      const item = loop?.state.inbox.find(i => i.id === id);
+      if (item) void narrator.say(person.id, project, 'inbox:' + id, appliedLine(item));
+    }
+  };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report }) };
   const config = { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' };
-  const loop = new GraphNoteLoop({ project, client, ask: callModel, config, report, record: entry => recordCost({ user: person.id, ...entry }),
+  loop = new GraphNoteLoop({ project, client, ask: callModel, config, report, record: entry => recordCost({ user: person.id, ...entry }),
     store: fileStateStore(path.join(path.dirname(COSTS), 'graph-note'), project) });
   graphNotes.set(project, { user: person.id, loop });
   graphNoteEvents.set(project, events);
@@ -417,6 +442,8 @@ async function graphNoteFor(person, project) {
   loop.ready.then(() => { if (loop.state.started) return loop.start(); }).catch(e => report({ type: 'graph_note_resume_failed', error: String(e?.message ?? e).slice(0, 300) }));
   return loop;
 }
+/** The person's approved build of this project that is still making its first version (running), if any. */
+const buildingFor = (person, project) => [...pregraphs.values()].find(p => p.user === person.id && p.project === project && p.status === 'running') ?? null;
 /**
  * Graph Note for the chat. Resume and inbox only touch a loop the approved pipeline already started (the person pressed
  * Approve on the pre-graph), so the chat model can never start spending on its own.
@@ -436,9 +463,14 @@ function chatGraphNote(person) {
     inbox: async (project, item) => {
       // The same limits as the inbox route and a new pregraph.
       if (String(item?.text ?? '').length > PREGRAPH_MAX_CHARS || String(item?.text ?? '').split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
-      const loop = await started(project);
-      const { id } = await graphNote(loop, { action: item.kind, text: item.text, name: item.name });
-      return { id, status: view(loop) };
+      const loop = await graphNoteFor(person, project);
+      await loop.ready;
+      // While the approved build is still making the first version, the note waits in the same inbox (hold); the first
+      // Graph Note loop takes it in before level 1. Without an approved build nothing is queued (no unapproved spending).
+      const hold = !loop.state.started;
+      if (hold && !buildingFor(person, project)) throw new Error('graph_not_built_yet: build the graph first (build_graph), then notes can be added');
+      const { id } = await graphNote(loop, { action: item.kind, text: item.text, name: item.name, hold });
+      return { id, queued: hold, status: view(loop) };
     },
   };
 }
@@ -469,6 +501,7 @@ app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
 const store = createFileStore(path.dirname(COSTS));
 const PROJECT_RE = /^project_[a-z0-9_]{1,160}$/;
 const chatBusy = new Map();
+const narrator = createNarrator({ store, busy: key => chatBusy.has(key), log: e => console.error(JSON.stringify({ narrate_failed: String(e?.message ?? e).slice(0, 200) })) });
 /** What the chat's tools run against: this person's services only; startPregraph always waits for their Approve press. */
 function chatCtx(person, project) {
   const media = mediaTools(person, mcp);
@@ -528,7 +561,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     });
     send('done', {});
     if (!stop.signal.aborted) res.end();
-  } finally { chatBusy.delete(key); }
+  } finally { chatBusy.delete(key); await narrator.flush(person.id, project); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);

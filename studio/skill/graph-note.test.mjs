@@ -394,3 +394,20 @@ test('start() again re-queues a failed level once; completed levels never re-run
   await t.loop.start(); await t.loop.idle();
   assert.equal(t.asks.length, 7);
 });
+
+test('a held note sent before start waits, then the first loop after start takes it in before level 1', async () => {
+  const t = make({ script: async ({ level }) => {
+    if (Number.isNaN(level)) return reply({ items: [{ inbox: 'inbox_1', levels: [3], about: [], why: 'w' }], placements: [] });
+    return reply({});
+  } });
+  assert.equal(await t.loop.inbox({ kind: 'note', text: 'Ivy was a florist before the war' }, { hold: true }), 'inbox_1');
+  await t.loop.idle();
+  assert.deepEqual(t.asks, []); // nothing runs (or spends) before start
+  assert.equal(t.loop.status().inbox[0].status, 'pending');
+  assert.equal(t.events.find(e => e.event === 'inbox_added').held, true);
+  await t.loop.start(); await t.loop.idle();
+  assert.deepEqual(t.asks, ['inbox', 1, 2, 3, 4, 5, 6]);
+  const item = t.loop.status().inbox[0];
+  assert.equal(item.status, 'applied'); assert.deepEqual(item.levels, [3]);
+  assert.deepEqual(t.events.filter(e => e.event === 'inbox_applied').map(e => [e.inbox, e.level]), [[['inbox_1'], 3]]);
+});

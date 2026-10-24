@@ -284,7 +284,7 @@ export const TOOLS = [
   },
   {
     name: 'graph_note',
-    description: "Graph Note skill, for a project whose graph build the person approved: status, resume, or send the person's note (or added source text, or attached: true) to the running Graph Note loop. It is applied at the next level.",
+    description: "Graph Note skill, after the person approved a graph build: status, resume, or send their story note (or added source text, or attached: true) to its inbox. During the build the note waits and goes in first.",
     params: obj({ action: { type: 'string', enum: ['status', 'resume', 'note', 'add_source'] }, project_id: PID_NOTE,
       text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, name: { type: 'string', maxLength: 200 } }, ['action']),
     async handler(ctx, a) {
@@ -295,7 +295,8 @@ export const TOOLS = [
       if (a.action === 'add_source' && a.attached) { const source = await attachedSource(ctx); text = source.text; name = name || source.name; }
       if (!text || !text.trim()) throw new Error('text_required');
       const out = await ctx.graphNote.inbox(project_id, clean({ kind: a.action === 'note' ? 'note' : 'source', text, name }));
-      return { ...graphNoteCard(out.status), inbox_id: out.id, note: 'Received. It is applied when the current level finishes.' };
+      return { ...graphNoteCard(out.status), inbox_id: out.id, queued: out.queued === true,
+        note: out.queued ? 'Saved. It goes in as soon as the first version of the graph is ready.' : 'Saved. It goes into the graph shortly.' };
     },
   },
   {

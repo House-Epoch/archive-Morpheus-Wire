@@ -8,8 +8,8 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
+import { AssistantText } from './ChatText';
 import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
-import { NoteCard, RunDock, useRun, type RunState } from './RunCard';
 
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
@@ -192,7 +192,7 @@ function ApproveRun({ token, run, known }: { token: string; run: string; known: 
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
           <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
         </div>
-      ) : <p role="status" className={state === 'approved' || state === 'declined' || state === 'closed' ? 'st-approve-done' + (state === 'approved' ? '' : ' is-neutral') : 'splash-error'}>{state === 'approved' ? 'Approved. Follow the build below.' : state === 'declined' ? 'Not started.' : state === 'closed' ? 'This request has ended.' : state}</p>}
+      ) : <p role="status" className={state === 'approved' || state === 'declined' || state === 'closed' ? 'st-approve-done' + (state === 'approved' ? '' : ' is-neutral') : 'splash-error'}>{state === 'approved' ? "Approved. I'll keep you posted here." : state === 'declined' ? 'Not started.' : state === 'closed' ? 'This request has ended.' : state}</p>}
     </div>
   );
 }
@@ -266,16 +266,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [scrolled, setScrolled] = useState(false);
   const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
-  // The live build: the newest graph build this chat asked for, its Graph Note loop, and the graph as it streams in.
-  const [graph, setGraph] = useState<Graph | null>(null);
-  const openNode = useRef<((id: string) => void) | null>(null);
-  const runIds = messages.flatMap(m => m.tools.filter(t => (t.name === 'build_graph' || t.name === 'build_graph_status') && typeof t.structured?.run_id === 'string').map(t => t.structured!.run_id as string));
+  // A graph build this chat asked for: its Approve card follows the operator's word (the stored chat carries the live status).
+  const runIds = messages.flatMap(m => m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => t.structured!.run_id as string));
   const runId = runIds.length ? runIds[runIds.length - 1] : null;
-  const noteCount = messages.reduce((n, m) => n + m.tools.filter(t => t.name === 'graph_note' && t.structured?.inbox_id).length, 0);
-  const run: RunState = useRun(token, project, runId, noteCount);
-  const known = (id: string) => id !== runId ? 'closed' : run.pg?.id === id ? run.pg.status : run.pgGone ? 'closed' : null;
-  const showGraph = () => { setTab('graph'); if (mobile) setMview('graph'); };
-  const openInGraph = (id: string) => { showGraph(); setTimeout(() => openNode.current?.(id), 60); };
+  const known = (id: string, status: unknown) => id !== runId ? 'closed' : status === 'expired' ? 'closed' : typeof status === 'string' ? status : null;
   const toEnd = () => { const s = scroller.current; if (s) s.scrollTop = s.scrollHeight; };
   // Follow new messages only while the reader is near the bottom; a new project or a finished load opens at the newest.
   useEffect(() => { if (stick.current) toEnd(); }, [messages, loading]);
@@ -305,6 +299,25 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; };
   }, [token, project]);
+  // While a graph build exists, Morpheus's own progress lines arrive in the stored conversation: read it again between turns.
+  const hasBuild = runId !== null;
+  useEffect(() => {
+    if (!hasBuild || busy || loading) return;
+    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
+        .then(r => {
+          if (!live) return;
+          const next = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
+          // Only ever grows: a turn in flight or a kept failed message is never replaced by an older copy.
+          setMessages(all => next.length > all.length || (next.length === all.length && JSON.stringify(next) !== JSON.stringify(all)) ? next : all);
+        })
+        .catch(() => undefined)
+        .finally(() => { if (live) timer = setTimeout(tick, document.hidden ? 20000 : 4000); });
+    };
+    timer = setTimeout(tick, 2500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [token, project, hasBuild, busy, loading]);
   // Record that this project was just opened (for "Recently opened"); silent on failure.
   useEffect(() => {
     studio<{ opened_at?: string }>(token, '/projects/' + encodeURIComponent(project) + '/opened', { method: 'POST' }).catch(() => undefined);
@@ -429,10 +442,13 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
               <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
           {messages.map((m, i) => (
-            <div key={i} className={'st-msg is-' + m.role}>
+            m.kind === 'update' ? (
+              <div key={i} className="st-msg is-assistant is-update" data-testid="chat-update">
+                <div className="st-answer"><AssistantText text={m.content} projectId={project} projectName={name || 'this project'} /></div>
+              </div>
+            ) : <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} known={known(t.structured!.run_id as string)} />)}
-              {m.tools.map(t => t.name === 'graph_note' && typeof t.structured?.inbox_id === 'string' ? <NoteCard key={t.id} run={run} inboxId={t.structured.inbox_id} /> : null)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string' && t.structured.status !== undefined).map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} known={known(t.structured!.run_id as string, t.structured!.status)} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
@@ -461,7 +477,6 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           ) : null}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}
         </div>
-        <RunDock run={run} graph={graph} onOpen={openInGraph} onShowGraph={showGraph} onAsk={ask} />
         {attached ? (
           <div className="st-attach" data-testid="composer-attachment">
             <span>{attached.name} · {attached.words.toLocaleString()} words</span>
@@ -486,7 +501,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onGraph={setGraph} openRef={openNode} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />
