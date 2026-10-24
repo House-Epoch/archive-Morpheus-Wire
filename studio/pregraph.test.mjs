@@ -393,3 +393,12 @@ test('Time Graph batch save: the resubmit answer lost too -> resubmitted again, 
   assert.equal(h.saved.size, 6);
   assert.ok(h.events.filter(e => e.type === 'submit_answer_lost').length >= 3);
 });
+
+test('Time Graph prompt: a character name is a proper name or short role, never a description or a generic person (live: "an adult business owner")', async () => {
+  const { loadPrompt } = await import('./skill/schema.mjs');
+  const p = loadPrompt('time_graph');
+  assert.match(p, /proper name or a short role/);
+  assert.match(p, /never a clause or a description/);
+  assert.match(p, /descriptions of a character go in appearance, not in the name/);
+  assert.match(p, /hypothetical or generic person in narration or explanation .* is not a character/);
+});
