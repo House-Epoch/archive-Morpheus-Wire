@@ -94,3 +94,28 @@ test('navigator graph: cast node props carry identities[] with states[]; dot ico
   for (const id of ['state_character_ren_1', 'state_character_ren_2', 'state_character_ren_older_3', 'state_character_ren_older_4', 'state_character_bare_1'])
     assert.doesNotMatch(node(id).thumbnail_url || '', /\/0[3456]\.webp$/, id + ' never shows a state image');
 });
+
+// REGRESSION (live shape, project "Loop Lead location pyramid julie v3", read 2026-10-24): a pre-graph cast row is
+// kind 'characters', level 4, with fields {} or {notes, appearance}, no identity_of, and its own time points. The bridge
+// maps it to graph type 'L4.CAST' (so the snapshot never contains the string "characters"), and decorateCastIdentities
+// must still give it a base identities[] entry. Built exactly as bridge.graph() builds nodes.
+test('regression: live cast row (kind characters, level 4, fields, no identity_of) gets a base identities[] entry', () => {
+  const rows = [
+    { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'EVAN MERCER', version: 2, stale: false, fields: {}, time_points: ['time_point_0005'], media: [] },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'JULIE', version: 2, stale: false, fields: { appearance: 'auburn hair' }, time_points: ['time_point_0068'], media: [] },
+    { id: 'state_character_evan_mercer_1', kind: 'state', level: 4, name: null, fields: { of_node: 'character_evan_mercer', differences: 'wet coat' }, time_points: ['time_point_0005'], media: [] },
+  ];
+  const graph = { project: {}, timepoints: [], edges: [], nodes: rows.map(n => ({
+    id: n.id, type: 'L' + n.level + '.' + ({ characters: 'CAST', locations: 'LOCATION', props: 'PROP', beats: 'BEAT' }[n.kind] || n.kind.toUpperCase()),
+    label: n.name || n.id, props: { ...n.fields, version: n.version, stale: n.stale },
+  })) };
+  decorateCastIdentities(graph, rows);
+  const evan = graph.nodes.find(n => n.id === 'character_evan_mercer');
+  assert.equal(evan.type, 'L4.CAST');
+  const [base] = evan.props.identities;
+  assert.deepEqual([base.id, base.name, base.is_base, base.sheet_media_id, base.icon_media_id], ['character_evan_mercer', 'EVAN MERCER', true, null, null],
+    'a cast row with no media still shows its base identity');
+  assert.deepEqual(base.states.map(x => x.id), ['state_character_evan_mercer_1'], 'its state row is listed under the base');
+  assert.equal(graph.nodes.find(n => n.id === 'character_julie').props.identities[0].name, 'JULIE');
+  assert.equal(graph.nodes.find(n => n.id === 'state_character_evan_mercer_1').props.identities, undefined, 'a state row is never a cast base');
+});
