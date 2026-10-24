@@ -346,6 +346,24 @@ const GENERIC = new Set(['man', 'woman', 'men', 'women', 'older', 'old', 'young'
   'guard', 'crowd', 'people', 'wife', 'husband', 'mom', 'dad', 'friend', 'neighbor', 'neighbour', 'tall', 'short', 'blonde', 'brunette', 'masked', 'hooded', 'female',
   'male', 'small', 'big', 'other', 'second', 'first', 'two', 'three']);
 const words = s => s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// Nik (2026-10-24, pronouns vs names): a pronoun or a vague person mention (he, they, the man, a woman, someone, an older man) is a
+// MENTION on its time point, never a cast name. A short role (the bartender, his girlfriend) is still cast.
+const MENTION_DETS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'some', 'another', 'one', 'every', 'each', 'all', 'any', 'his', 'her', 'their', 'my',
+  'your', 'our', 'its', 'no', 'other']);
+const PERSON_HEADS = new Set(['man', 'woman', 'men', 'women', 'boy', 'boys', 'girl', 'girls', 'guy', 'guys', 'kid', 'kids', 'child', 'children', 'person', 'persons', 'people',
+  'someone', 'somebody', 'anyone', 'anybody', 'everyone', 'everybody', 'nobody', 'stranger', 'strangers', 'figure', 'figures', 'voice', 'voices', 'lady', 'ladies',
+  'gentleman', 'gentlemen', 'other', 'others', 'one', 'individual', 'fellow']);
+const PERSON_ADJ = new Set(['old', 'older', 'young', 'younger', 'elderly', 'tall', 'short', 'small', 'big', 'second', 'first', 'two', 'three', 'masked', 'hooded', 'blonde',
+  'brunette', 'female', 'male', 'mysterious', 'unknown', 'strange', 'same', 'new', 'little', 'middle', 'aged']);
+/** True when a cast name is a pronoun or a vague person mention, not a proper name or a role. */
+export function castMention(name) {
+  const w = words(String(name ?? '').normalize('NFKC').trim().toLowerCase());
+  if (!w.length) return false;
+  if (w.every(t => PRONOUNS.has(t))) return true;
+  const rest = MENTION_DETS.has(w[0]) ? w.slice(1) : w;
+  if (!rest.length) return true;
+  return PERSON_HEADS.has(rest[rest.length - 1]) && rest.slice(0, -1).every(t => PERSON_ADJ.has(t) || PERSON_HEADS.has(t));
+}
 /** {descriptor, tokens}: descriptor = a role/description ("older woman", "the bartender"), not a personal name; tokens = the name words without titles. */
 export function personalName(name) {
   const base = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/['’]s\b/g, '');

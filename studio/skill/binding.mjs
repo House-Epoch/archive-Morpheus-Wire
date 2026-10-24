@@ -8,7 +8,7 @@ import { contextBlock } from './context-block.mjs';
 import { answerOf } from '../pregraph.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET,
+  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET, castMention,
 } from './schema.mjs';
 // mentions.mjs imports this module too (a cycle with no top-level use on either side): mentionClass judges a name as a mention or a place
 import { mentionClass as mentionClassOf } from './mentions.mjs';
@@ -84,7 +84,7 @@ export function answerFormat(defs, callType, ids = null) {
   if (variant === 'reconcile') return S.obj({ groups: groups() });
   if (variant === 'mentions') return S.obj({
     mentions: S.arr(S.obj({
-      node: own(), time_point: tp('time point id of this mention'),
+      node: S.str('the mention id (node) from the input'), time_point: tp('time point id of this mention'),
       refers_to: id([kind], `named ${kind} id the text shows this mention is; null when the text does not show it`, true),
       evidence: S.str('the exact source words that show it; empty when unresolved'),
       status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
@@ -479,6 +479,8 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = contextBlock(context) + JSON.stringify(body), format = snap.format(callType);
+  // the tie-break input is kept so it can be shown afterwards (names only: Nik, pronouns vs names)
+  if (variant === 'tiebreak') try { await record?.({ kind: 'binding_tiebreak_input', project, call_type: callType, job, body: JSON.stringify(body).slice(0, 20000) }); } catch { /* recording never blocks */ }
   const effort = config.bindingEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
@@ -639,7 +641,8 @@ const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 const kindRow = async (ctx, g, ev, kind) => {
   const fam = kind === 'locations' ? nameFamilies(g) : { groups: [], drop: new Set() };
   const row = await runChunkedRow(ctx, g, ev, {
-    round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id)),
+    // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it)
+    round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name))),
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
       return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
@@ -790,8 +793,14 @@ async function writeCharacterGroups(ctx, tally, groups) {
   let g = await readGraph(ctx);
   const plan = [], fresh = [], conflicts = [], noteLines = new Map();
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
-  for (const gr of groups) {
-    let members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
+  for (let gr of groups) {
+    // names only: a mention node is never a member, a survivor or the name of an identity (the name always wins)
+    let members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters' && !castMention(g.nodes.get(id).name));
+    if (castMention(gr.canonical)) {
+      const named = members.map(id => String(g.nodes.get(id).name ?? '')).sort((a, b) => b.length - a.length)[0];
+      if (!named) continue;
+      gr = { ...gr, canonical: named };
+    }
     const conflicting = members.filter(id => identityConflict(g.nodes.get(id).name, gr.canonical));
     let entry = null;
     if (conflicting.length) {
