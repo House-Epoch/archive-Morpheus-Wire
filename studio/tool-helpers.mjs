@@ -15,7 +15,7 @@ export const needProject = (ctx, args) => {
 export const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
-export const PID_NOTE = { ...PID, description: 'Defaults to the open project.' };
+export const PID_NOTE = { ...PID, description: 'Default: open project.' };
 export const ATTACHED = { type: 'boolean', description: 'Use the script the person attached in this chat, exactly as attached.' };
 export const ATTACHMENT = { type: 'string', pattern: '^att_[0-9a-f]{16}$', description: 'Chat file id (att_...) from its note: the full text.' };
 /** The person's attached script for the open project (a pasted script, else the newest readable document file); the model never copies it. */

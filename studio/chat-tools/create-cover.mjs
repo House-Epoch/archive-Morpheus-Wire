@@ -192,8 +192,8 @@ function linkKey(project, node, media_id, role) {
 }
 
 async function setCover(ctx, project, a) {
-  const nodes = await nodesOf(ctx, project, 'expression');
-  const style = nodes.find(n => /expression/i.test(String(n.kind ?? '')));
+  const nodes = await nodesOf(ctx, project, 'media_style');
+  const style = nodes.find(n => String(n.kind ?? '') === 'media_style');
   if (!style) return { linked: false, tell: null, note: 'no style node yet' };
   for (const role of ['cover', 'style_ref']) {
     const args = { project_id: project, media_id: a.media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, a.media_id, role) };
@@ -205,7 +205,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'The story cover. plan: what it still needs. hold: an answer during a build. held: held answers. progress: new names while building. match: write held answers after the build. set: link the approved picture.',
+    description: 'Story cover. plan: what is missing. hold: an answer mid-build. held: list. progress: new names mid-build. match: write held answers after it. set: link the approved picture.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },

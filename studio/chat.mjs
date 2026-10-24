@@ -76,7 +76,7 @@ export function phaseOf({ project = null, timePoints, build = null } = {}) {
     if (build.status === 'running') return 'GRAPH (the graph is building: interview, hold answers, never write)';
   }
   if (!project || timePoints === 0) return 'STORY';
-  if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; start with the cover unless it is done)';
+  if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers first with cover match, then the cover unless it is done)';
   return null;
 }
 

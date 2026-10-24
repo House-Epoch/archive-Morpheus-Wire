@@ -220,7 +220,7 @@ test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () =
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
   assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
-  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; start with the cover unless it is done)');
+  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers first with cover match, then the cover unless it is done)');
   assert.equal(phaseOf({ project: P }), null, 'time points unknown');
   assert.equal(phaseOf({ project: P, timePoints: 'many' }), null);
 });

@@ -48,7 +48,7 @@ const julie = N('character_julie', 'characters', 'Julie', { appearance: 'a woman
 const rosa = N('character_rosa', 'characters', 'Rosa', { appearance: 'a tall woman' }, { time_points: 2 });
 const mary = N('character_mary', 'characters', 'Mary', {}, { time_points: 1 });
 const auntMary = N('character_aunt_mary', 'characters', 'Aunt Mary', {}, { time_points: 3 });
-const style = N('expression_style', 'expression', 'Look', {});
+const style = N('media_style_look', 'media_style', 'Look', {});
 
 test('the cover tool is one closed schema with the six actions and a short description', () => {
   assert.equal(tool.params.type, 'object');
@@ -227,7 +227,7 @@ test('set: one link call per role, with the media tool call name and argument sh
     assert.deepEqual(Object.keys(args).sort(), ['idempotency_key', 'media_id', 'node', 'project_id', 'role']);
     assert.equal(args.project_id, P);
     assert.equal(args.media_id, media_id);
-    assert.equal(args.node, 'expression_style');
+    assert.equal(args.node, 'media_style_look');
     assert.match(args.idempotency_key, /^link_[0-9a-f]{24}$/);
   }
   assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover', 'style_ref']);

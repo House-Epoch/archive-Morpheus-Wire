@@ -10,7 +10,7 @@ relatedTo: [fill-media-fields, graph-note, pre-graph]
 # create-cover
 
 ## What it does
-Turns "let us put a cover on it" into the facts the media skills need: the look of the story (style line and style reference on the expression node), its genre and tone, the main characters (age, build, face, hair, wardrobe, notable mark), and the notable props and places. Answers are written as they are confirmed, or held while the graph is building and matched to the graph when the build is done. The cover picture is made only after the person approves it, then linked to the story.
+Turns "let us put a cover on it" into the facts the media skills need: the look of the story (style line and style reference on the L6 media style node (Story Atom kind media_style)), its genre and tone, the main characters (age, build, face, hair, wardrobe, notable mark), and the notable props and places. Answers are written as they are confirmed, or held while the graph is building and matched to the graph when the build is done. The cover picture is made only after the person approves it, then linked to the story.
 
 ## When to use it
 - The person says "let us put a cover on it", or asks for a cover, a poster or a key picture for the story.

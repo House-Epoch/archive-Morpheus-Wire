@@ -312,7 +312,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'image_status',
-    description: 'Read an image the person approved: its status and, once it is done, its media_id to link it with (media_error says why it is not in Morpheus Wire).',
+    description: 'An approved image: status, then its media_id to link (media_error: why it is not in Morpheus Wire).',
     params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
     async handler(ctx, a) {
       const v = await ctx.imageStatus(a.image_id);
