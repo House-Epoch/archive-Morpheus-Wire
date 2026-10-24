@@ -135,11 +135,11 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   const sheet = await put(await sharp({ create: { width: 2048, height: 1152, channels: 3, background: '#fff' } }).composite(regions).png().toBuffer());
   const job = { job_id: 'job_' + 'b'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'cast_turnaround', association: { node: 'character_julie', role: 'reference', slot: 'cast_turnaround', workspace_id: WS }, dissect: { kind: 'turnaround' } } };
   const out = await dissectAfterIngest(ctx, job, { media_id: sheet, bytes: await bytes(sheet), mime: 'image/png' });
-  assert.deepEqual(out.media.map(m => m.crop), ['front', 'back', 'icon', 'eyes', 'strip']);
+  assert.deepEqual(out.media.map(m => m.crop), ['front', 'back', 'icon', 'eyes', 'strip', 'profile_left', 'profile_right', 'back_head']);
   const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_julie', tagged: true })).links;
-  assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_eyes'],
-    ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_strip']]);
-  assert.equal(links.filter(l => l.variant === 'tagged').length, 5, 'each crop gets its name-tagged copy for generation');
+  assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_back_head'],
+    ['reference', 'cast_turnaround_eyes'], ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_profile_left'], ['reference', 'cast_turnaround_profile_right'], ['reference', 'cast_turnaround_strip']]);
+  assert.equal(links.filter(l => l.variant === 'tagged').length, 8, 'each crop gets its name-tagged copy for generation');
   assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [752, 752]);
   // Prop grid: cell 0 is the prop's icon, the others its states in order.
   const grid = await put(await solid(1024, 1024, '#c90'));
