@@ -133,11 +133,11 @@ test('link persona: a "persona of" note goes on both characters, with each other
   const g = fakeGraph();
   const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
   assert.deepEqual(g.writes()[0].forms, { characters: [
-    { node: 'character_grant', expected_version: 3, notes: 'persona of Julie' },
-    { node: 'character_julie', expected_version: 2, notes: 'persona of Mr. Grant' },
+    { node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' },
+    { node: 'character_julie', expected_version: 2, notes: 'persona of Mr. Grant (character_grant)' },
   ] });
-  assert.equal(g.N.character_grant.fields.notes, 'persona of Julie');
-  assert.equal(g.N.character_julie.fields.notes, 'persona of Mr. Grant');
+  assert.equal(g.N.character_grant.fields.notes, 'persona of Julie (character_julie)');
+  assert.equal(g.N.character_julie.fields.notes, 'persona of Mr. Grant (character_grant)');
   assert.deepEqual(out.done, ['Mr. Grant and Julie are now personas of each other.']);
   assert.equal(g.N.character_grant.semantic_relations.length, 0);
 });
@@ -146,14 +146,14 @@ test('link persona: the note is appended to existing notes, and the form carries
   const g = fakeGraph();
   g.N.character_grant.fields.notes = 'age: 60';
   await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
-  assert.deepEqual(g.writes()[0].forms.characters[0], { node: 'character_grant', expected_version: 3, notes: 'persona of Julie' });
-  assert.equal(g.N.character_grant.fields.notes, 'age: 60\npersona of Julie');
+  assert.deepEqual(g.writes()[0].forms.characters[0], { node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' });
+  assert.equal(g.N.character_grant.fields.notes, 'age: 60\npersona of Julie (character_julie)');
 });
 
 test('link persona: already in both notes → nothing is written', async () => {
   const g = fakeGraph();
-  g.N.character_grant.fields.notes = 'persona of Julie';
-  g.N.character_julie.fields.notes = 'persona of Mr. Grant';
+  g.N.character_grant.fields.notes = 'persona of Julie (character_julie)';
+  g.N.character_julie.fields.notes = 'persona of Mr. Grant (character_grant)';
   const out = await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
   assert.equal(g.writes().length, 0);
   assert.deepEqual(out.done, ['Mr. Grant and Julie are already personas of each other.']);
@@ -161,9 +161,9 @@ test('link persona: already in both notes → nothing is written', async () => {
 
 test('link persona: only the missing side is written when one note is already there', async () => {
   const g = fakeGraph();
-  g.N.character_julie.fields.notes = 'persona of Mr. Grant';
+  g.N.character_julie.fields.notes = 'persona of Mr. Grant (character_grant)';
   await graphEdit({ ctx: g.ctx, ...input('link', { node: 'Mr. Grant', target: 'Julie', relation: 'persona' }) });
-  assert.deepEqual(g.writes()[0].forms, { characters: [{ node: 'character_grant', expected_version: 3, notes: 'persona of Julie' }] });
+  assert.deepEqual(g.writes()[0].forms, { characters: [{ node: 'character_grant', expected_version: 3, notes: 'persona of Julie (character_julie)' }] });
 });
 
 test('link persona: a read-back that does not show the notes is not claimed', async () => {

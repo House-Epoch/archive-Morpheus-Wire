@@ -140,9 +140,9 @@ async function placeIn(ctx, project, c, tp, on) {
   return on ? outcome([`${c.name} is now in that part of the story.`], []) : outcome([`${c.name} is no longer in that part of the story.`], []);
 }
 
-// A persona link is a "persona of <name>" line in the notes of BOTH characters, the convention of the Story Atom lead
+// A persona link is a "persona of <name> (<node id>)" line in the notes of BOTH characters, the convention of the Story Atom lead
 // (storyatom-loop: studio/skill/binding.mjs writePersonas). It is not a refers_to fact. Story Atom appends note lines and skips exact repeats.
-const personaLine = other => `persona of ${other.name}`;
+const personaLine = other => `persona of ${other.name} (${other.node})`;
 const notesOf = n => String(n?.fields?.notes ?? '');
 const hasNoteLine = (n, line) => notesOf(n).split('\n').some(l => l.trim() === line);
 async function persona(ctx, project, c, t) {
