@@ -1532,7 +1532,7 @@ var f = [
 		for (let e of t) (n[e.type] ??= []).push(e);
 		let r = (n[b] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
 		delete n[b];
-		let i = D(e), a = Object.entries(e.props ?? {}).filter(([, e]) => e != null), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
+		let i = D(e), a = Object.entries(e.props ?? {}).filter(([k, e]) => e != null && !hiddenProp(k, e)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
       ${e.thumbnail_url ? `<img data-preview src="${y(e.thumbnail_url)}" alt="${y(e.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ""}
       ${e.media?.length ? `
         <section class="mb-4" aria-label="Linked media">
@@ -1550,6 +1550,7 @@ var f = [
       <div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
       <div class="mt-1 text-ink-300">${t.length} connections${e.type === b ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
       ${a.length ? `<div class="mt-3 space-y-1">${a.map(([e, t]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${y(e)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${y(o(t))}</span></div>`).join("")}</div>` : ""}
+      ${castLooksHtml(e.props?.identities, e.media, (id) => this.nodes.get(id)?.timeIndex == null ? null : this.nodes.get(id).timeIndex + 1)}
       ${r.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${r.map((e) => `<button data-node="${e.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(e.timeIndex) ? "border-ink-100 bg-ink-100 text-ink-900" : "border-ink-700 text-ink-300 hover:border-ink-300"}">${e.timeIndex + 1}</button>`).join("")}</div>` : ""}
       ${Object.entries(n).map(([e, t]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${v(e)} 80% 62%)"></span>${y(g(e))} · ${t.length}</div>
         ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
@@ -1560,4 +1561,29 @@ var f = [
 	}
 };
 //#endregion
-export { k as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, y as esc, h as levelOf, v as typeHue, g as typeName };
+// MW patch (cast looks, 2026-10-24): the Looks section of a cast node, built from props.identities (Story Atom castIdentities).
+// Plain words only: names, ages, differences, time point numbers and the identity sheet/icon thumbnails. No ids.
+function castLooksHtml(identities, media = [], tpNumber = () => null) {
+	if (!Array.isArray(identities) || !identities.length) return "";
+	let thumb = (mediaId, label) => {
+		let m = mediaId && media.find((x) => x.media_id === mediaId && x.thumbnail_url);
+		return m ? `<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1"><img src="${y(m.thumbnail_url)}" alt="${y(label)}" loading="lazy" class="h-20 w-full rounded-md object-contain"><figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300">${y(label)}</figcaption></figure>` : "";
+	};
+	let rows = identities.map((idn) => {
+		let states = Array.isArray(idn.states) ? idn.states : [];
+		let age = idn.age == null || idn.age === "" ? "" : ` <span class="text-ink-400">· age ${y(idn.age)}</span>`;
+		let base = idn.is_base ? ' <span class="rounded bg-ink-800 px-1 text-[9px] uppercase tracking-wider text-ink-300">base</span>' : "";
+		let lines = states.length ? states.map((s) => {
+			let pts = (Array.isArray(s.time_points) ? s.time_points : []).map(tpNumber).filter((n) => n != null).sort((a, b) => a - b);
+			return `<div class="flex gap-2 pl-2 text-[11px]"><span class="min-w-0 flex-1 break-words">${y(s.differences || "Look")}</span><span class="shrink-0 tabular-nums text-ink-400">${pts.length ? "time point " + pts.join(", ") : "no time point"}</span><span class="shrink-0 ${s.confirmed ? "text-focus" : "text-ink-500"}">${s.confirmed ? "confirmed" : "suggested"}</span></div>`;
+		}).join("") : '<div class="pl-2 text-[11px] text-ink-500">No looks yet</div>';
+		let pics = thumb(idn.sheet_media_id, "Sheet") + thumb(idn.icon_media_id, "Icon");
+		return `<div class="rounded-lg bg-ink-900 p-2"><div class="font-medium">${y(idn.name || "Unnamed")}${base}${age}</div>${pics ? `<div class="mt-2 grid grid-cols-2 gap-2">${pics}</div>` : ""}<div class="mt-2 space-y-1">${lines}</div></div>`;
+	}).join("");
+	return `<section class="mt-4 mb-4" aria-label="Looks"><div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Looks · ${identities.length}</div><div class="space-y-2">${rows}</div></section>`;
+}
+// MW patch (cast looks, 2026-10-24): the generic props list never prints identities, board media or ids.
+function hiddenProp(key, value) {
+	return key === "identities" || /(^|_)(media|ids?)($|_)/i.test(key) || JSON.stringify(value ?? null).includes("media_id");
+}
+export { k as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, y as esc, h as levelOf, v as typeHue, g as typeName, castLooksHtml, hiddenProp };
