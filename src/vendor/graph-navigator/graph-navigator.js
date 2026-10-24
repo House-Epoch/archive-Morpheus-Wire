@@ -246,7 +246,7 @@ var f = [
 				oy: e.oy
 			}));
 		}
-		this.pins.clear(), this.ghosts = [], this.snapAppearance(), this.reveal();
+		this.pins.clear(), this.ghosts = [], this.snapAppearance();
 		for (let { n: e, fx: t, fy: n } of o) this.pins.set(e, {
 			fx: t,
 			fy: n
@@ -315,7 +315,7 @@ var f = [
 		let [y, S] = this.windowRange();
 		(this.center < y || this.center > S) && (this.center = y + Math.max(0, Math.min(S - y, r)));
 		// MW patch (viewer-latency): a patch never rebuilds or runs physics synchronously. Existing points keep their
-		// place; new points start beside the neighbours they already have and ease in; links between points that were
+		// place; new points appear at full size at once (Nik 2026-10-24: speed beats a staged reveal); links between points that were
 		// already on screen (a binding, a merge) free only those points; the physics then runs one step per frame.
 		let fresh = new Set(m), moved = new Set(retyped), now = performance.now(), joined = new Set();
 		for (let t of gone) {
@@ -355,7 +355,7 @@ var f = [
 			!o && i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
 		}
 		let tx0 = new Map(this.tps.filter(Boolean).map((e) => [e, e.tx]));
-		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.refreshCollide(), this.releasePins();
+		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.snapAppearance(), this.refreshCollide(), this.releasePins();
 		let shifted = !1;
 		for (let [e, t] of tx0) if (t != null && e.act && Math.abs(e.tx - t) > 1) {
 			shifted = !0;
@@ -371,11 +371,6 @@ var f = [
 	releasePins() {
 		for (let [e, t] of this.pins) e.fx = t.fx, e.fy = t.fy, e.vx = e.vy = 0;
 		this.pins.clear();
-	}
-	/** One overlapping entrance for a freshly loaded graph: points sweep in from left to right within about half a second. */
-	reveal() {
-		let e = performance.now();
-		for (let t of this.sim.nodes()) t.type !== b && (t.r = 0, t.a = 0, t._rv = e + Math.max(0, Math.min(1, (t.x ?? 0) / Math.max(1, this.W))) * 220 + Math.random() * 40);
 	}
 	addTimepoint(e, t = !1) {
 		let n = {
@@ -815,10 +810,6 @@ var f = [
 		let a = this.selected ?? this.hover, o = a ? this.scopedNeighbours(a) : null;
 		for (let e of i) {
 			let t = e.act ? Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0)) : 2.6, n = e.act ? 7 : 4, r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
-			if (e._rv) {
-				if (performance.now() < e._rv) continue;
-				e._rv = 0;
-			}
 			e.r += ((e.type === b ? n : t) - e.r) * lk, e.a += (r - e.a) * lk;
 		}
 		let s = this.edgeG.clear(), c = this.nodeG.clear(), l = new Set(i);
