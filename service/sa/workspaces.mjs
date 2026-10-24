@@ -9,6 +9,8 @@ import { raiseFlag } from './flags.mjs';
 
 export const WORKSPACE_OUTPUTS = Object.freeze(['film', 'trailer', 'social', 'comic', 'music_video']);
 export const MEDIA_ID_RE = /^media_[0-9a-f]{32}$/;   // Morpheus Wire mints media ids: media_<32 hex>
+// Shape the person picks in conversation. Time points show it until they hold a frame (then the frame's real size wins).
+export const ASPECT_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
 
 export const WORKSPACE_FIELDS = Object.freeze({
   name: { type: 'text', required: true, description: 'What the person calls this output (Trailer, Episode one).' },
@@ -16,6 +18,7 @@ export const WORKSPACE_FIELDS = Object.freeze({
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'The moments it uses, in its own running order; empty = every time point in story order.' },
   media_style: { type: 'ref', kinds: ['media_style'], description: 'The L6 media style node for this output; empty = the core default.' },
   style_ref: { type: 'text', description: 'The chosen style reference image (a Morpheus media id, media_<32 hex>).' },
+  aspect_ratio: { type: 'enum', enum: ASPECT_RATIOS, description: 'The shape of this output, chosen by the person in conversation (wide 16:9 film, tall 9:16 social, square 1:1...). Empty = 16:9.' },
 });
 
 export function buildWorkspaceForm({ timePoints = null, mediaStyles = null } = {}) {
@@ -46,6 +49,7 @@ async function checkFields(store, project_id, values) {
     if (!n || n.kind !== 'media_style') problems.push('media_style must be an existing media_style node');
   }
   if (values.style_ref != null && values.style_ref !== '' && !MEDIA_ID_RE.test(values.style_ref)) problems.push('style_ref must be a media id (media_<32 hex>)');
+  if (values.aspect_ratio != null && values.aspect_ratio !== '' && !ASPECT_RATIOS.includes(values.aspect_ratio)) problems.push(`aspect_ratio must be one of ${ASPECT_RATIOS.join(', ')}`);
   for (const k of Object.keys(values)) if (!(k in WORKSPACE_FIELDS)) problems.push(k === 'id' ? 'id is built by code; leave it out' : `unknown field ${k}`);
   return problems;
 }
@@ -65,8 +69,8 @@ export async function getWorkspace(store, project_id, id) {
   return ws;
 }
 
-export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, style_ref = null }) {
-  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, style_ref };
+export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, style_ref = null, aspect_ratio = null }) {
+  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, style_ref, aspect_ratio };
   const problems = await checkFields(store, project_id, values);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
   const order = time_points?.length ? time_points : await storyOrder(store, project_id);
@@ -75,8 +79,9 @@ export async function createWorkspace(store, { project_id, name, output, time_po
   for (let n = 1; !ws; n++) {
     if (n > 999) fail('ID_EXHAUSTED');
     try {
+      // aspect_ratio is written only when the person picked one: a live DB without the column still creates plain workspaces
       ws = await store.insert('sa_workspaces', { project_id, id: n === 1 ? base : `${base}_${n}`, name: name.trim(), output, time_points: order,
-        media_style: media_style || null, style_ref: style_ref || null, media: {} });
+        media_style: media_style || null, style_ref: style_ref || null, ...(aspect_ratio ? { aspect_ratio } : {}), media: {} });
     } catch (e) { if (e.message !== 'CONFLICT') throw e; }
   }
   await adoptDefaultStyle(store, project_id, ws.media_style);
@@ -91,6 +96,7 @@ export async function updateWorkspace(store, { project_id, workspace_id, ...patc
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
   if ('time_points' in patch && !patch.time_points?.length) patch.time_points = await storyOrder(store, project_id);
   if (typeof patch.name === 'string') patch.name = patch.name.trim();
+  if ('aspect_ratio' in patch && !patch.aspect_ratio) patch.aspect_ratio = null;   // '' or null = back to the 16:9 default
   const ws = await store.update('sa_workspaces', { project_id, id: workspace_id }, patch);
   if ('media_style' in patch) await adoptDefaultStyle(store, project_id, ws.media_style);
   return ws;
@@ -105,6 +111,9 @@ export async function selectWorkspace(store, { project_id, workspace_id }) {
 // any subset of time points, in the workspace's own running order (never edits core order)
 export const reorderTimePoints = (store, { project_id, workspace_id, time_points }) =>
   Array.isArray(time_points) && time_points.length ? updateWorkspace(store, { project_id, workspace_id, time_points }) : fail('TIME_POINTS_REQUIRED');
+
+export const setWorkspaceAspect = (store, { project_id, workspace_id, aspect_ratio }) =>
+  updateWorkspace(store, { project_id, workspace_id, aspect_ratio: aspect_ratio ?? null });
 
 export const setWorkspaceStyle = (store, { project_id, workspace_id, media_style, style_ref }) =>
   updateWorkspace(store, { project_id, workspace_id, ...(media_style !== undefined ? { media_style } : {}), ...(style_ref !== undefined ? { style_ref } : {}) });

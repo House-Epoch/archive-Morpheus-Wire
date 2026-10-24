@@ -13,6 +13,7 @@ const pushUnique=(list,seen,item)=>{
  const key=[item.media_id,item.source_node||'',item.time_point||''].join(':');
  if(!seen.has(key)){seen.add(key);list.push(item);}
 };
+const ratioOf=value=>{const [w,h]=String(value||'').split(':').map(Number);return w>0&&h>0?w/h:null;};
 
 export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},workspaces=[],nodeRows=[],timeRows=[]){
  const nodeById=new Map(graph.nodes.map(n=>[n.id,n]));
@@ -107,5 +108,13 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
    tp.media=items;tp.thumbnail_url=frame?.thumbnail_url;
    tp.thumbnail_ratio=frame?.width&&frame?.height?frame.width/frame.height:null;
  }
+ return graph;
+}
+
+// Time points with no frame ratio take the active workspace's shape ("9:16" -> 9/16). A frame's real size always wins.
+export function applyAspectRatio(graph,workspace){
+ const ratio=ratioOf(workspace?.aspect_ratio);
+ if(ratio===null)return graph;
+ for(const tp of graph.timepoints)if(tp.thumbnail_ratio==null)tp.thumbnail_ratio=ratio;
  return graph;
 }

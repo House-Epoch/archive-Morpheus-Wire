@@ -11,8 +11,8 @@ import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readGraph, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
-import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
-  buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
+  buildWorkspaceForm, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 
@@ -97,9 +97,10 @@ export const TOOLS = [
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces).',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open'] }, name: s('Name for create.'), project_id: project }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
-    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, style_ref?} / select / reorder {time_points} / style {media_style?, style_ref?} / delete. A workspace scopes generate, cost and stale; deleting it removes nothing from core.',
-    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'delete'] }, workspace_id: s('Workspace id.'),
-      name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.') }, ['project_id', 'action']) },
+    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, style_ref?, aspect_ratio?} / select / reorder {time_points} / style {media_style?, style_ref?} / aspect {aspect_ratio} / delete. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
+    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
+      name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.'),
+      aspect_ratio: { type: 'string', enum: ASPECT_RATIOS, description: 'The shape the person chose in conversation. Returned on read/create/aspect as aspect_ratio (null = 16:9).' } }, ['project_id', 'action']) },
   { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
     inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
   { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
@@ -221,10 +222,11 @@ export async function callTool(ctx, user, name, a = {}) {
         case 'read': return getWorkspace(store, project_id, workspace_id);
         case 'form': return buildWorkspaceForm({ timePoints: (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id),
           mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id) });
-        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, style_ref: a.style_ref });
+        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, style_ref: a.style_ref, aspect_ratio: a.aspect_ratio });
         case 'select': return selectWorkspace(store, { project_id, workspace_id });
         case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points });
         case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style, style_ref: a.style_ref });
+        case 'aspect': return setWorkspaceAspect(store, { project_id, workspace_id, aspect_ratio: a.aspect_ratio });
         case 'delete': return deleteWorkspace(store, { project_id, workspace_id });
         default: fail('UNKNOWN_ACTION');
       }

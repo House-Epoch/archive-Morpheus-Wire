@@ -192,6 +192,10 @@ test('workspaces, flags and add_source → rehydrate through the served tools', 
     while (!job.done) job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: job.stage === 'extract' ? { time: [{ name: 'Story', time_points: [tp(1)] }] } : {} })).next;
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     assert.deepEqual([ws.id, ws.time_points], ['workspace_trailer', [tp(1)]]);
+    // F2: the person's shape goes in through the tool and comes back on read
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'aspect', workspace_id: ws.id, aspect_ratio: '9:16' })).aspect_ratio, '9:16');
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ws.id })).aspect_ratio, '9:16');
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'aspect', workspace_id: ws.id, aspect_ratio: '7:3' })).error.code, 'INVALID_WORKSPACE');
     assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'X', output: 'podcast' })).error.code, 'INVALID_WORKSPACE');
     assert.equal((await sa.call(nik.token, 'story_atom_projects', { action: 'open', project_id })).current_workspace_id, 'workspace_trailer');
     const flags = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ kind: 'review_finding', node: tp(1), message: 'Check the opening line.' }] });
