@@ -23,7 +23,7 @@ const DAG = { kinds: {
   action: { level: 6, born_from: ['characters', 'locations'], description: 'Doings.' },
   dialogue: { level: 6, born_from: ['characters'], description: 'Lines.' },
 } };
-const LEVEL_OF = k => DAG.kinds[k].level;
+const LEVEL_OF = k => DAG.kinds[k]?.level ?? 4;   // information (L4) is not in this test DAG
 
 /** In-memory Story Atom: graph read, change with version checks, add_source. Logs every call. */
 function fakeSA({ nodes = [], time_points } = {}) {
@@ -408,4 +408,49 @@ test('no identity gate in code (directive 69): a model born_from link between di
   const e = mergeUpdate(existing, { add_born_from: ['n2'] }, new Set(['n2']), null, { nameOf: x => names[x] ?? null });
   assert.deepEqual(e.born_from, ['n2']);
   assert.equal(e.notes, undefined);
+});
+
+// ---- directive 72: nothing the model returns is refused; content with no node to attach to lands as labelled text, and is counted
+test('directive 72: a placement whose time point is not a new one lands its words as notes on that time point, or as an information node', async () => {
+  const sa = fakeSA();
+  const { loop } = make({ sa, script: async () => ({}) });
+  loop._ctx = { stage: 'test', level: null, stats: { unattached: [] } };
+  await loop._landUnplaced([
+    { time_point: 'time_point_0002', characters: ['Mara'], action: ['Walks out.'] },
+    { time_point: 'time_point_9999', characters: ['Zed'] },
+  ]);
+  assert.match(String(sa.g.time_points.find(t => t.id === 'time_point_0002').notes), /graph note \(unplaced\): cast: Mara\ngraph note \(unplaced\): action: Walks out\./);
+  const info = sa.g.nodes.filter(n => n.kind === 'information');
+  assert.equal(info.length, 1);
+  assert.match(String(info[0].fields.notes), /cast: Zed/);
+  assert.equal(loop._ctx.stats.unattached.length, 2, 'both placements are counted');
+});
+
+test('directive 72: a new node with no kind or name is a note on its time point; a link with no node at either end is an information node', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const { loop } = make({ sa, script: async () => ({}) });
+  const real = loop._change.bind(loop);
+  loop._change = async (forms, graph, ctx) => (forms.dialogue ? { written: 0, rejected: 0, notes_written: 0 } : real(forms, graph, ctx));   // the dialogue is not written
+  const realGraph = loop._graph.bind(loop); let reads = 0;
+  loop._graph = async () => { const g = await realGraph(); reads++; return reads < 3 ? g : { ...g, nodes: g.nodes.filter(n => n.name !== 'Mara') }; };   // Mara is gone from the later reads
+  loop._ctx = { stage: 'test', level: null, stats: { unattached: [] } };
+  await loop._applyPlacements([{ time_point: 'time_point_0001', new_nodes: [{ kind: 'characters' }, { name: 'Nobody' }], characters: [], locations: [], props: [],
+    dialogue: [{ text: 'Hold it.', speaker: mara }], action: [] }]);
+  const tp1 = sa.g.time_points.find(t => t.id === 'time_point_0001');
+  assert.match(String(tp1.notes), /graph note \(unplaced\): new node with no kind or name: \{"kind":"characters"\}/);
+  assert.match(String(tp1.notes), /graph note \(unplaced\): new node with no kind or name: \{"name":"Nobody"\}/);
+  const info = sa.g.nodes.filter(n => n.kind === 'information');
+  assert.equal(info.length, 1);
+  assert.match(String(info[0].fields.notes), /^link with no node at either end: .*"relation":"spoken_by"/);
+  assert.equal(loop._ctx.stats.unattached.length, 3, 'two new nodes and one link are counted');
+});
+
+test('directive 72: in a level, an update of a node that is not there and a link with no node at either end are information nodes with their text', async () => {
+  const t = make({ script: async ({ level }) => level === 1 ? reply({ update: [{ node: 'ghost_9', add_description: 'Ghost line.' }], links: [{ node: 'nobody', relation: 'spoken_by', target: 'noone' }] }) : reply({}) });
+  await t.loop.start(); await t.loop.idle();
+  const info = t.sa.g.nodes.filter(n => n.kind === 'information');
+  assert.equal(info.length, 2);
+  assert.ok(info.some(n => /ghost_9/.test(String(n.fields.notes)) && /Ghost line\./.test(String(n.fields.notes))), 'the update text is kept');
+  assert.ok(info.some(n => /nobody/.test(String(n.fields.notes)) && /noone/.test(String(n.fields.notes))), 'the link text is kept');
 });

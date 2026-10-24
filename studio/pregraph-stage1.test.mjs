@@ -250,3 +250,10 @@ test('no Story Atom definitions: the legacy system prompt is used, response_form
   assert.equal(rows[0].response_format, 'none'); assert.equal(rows[0].call_type, 'time_graph');
   assert.equal(r.rows[0].answer.action, 'x');
 });
+
+test('directive 72: a name given twice in one answer keeps the later entry\'s words as notes on the first; a name the graph holds sends its words to that node', () => {
+  const dup = stage1Forms({ props: [{ name: 'Lamp' }, { name: 'lamp', colour: 'red' }] }, TP, {});
+  assert.deepEqual(dup.props, [{ name: 'Lamp', time_points: [TP], notes: 'colour: red' }]);
+  const held = stage1Forms({ characters: [{ name: 'Maya Cole', appearance: 'tall' }, { name: 'maya  cole', age: '30' }] }, TP, { characters: [{ node: 'character_maya', name: 'Maya Cole', version: 4 }] });
+  assert.deepEqual(held.characters, [{ node: 'character_maya', expected_version: 4, notes: 'appearance: tall\nage: 30' }]);
+});

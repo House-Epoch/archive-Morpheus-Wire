@@ -294,3 +294,22 @@ test('CONFIG stage2Mode defaults to binding when PREGRAPH_STAGE2_MODE is unset',
   assert.equal(out, 'binding');
   assert.equal(CONFIG.stage2Mode, process.env.PREGRAPH_STAGE2_MODE || 'binding');
 });
+
+test('directive 72: the same name in two time points of a job: the second entry\'s words are kept as notes on the merged entry', async () => {
+  const tps = [1, 2].map(n => ({ time_point: 'time_point_000' + n, order: n, text: 't' + n }));
+  const job = { stage: 'extract', job: 'extract_1', time_points: 'time_point_0001..time_point_0002', forms: { characters: { known_nodes: [] }, time_point: {} } };
+  const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(submits.length ? { done: true, stage: 'satisfied' } : job);
+    if (name === 'story_atom_projects') return sc({ time_points: 2 });
+    if (name === 'story_atom_source') return sc({ source: tps });
+    if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true, last_submit: { written: 2, rejected: [] } }); }
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', stage1Batch: 1, callModel: async () => ({ text: '{"characters":[{"name":"Ann","age":"30"}]}', input: 1, output: 1 }) };
+  await runPregraph({ client, project: 'p', record: () => {}, config });
+  const chars = submits[0].forms.characters;
+  assert.equal(chars.length, 1);
+  assert.deepEqual(chars[0].time_points, ['time_point_0001', 'time_point_0002']);
+  assert.equal(chars[0].notes, 'age: 30', 'the second entry\'s words are kept, not dropped');
+});

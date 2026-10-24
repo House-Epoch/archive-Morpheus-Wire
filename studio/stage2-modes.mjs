@@ -97,6 +97,8 @@ export async function callJob({ pass, round, job, system, user, offered, ctx }) 
     }
   }
 
+  // an answer that did not parse: its raw text is written as a note-only information node (this code has no pass anchor node), never dropped
+  if (outcome === 'unparsed' && !forms && text.trim()) forms = { information: [{ name: ('graph note (unparsed): ' + job).slice(0, 120), notes: text }] };
   const kept = {}, dropped_kinds = [];   // dropped_kinds stays in the record and is always empty
   if (forms) {
     for (const [kind, entries] of Object.entries(forms)) {

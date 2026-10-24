@@ -328,6 +328,8 @@ const itemOf = it => {
   return ['', {}];
 };
 const listOf = v => v == null || v === '' ? [] : Array.isArray(v) ? v : [v];
+// An entry's given fields as `field: value` text lines (empty values left out).
+const fieldLines = o => Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)).map(([k, v]) => k.replace(/_/g, ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));
 const countsOf = a => Object.fromEntries(KINDS.map(k => [k, k === 'action' || k === 'time_of_day' ? (text1(a?.[k]) ? 1 : 0) : listOf(a?.[k]).length]));
 
 /**
@@ -344,13 +346,21 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
   const create = (kind, entry) => { if (has(kind)) (forms[kind] ||= []).push(fieldsOf?.[kind] ? notesForMisfits(entry, fieldsOf[kind]) : entry); };
   const names = { characters: [], locations: [], props: [] };
   for (const kind of NAMED) {
-    const seen = new Set(), have = knownKeys(kind);
+    const have = knownKeys(kind), first = new Map();   // key -> the first entry of this answer, with the later entries of the same name
     for (const raw of listOf(a[kind])) {
       const [name, rest] = itemOf(raw), key = normName(name);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      if (!key) continue;
+      if (first.has(key)) { first.get(key).later.push(rest); continue; }
+      first.set(key, { name, rest, later: [] });
+    }
+    for (const [key, { name, rest, later }] of first) {
       if (names[kind]) names[kind].push(name);
-      if (!have.has(key)) create(kind, { name, ...rest, time_points: [tp] });
+      // a same name again in this answer: its fields are kept as notes on the first entry
+      const more = later.flatMap(fieldLines);
+      if (!have.has(key)) { create(kind, { name, ...rest, time_points: [tp], ...(more.length ? { notes: more.join('\n') } : {}) }); continue; }
+      // a name the graph already holds: its fields go to that node as an update (id and version), never only its name
+      const lines = [...fieldLines(rest), ...more];
+      if (lines.length) { const k = (known[kind] || []).find(n => normName(n.name) === key); create(kind, k?.node ? { node: k.node, expected_version: k.version, notes: lines.join('\n') } : { name, time_points: [tp], notes: lines.join('\n') }); }
     }
   }
   const lines = [];
@@ -613,8 +623,13 @@ export async function runPregraph({ client, project, report = () => {}, record =
             const mine = forms[kind] || (forms[kind] = []);
             for (const e of list) {
               const first = mine.find(m => normName(m.name) === normName(e.name));
-              if (first) first.time_points = [...new Set([...(first.time_points || []), ...(e.time_points || [])])];
-              else mine.push(e);
+              if (first) {
+                first.time_points = [...new Set([...(first.time_points || []), ...(e.time_points || [])])];
+                // the second entry's own words are kept as notes on the merged one
+                const { name: _n, time_points: _t, notes: own, ...rest } = e;
+                const more = [typeof own === 'string' ? own : null, ...fieldLines(rest)].filter(x => typeof x === 'string' && x);
+                if (more.length) first.notes = [typeof first.notes === 'string' ? first.notes : null, ...more].filter(Boolean).join('\n');
+              } else mine.push(e);
             }
           }
         }

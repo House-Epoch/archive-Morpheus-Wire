@@ -713,7 +713,10 @@ export class GraphNoteMesh extends GraphNoteBase {
     const upd = [], counts = {};
     for (const [id, list] of byNode) {
       const n = ix.byId.get(id);
-      if (!n) continue;
+      if (!n) {   // the node is not in the fresh read: its update goes to L4 as information, as written
+        for (const u of list) this._forward(L, batch, { level: 4, kind: 'information', text: describe(`Update of "${id}" (absent from the fresh read)`, u), item: u?.item }, stats);
+        continue;
+      }
       const cands = [];
       for (const u of list) {
         const who = labelOf(view.get(str(u.item)) ?? (view.size === 1 ? [...view.values()][0] : null));   // no item named: the only item of the batch

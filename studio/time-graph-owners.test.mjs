@@ -204,3 +204,30 @@ test('prevalidate: when every entry is flagged everything is still sent', async 
   assert.equal(c.calls.filter(x => x[0] === 'story_atom_change').length, 1);
   assert.equal(rec.find(r => r.kind === 'prevalidate').kept, 1);
 });
+
+const withTps = () => { const g = mkGraph(); g.time_points = [{ id: 'time_point_0001', order: 1, text: 'a' }, { id: 'time_point_0002', order: 2, text: 'b' }]; return g; };
+
+test('directive 72: presence with no name, or a name no node holds, is text on the time point it names (never only counted)', async () => {
+  const client = fake(withTps());
+  const out = await writePresence({ client, project: 'p', defs: null, presence: [
+    { kind: 'characters', name: '', time_point: 'time_point_0001' },
+    { kind: 'props', name: 'Lantern', time_point: 'time_point_0002' },
+    { kind: 'props', name: 'Ghost', time_point: 'time_point_0001' },
+  ] });
+  const notes = Object.fromEntries(client.calls.filter(c => c[0] === 'story_atom_change').flatMap(c => c[1].forms.time_point ?? []).map(e => [e.time_point, e.notes]));
+  assert.equal(notes.time_point_0001, 'presence (unplaced): characters\npresence (no node yet): props Ghost');
+  assert.equal(notes.time_point_0002, 'presence (no node yet): props Lantern');
+  assert.equal(out.unresolved, 0);
+});
+
+test('directive 72: an owner link with no node to carry it is text on the time point it names, not only counted', async () => {
+  const client = fake(withTps());
+  const { out } = await run(client, [
+    { time_point: 'time_point_0002', rel: 'spoken_by', who: 'Nobody', of: 'Nothing here' },
+    { time_point: 'time_point_0001', rel: 'loves', who: '', of: 'Ann' },
+  ]);
+  const notes = Object.fromEntries(client.calls.filter(c => c[0] === 'story_atom_change').flatMap(c => c[1].forms.time_point ?? []).map(e => [e.time_point, e.notes]));
+  assert.equal(notes.time_point_0002, 'spoken_by (unplaced): Nobody / Nothing here');
+  assert.equal(notes.time_point_0001, 'loves (unplaced):  / Ann');
+  assert.equal(out.unresolved, 0);
+});

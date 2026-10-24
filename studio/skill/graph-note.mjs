@@ -75,6 +75,18 @@ export function fitFields(dag, kind, fields) {
   return { keep, extra };
 }
 const joinNotes = (...parts) => parts.flat().filter(x => typeof x === 'string' && x.trim()).join('\n');
+// Content with no node to attach to (an update of a node that is not there, a link with no node at either end, an unplaced
+// placement): a note-only information node carrying the text as given (L4 owns information). Labelled, never silent.
+export const infoForm = text => ({ name: ('graph note (unplaced): ' + String(text).replace(/\s+/g, ' ')).slice(0, 120), notes: String(text) });
+const asT = v => typeof v === 'string' ? v : JSON.stringify(v);
+// A placement's words as text lines (cast, locations, props, dialogue, action, time of day); the raw placement when it has none.
+const placementLines = p => {
+  const lines = [...arr(p?.characters).map(x => 'cast: ' + asT(x)), ...arr(p?.locations).map(x => 'location: ' + asT(x)), ...arr(p?.props).map(x => 'props: ' + asT(x)),
+    ...arr(p?.dialogue).map(x => 'dialogue: ' + asT(x)), ...arr(p?.action).map(x => 'action: ' + asT(x))];
+  if (p?.time_of_day) lines.push('time of day: ' + asT(p.time_of_day));
+  return lines.length ? lines : [asT(p ?? null)];
+};
+export const unattachedText = x => x?.type === 'link' ? 'link with no node at either end: ' + asT(x.item) : 'update of ' + asT(x?.item?.node ?? null) + ' (no such node): ' + asT(x?.item);
 
 
 // ---------------------------------------------------------------- level kinds, relations and answer forms (generated from Story Atom's defs)
@@ -671,7 +683,8 @@ export class GraphNoteLoop extends GraphNoteBase {
     if (decision.notes) stats.notes.push(String(decision.notes).slice(0, 400));
     const plan = toForms(decision, graph, { kinds, dag: defs, relations: levelRelations(defs, L) });
     stats.inferred += plan.inferred; stats.unattached.push(...plan.unattached);
-    // (1) new nodes
+    // (1) new nodes; an update of a node that is not there, or a link with no fields, is an information node with its text as given
+    for (const x of plan.unattached) (plan.forms.information ||= []).push(infoForm(unattachedText(x)));
     const w1 = await this._change(plan.forms, graph);
     stats.added += w1.written; stats.rejected += w1.rejected;
     // (2) updates, against fresh versions
@@ -691,8 +704,9 @@ export class GraphNoteLoop extends GraphNoteBase {
       const w2 = await this._change(byKind, graph);
       stats.updated += w2.written; stats.rejected += w2.rejected;
     }
-    // (3) links, against fresh versions, one link per source node per call
-    await this._writeLinks(plan.links, stats);
+    // (3) links, against fresh versions, one link per source node per call; a link with no node at either end is an information node
+    const lost = await this._writeLinks(plan.links, stats);
+    if (lost.length) { const w3 = await this._change({ information: lost.map(l => infoForm(unattachedText({ type: 'link', item: l }))) }, await this._graph()); stats.added += w3.written; stats.rejected += w3.rejected; }
   }
   // ---------------------------------------------------------------- inbox
   _settleInbox(L) {
@@ -734,7 +748,7 @@ export class GraphNoteLoop extends GraphNoteBase {
         it.why = str(row?.why).slice(0, 300) + (notUnderstood.length ? ' (not understood, kept as text: ' + notUnderstood.join(', ') + ')' : '');
       }
       const placements = arr(decision.placements);
-      for (const p of placements) if (!tpSet.has(p?.time_point)) (stats.unattached ||= []).push({ type: 'placement', item: p });   // no new time point to place on: recorded
+      await this._landUnplaced(placements.filter(p => !tpSet.has(p?.time_point)));   // no new time point to place on: its words land as notes or information
       await this._applyPlacements(placements.filter(p => tpSet.has(p?.time_point)));
       for (const it of items) { it.status = 'triaged'; it.triaged_at = new Date().toISOString(); it.pending_levels = [...it.levels]; for (const l of it.levels) levels.add(l); }
       this._requeue([...levels].sort((a, b) => a - b), ids);
@@ -763,6 +777,26 @@ export class GraphNoteLoop extends GraphNoteBase {
     }
     s.queue.sort((a, b) => a.level - b.level);
     this._emit('inbox_requeued', { levels, inbox: ids });
+  }
+
+  /**
+   * A placement whose time point is not a new one: its words (cast, locations, props, dialogue, action, time of day) are notes on
+   * that time point when it is in the graph, else one information node. Counted in stats.unattached; nothing is dropped.
+   */
+  async _landUnplaced(placements) {
+    if (!placements.length) return;
+    const graph = await this._graph(), tps = new Set(arr(graph.time_points).map(t => t.id));   // time points are a list of their own in the graph read
+    const tpEntries = [], info = [];
+    for (const p of placements) {
+      const lines = placementLines(p), tp = str(p?.time_point);
+      if (this._ctx?.stats) (this._ctx.stats.unattached ||= []).push({ type: 'placement', item: p });   // counted
+      if (tps.has(tp)) tpEntries.push({ time_point: tp, notes: lines.map(l => 'graph note (unplaced): ' + l).join('\n') });
+      else info.push(infoForm(lines.join(' | ')));
+    }
+    const forms = {};
+    if (tpEntries.length) forms.time_point = tpEntries;
+    if (info.length) forms.information = info;
+    if (Object.keys(forms).length) await this._change(forms, graph);
   }
 
   async _applyPlacements(placements) {
@@ -797,6 +831,7 @@ export class GraphNoteLoop extends GraphNoteBase {
         ...arr(p.characters).filter(x => !refK(x, 'characters')).map(x => 'cast: ' + String(x)), ...arr(p.locations).filter(x => !refK(x, 'locations')).map(x => 'location: ' + String(x)),
         ...arr(p.props).filter(x => !refK(x, 'props')).map(x => 'props: ' + String(x)), ...locs.slice(1).map(x => 'location: ' + (ix.byId.get(x)?.name ?? x)),
         ...(p.time_of_day && !TIMES_OF_DAY.includes(p.time_of_day) ? ['time_of_day: ' + String(p.time_of_day)] : []),
+        ...arr(p.new_nodes).filter(n => !(PLACE_KINDS.includes(str(n?.kind)) && str(n?.name).trim())).map(n => 'graph note (unplaced): new node with no kind or name: ' + asT(n)),
       ];
       if (cast.length) e.cast = cast;
       if (locs.length) e.location = locs[0];
@@ -821,16 +856,17 @@ export class GraphNoteLoop extends GraphNoteBase {
     await this._change({ ...(dialogue.length ? { dialogue } : {}), ...(action.length ? { action } : {}) }, graph);
     if (tpEntries.length) await this._change({ time_point: tpEntries });
     graph = await this._graph(); ix = indexOf(graph);
-    const raw = [], recorded = this._ctx?.stats ?? {}, orphans = [];
+    const raw = [], recorded = this._ctx?.stats ?? {}, orphans = [], lostInfo = [];
     for (const l of pendingLinks) {
       const src = graph.nodes.find(n => n.kind === l.kind && norm(n.name) === norm(l.name) && arr(n.time_points).includes(l.tp));
       if (src) raw.push({ node: src.id, relation: l.relation, target: l.target, time_points: [l.tp], position: l.position });
       // the node it hangs on is not in the graph: the link is written as a note on its target (never silent); no target node = recorded
       else if (ok(l.target)) orphans.push({ node: l.target, line: `${l.relation}: ${l.name} (its ${l.kind} node is not in the graph)` });
-      else (recorded.unattached ||= []).push({ type: 'link', item: l });
+      else { (recorded.unattached ||= []).push({ type: 'link', item: l }); lostInfo.push(infoForm(unattachedText({ type: 'link', item: l }))); }   // no node at either end: information
     }
     if (orphans.length) { const g = await this._graph(); const forms = deferredForms(g, orphans); if (Object.keys(forms).length) await this._change(forms, g); }
     const left = await this._writeLinks(raw, { links: 0, rejected: 0, skipped: 0, updated: 0, notes_written: 0 });
-    for (const item of left) (recorded.unattached ||= []).push({ type: 'link', item });
+    for (const item of left) { (recorded.unattached ||= []).push({ type: 'link', item }); lostInfo.push(infoForm(unattachedText({ type: 'link', item }))); }
+    if (lostInfo.length) await this._change({ information: lostInfo }, await this._graph());
   }
 }

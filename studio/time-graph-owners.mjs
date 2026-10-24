@@ -12,6 +12,9 @@ const PRESENCE_KINDS = ['characters', 'locations', 'props', 'wardrobe'];
 
 const text = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const idOf = v => (typeof v === 'string' ? v : v?.id ?? null);
+// Time points are their own list in the graph read (not nodes): a note on one is a time_point entry carrying its lines.
+const hasTp = (raw, id) => Array.isArray(raw?.time_points) && raw.time_points.some(t => t?.id === id);
+const tpNoteEntries = lines => { const by = new Map(); for (const { tp, line } of lines) by.set(tp, [...(by.get(tp) ?? []), line]); return [...by].map(([tp, ls]) => ({ time_point: tp, notes: ls.join('\n') })); };
 
 async function readGraph(client, project) {
   const reply = await client.call('story_atom_graph', { project_id: project });
@@ -117,11 +120,16 @@ export async function writePresence({ client, project, presence, record = async 
   try {
     const idx = indexOf(await readGraph(client, project));
     const defsLoaded = await defsOf(defs);
-    const seen = new Map();   // kind|normName -> Set(time points)
+    const seen = new Map(), label = new Map(), presenceNotes = [];   // kind|normName -> Set(time points); the words as the model gave them
     for (const p of list) {
       const key = p?.kind + '|' + normName(text(p?.name));
-      if (!p?.kind || !normName(text(p?.name)) || !p.time_point) continue;
-      if (!seen.has(key)) seen.set(key, new Set());
+      if (!p?.kind || !normName(text(p?.name)) || !p.time_point) {   // nothing to file it under: text on the time point it names, else counted
+        const tp = text(p?.time_point);
+        if (hasTp(idx.raw, tp)) presenceNotes.push({ tp, line: 'presence (unplaced): ' + [text(p?.kind), text(p?.name)].filter(Boolean).join(' ') });
+        else unresolved++;
+        continue;
+      }
+      if (!seen.has(key)) { seen.set(key, new Set()); label.set(key, text(p.kind) + ' ' + text(p.name)); }
       seen.get(key).add(text(p.time_point));
     }
     const byKey = new Map();
@@ -133,7 +141,10 @@ export async function writePresence({ client, project, presence, record = async 
     const updates = [];
     for (const [key, tps] of seen) {
       const nodes = byKey.get(key);
-      if (!nodes) { unresolved++; continue; }
+      if (!nodes) {   // no node of that name yet: the words are text on each time point it names
+        for (const t of tps) { if (hasTp(idx.raw, t)) presenceNotes.push({ tp: t, line: 'presence (no node yet): ' + label.get(key) }); else unresolved++; }
+        continue;
+      }
       for (const n of nodes) {
         const have = Array.isArray(n.time_points) ? n.time_points : [];
         const fresh = [...tps].filter(t => !have.includes(t));
@@ -149,6 +160,14 @@ export async function writePresence({ client, project, presence, record = async 
       written += res.written; rejected += res.rejected;
       if (res.error) errors.push(res.error);
     }
+    if (presenceNotes.length) {   // notes on the time points the words name: one notes-only time_point entry each
+      const entries = tpNoteEntries(presenceNotes);
+      for (let i = 0; i < entries.length; i += CHUNK) {
+        const res = await change(client, project, { time_point: entries.slice(i, i + CHUNK) }, { defs: defsLoaded, read: idx.raw, stage: 'time_graph_presence', record });
+        written += res.written; rejected += res.rejected;
+        if (res.error) errors.push(res.error);
+      }
+    }
   } catch (e) {
     errors.push(text(e?.message ?? e).slice(0, 600));
   }
@@ -162,7 +181,7 @@ export async function writeOwners({ client, project, owners, record = async () =
   const by_relation = {};
   // unresolved = owner links with no node at all to carry the text (always 0 in practice); an owner that does not resolve is written as notes (noted)
   let resolved = 0, unresolved = 0, notes_written = 0, written = 0, rejected = 0;
-  const errors = [], noteLines = [];
+  const errors = [], noteLines = [], tpLines = [];
   const bump = (rel, key, n = 1) => { const r = (by_relation[rel] ||= { given: 0, resolved: 0, noted: 0, written: 0, rejected: 0 }); r[key] += n; };
   const finish = async () => {
     const out = { given: list.length, resolved, unresolved, notes_written, written, rejected, by_relation };
@@ -182,8 +201,8 @@ export async function writeOwners({ client, project, owners, record = async () =
       if (!RELS[rel]) {
         // a relation we cannot map to a form kind: text on the owner when that resolves, else there is no node to carry it
         const who = o && typeof o === 'object' ? pickCharacter(idx, o.who, text(o.time_point)) : null;
-        if (who) { noteLines.push({ node: who.id, line: `${text(rel) || 'owner'} (inverse): ${text(o.of)}` }); }
-        else unresolved++;
+        if (who) { noteLines.push({ node: who.id, line: `${text(rel) || 'owner'} (inverse): ${text(o?.of)}` }); }
+        else { const tp = text(o?.time_point); if (hasTp(idx.raw, tp)) tpLines.push({ tp, line: `${text(rel) || 'owner'} (unplaced): ${text(o?.who)} / ${text(o?.of)}` }); else unresolved++; }   // text on the time point it names
         continue;
       }
       bump(rel, 'given');
@@ -194,6 +213,7 @@ export async function writeOwners({ client, project, owners, record = async () =
         // not dropped: text on the node the link belongs to (the item), else on the owner
         if (item) { noteLines.push({ node: item.id, line: `${rel}: ${text(o.who)}` }); bump(rel, 'noted'); }
         else if (owner) { noteLines.push({ node: owner.id, line: `${rel} (inverse): ${text(o.of)}` }); bump(rel, 'noted'); }
+        else if (hasTp(idx.raw, tp)) { tpLines.push({ tp, line: `${rel} (unplaced): ${text(o.who)} / ${text(o.of)}` }); bump(rel, 'noted'); }   // text on the time point it names
         else unresolved++;
         continue;
       }
@@ -251,10 +271,14 @@ export async function writeOwners({ client, project, owners, record = async () =
     }
 
     // (d) owner links that did not resolve: text in notes (a level update, so after the semantic entries moved the versions)
-    if (noteLines.length) {
+    if (noteLines.length || tpLines.length) {
       idx = indexOf(await readGraph(client, project));
+      unresolved += noteLines.filter(x => !idx.byId.has(x.node)).length;   // a node gone from the fresh read: counted, never silent
       const forms = deferredForms(idx.raw, noteLines);
-      notes_written += noteLines.length;
+      const tpEntries = tpNoteEntries(tpLines.filter(x => hasTp(idx.raw, x.tp)));
+      unresolved += tpLines.length - tpLines.filter(x => hasTp(idx.raw, x.tp)).length;
+      if (tpEntries.length) forms.time_point = tpEntries;
+      notes_written += noteLines.length + tpLines.length;
       for (const [kind, entries] of Object.entries(forms)) for (let i = 0; i < entries.length; i += CHUNK) {
         const res = await change(client, project, { [kind]: entries.slice(i, i + CHUNK) }, ctx());
         written += res.written; rejected += res.rejected;

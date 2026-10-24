@@ -877,3 +877,21 @@ test('status and saved state count Story Atom rejected writes per level and in t
   assert.equal(s.completed.find(c => c.level === 4).rejected, 1);
   assert.equal(t.store.data.rejected.total, 1, 'the count is saved with the state');
 });
+
+test('directive 72: an update whose node is absent from the fresh read is forwarded to L4 as information, not skipped', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa });
+  const real = t.mesh._graph.bind(t.mesh); let reads = 0;
+  t.mesh._graph = async () => { const g = await real(); reads++; return reads === 1 ? g : { ...g, nodes: g.nodes.filter(n => n.id !== mara) }; };   // gone from the fresh read (second read on)
+  const posted = [], realPost = t.mesh._post.bind(t.mesh);
+  t.mesh._post = item => { posted.push(item); return realPost(item); };
+  const stats = { added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, identity: 0, notes_written: 0, unattached: [], converted: 0, bounced: 0 };
+  const batch = [{ item: 'inbox_1', seq: 1, hops: 0, depth: 0, origin_notes: [], direct: true, type: 'delivery', at: new Date().toISOString() }];
+  await t.mesh._apply(4, defs, batch, { update: [{ node: mara, item: 'inbox_1', add_description: 'Doctor now.' }] }, { stage: 'test', stats }, { receipts: new Map(), bounced: new Set() });
+  const fwd = posted.filter(p => p.type === 'correction' && p.hint_level === 4 && p.hint_kind === 'information');
+  assert.equal(fwd.length, 1);
+  assert.match(fwd[0].text, /absent from the fresh read/);
+  assert.match(fwd[0].text, /Doctor now\./);
+  assert.equal(sa.g.nodes.find(n => n.id === mara).description, 'A pilot.', 'nothing is written to the absent node');
+});

@@ -106,13 +106,16 @@ test('callJob with an ask that always throws: 3 attempts, outcome failed, no wri
   assert.deepEqual(r, { written: 0, rejected: 0, input_tokens: 0, output_tokens: 0 });
 });
 
-test('callJob with a reply that has no JSON object: 3 attempts, outcome unparsed, no write', async () => {
+test('callJob with a reply that has no JSON object: 3 attempts, outcome unparsed, the raw text is written as a labelled information note', async () => {
   let asks = 0;
   const { ctx, sent, recs } = ctxWith({ ask: async () => { asks++; return { text: 'no json here' }; } });
   await callJob({ pass: 'cleanup', round: 1, job: 'cleanup_t1', system: 'S', user: 'u', offered: ['props'], ctx });
   assert.equal(asks, 3);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].name, 'story_atom_change');
+  assert.deepEqual(sent[0].args.forms, { information: [{ name: 'graph note (unparsed): cleanup_t1', notes: 'no json here' }] });
   assert.equal(recs[0].outcome, 'unparsed');
+  assert.equal(recs[0].entries, 1);
 });
 
 test('callJob records a refused write as outcome refused with the reply text', async () => {
