@@ -2,7 +2,8 @@
 // not run from here. 'cloud-parallel' runs Story Atom's own job bodies (cleanup, l5_pass, living_stage: same prompts,
 // forms and windows) with every window of a pass answered in parallel. Every answer is written through
 // story_atom_change. Story Atom's library is only read (STAGE2_SA_ROOT); the store it is given cannot write.
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DEFAULT_SA_ROOT } from './sa-root.mjs';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { answerOf, JOB_SYSTEM } from './pregraph.mjs';
 import { runProposed4 } from './stage2/proposed4.mjs';
@@ -10,7 +11,7 @@ import { runBinding } from './skill/binding.mjs';
 
 export const STAGE2_MODES = ['cloud', 'cloud-parallel', 'proposed4', 'binding'];
 
-const DEFAULT_SA_ROOT = fileURLToPath(new URL('../../wt-sa', import.meta.url));
+
 const libs = new Map();
 
 /** Story Atom's library, loaded from the Story Atom checkout (read-only use). Cached per root. */

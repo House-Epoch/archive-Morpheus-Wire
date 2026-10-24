@@ -12,7 +12,7 @@ import { createMemoryStore } from './store.mjs';
 const env = process.env;
 if (!env.XAI_API_KEY) throw new Error('Set XAI_API_KEY.');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const COSTS = path.resolve(root, env.FILE_DIR || '.data', 'studio-costs.jsonl');
+const COSTS = path.resolve(root, env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const run = 'chat-measure-' + stamp;
 const model = env.XAI_MODEL || 'grok-4.7';

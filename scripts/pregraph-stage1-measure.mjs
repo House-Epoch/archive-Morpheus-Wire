@@ -15,7 +15,7 @@ if (!ready.ok) { console.error('missing ' + ready.missing_key_name); process.exi
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const run = 'measure-' + stamp;
-const costs = path.join(root, process.env.FILE_DIR || '.data', 'studio-costs.jsonl');
+const costs = path.join(root, process.env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 await mkdir(path.dirname(costs), { recursive: true });
 await mkdir(path.join(root, 'logs'), { recursive: true });
 const text = (await readFile(path.resolve(file), 'utf8')).replace(/\r\n?/g, '\n').trim();

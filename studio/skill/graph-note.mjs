@@ -3,9 +3,10 @@
 // async: the caller is never blocked. Conversation notes and added source arrive through inbox(); they are triaged at the
 // next level boundary and the levels they touch are re-queued AHEAD of the rest. State is a JSON file, so a restart resumes.
 // Append only: the loop never sends node_retire and never deletes, renames or rewrites anything.
+import { DEFAULT_SA_ROOT } from '../sa-root.mjs';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
 import { countTokens } from '../windows.mjs';
 import { loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, fieldSchema, ENUM_BUDGET, renderShape, newVsReused, nameKey, loadPrompt, tier1Text,
@@ -17,7 +18,7 @@ export const PART_SIZE = 120;
 const TIMES_OF_DAY = ['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night'];
 const PLACE_KINDS = ['characters', 'locations', 'props', 'wardrobe'];
 const RESERVED = new Set(['name', 'description', 'born_from', 'time_points', 'confidence', 'id', 'node', 'expected_version', 'kind', 'inferred', 'based_on']);
-const DEFAULT_SA_ROOT = fileURLToPath(new URL('../../../wt-sa', import.meta.url));
+
 
 const PLACE_KIND_LIST = PLACE_KINDS;
 const INBOX_KINDS = ['characters', 'locations', 'props', 'wardrobe', 'dialogue', 'action', 'time_of_day'];
