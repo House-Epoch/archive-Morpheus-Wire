@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { tickerOf, type TickerState } from './build-ticker.ts';
+import { tickerOf, seenOf, keyOf, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
+import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
 // Fixture positions: 0-2 waiting, 3 stage1, 4 progress, 5 time_graph_presence, 6 stage2_mode, 7-8 binding_write, 9 mvg, 10 done.
@@ -122,4 +123,100 @@ test('the event names the ticker reads are emitted by the pipeline sources', () 
     'stage2_mode', 'binding_write', 'binding_loop', 'binding_loops_done', 'mvg', 'done', 'blocked', 'windows_failed',
     'waiting', 'submit_answer_lost', 'internal_error_recovered', 'time_graph_presence'];
   for (const name of names) assert.ok(sources.includes(`type: '${name}'`), `no emitter for ${name}`);
+});
+
+// The second fixture: one whole run from the run record (every step present), 28 events from waiting to done.
+const whole = (JSON.parse(fs.readFileSync(new URL('./fixtures/build-events-full.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] }).events;
+const prefix = (n: number) => whole.slice(0, n);
+const RANK: Record<TickerState, number> = { upcoming: 0, active: 1, failed: 1, done: 2 };
+function movesForward(list: Record<string, unknown>[]) {
+  let last = [0, 0, 0];
+  for (let n = 0; n <= list.length; n++) {
+    const now = states(list.slice(0, n)).map(s => RANK[s]);
+    now.forEach((r, i) => assert.ok(r >= last[i], `step ${i} moved backwards at prefix ${n}`));
+    last = now;
+  }
+}
+
+test('the full fixture is one whole run: waiting to done, with the step boundaries at known positions', () => {
+  assert.equal(whole.length, 28);
+  assert.equal(whole[0].type, 'waiting');
+  assert.equal(whole[3].type, 'stage1');
+  assert.equal(whole[19].type, 'stage2_mode');
+  assert.equal(whole[26].type, 'mvg');
+  assert.equal(whole[27].type, 'done');
+});
+
+test('the full fixture moves through the three steps at each boundary and ends done', () => {
+  assert.deepEqual(states(prefix(3)), [ACTIVE, 'upcoming', 'upcoming']);
+  assert.deepEqual(states(prefix(19)), [ACTIVE, 'upcoming', 'upcoming']);
+  assert.deepEqual(states(prefix(20)), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(prefix(27)), ['done', 'done', ACTIVE]);
+  assert.deepEqual(states(whole), ['done', 'done', 'done']);
+  assert.equal(tickerOf(prefix(26), 'running').done, false);
+});
+
+test('every prefix of the full fixture moves forward only', () => {
+  movesForward(whole);
+});
+
+test('a run whose status is failed turns the active step red, even with no failure event', () => {
+  for (const status of FAILED_STATUSES) {
+    assert.deepEqual(states(through(6), status), ['done', 'failed', 'upcoming'], status);
+    assert.deepEqual(states(through(4), status), ['failed', 'upcoming', 'upcoming'], status);
+  }
+  assert.deepEqual(states(through(9), 'blocked'), ['done', 'done', 'failed']);
+});
+
+test('a running, awaiting or unknown status never turns a step red', () => {
+  assert.deepEqual(states(through(6), 'running'), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(through(6), 'awaiting_approval'), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states(through(6), 'declined'), ['done', ACTIVE, 'upcoming']);
+});
+
+test('a failed status with no event yet is not started, and a done event after it finishes the ticker', () => {
+  assert.deepEqual(states([], 'failed'), ['upcoming', 'upcoming', 'upcoming']);
+  assert.deepEqual(states([...through(6), { type: 'done' }], 'failed'), ['done', 'done', 'done']);
+});
+
+test('a failure event before the furthest step is cleared, one after it is not', () => {
+  const ev = (type: string) => ({ type });
+  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode')]), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked')]), ['done', 'failed', 'upcoming']);
+  // A repeated step event after the failure does not move the run past it.
+  assert.deepEqual(states([ev('stage1'), ev('stage2_mode'), ev('blocked'), ev('stage2_mode')]), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(states([ev('stage1'), ev('blocked'), ev('stage2_mode'), ev('blocked')]), ['done', 'failed', 'upcoming']);
+});
+
+test('seen keys rebuild the same ticker as the events, at every prefix of both fixtures', () => {
+  for (const list of [events, whole]) {
+    for (let n = 0; n <= list.length; n++) {
+      assert.deepEqual(tickerOf([], 'running', seenOf(list.slice(0, n))), tickerOf(list.slice(0, n), 'running'), `prefix ${n}`);
+    }
+  }
+});
+
+test('a run view of only its newest events, with the run keys, reads the same ticker as the whole run', () => {
+  for (let n = 1; n <= whole.length; n++) {
+    const view = whole.slice(Math.max(0, n - 8), n);
+    assert.deepEqual(tickerOf(view, 'running', seenOf(prefix(n))), tickerOf(prefix(n), 'running'), `prefix ${n}`);
+  }
+});
+
+test('seen keys alone (no events) read the step they reached', () => {
+  assert.deepEqual(tickerOf([], 'running', [{ key: 'stage2_mode', first: 70, last: 70 }]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming']);
+  assert.equal(tickerOf([], 'running', [{ key: 'stage1', first: 1, last: 1 }]).started, true);
+});
+
+test('seen keys: a failure counts by its last position against the first position of the furthest step', () => {
+  const k = (key: string, first: number, last = first): SeenKey => ({ key, first, last });
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2), k('stage2_mode', 3)]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming']);
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('stage2_mode', 2), k('blocked', 3)]).steps.map(s => s.state), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(tickerOf([], 'running', [k('stage1', 1), k('blocked', 2, 4), k('stage2_mode', 3)]).steps.map(s => s.state), ['done', 'failed', 'upcoming']);
+});
+
+test('the ticker keys match the server recorder key rule for every event kind', () => {
+  const samples: unknown[] = [...events, ...whole, {}, { type: 'progress' }, { type: 'progress', stage: 'cleanup' }, { type: 'blocked' }, null];
+  for (const e of samples) assert.equal(keyOf(e), seenKey(e), JSON.stringify(e));
+  assert.equal(keyOf({ type: 'progress', stage: 'stage1' }), 'progress:stage1');
 });

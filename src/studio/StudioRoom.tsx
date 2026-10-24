@@ -9,7 +9,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { tickerOf } from './build-ticker';
+import { FAILED_STATUSES, tickerOf, type SeenKey } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -165,21 +165,23 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
  * follows the build to its end (starting, building, then ready or didn't finish), so there is no silent gap.
  */
 type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'failed' | 'declined';
-// Run statuses that end without a finished graph: the card says the build did not finish.
-const BUILD_FAILED = ['failed', 'stopped', 'blocked', 'needs_repair', 'stage1_done', 'expired'];
 const DIDNT_FINISH = "The build didn't finish. Ask in the chat to try again.";
 const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
 /** The phase a run's status and events read as; null while the run has no event yet (still starting). */
 function phaseOf(status: string, events: unknown[]): BuildPhase | null {
   if (status === 'done') return 'done';
-  if (BUILD_FAILED.includes(status)) return 'failed';
+  if (FAILED_STATUSES.includes(status)) return 'failed';
   if (status === 'declined') return 'declined';
   return events.length > 0 ? 'building' : null;
 }
 /** The phase a card starts in, from the status stored with its message (a running build starts in building). */
 const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : phaseOf(status, []) ?? 'waiting');
-type RunSnapshot = { status: string; events: unknown[] };
-const snapshotOf = (v: { status?: unknown; events?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [] });
+type RunSnapshot = { status: string; events: unknown[]; seen?: SeenKey[] };
+// The run's keys as the server sends them; a run view without them (an older server) leaves the ticker to the events.
+const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
+  ? v.filter((k): k is SeenKey => !!k && typeof k === 'object' && typeof (k as SeenKey).key === 'string' && typeof (k as SeenKey).first === 'number' && typeof (k as SeenKey).last === 'number')
+  : undefined;
+const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [], seen: seenOfView(v.seen) });
 
 function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
@@ -256,7 +258,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: s
   };
 
   // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
-  const ticker = tickerOf(snap.events, snap.status);
+  const ticker = tickerOf(snap.events, snap.status, snap.seen);
   const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
   const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'failed');
   const stopped = ticker.steps.some(s => s.state === 'failed');
