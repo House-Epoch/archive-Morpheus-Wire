@@ -29,7 +29,7 @@ const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const uniq = list => [...new Set(list)];
 const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const inferredPrefix = (d, basedOn) => d.inferred === true ? '[inferred from: ' + arr(basedOn ?? d.based_on).map(String).join(', ') + '] ' : '';
+export const inferredPrefix = (d, basedOn) => d.inferred === true ? '[inferred from: ' + arr(basedOn ?? d.based_on).map(String).join(', ') + '] ' : '';
 
 // Fields every kind has; the rest of a kind's form fields are its own (Story Atom forms.mjs fieldsOf).
 const LEVEL_FIELDS = new Set(['name', 'description', 'born_from', 'time_points', 'confidence', 'notes']);
@@ -64,7 +64,7 @@ export async function loadLevelDag(root = process.env.STAGE2_SA_ROOT || DEFAULT_
  * given inside `fields`, an internal _x field) is returned as text lines `field: value` for the node's notes. Only empty values
  * are left out. Returns {keep, extra: [line]}.
  */
-function fitFields(dag, kind, fields) {
+export function fitFields(dag, kind, fields) {
   const allowed = kindFields(dag, kind), keep = {}, extra = [];
   for (const [k, v] of Object.entries(fields && typeof fields === 'object' ? fields : {})) {
     if (isEmpty(v)) continue;
@@ -145,7 +145,7 @@ export function graphNoteTier1s(defs) {
   return out;
 }
 
-function indexOf(graph) {
+export function indexOf(graph) {
   const byId = new Map(), byKindName = new Map(), byName = new Map();
   for (const n of arr(graph?.nodes)) {
     byId.set(n.id, n);
@@ -155,7 +155,7 @@ function indexOf(graph) {
   }
   return { byId, byKindName, byName };
 }
-const resolveNode = (ix, ref) => ix.byId.get(ref) ?? ix.byName.get(norm(ref)) ?? null;
+export const resolveNode = (ix, ref) => ix.byId.get(ref) ?? ix.byName.get(norm(ref)) ?? null;
 
 /**
  * A model decision as Story Atom writes, against the graph as read: new nodes by kind (forms), updates (raw, merged later
@@ -289,6 +289,33 @@ export function linkEntries(links, graph, rules = null) {
   return { entries, skipped: 0, notes, unattached };
 }
 
+/** canonOf(id) for a graph read: follows character born_from to a character parent, else same_as, up to 10 steps. */
+export function canonOfGraph(graph) {
+  const byId = new Map(arr(graph?.nodes).map(n => [n.id, n]));
+  return id => {
+    let cur = id;
+    for (let i = 0; i < 10; i++) {
+      const n = byId.get(cur);
+      if (!n) break;
+      let next = n.kind === 'characters' ? arr(n.born_from).find(p => byId.get(p)?.kind === 'characters') : null;
+      next ??= arr(graph.semantic).find(x => x.node === cur && x.relation === 'same_as')?.target;
+      if (!next || next === cur || !byId.has(next)) break;
+      cur = next;
+    }
+    return cur;
+  };
+}
+/** The other node of a persona kept distinct (mergeUpdate counts.deferred): its notes line rides on its own update entry in upd. */
+export function attachDeferred(upd, counts, ix, stats) {
+  for (const d of counts.deferred ?? []) {
+    const node = ix.byId.get(d.node);
+    if (!node) continue;
+    let entry = upd.find(e => e.node === d.node);
+    if (!entry) { entry = { node: d.node, expected_version: node.version }; upd.push(entry); }
+    entry.notes = [entry.notes, d.line].filter(Boolean).join('\n'); stats.notes_written++;
+  }
+}
+
 /** JSON state in <dir>/<project>.json, written atomically. */
 export function fileStateStore(dir, project) {
   const file = path.join(dir, project + '.json');
@@ -301,8 +328,141 @@ export function fileStateStore(dir, project) {
 
 const freshState = project => ({ project, started: false, queue: [], inbox: [], inbox_seq: 0, completed: [], failed: [], current: null, runs: 0, last_error: null });
 
-export class GraphNoteLoop {
+/**
+ * What the sequential loop and the parallel mesh (graph-note-mesh.mjs) share: Story Atom access (graph read, one change with
+ * repair + prevalidate, links, added source) and the model ask with its retries. Subclasses set project, client, ask, config,
+ * record, report, signal, defs. ctx = {stage, level, stats} of the write (the loop keeps one in this._ctx; the mesh passes one
+ * per level batch because its levels run in parallel).
+ */
+export class GraphNoteBase {
+  _emit(event, extra = {}) { try { this.report({ type: 'graph_note', event, ...extra }); } catch { /* reporting never blocks */ } }
+  _stopped() { return this.signal?.aborted === true; }
+
+  // ---------------------------------------------------------------- Story Atom access
+  async _call(name, args) {
+    const reply = await this.client.call(name, { project_id: this.project, ...args });
+    if (reply?.isError) throw new Error(name + ': ' + (reply?.content?.map?.(c => c.text).join(' ') || 'error').slice(0, 400));
+    return reply?.structuredContent ?? {};
+  }
+  async _graph() {
+    const g = await this._call('story_atom_graph', {});
+    const parents = g.parents ?? {};
+    return { time_points: arr(g.time_points), nodes: arr(g.nodes).map(n => ({ ...n, born_from: arr(parents[n.id]) })), parents, semantic: arr(g.semantic), counts: g.counts ?? {} };
+  }
+  /**
+   * One story_atom_change; node_retire is never sent. The forms are repaired (shape only) and checked against the graph for
+   * information (Story Atom's own checks), then EVERYTHING is sent: nothing is skipped or filtered here. What does not fit a field is
+   * text in the node's notes; notes for nodes that have no entry in this write follow in their own change.
+   * graph: a read taken after the last write (reused), else it is read here. Returns {written, rejected, notes_written}.
+   */
+  async _change(forms, graph = null, ctx = this._ctx) {
+    if ('node_retire' in forms) throw new Error('node_retire is never sent');
+    const count = f => Object.values(f).reduce((n, l) => n + arr(l).length, 0);
+    const total = count(forms);
+    if (!total) return { written: 0, rejected: 0, notes_written: 0 };
+    const defs = await this._dag();
+    const read = graph ?? await this._graph();
+    const prep = prepareWrite(defs, read, forms, { label: 'Graph Note' });
+    const kept = count(prep.forms);
+    const { stage, level, stats } = ctx ?? {};
+    if (stats) {
+      stats.identity = (stats.identity ?? 0) + prep.identity.length;
+      stats.notes_written = (stats.notes_written ?? 0) + prep.notes_written;
+      if (prep.unattached.length) (stats.unattached ||= []).push(...prep.unattached);
+    }
+    try {
+      await this.record({ kind: 'prevalidate', stage, project: this.project, ...(level ? { level } : {}), sent: total, kept, skipped: 0, notes_written: prep.notes_written, reasons: prep.reasons, repairs: prep.repairs,
+        advisory_count: prep.advisory.length, advisory_sample: prep.advisory.slice(0, 8), ...(prep.unattached.length ? { unattached: prep.unattached.slice(0, 20) } : {}) });
+    } catch { /* recording never blocks */ }
+    let written = 0, rejected = 0;
+    if (kept) {
+      const sc = await this._call('story_atom_change', { forms: prep.forms });
+      written = Number(sc.written) || 0; rejected = arr(sc.rejected).length;
+    }
+    if (prep.deferred.length) {
+      const d = await sendDeferredNotes(this.client, this.project, prep.deferred);
+      written += d.written; rejected += d.rejected;
+    }
+    return { written, rejected, notes_written: prep.notes_written };
+  }
+  async _dag() { return this.defs ??= await loadDefs(); }
+
+  /**
+   * One tiered model call with its retries: once on a transport failure; and when reasoning spent the whole output budget with
+   * no answer (live Julie L4: 32768/32768 reasoning), once more at the same effort with twice the budget (onSpent(res, maxTokens)
+   * is awaited first). Returns {res, error, maxTokens, budgetRetry}; res null = no answer.
+   */
+  async _askModel(stage, { tier1, tier2, tier3, format }, { effort, onSpent = null } = {}) {
+    const config = this.config;
+    let res = null, error = '', maxTokens = config.repairMaxTokens, budgetRetry = false;
+    for (let attempt = 1; attempt <= 2 && !res; attempt++) {
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
+      catch (e) { error = String(e?.message ?? e); if (!e?.transport || this._stopped()) break; } // one retry, on transport failure only
+    }
+    const spent = o => o && !/\{/.test(String(o.text ?? '')) && Number(o.reasoning) > 0 && Number(o.reasoning) >= Number(o.output) * 0.98;
+    if (spent(res?.out) && !this._stopped()) {
+      if (onSpent) await onSpent(res, maxTokens);
+      maxTokens = maxTokens * 2; budgetRetry = true; res = null;
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
+      catch (e) { error = String(e?.message ?? e); }
+    }
+    return { res, error, maxTokens, budgetRetry };
+  }
+
+  _compact(n) {
+    const tps = arr(n.time_points);
+    return { id: n.id, kind: n.kind, name: n.name, description: str(n.description).slice(0, 200), time_points: { count: tps.length, first: tps[0] ?? null, last: tps[tps.length - 1] ?? null } };
+  }
+  _levelOf(defs, n) { return n.level ?? defs.kinds?.[n.kind]?.level; }
+
+  async _writeLinks(links, stats, ctx = this._ctx) {
+    let rest = links;
+    const lines = [];
+    for (let round = 0; rest.length && round < 8; round++) {
+      const graph = await this._graph();
+      const { entries, notes, unattached } = linkEntries(rest, graph, (await this._dag()).rules);
+      if (round === 0) { lines.push(...notes); if (unattached.length) (stats.unattached ||= []).push(...unattached.map(item => ({ type: 'link', item }))); }
+      const now = [], later = [], seen = new Set();
+      for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
+      if (!now.length) break;
+      const w = await this._change({ semantic_relation: now }, graph, ctx);
+      stats.links += w.written; stats.rejected += w.rejected;
+      rest = later.map(e => ({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, position: e.position }));
+    }
+    if (lines.length) {   // links that do not fit a relation: text on the source node, after the links (a level update moves the node's version)
+      const graph = await this._graph();
+      const forms = deferredForms(graph, lines);
+      stats.notes_written = (stats.notes_written ?? 0) + lines.length;
+      if (Object.keys(forms).length) { const w = await this._change(forms, graph, ctx); stats.rejected += w.rejected; }
+    }
+  }
+
+  async _addSource(it) {
+    const before = await this._graph();
+    const known = new Set(before.time_points.map(t => t.id));
+    const res = await this._call('story_atom_add_source', { text: it.text });
+    const tries = this.config.addSourceTries ?? 60, wait = this.config.addSourcePollMs ?? 2000, nap = this.config.sleep ?? sleep;
+    if (res.run) {
+      for (let i = 0; i < tries; i++) {
+        const r = await this._call('story_atom_run', { run: res.run }).catch(() => ({}));
+        if (r.done === true || (r.status && r.status !== 'running')) break;
+        await nap(wait);
+      }
+    }
+    let added = [];
+    for (let i = 0; i < 3 && !added.length; i++) {
+      added = (await this._graph()).time_points.filter(t => !known.has(t.id));
+      if (!added.length) await nap(wait);
+    }
+    if (!added.length) throw new Error('add_source produced no new time points');
+    it.time_points = added.map(t => t.id);
+    return added;
+  }
+}
+
+export class GraphNoteLoop extends GraphNoteBase {
   constructor({ project, client, ask, config = {}, record = async () => {}, report = () => {}, store, levelDag = null, defs = null, signal }) {
+    super();
     Object.assign(this, { project, client, ask, config, record, report, store, signal });
     this.levelDag = levelDag;   // kept for compatibility; Story Atom's own definitions (defs) drive kinds, fields and relations
     this.defs = defs;
@@ -328,7 +488,6 @@ export class GraphNoteLoop {
     this._saving = this._saving.then(() => this.store?.save?.(JSON.parse(snapshot))).catch(() => undefined);
     return this._saving;
   }
-  _emit(event, extra = {}) { try { this.report({ type: 'graph_note', event, ...extra }); } catch { /* reporting never blocks */ } }
 
   /** Starts (or resumes) the loop. Idempotent. Returns at once; the work runs in the background. */
   async start() {
@@ -383,7 +542,6 @@ export class GraphNoteLoop {
     const done = this._loop().catch(e => { this.running = false; this.state.last_error = String(e?.message ?? e).slice(0, 600); }).then(() => this._save());
     this._done = done;
   }
-  _stopped() { return this.signal?.aborted === true; }
 
   async _loop() {
     for (;;) {
@@ -396,54 +554,6 @@ export class GraphNoteLoop {
     }
   }
 
-  // ---------------------------------------------------------------- Story Atom access
-  async _call(name, args) {
-    const reply = await this.client.call(name, { project_id: this.project, ...args });
-    if (reply?.isError) throw new Error(name + ': ' + (reply?.content?.map?.(c => c.text).join(' ') || 'error').slice(0, 400));
-    return reply?.structuredContent ?? {};
-  }
-  async _graph() {
-    const g = await this._call('story_atom_graph', {});
-    const parents = g.parents ?? {};
-    return { time_points: arr(g.time_points), nodes: arr(g.nodes).map(n => ({ ...n, born_from: arr(parents[n.id]) })), parents, semantic: arr(g.semantic), counts: g.counts ?? {} };
-  }
-  /**
-   * One story_atom_change; node_retire is never sent. The forms are repaired (shape only) and checked against the graph for
-   * information (Story Atom's own checks), then EVERYTHING is sent: nothing is skipped or filtered here. What does not fit a field is
-   * text in the node's notes; notes for nodes that have no entry in this write follow in their own change.
-   * graph: a read taken after the last write (reused), else it is read here. Returns {written, rejected, notes_written}.
-   */
-  async _change(forms, graph = null) {
-    if ('node_retire' in forms) throw new Error('node_retire is never sent');
-    const count = f => Object.values(f).reduce((n, l) => n + arr(l).length, 0);
-    const total = count(forms);
-    if (!total) return { written: 0, rejected: 0, notes_written: 0 };
-    const defs = await this._dag();
-    const read = graph ?? await this._graph();
-    const prep = prepareWrite(defs, read, forms, { label: 'Graph Note' });
-    const kept = count(prep.forms);
-    const { stage, level, stats } = this._ctx;
-    if (stats) {
-      stats.identity = (stats.identity ?? 0) + prep.identity.length;
-      stats.notes_written = (stats.notes_written ?? 0) + prep.notes_written;
-      if (prep.unattached.length) (stats.unattached ||= []).push(...prep.unattached);
-    }
-    try {
-      await this.record({ kind: 'prevalidate', stage, project: this.project, ...(level ? { level } : {}), sent: total, kept, skipped: 0, notes_written: prep.notes_written, reasons: prep.reasons, repairs: prep.repairs,
-        advisory_count: prep.advisory.length, advisory_sample: prep.advisory.slice(0, 8), ...(prep.unattached.length ? { unattached: prep.unattached.slice(0, 20) } : {}) });
-    } catch { /* recording never blocks */ }
-    let written = 0, rejected = 0;
-    if (kept) {
-      const sc = await this._call('story_atom_change', { forms: prep.forms });
-      written = Number(sc.written) || 0; rejected = arr(sc.rejected).length;
-    }
-    if (prep.deferred.length) {
-      const d = await sendDeferredNotes(this.client, this.project, prep.deferred);
-      written += d.written; rejected += d.rejected;
-    }
-    return { written, rejected, notes_written: prep.notes_written };
-  }
-  async _dag() { return this.defs ??= await loadDefs(); }
   _tier1(defs, stage) { return (this._tier1s ??= graphNoteTier1s(defs))[stage]; }
 
   /**
@@ -453,22 +563,11 @@ export class GraphNoteLoop {
   async _model(stage, { tier1, tier2, tier3, format, snap = null }) {
     const config = this.config, effort = config.graphNoteEffort ?? 'xhigh';
     const t0 = Date.now();
-    let res = null, error = '', maxTokens = config.repairMaxTokens, budgetRetry = false;
-    for (let attempt = 1; attempt <= 2 && !res; attempt++) {
-      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
-      catch (e) { error = String(e?.message ?? e); if (!e?.transport || this._stopped()) break; } // one retry, on transport failure only
-    }
-    // Reasoning spent the whole output budget and no answer came out (live Julie L4: 32768/32768 reasoning): one retry at
-    // the same effort with twice the budget. The spent call is recorded on its own row.
-    const spent = o => o && !/\{/.test(String(o.text ?? '')) && Number(o.reasoning) > 0 && Number(o.reasoning) >= Number(o.output) * 0.98;
-    if (spent(res?.out) && !this._stopped()) {
-      await this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort,
-        input_tokens: res.out.input, output_tokens: res.out.output, total_tokens: res.out.input + res.out.output, reasoning_tokens: res.out.reasoning,
-        ms: Date.now() - t0, outcome: 'budget_spent', max_tokens: maxTokens, ...(res.fields ?? {}) });
-      maxTokens = maxTokens * 2; budgetRetry = true; res = null;
-      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
-      catch (e) { error = String(e?.message ?? e); }
-    }
+    // The spent call (reasoning used the whole budget, no answer) is recorded on its own row before the retry.
+    const onSpent = (spentRes, maxTokens) => this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort,
+      input_tokens: spentRes.out.input, output_tokens: spentRes.out.output, total_tokens: spentRes.out.input + spentRes.out.output, reasoning_tokens: spentRes.out.reasoning,
+      ms: Date.now() - t0, outcome: 'budget_spent', max_tokens: maxTokens, ...(spentRes.fields ?? {}) });
+    const { res, error, maxTokens, budgetRetry } = await this._askModel(stage, { tier1, tier2, tier3, format }, { effort, onSpent });
     const out = res?.out ?? null;
     const ms = Date.now() - t0;
     let decision = null, parseError = null;
@@ -488,29 +587,12 @@ export class GraphNoteLoop {
   }
 
   // ---------------------------------------------------------------- one level
-  _compact(n) {
-    const tps = arr(n.time_points);
-    return { id: n.id, kind: n.kind, name: n.name, description: str(n.description).slice(0, 200), time_points: { count: tps.length, first: tps[0] ?? null, last: tps[tps.length - 1] ?? null } };
-  }
-  _levelOf(defs, n) { return n.level ?? defs.kinds?.[n.kind]?.level; }
   /**
    * Tier 2: the graph snapshot (roster, source, graph below the level). Built once at a level start and reused by every part
    * of the level and by inbox calls; rebuilt only when the graph is rewritten (inbox source add).
    */
   _snapshot(L, graph, defs) {
-    const byId = new Map(graph.nodes.map(n => [n.id, n]));
-    const canonOf = id => {
-      let cur = id;
-      for (let i = 0; i < 10; i++) {
-        const n = byId.get(cur);
-        if (!n) break;
-        let next = n.kind === 'characters' ? arr(n.born_from).find(p => byId.get(p)?.kind === 'characters') : null;
-        next ??= graph.semantic.find(x => x.node === cur && x.relation === 'same_as')?.target;
-        if (!next || next === cur || !byId.has(next)) break;
-        cur = next;
-      }
-      return cur;
-    };
+    const canonOf = canonOfGraph(graph);
     const below = graph.nodes.filter(n => this._levelOf(defs, n) < L).map(n => this._compact(n));
     const canonical = {};
     for (const n of graph.nodes.filter(n => n.kind === 'characters')) {
@@ -598,13 +680,7 @@ export class GraphNoteLoop {
       if (entry) upd.push(entry);   // null = nothing new to write (the text is already there)
     }
     stats.identity += counts.identity ?? 0; stats.notes_written += counts.notes ?? 0;
-    for (const d of counts.deferred ?? []) {   // the other node of a persona kept distinct: its line rides on its own update
-      const node = ix.byId.get(d.node);
-      if (!node) continue;
-      let entry = upd.find(e => e.node === d.node);
-      if (!entry) { entry = { node: d.node, expected_version: node.version }; upd.push(entry); }
-      entry.notes = [entry.notes, d.line].filter(Boolean).join('\n'); stats.notes_written++;
-    }
+    attachDeferred(upd, counts, ix, stats);   // the other node of a persona kept distinct: its line rides on its own update
     if (upd.length) {
       const byKind = {};
       for (const e of upd) (byKind[ix.byId.get(e.node).kind] ||= []).push(e);
@@ -614,28 +690,6 @@ export class GraphNoteLoop {
     // (3) links, against fresh versions, one link per source node per call
     await this._writeLinks(plan.links, stats);
   }
-  async _writeLinks(links, stats) {
-    let rest = links;
-    const lines = [];
-    for (let round = 0; rest.length && round < 8; round++) {
-      const graph = await this._graph();
-      const { entries, notes, unattached } = linkEntries(rest, graph, (await this._dag()).rules);
-      if (round === 0) { lines.push(...notes); if (unattached.length) (stats.unattached ||= []).push(...unattached.map(item => ({ type: 'link', item }))); }
-      const now = [], later = [], seen = new Set();
-      for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
-      if (!now.length) break;
-      const w = await this._change({ semantic_relation: now }, graph);
-      stats.links += w.written; stats.rejected += w.rejected;
-      rest = later.map(e => ({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, position: e.position }));
-    }
-    if (lines.length) {   // links that do not fit a relation: text on the source node, after the links (a level update moves the node's version)
-      const graph = await this._graph();
-      const forms = deferredForms(graph, lines);
-      stats.notes_written = (stats.notes_written ?? 0) + lines.length;
-      if (Object.keys(forms).length) { const w = await this._change(forms, graph); stats.rejected += w.rejected; }
-    }
-  }
-
   // ---------------------------------------------------------------- inbox
   _settleInbox(L) {
     for (const i of this.state.inbox) {
@@ -699,28 +753,6 @@ export class GraphNoteLoop {
     }
     s.queue.sort((a, b) => a.level - b.level);
     this._emit('inbox_requeued', { levels, inbox: ids });
-  }
-
-  async _addSource(it) {
-    const before = await this._graph();
-    const known = new Set(before.time_points.map(t => t.id));
-    const res = await this._call('story_atom_add_source', { text: it.text });
-    const tries = this.config.addSourceTries ?? 60, wait = this.config.addSourcePollMs ?? 2000, nap = this.config.sleep ?? sleep;
-    if (res.run) {
-      for (let i = 0; i < tries; i++) {
-        const r = await this._call('story_atom_run', { run: res.run }).catch(() => ({}));
-        if (r.done === true || (r.status && r.status !== 'running')) break;
-        await nap(wait);
-      }
-    }
-    let added = [];
-    for (let i = 0; i < 3 && !added.length; i++) {
-      added = (await this._graph()).time_points.filter(t => !known.has(t.id));
-      if (!added.length) await nap(wait);
-    }
-    if (!added.length) throw new Error('add_source produced no new time points');
-    it.time_points = added.map(t => t.id);
-    return added;
   }
 
   async _applyPlacements(placements) {

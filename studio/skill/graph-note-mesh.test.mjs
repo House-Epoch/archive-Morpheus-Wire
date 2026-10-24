@@ -1,0 +1,390 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const { GraphNoteMesh, meshTier1s, resolveReplacements, specialistFormat, postmanFormat } = await import('./graph-note-mesh.mjs');
+const { loadDefs } = await import('./schema.mjs');
+const defs = await loadDefs();
+const LEVEL_OF = k => defs.kinds[k]?.level ?? 4;
+
+/** In-memory Story Atom: graph read, change with version checks (description replaced, notes appended), add_source. */
+function fakeSA({ nodes = [], time_points } = {}) {
+  const g = { time_points: time_points ?? [1, 2, 3].map(i => ({ id: 'time_point_000' + i, order: i, text: 'Text ' + i })), nodes: [], parents: {}, semantic: [], seq: 0 };
+  const calls = [];
+  const create = (kind, e) => {
+    const id = kind + '_' + (++g.seq);
+    g.nodes.push({ id, kind, level: LEVEL_OF(kind), name: e.name, version: 1, description: e.description ?? '', fields: Object.fromEntries(Object.entries(e).filter(([k]) => !['name', 'description', 'born_from', 'time_points', 'confidence'].includes(k))), time_points: e.time_points ?? [], confidence: e.confidence ?? null });
+    g.parents[id] = [];
+    return id;
+  };
+  for (const n of nodes) { const id = create(n.kind, n); if (n.born_from) g.parents[id] = n.born_from; }
+  return {
+    g, calls,
+    node: name => g.nodes.find(n => n.name === name),
+    async call(name, args) {
+      calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
+      if (name === 'story_atom_graph') return { structuredContent: { time_points: g.time_points, nodes: g.nodes.map(n => ({ ...n, fields: { ...n.fields } })), parents: g.parents, semantic: g.semantic, counts: { nodes: g.nodes.length } } };
+      if (name === 'story_atom_add_source') {
+        const base = g.time_points.length;
+        for (const [i, t] of args.text.split('\n').entries()) g.time_points.push({ id: 'time_point_' + String(base + i + 1).padStart(4, '0'), order: base + i + 1, text: t });
+        return { structuredContent: { run: null } };
+      }
+      if (name === 'story_atom_change') {
+        let written = 0; const rejected = [];
+        for (const [kind, entries] of Object.entries(args.forms)) {
+          for (const e of entries) {
+            if (kind === 'semantic_relation') {
+              const src = g.nodes.find(n => n.id === e.node);
+              if (!src || src.version !== e.expected_version || !g.nodes.some(n => n.id === e.target)) { rejected.push({ entry: e }); continue; }
+              g.semantic.push({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points }); src.version++; written++;
+            } else if (e.node) {
+              const n = g.nodes.find(x => x.id === e.node);
+              if (!n || n.version !== e.expected_version) { rejected.push({ entry: e }); continue; }
+              if ('description' in e) n.description = e.description;
+              if ('born_from' in e) g.parents[n.id] = e.born_from;
+              for (const [k, v] of Object.entries(e)) if (!['node', 'expected_version', 'description', 'born_from'].includes(k)) n.fields[k] = k === 'notes' ? [n.fields.notes, v].filter(Boolean).join('\n') : v;
+              n.version++; written++;
+            } else {
+              const id = create(kind, e);
+              g.parents[id] = (e.born_from ?? []).filter(r => g.nodes.some(n => n.id === r));
+              written++;
+            }
+          }
+        }
+        return { structuredContent: { written, rejected } };
+      }
+      throw new Error('unexpected tool ' + name);
+    },
+  };
+}
+const memStore = () => ({ data: null, async load() { return this.data ? JSON.parse(JSON.stringify(this.data)) : null; }, async save(s) { this.data = JSON.parse(JSON.stringify(s)); } });
+const reply = obj => ({ text: JSON.stringify(obj), input: 100, output: 50 });
+const CONFIG = { provider: 'test', repairModel: 'm', repairMaxTokens: 1000, addSourcePollMs: 0, sleep: async () => {}, postmanWindowMs: 0 };
+const callOf = system => system.startsWith('STORY ATOM SCHEMA - ALL SIX LEVELS') ? 'postman' : Number(/STORY ATOM SCHEMA - LEVEL (\d)/.exec(system)?.[1]);
+/** Postman default: change reports settle (none); everything else must be scripted. */
+const settle = body => ({ deliveries: [], none: body.items.filter(i => i.type === 'change_report').map(i => ({ item: i.item, why: 'settled' })) });
+
+function make({ sa = fakeSA(), postman = settle, level = () => ({}), store = memStore(), config = CONFIG } = {}) {
+  const events = [], asks = [], recorded = [];
+  let active = 0, maxActive = 0;
+  const ask = async args => {
+    active++; maxActive = Math.max(maxActive, active);
+    try {
+      const who = callOf(args.system);
+      const body = JSON.parse(args.messages.at(-1).content);
+      asks.push({ who, body, args });
+      return reply(who === 'postman' ? await postman(body, args) : await level(who, body, args));
+    } finally { active--; }
+  };
+  const mesh = new GraphNoteMesh({ project: 'project_x', client: sa, ask, config, report: e => events.push(e), store, defs, record: async r => recorded.push(r) });
+  return { mesh, sa, events, asks, store, recorded, maxActive: () => maxActive, levelAsks: L => asks.filter(a => a.who === L) };
+}
+const ev = (t, name) => t.events.filter(e => e.event === name);
+const allEmpty = s => Object.values(s.inboxes).every(l => l.length === 0) && s.postbox.length === 0;
+
+test('start: six specialists run concurrently (max in flight 6), then the mesh settles with every inbox empty', async () => {
+  let open, inFlight = 0;
+  const barrier = new Promise(r => { open = r; });
+  const t = make({ level: async L => { if (++inFlight === 6) open(); await barrier; return { add: [], update: [], links: [], notes: 'L' + L, bounce: [], receipts: [{ item: 'full_pass', applied: 'nothing to add' }] }; } });
+  await t.mesh.start();
+  await t.mesh.idle();
+  assert.equal(t.maxActive(), 6);
+  assert.ok(ev(t, 'specialist_start').some(e => e.running_levels.length === 6), 'an event proves six levels running at once');
+  const s = t.mesh.status();
+  assert.equal(s.max_parallel, 6);
+  assert.deepEqual(s.completed.map(c => c.level).sort(), [1, 2, 3, 4, 5, 6]);
+  assert.ok(allEmpty(s)); assert.equal(s.settled, true); assert.equal(s.running, false);
+  assert.equal(ev(t, 'settled').length, 1);
+  assert.equal(t.recorded.length, 0, 'no cost rows from the mesh');
+  for (const a of t.asks) assert.equal(a.args.effort, 'medium');
+  await t.mesh.start(); await t.mesh.idle();
+  assert.equal(t.asks.length, 6, 'start() again does not re-run the full pass');
+});
+
+test('a note is split into two levels, applied, and gets a receipt', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa,
+    postman: body => body.items[0].type !== 'note' ? settle(body) : { deliveries: [
+      { item: 'inbox_1', level: 4, fragment: 'Mara is left handed', about: [mara], why: 'character detail' },
+      { item: 'inbox_1', level: 5, fragment: 'Mara wants revenge on the fleet', about: [mara], why: 'a goal' }], none: [] },
+    level: (L, body) => {
+      if (L === 4) {
+        assert.equal(body.mode, 'items'); assert.equal(body.about_nodes[0].id, mara); assert.equal(body.items[0].fragment, 'Mara is left handed');
+        assert.ok(body.time_points.some(tp => tp.id === 'time_point_0001' && tp.text === 'Text 1'));
+        return { update: [{ node: mara, item: 'inbox_1', add_description: 'Left handed.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: ['inbox_1'] }], receipts: [{ item: 'inbox_1', applied: 'Mara: left handed' }] };
+      }
+      if (L === 5) return { add: [{ kind: 'goals', item: 'inbox_1', name: 'Revenge on the fleet', description: 'Mara wants revenge.', time_points: ['time_point_0001'], born_from: [mara], inferred: false, based_on: ['inbox_1'] }], receipts: [{ item: 'inbox_1', applied: 'goal Revenge on the fleet' }] };
+      return {};
+    } });
+  const id = await t.mesh.inbox({ kind: 'note', text: 'Mara is left handed and wants revenge on the fleet.' });
+  assert.equal(id, 'inbox_1');
+  await t.mesh.idle();
+  assert.equal(sa.node('Mara').description, 'A pilot. Left handed.');
+  assert.ok(sa.node('Revenge on the fleet'));
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied'); assert.equal(r.kind, 'note'); assert.equal(r.seq, 1); assert.ok(r.applied_at);
+  assert.deepEqual(r.deliveries.map(d => [d.level, d.status]).sort(), [[4, 'applied'], [5, 'applied']]);
+  assert.equal(r.deliveries.find(d => d.level === 4).applied, 'L4: Mara: left handed');
+  assert.match(r.receipt, /^Note inbox_1 \(seq 1, .*\) was routed to L4, L5\. .*Applied at /);
+  assert.ok(ev(t, 'receipt_applied').some(e => e.id === 'inbox_1' && e.status === 'applied'));
+  assert.deepEqual(t.mesh.status().receipts.map(x => x.id), ['inbox_1']);
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('a correction replaces a description; the script version stays as text in the notes', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa,
+    postman: body => body.items[0].type !== 'correction' ? settle(body) : { deliveries: [{ item: 'inbox_1', level: 4, fragment: 'Mara is a doctor, not a pilot', about: [mara], why: 'w' }], none: [] },
+    level: L => L !== 4 ? {} : { update: [{ node: mara, item: 'inbox_1', set_description: 'A doctor.', set_fields: null, add_description: null, add_born_from: [], fields: null, inferred: false, based_on: ['inbox_1'] }], receipts: [] } });
+  await t.mesh.inbox({ kind: 'correction', text: 'Mara is a doctor, not a pilot.' });
+  await t.mesh.idle();
+  const n = sa.node('Mara');
+  assert.equal(n.description, 'A doctor.');
+  assert.match(n.fields.notes, /^Earlier version \(script, before Graph Note\): A pilot\.$/m);
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+  assert.equal(t.mesh.status().receipts[0].kind, 'correction');
+});
+
+test('a change at one level is delivered to a dependent level, which re-fires; the receipt lists the ripple', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa,
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost; her goals may change', about: i.changed.map(c => c.id), why: 'goals depend on characters' }], none: [] };
+      return settle(body);
+    },
+    level: (L, body) => {
+      if (L === 4) return { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] };
+      if (L === 5) { assert.equal(body.items[0].type, 'ripple'); assert.equal(body.items[0].from_level, 4); assert.equal(body.about_nodes[0].id, mara); return { add: [{ kind: 'goals', item: body.items[0].item, name: 'Avenge her brother', description: 'd', time_points: ['time_point_0001'], born_from: [mara], inferred: true, based_on: [mara] }] }; }
+      return {};
+    } });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await t.mesh.idle();
+  assert.deepEqual(t.asks.filter(a => a.who !== 'postman').map(a => a.who), [4, 5]);
+  const d = ev(t, 'delivered').find(e => e.level === 5);
+  assert.equal(d.depth, 1); assert.equal(d.type, 'ripple');
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.ripples.map(x => [x.level, x.from_level, x.status]), [[5, 4, 'applied']]);
+  assert.ok(sa.node('Avenge her brother').description.startsWith('[inferred from: '));
+  assert.ok(ev(t, 'change_report').length >= 2);
+  assert.ok(allEmpty(t.mesh.status())); assert.equal(ev(t, 'settled').length, 1);
+});
+
+test('mind change: two contradicting notes, the latest wins, the earlier is kept as text (separate batches and one batch)', async () => {
+  // separate batches
+  {
+    const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+    const mara = sa.g.nodes[0].id;
+    const t = make({ sa,
+      postman: body => body.items[0].type !== 'note' ? settle(body) : { deliveries: body.items.map(i => ({ item: i.item, level: 4, fragment: i.text, about: [mara], why: 'w' })), none: [] },
+      level: (L, body) => L !== 4 ? {} : { update: body.items.map(i => ({ node: mara, item: i.item, set_description: i.fragment.includes('red') ? 'Red hair.' : 'Black hair.', set_fields: null, add_description: null, add_born_from: [], fields: null, inferred: false, based_on: [] })) } });
+    await t.mesh.inbox({ kind: 'note', text: 'Mara has red hair.' }); await t.mesh.idle();
+    await t.mesh.inbox({ kind: 'note', text: 'No, Mara has black hair.' }); await t.mesh.idle();
+    const n = sa.node('Mara'), at1 = t.mesh.receipt('inbox_1').at;
+    assert.equal(n.description, 'Black hair.');
+    const lines = n.fields.notes.split('\n');
+    assert.ok(lines.includes('Earlier version (script, before Graph Note): A pilot.'), lines.join(' | '));
+    assert.ok(lines.includes(`Earlier version (inbox_1, ${at1}): Red hair.`), lines.join(' | '));
+  }
+  // one batch (both notes inside the postman window): the higher seq wins inside one reply
+  {
+    const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+    const mara = sa.g.nodes[0].id;
+    let release; const windowGate = new Promise(r => { release = r; });
+    const t = make({ sa, config: { ...CONFIG, postmanWindowMs: 5, sleep: () => windowGate },
+      postman: body => { if (body.items.every(i => i.type === 'note')) assert.equal(body.items.length, 2); return body.items[0].type !== 'note' ? settle(body) : { deliveries: body.items.map(i => ({ item: i.item, level: 4, fragment: i.text, about: [mara], why: 'w' })), none: [] }; },
+      level: (L, body) => {
+        if (L !== 4) return {};
+        assert.equal(body.items.length, 2);
+        return { update: body.items.slice().reverse().map(i => ({ node: mara, item: i.item, set_description: i.fragment.includes('red') ? 'Red hair.' : 'Black hair.', set_fields: null, add_description: null, add_born_from: [], fields: null, inferred: false, based_on: [] })) };
+      } });
+    await t.mesh.inbox({ kind: 'note', text: 'Mara has red hair.' });
+    await t.mesh.inbox({ kind: 'note', text: 'No, Mara has black hair.' });
+    release();
+    await t.mesh.idle();
+    const n = sa.node('Mara'), at1 = t.mesh.receipt('inbox_1').at;
+    assert.equal(n.description, 'Black hair.');
+    assert.ok(n.fields.notes.split('\n').includes(`Earlier version (inbox_1, ${at1}): Red hair.`), n.fields.notes);
+    assert.equal(t.mesh.receipt('inbox_1').status, 'applied'); assert.equal(t.mesh.receipt('inbox_2').status, 'applied');
+  }
+});
+
+test('bounce once; a second bounce of the item goes to the postman as a correction for L4 information', async () => {
+  const t = make({
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 2, fragment: i.text, about: [], why: 'tone?' }], none: [] };
+      if (i.type === 'bounce') { assert.equal(i.from_level, 2); assert.deepEqual(i.suggested_levels, [5]); return { deliveries: [{ item: i.item, level: 5, fragment: i.fragment, about: [], why: 'rerouted' }], none: [] }; }
+      if (i.type === 'correction') { assert.equal(i.hint_level, 4); assert.equal(i.hint_kind, 'information'); return { deliveries: [{ item: i.item, level: 4, fragment: i.text, about: [], why: 'hint' }], none: [] }; }
+      return settle(body);
+    },
+    level: (L, body) => {
+      const i = body.items[0];
+      if (L === 2) return { bounce: [{ item: i.item, why: 'not a foundation', levels: [5] }] };
+      if (L === 5) { assert.equal(i.bounced_before, true); return { bounce: [{ item: i.item, why: 'not mine either', levels: [3] }] }; }
+      if (L === 4) { assert.equal(i.write_as_kind, 'information'); return { add: [{ kind: 'information', item: i.item, name: 'The ship has no name', description: i.fragment, time_points: [], born_from: [], inferred: false, based_on: [] }], receipts: [{ item: i.item, applied: 'information node' }] }; }
+      return {};
+    } });
+  await t.mesh.inbox({ kind: 'note', text: 'The ship has no name.' });
+  await t.mesh.idle();
+  assert.deepEqual(ev(t, 'bounced').map(e => [e.level, e.to]), [[2, 'postman'], [5, 'L4_information']]);
+  assert.ok(t.sa.node('The ship has no name'));
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.deliveries.map(d => [d.level, d.status]), [[2, 'bounced'], [5, 'bounced'], [4, 'applied']]);
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('an add or update of another level\'s node is not written by this specialist: it becomes a correction for the owning level', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }, { kind: 'setting', name: 'Port City', description: 'A port.', time_points: ['time_point_0001'] }] });
+  const [mara, port] = sa.g.nodes.map(n => n.id);
+  const seenAtL5 = [];
+  const t = make({ sa,
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: i.text, about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'correction') return { deliveries: [{ item: i.item, level: i.hint_level, fragment: i.text, about: i.about ?? [], why: 'owner' }], none: [] };
+      return settle(body);
+    },
+    level: (L, body) => {
+      if (L === 4) return {
+        add: [{ kind: 'goals', item: 'inbox_1', name: 'Leave the port', description: 'Mara wants to leave.', time_points: ['time_point_0001'], born_from: [mara], inferred: false, based_on: [] }],
+        update: [{ node: port, item: 'inbox_1', add_description: 'Always raining.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] };
+      if (L === 5) { seenAtL5.push(!!sa.node('Leave the port')); assert.equal(body.items[0].type, 'correction'); return { add: [{ kind: 'goals', item: body.items[0].item, name: 'Leave the port', description: 'Mara wants to leave.', time_points: ['time_point_0001'], born_from: [mara], inferred: false, based_on: [] }] }; }
+      if (L === 2) { assert.match(body.items[0].fragment, /Always raining/); assert.equal(body.about_nodes[0].id, port); return { update: [{ node: port, item: body.items[0].item, add_description: 'Always raining.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] }; }
+      return {};
+    } });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara wants to leave the port city, where it is always raining.' });
+  await t.mesh.idle();
+  assert.deepEqual(ev(t, 'converted').map(e => [e.level, e.to_level, e.kind]), [[4, 5, 'goals'], [4, 2, 'setting']]);
+  assert.deepEqual(seenAtL5, [false], 'L4 did not write the goal; L5 did');
+  assert.ok(sa.node('Leave the port'));
+  assert.equal(sa.node('Port City').description, 'A port. Always raining.');
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.deliveries.map(d => d.level), [4, 5, 2]);
+});
+
+test('ripple cap: per origin note per level at most rippleCap ripples, depth <= rippleDepth; capped ones are on the receipt', async () => {
+  let n = 0;
+  const t = make({ config: { ...CONFIG, rippleCap: 1, rippleDepth: 3 },
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 3, fragment: i.text, about: [], why: 'w' }], none: [] };
+      // a greedy postman: every change goes to every other level
+      return { deliveries: body.items.flatMap(x => [1, 2, 3, 4, 5, 6].filter(L => L !== x.from_level).map(L => ({ item: x.item, level: L, fragment: 'changed', about: [], why: 'w' }))), none: [] };
+    },
+    level: (L, body) => ({ add: [{ kind: { 1: 'time', 2: 'setting', 3: 'events', 4: 'information', 5: 'goals', 6: 'sound' }[L], item: body.items[0].item, name: 'Node ' + (++n), description: 'd', time_points: ['time_point_0001'], born_from: [], inferred: false, based_on: [] }] }) });
+  await t.mesh.inbox({ kind: 'note', text: 'Something happens.' });
+  await t.mesh.idle();
+  const ripples = ev(t, 'delivered').filter(e => e.type === 'ripple');
+  const perLevel = {};
+  for (const e of ripples) perLevel[e.level] = (perLevel[e.level] ?? 0) + 1;
+  assert.ok(Object.values(perLevel).every(c => c <= 1), JSON.stringify(perLevel));
+  assert.ok(ripples.every(e => e.depth <= 3));
+  assert.ok(ev(t, 'capped').length > 0);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.ok(r.ripples.some(x => x.status === 'capped'));
+  assert.ok(allEmpty(t.mesh.status())); assert.equal(t.mesh.status().settled, true);
+});
+
+test('restart: a batch that was running goes back to the front of its inbox and runs again; finished levels do not', async () => {
+  const store = memStore();
+  let release, snapshot;
+  const gate = new Promise(r => { release = r; });
+  const done = new Set();
+  let resolveTwo; const two = new Promise(r => { resolveTwo = r; });
+  const first = make({ store, level: async L => { if (L > 2) await gate; return {}; } });
+  first.mesh.report = e => { first.events.push(e); if (e.event === 'specialist_done') { done.add(e.level); if (done.has(1) && done.has(2)) resolveTwo(); } };
+  await first.mesh.start();
+  await two;
+  snapshot = JSON.parse(JSON.stringify(store.data));
+  release();
+  await first.mesh.idle();
+  assert.deepEqual(Object.entries(snapshot.running).filter(([, b]) => b).map(([L]) => Number(L)), [3, 4, 5, 6]);
+  assert.deepEqual(snapshot.completed.map(c => c.level).sort(), [1, 2]);
+  const store2 = memStore(); store2.data = snapshot;
+  const second = make({ store: store2 });
+  await second.mesh.start(); await second.mesh.idle();
+  assert.deepEqual(second.asks.map(a => a.who).sort(), [3, 4, 5, 6]);
+  assert.ok(second.asks.every(a => a.body.mode === 'full_pass' && a.body.items[0].item === 'full_pass'));
+  assert.deepEqual(second.mesh.status().completed.map(c => c.level).sort(), [1, 2, 3, 4, 5, 6]);
+  assert.ok(allEmpty(second.mesh.status()));
+});
+
+test('postman empty answer: re-sent once with must_deliver; still none -> delivered to all six levels', async () => {
+  const postmanBodies = [];
+  const t = make({
+    postman: body => { postmanBodies.push(body); return { deliveries: [], none: body.items.map(i => ({ item: i.item, why: 'unsure' })) }; },
+    level: (L, body) => ({ receipts: [{ item: body.items[0].item, applied: 'kept as context at L' + L }] }) });
+  await t.mesh.inbox({ kind: 'note', text: 'Something vague.' });
+  await t.mesh.idle();
+  assert.equal(postmanBodies.length, 2);
+  assert.equal(postmanBodies[1].must_deliver, true);
+  assert.deepEqual(postmanBodies[1].items.map(i => i.item), ['inbox_1']);
+  assert.deepEqual(t.asks.filter(a => a.who !== 'postman').map(a => a.who).sort(), [1, 2, 3, 4, 5, 6]);
+  assert.ok(ev(t, 'postman_fallback').length === 1);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied'); assert.equal(r.deliveries.length, 6);
+});
+
+test('added source: Story Atom add_source first, the postman sees the new time points verbatim', async () => {
+  const t = make({
+    postman: body => { const i = body.items[0]; if (i.type !== 'source') return settle(body); assert.deepEqual(i.time_points, [{ id: 'time_point_0004', text: 'Mara runs.' }]); return { deliveries: [{ item: i.item, level: 6, fragment: 'Mara runs.', about: [], why: 'action' }], none: [] }; },
+    level: (L, body) => { assert.equal(L, 6); assert.deepEqual(body.items[0].time_points, ['time_point_0004']); assert.ok(body.time_points.some(x => x.id === 'time_point_0004')); return {}; } });
+  await t.mesh.inbox({ kind: 'source', text: 'Mara runs.', name: 'Ep 2' });
+  await t.mesh.idle();
+  assert.equal(t.sa.calls.filter(c => c.name === 'story_atom_add_source').length, 1);
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+});
+
+test('tier 1 is static per call type, schema first; tier 2 is the roster with levels; forms are strict', async () => {
+  const a = meshTier1s(defs), b = meshTier1s(defs);
+  assert.deepEqual(a, b);
+  assert.deepEqual(Object.keys(a), ['graph_note_postman', 'graph_note_L1', 'graph_note_L2', 'graph_note_L3', 'graph_note_L4', 'graph_note_L5', 'graph_note_L6']);
+  for (const x of Object.values(a)) { assert.ok(x.startsWith('STORY ATOM SCHEMA')); assert.ok(x.includes('LEVELS: 1 Root Atoms: ')); assert.ok(x.includes('JULIE and JUNE BELL')); }
+  assert.ok(a.graph_note_postman.includes('POSTMAN'));
+  assert.ok(a.graph_note_L4.includes('LEVEL 4 SPECIALIST') && a.graph_note_L4.includes('set_description') && a.graph_note_L4.includes('"inferred"'));
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }] });
+  const t = make({ sa, postman: body => body.items[0].type !== 'note' ? settle(body) : { deliveries: [{ item: 'inbox_1', level: 4, fragment: 'x', about: [], why: 'w' }], none: [] } });
+  await t.mesh.inbox({ kind: 'note', text: 'x' }); await t.mesh.idle();
+  const p = t.asks.find(x => x.who === 'postman'), l4 = t.asks.find(x => x.who === 4);
+  assert.equal(p.args.messages[0].content, a.graph_note_postman);
+  assert.equal(l4.args.messages[0].content, a.graph_note_L4);
+  assert.match(p.args.messages[1].content, /^EXISTING NODES.*\n\[characters\] level 4\n/);
+  assert.ok(p.args.responseFormat.json_schema.strict && l4.args.responseFormat.json_schema.strict);
+  assert.ok(p.args.cacheKey.startsWith('graph_note_postman_'));
+  const f = specialistFormat(defs, 4, null);
+  assert.deepEqual(f.required, Object.keys(f.properties));
+  assert.deepEqual(f.properties.update.items.required, Object.keys(f.properties.update.items.properties));
+  assert.deepEqual(postmanFormat(defs).required, ['deliveries', 'none']);
+});
+
+test('resolveReplacements: highest seq wins; a newer value already set keeps; everything replaced is text', () => {
+  const node = { description: 'Old.', fields: { appearance: 'tall' } };
+  const r = resolveReplacements(node, [{ field: 'description', value: 'A.', seq: 3, label: 'inbox_1', at: 't1' }, { field: 'description', value: 'B.', seq: 5, label: 'inbox_2', at: 't2' }, { field: 'appearance', value: 'short', seq: 5, label: 'inbox_2', at: 't2' }]);
+  assert.deepEqual(r.set, { description: 'B.', appearance: 'short' });
+  assert.deepEqual(r.lines, ['Earlier version (inbox_1, t1): A.', 'Earlier version (script, before Graph Note): Old.', 'Earlier version (script, before Graph Note): appearance: tall']);
+  const k = resolveReplacements(node, [{ field: 'description', value: 'Older.', seq: 2, label: 'inbox_1', at: 't1' }], { description: { seq: 4, label: 'inbox_2', at: 't2' } });
+  assert.deepEqual(k.set, {}); assert.deepEqual(k.lines, ['Earlier version (inbox_1, t1): Older.']);
+});
+
+test('inbox validation and limits', async () => {
+  const t = make();
+  await assert.rejects(t.mesh.inbox({ kind: 'nope', text: 'x' }), /invalid_inbox_item/);
+  await assert.rejects(t.mesh.inbox({ kind: 'note', text: '  ' }), /invalid_inbox_item/);
+  assert.equal(t.mesh.receipt('inbox_9'), null);
+});
