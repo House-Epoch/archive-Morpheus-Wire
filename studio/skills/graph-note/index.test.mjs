@@ -59,3 +59,31 @@ test('a loop without receipt() is invalid_request', async () => {
   const { receipt, ...old } = fakeLoop();
   await assert.rejects(graphNote(old, { action: 'receipt', id: 'inbox_1' }), { code: 'invalid_request' });
 });
+test('the module exports exactly GRAPH_NOTE and graphNote', async () => {
+  const mod = await import('./index.mjs');
+  assert.deepEqual(Object.keys(mod).sort(), ['GRAPH_NOTE', 'graphNote']);
+  assert.equal(typeof mod.graphNote, 'function');
+});
+test('descriptor: project_id pattern, id pattern, no extra properties', () => {
+  const p = GRAPH_NOTE.input_schema.properties;
+  assert.equal(GRAPH_NOTE.input_schema.additionalProperties, false);
+  assert.equal(p.project_id.pattern, '^project_[a-z0-9_]{1,160}$');
+  assert.equal(p.id.pattern, '^inbox_\\d+$');
+  assert.deepEqual(Object.keys(p).sort(), ['action', 'id', 'name', 'project_id', 'text']);
+});
+test('status waits for loop.ready before it reads the loop', async () => {
+  const loop = fakeLoop();
+  let open;
+  loop.ready = new Promise(r => { open = r; });
+  loop.status = () => { loop.calls.push(['status']); return { running: true }; };
+  const pending = graphNote(loop, { action: 'status' });
+  assert.deepEqual(loop.calls, []);
+  open();
+  assert.deepEqual(await pending, { running: true });
+  assert.deepEqual(loop.calls, [['status']]);
+});
+test('a loop error from inbox() propagates unchanged', async () => {
+  const loop = fakeLoop();
+  loop.inbox = async () => { throw Object.assign(new Error('inbox_full'), { code: 'inbox_full' }); };
+  await assert.rejects(graphNote(loop, { action: 'note', text: 'hi' }), { message: 'inbox_full' });
+});
