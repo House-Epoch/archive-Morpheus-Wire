@@ -33,7 +33,7 @@ test('server.mjs boots on the store-backed core and completes the loop over HTTP
     for (let i = 0; i < 100; i++) { job = await call('story_atom_next', { project_id: start.project_id }); if (job.status !== 'running') break; await new Promise(r => setTimeout(r, 20)); }
     const stages = [];
     while (!job.done) { stages.push(job.stage); job = (await call('story_atom_submit', { project_id: start.project_id, job: job.job, forms: {} })).next; }
-    assert.deepEqual(stages, ['extract', 'extract', 'cleanup', 'l5_pass', 'living_stage']);
+    assert.deepEqual(stages, ['extract', 'cleanup', 'l5_pass', 'living_stage']);
     const run = await call('story_atom_run', { run: start.run });
     assert.deepEqual([run.status, run.result.time_points], ['done', 2]);
   } finally { server.kill(); }

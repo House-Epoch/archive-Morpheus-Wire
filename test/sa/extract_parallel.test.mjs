@@ -1,0 +1,122 @@
+// D-parallel: extract windows of EXTRACT_WINDOW (4) time points are all open at once. Each submit stages its window
+// (idempotent), the submit that completes the set merges every window in time point order, and cast/places spanning
+// windows end as one node. Progress goes out per window on runEvents.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { issueJob, submitJob, currentJob, EXTRACT_WINDOW } from '../../service/sa/pass.mjs';
+import { runEvents } from '../../service/sa/runs.mjs';
+import { loadGraph } from '../../service/sa/validator.mjs';
+import { projectWithTimePoints } from '../helpers/project.mjs';
+
+const tp = i => `time_point_${String(i).padStart(4, '0')}`;
+// window k (1-based) of a fresh project: its job and the forms one model answer would give
+const jobAt = k => `extract_${tp((k - 1) * EXTRACT_WINDOW + 1)}`;
+const formsFor = (k, extra = {}) => {
+  const first = (k - 1) * EXTRACT_WINDOW + 1;
+  return { characters: [{ name: 'Mei', appearance: `look ${k}`, time_points: [tp(first)] }],
+    locations: [{ name: 'Lu Xian Pavilion', interior_exterior: 'interior', time_points: [tp(first), tp(first + 1)] }],
+    action: [{ name: `beat ${k}`, time_points: [tp(first)] }], ...extra };
+};
+const snapshot = async (store, project_id) => [...(await loadGraph(store, project_id)).nodes.values()]
+  .map(n => ({ id: n.id, kind: n.kind, name: n.name, time_points: n.time_points, fields: n.fields })).sort((a, b) => a.id.localeCompare(b.id));
+
+test('the window default is 4 and the extract job lists every open window', async () => {
+  assert.equal(EXTRACT_WINDOW, 4);
+  const { store, project_id } = await projectWithTimePoints(10);
+  const job = await issueJob(store, project_id);
+  assert.equal(job.job, jobAt(1));
+  assert.equal(job.time_points, `${tp(1)}..${tp(4)}`);
+  assert.deepEqual(job.windows, { size: 4, total: 3, staged: 0, open: [jobAt(1), jobAt(2), jobAt(3)] });
+  assert.match(job.instructions, /PARALLEL WINDOWS/);
+});
+
+test('windows submitted out of order stage only; the last one merges in time point order and moves on', async () => {
+  const { store, project_id } = await projectWithTimePoints(12);
+  const r3 = await submitJob(store, { project_id, job: jobAt(3), forms: formsFor(3) });
+  assert.deepEqual([r3.accepted, r3.staged, r3.windows], [true, true, { staged: 1, of: 3 }]);
+  assert.equal(r3.next.job, jobAt(1));                                   // the first window not staged yet
+  assert.equal((await loadGraph(store, project_id)).nodes.size, 0);       // nothing lands before the merge
+  const r1 = await submitJob(store, { project_id, job: jobAt(1), forms: formsFor(1) });
+  assert.equal(r1.next.job, jobAt(2));
+  const r2 = await submitJob(store, { project_id, job: jobAt(2), forms: formsFor(2) });
+  assert.deepEqual(r2.windows, { staged: 3, of: 3, merged: 3 });
+  assert.deepEqual(r2.rejected, []);
+  assert.equal(r2.next.stage, 'cleanup');
+  const graph = await loadGraph(store, project_id);
+  const mei = [...graph.nodes.values()].filter(n => n.kind === 'characters');
+  assert.deepEqual(mei.map(n => n.id), ['character_mei']);               // one node across the three windows
+  assert.deepEqual(mei[0].time_points, [tp(1), tp(5), tp(9)]);
+  assert.equal(mei[0].fields.appearance, 'look 3');                       // time point order: window 3 writes last
+  const places = [...graph.nodes.values()].filter(n => n.kind === 'locations');
+  assert.deepEqual(places.map(n => n.id), ['location_lu_xian_pavilion']);
+  assert.deepEqual(places[0].time_points, [tp(1), tp(2), tp(5), tp(6), tp(9), tp(10)]);
+});
+
+test('the merge is deterministic: any arrival order gives the same graph', async () => {
+  const run = async order => {
+    const { store, project_id } = await projectWithTimePoints(12);
+    for (const k of order) await submitJob(store, { project_id, job: jobAt(k), forms: formsFor(k) });
+    return snapshot(store, project_id);
+  };
+  const a = await run([1, 2, 3]), b = await run([3, 1, 2]), c = await run([2, 3, 1]);
+  assert.deepEqual(b, a);
+  assert.deepEqual(c, a);
+});
+
+test('parallel submits of every window at once commit once each and merge once', async () => {
+  const { store, project_id } = await projectWithTimePoints(20);
+  const replies = await Promise.all([5, 3, 1, 4, 2].map(k => submitJob(store, { project_id, job: jobAt(k), forms: formsFor(k) })));
+  assert.ok(replies.every(r => r.accepted));
+  assert.equal(replies.filter(r => r.windows?.merged === 5).length, 1);
+  const graph = await loadGraph(store, project_id);
+  assert.deepEqual([...graph.nodes.values()].filter(n => n.kind === 'characters').map(n => n.id), ['character_mei']);
+  assert.equal([...graph.nodes.values()].filter(n => n.kind === 'action').length, 5);
+  assert.equal((await currentJob(store, project_id)).stage, 'cleanup');
+});
+
+test('a window resubmit is a no-op before and after the merge', async () => {
+  const { store, project_id } = await projectWithTimePoints(8);
+  await submitJob(store, { project_id, job: jobAt(1), forms: formsFor(1) });
+  const again = await submitJob(store, { project_id, job: jobAt(1), forms: formsFor(1, { props: [{ name: 'Fan', time_points: [tp(1)] }] }) });
+  assert.deepEqual([again.accepted, again.already_staged], [true, true]);
+  await submitJob(store, { project_id, job: jobAt(2), forms: formsFor(2) });
+  const graph = await loadGraph(store, project_id);
+  assert.ok(![...graph.nodes.values()].some(n => n.kind === 'props'));    // the first staging wins; the resubmit wrote nothing
+  const late = await submitJob(store, { project_id, job: jobAt(1), forms: formsFor(1) });
+  assert.deepEqual([late.accepted, late.already_applied, late.last_submit.job], [false, true, jobAt(1)]);
+  assert.equal(late.next.stage, 'cleanup');
+  assert.deepEqual(await snapshot(store, project_id), await snapshot(store, project_id));
+});
+
+test('a job outside the open windows is refused with the current job', async () => {
+  const { store, project_id } = await projectWithTimePoints(8);
+  const r = await submitJob(store, { project_id, job: `extract_${tp(2)}`, forms: {} });
+  assert.equal(r.accepted, false);
+  assert.equal(r.next.job, jobAt(1));
+});
+
+test('progress streams one event per window staged and merged', async () => {
+  const { store, project_id } = await projectWithTimePoints(8);
+  const seen = [];
+  const on = e => { if (e.type === 'extract-window' && e.project_id === project_id) seen.push(`${e.state}:${e.job ?? ''}`); };
+  runEvents.on('update', on);
+  try {
+    await submitJob(store, { project_id, job: jobAt(2), forms: {} });
+    await submitJob(store, { project_id, job: jobAt(1), forms: {} });
+  } finally { runEvents.off('update', on); }
+  assert.deepEqual(seen, [`staged:${jobAt(2)}`, `staged:${jobAt(1)}`, `merged:${jobAt(1)}`, `merged:${jobAt(2)}`, 'extract_done:']);
+});
+
+test('commit-save store (Nik\'s stack): parallel window submits, each in its own transaction, merge once into the base', async () => {
+  const { createCommitStore } = await import('../../service/sa/store/commit.mjs');
+  const { createMemoryStore } = await import('../../service/sa/store/index.mjs');
+  const base = createMemoryStore();
+  const store = createCommitStore({ base });
+  const { project_id } = await projectWithTimePoints(12, store);
+  const replies = await Promise.all([3, 1, 2].map(k => store.transaction(project_id, () => submitJob(store, { project_id, job: jobAt(k), forms: formsFor(k) }))));
+  assert.equal(replies.filter(r => r.windows?.merged === 3).length, 1);
+  await store.flush();
+  const nodes = await base.list('sa_nodes', { project_id });
+  assert.deepEqual(nodes.filter(n => n.kind === 'characters').map(n => n.id), ['character_mei']);
+  assert.equal((await base.get('sa_projects', { id: project_id })).graph_pass.extract_through, 12);
+});

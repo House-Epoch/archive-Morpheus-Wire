@@ -18,6 +18,7 @@ import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
+import { runEvents } from './runs.mjs';
 
 // leading <!-- ... --> lines are audit notes for people (e.g. NOT USED by the Studio pipeline); never part of the prompt text
 const stripNotes = t => t.replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');
@@ -25,7 +26,7 @@ const prompt = name => stripNotes(readFileSync(new URL(`../../skill/prompts/${na
 const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8').trim();
 const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
 export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
-export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 1);   // 1 time point per call (slot 2)
+export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 4);   // 4 time points per window (D-parallel)
 export const CLEANUP_WINDOW = 30;                                                         // ~750 words (slot 3)
 
 const L1_TO_L4 = KINDS.filter(k => levelOf(k) <= 4);
@@ -53,7 +54,15 @@ export async function currentJob(store, project_id) {
   const last = tps.at(-1)?.order ?? 0;
   if (!tps.length) return { done: false, stage: 'waiting_for_source', job: null };
   let stage, window;
-  if (p.extract_through < last) { stage = 'extract'; window = span(tps, p.extract_through, EXTRACT_WINDOW); }
+  if (p.extract_through < last) {
+    // Every extract window is open at once; the job offered is the first one not staged yet (all staged: the last one,
+    // whose submit runs the merge). `windows` lists them all so a caller can send them in parallel.
+    const ws = extractWindows(tps, p.extract_through), staged = await stagedWindows(store, project_id, ws);
+    window = (ws.find(w => !staged.has(jobOf(w))) ?? ws.at(-1));
+    return { done: false, stage: 'extract', job: jobOf(window), time_points: window.map(t => t.id), window, last,
+      windows: { size: EXTRACT_WINDOW, total: ws.length, staged: staged.size, open: ws.filter(w => !staged.has(jobOf(w))).map(jobOf) },
+      extract_windows: ws, staged };
+  }
   else if (p.l5_through < p.cleanup_through) { stage = 'l5_pass'; window = tps.filter(t => t.order > p.l5_through && t.order <= p.cleanup_through); }
   else if (p.cleanup_through < last) { stage = 'cleanup'; window = span(tps, p.cleanup_through, CLEANUP_WINDOW); }
   else if (!project.living_stage_completed_at) { stage = p.rehydrate ? 'rehydrate' : 'living_stage'; window = []; }
@@ -134,7 +143,8 @@ async function issueJobBody(store, project_id) {
   return compactJobOptions({
     project_id, done: false, stage: j.stage, job: j.job,
     time_points: j.time_points.length ? `${j.time_points[0]}..${j.time_points.at(-1)}` : 'whole story',
-    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' + EXTRACT_FIELD_MAP : '') +
+    ...(j.windows ? { windows: j.windows } : {}),
+    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' + EXTRACT_FIELD_MAP + PARALLEL_WINDOWS : '') +
       (j.window.length ? '\n\nREFERENCES IN THIS SUBMIT: a node written in this submit can be referenced by its exact name in time_point location/cast/props and in other forms\' ref fields; it does not need an id yet.' +
         '\n\nTIME POINT OPTIONS: time point lists in these forms show this job\'s window. Any existing time point id is still accepted, so an existing node keeps the ids it already has.' : '') +
       '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
@@ -150,6 +160,110 @@ const EXTRACT_FIELD_MAP = '\n\nFORM FIELD MAP (the forms are authoritative; writ
   '\n- prop "state" (held / sitting) and "condition" -> appearance (e.g. "held; cracked").' +
   '\n- dialogue "kind": "on_screen_text" -> description "on-screen text".' +
   '\n- "at" -> time_points. Edges (done_by, spoken_by, held_by, involves, positioned_at, same_as) are semantic_relation facts in CLEANUP, not EXTRACT fields.';
+
+const PARALLEL_WINDOWS = '\n\nPARALLEL WINDOWS: every extract window in windows.open may be answered and submitted at once, in any order, each as its own job with these forms. ' +
+  'A submitted window is staged and a resubmit is a no-op; once every window is staged they merge in time point order (same-kind same-name entries become one node) and the pass moves on.';
+
+// PARALLEL EXTRACT (D-parallel). The extract stage is cut into windows of EXTRACT_WINDOW time points from the cursor,
+// and every window is open at once. A submit stages its window's forms as one sa_runs row (kind extract_window; job 0 =
+// staged, 1 = merged; the row id is built from the job, so a resubmit never stages twice). When every window is staged,
+// one merge applies them in time point order, each window's same-kind same-name entries reconciled onto the node an
+// earlier window made, and only then does the cursor move past the stage. Each window's progress goes out on runEvents.
+const STAGE_KIND = 'extract_window';
+const RECONCILE = Object.freeze(['characters', 'locations', 'props', 'wardrobe', 'time_of_day']);
+const jobOf = w => `extract_${w[0].id}`;
+const stageId = (project_id, job) => `run_xw_${project_id}_${job}`;
+const sameIds = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+function extractWindows(tps, after) {
+  const rest = tps.filter(t => t.order > after), out = [];
+  for (let i = 0; i < rest.length; i += EXTRACT_WINDOW) out.push(rest.slice(i, i + EXTRACT_WINDOW));
+  return out;
+}
+const stageRows = (store, project_id) => store.list('sa_runs', { project_id, kind: STAGE_KIND });
+/** job -> stage row, for the windows staged with exactly the time points they cover now. */
+async function stagedWindows(store, project_id, ws) {
+  const rows = new Map((await stageRows(store, project_id)).map(r => [r.id, r]));
+  const out = new Map();
+  for (const w of ws) {
+    const row = rows.get(stageId(project_id, jobOf(w)));
+    if (row && row.job === 0 && sameIds(row.result?.time_points || [], w.map(t => t.id))) out.set(jobOf(w), row);
+  }
+  return out;
+}
+const progress = (project_id, event) => runEvents.emit('update', { type: 'extract-window', project_id, ...event });
+
+// Stage one window. A row left by a different cut of the same first time point (source inserted since) is replaced.
+async function stageWindow(store, { project_id, cur, job, forms, written_by }) {
+  const w = cur.extract_windows.find(x => jobOf(x) === job);
+  if (cur.staged.has(job)) return { staged: false };
+  const row = { id: stageId(project_id, job), project_id, kind: STAGE_KIND, status: 'done', job: 0, jobs: 1, error: null,
+    result: { job, time_points: w.map(t => t.id), forms, written_by, staged_at: new Date().toISOString() }, finished_at: null };
+  try { await store.insert('sa_runs', row); }
+  catch (e) {
+    if (e.message !== 'CONFLICT') throw e;
+    // the id is built from project and job; never touch a row that belongs to another project
+    if ((await store.get('sa_runs', { id: row.id }))?.project_id !== project_id) throw new Error('WRITE_CONFLICT');
+    await store.update('sa_runs', { id: row.id }, { job: 0, result: row.result });
+  }
+  cur.staged.set(job, row);
+  progress(project_id, { job, state: 'staged', staged: cur.staged.size, of: cur.extract_windows.length });
+  return { staged: true };
+}
+
+// One window's entries of the reconciled kinds: same-name entries folded into the first, and a name an active node of
+// that kind already holds pointed at that node with the time points unioned (the writer replaces time points).
+const nameKey = s => String(s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+function reconcileWindow(forms, graph) {
+  if (!forms || typeof forms !== 'object' || Array.isArray(forms)) return forms;
+  const out = { ...forms };
+  for (const kind of RECONCILE) {
+    if (!Array.isArray(out[kind])) continue;
+    const byName = new Map(), list = [];
+    for (const raw of out[kind]) {
+      if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !nameKey(raw.name) || raw.node !== undefined) { list.push(raw); continue; }
+      const key = nameKey(raw.name), first = byName.get(key);
+      if (first) {
+        first.time_points = [...new Set([...asList(first.time_points), ...asList(raw.time_points)])];
+        for (const [f, v] of Object.entries(raw)) if (first[f] === undefined || first[f] === '' || first[f] === null) first[f] = v;
+        continue;
+      }
+      const e = { ...raw };
+      const hit = [...graph.nodes.values()].filter(n => n.kind === kind && nameKey(n.name) === key);
+      if (hit.length === 1) { e.node = hit[0].id; e.time_points = [...new Set([...(hit[0].time_points || []), ...asList(raw.time_points)])]; }
+      byName.set(key, e); list.push(e);
+    }
+    out[kind] = list;
+  }
+  return out;
+}
+
+// Apply every staged window in time point order. A window already merged (job 1) is skipped, so a merge cut off part
+// way resumes where it stopped. Returns the summed receipt.
+async function mergeWindows(store, { project_id, cur }) {
+  const total = { written: 0, rejected: [], rejected_kinds: [] };
+  for (const w of cur.extract_windows) {
+    const job = jobOf(w), row = cur.staged.get(job);
+    const graph = await loadGraph(store, project_id);
+    const applied = await applyForms(store, { project_id, stage: 'extract', forms: reconcileWindow(row.result.forms, graph), written_by: row.result.written_by });
+    const s = summarize(applied);
+    total.written += s.written; total.rejected.push(...s.rejected); total.rejected_kinds.push(...s.rejected_kinds);
+    await store.update('sa_runs', { id: row.id }, { job: 1, finished_at: new Date().toISOString(), result: { ...row.result, receipt: receiptOf(job, 'extract', s) } });
+    progress(project_id, { job, state: 'merged', written: s.written, rejected: s.rejected.length });
+  }
+  return total;
+}
+
+// One writer per project inside this process: parallel window submits stage one at a time and only one merge runs.
+const locks = new Map();
+async function locked(key, fn) {
+  const prev = locks.get(key) ?? Promise.resolve();
+  let release; const mine = new Promise(r => { release = r; });
+  const tail = prev.then(() => mine);
+  locks.set(key, tail);
+  await prev;
+  try { return await fn(); }
+  finally { release(); if (locks.get(key) === tail) locks.delete(key); }
+}
 
 // Loop jobs: show only the window's time points in option lists (any existing id is still accepted by the writers).
 // A 400-time-point story otherwise re-sends every id in every job.
@@ -202,14 +316,20 @@ export async function submitJob(store, args) {
   return withContinuation(await submitJobBody(store, args));
 }
 
-async function submitJobBody(store, { project_id, job, forms = {}, written_by = 'system' }) {
+const submitJobBody = (store, args) => locked(args?.project_id, () => submitLocked(store, args));
+
+async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system' }) {
   const cur = await currentJob(store, project_id);
+  if (cur.stage === 'extract' && cur.extract_windows?.some(w => jobOf(w) === job)) return submitWindow(store, { project_id, cur, job, forms, written_by });
   if (job !== cur.job) {
     // A resubmit after a lost reply: the job was applied once; hand back its receipt instead of a bare refusal.
     const last = passOf(await getProject(store, project_id)).last_submit;
-    if (last && last.job === job) return { accepted: false, already_applied: true,
-      problem: `${job} was already applied at ${last.at}; its receipt is in last_submit. Do not resubmit it. Repair any rejected entries with story_atom_change, then continue with ${cur.job || 'the current state'}.`,
-      last_submit: last, next: await issueJob(store, project_id, { includeLast: false }) };
+    const merged = typeof job === 'string' && /^extract_time_point_\d+(_\d+)*$/.test(job) ? await store.get('sa_runs', { id: stageId(project_id, job) }) : null;
+    const receipt = last && last.job === job ? last
+      : merged?.project_id === project_id && merged.kind === STAGE_KIND && merged.job === 1 ? merged.result?.receipt : null;
+    if (receipt) return { accepted: false, already_applied: true,
+      problem: `${job} was already applied at ${receipt.at}; its receipt is in last_submit. Do not resubmit it. Repair any rejected entries with story_atom_change, then continue with ${cur.job || 'the current state'}.`,
+      last_submit: receipt, next: await issueJob(store, project_id, { includeLast: false }) };
   }
   if (cur.done || !cur.job) return { accepted: false, problem: cur.done ? 'The graph is already satisfied; write with story_atom_change.' : 'No job is open.', next: await issueJob(store, project_id) };
   if (job !== cur.job) return { accepted: false, problem: `That is not the current job; the current job is ${cur.job}.`, next: await issueJob(store, project_id) };
@@ -229,6 +349,22 @@ async function submitJobBody(store, { project_id, job, forms = {}, written_by = 
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
   return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
     next: await issueJob(store, project_id, { includeLast: false }) };
+}
+
+// An extract window submit: stage it; the submit that completes the set runs the merge and moves the cursor.
+async function submitWindow(store, { project_id, cur, job, forms, written_by }) {
+  const { staged } = await stageWindow(store, { project_id, cur, job, forms, written_by });
+  const of = cur.extract_windows.length;
+  if (cur.staged.size < of) return { accepted: true, job, staged: true, ...(staged ? {} : { already_staged: true }),
+    windows: { staged: cur.staged.size, of }, written: 0, rejected: [], rejected_kinds: [], next: await issueJob(store, project_id, { includeLast: false }) };
+  const merged = await mergeWindows(store, { project_id, cur });
+  const p = passOf(await getProject(store, project_id));
+  p.extract_through = cur.extract_windows.at(-1).at(-1).order;
+  p.last_submit = receiptOf(job, 'extract', merged);
+  await store.update('sa_projects', { id: project_id }, { graph_pass: p });
+  progress(project_id, { state: 'extract_done', windows: of });
+  return { accepted: true, job, staged: true, ...(staged ? {} : { already_staged: true }), windows: { staged: of, of, merged: of },
+    ...merged, next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */

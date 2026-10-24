@@ -76,7 +76,9 @@ test('higher-level forms reference lower-level nodes by name in the same submit 
 test('loop jobs show window time points only, yet an existing out-of-window time point id is still accepted', async () => {
   const { store, project_id } = await projectWithTimePoints(40);
   const job = await issueJob(store, project_id);
-  const r = await submitJob(store, { project_id, job: job.job, forms: { characters: [{ name: 'Mei', time_points: ['time_point_0001', 'time_point_0039'] }] } });
+  let r = await submitJob(store, { project_id, job: job.job, forms: { characters: [{ name: 'Mei', time_points: ['time_point_0001', 'time_point_0039'] }] } });
+  assert.deepEqual(r.rejected, []);
+  while (r.next.stage === 'extract') r = await submitJob(store, { project_id, job: r.next.job, forms: {} });   // the merge runs once every window is in
   assert.deepEqual(r.rejected, []);
   const graph = await loadGraph(store, project_id);
   assert.deepEqual(graph.nodes.get('character_mei').time_points, ['time_point_0001', 'time_point_0039']);
