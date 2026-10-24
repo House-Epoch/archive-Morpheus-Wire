@@ -15,7 +15,7 @@ import { GraphNoteBase, LEVEL_NAMES, PART_SIZE, levelKinds, levelRelations, leve
   inferredPrefix, canonOfGraph, attachDeferred } from './graph-note.mjs';
 
 export const LEVELS = [1, 2, 3, 4, 5, 6];
-export const MESH_DEFAULTS = { postmanWindowMs: 1500, rippleCap: 2, rippleDepth: 3, effort: 'medium', inboxMax: 50, timePointsPerNode: 12, timePointsMax: 80, hopsMax: 3 };
+export const MESH_DEFAULTS = { postmanWindowMs: 1500, rippleCap: 2, rippleDepth: 3, effort: 'medium', inboxMax: 50, timePointsPerNode: 12, timePointsMax: 80, hopsMax: 3, postmanTries: 3 };
 const USER_TYPES = ['note', 'source', 'correction'];
 
 const arr = v => Array.isArray(v) ? v : [];
@@ -175,6 +175,7 @@ export class GraphNoteMesh extends GraphNoteBase {
   async start() {
     await this.ready;
     const s = this.state;
+    this._requeuePostman();
     if (!s.started) {
       s.started = true;
       for (const L of LEVELS) s.inboxes[L].push(this._levelItem({ item: 'full_pass', type: 'full_pass', fragment: 'Full pass: grow this level from the graph and the source.', origin_notes: ['full_pass'], direct: false, depth: 0 }, L));
@@ -183,6 +184,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       const retry = s.failed.filter(f => !f.retried);
       for (const f of retry) {
         f.retried = true;
+        if (f.level === 'postman') { this._restorePostmanItems(f.items); continue; }
         s.inboxes[f.level].unshift(...f.items.map(i => ({ ...i })));
         for (const i of f.items) this._markDelivery(i, { status: 'queued' });
       }
@@ -236,6 +238,7 @@ export class GraphNoteMesh extends GraphNoteBase {
   _pump() {
     if (this._stopped()) return;
     const s = this.state;
+    this._requeuePostman();
     if (!this._busy.postman && s.postbox.length) this._spawn('postman', () => this._runPostman());
     for (const L of LEVELS) if (!this._busy[L] && s.inboxes[L].length) this._spawn(L, () => this._runSpecialist(L));
   }
@@ -373,6 +376,48 @@ export class GraphNoteMesh extends GraphNoteBase {
     const batch = s.postbox.splice(0);
     if (!batch.length) return;
     s.postman = batch; s.runs++;
+    try { await this._postmanBatch(batch); }
+    catch (e) { this._postmanFailed(batch, e); }
+  }
+
+  /** A batch the postman could not finish (any throw before its deliveries) goes back to the postbox; after postmanTries it is recorded in s.failed. */
+  _postmanFailed(batch, e) {
+    const s = this.state;
+    const error = String(e?.message ?? e).slice(0, 600);
+    s.last_error = error;
+    s.postman = null;
+    for (const i of batch) i.postman_tries = (i.postman_tries ?? 0) + 1;
+    const retry = batch.filter(i => i.postman_tries < this.opt('postmanTries'));
+    const capped = batch.filter(i => i.postman_tries >= this.opt('postmanTries'));
+    if (retry.length) s.postbox.unshift(...retry);
+    if (capped.length) {
+      s.failed.push({ level: 'postman', at: now(), error, items: capped.map(i => ({ ...i })) });
+      const kept = new Set(retry.flatMap(i => arr(i.origin_notes)));
+      for (const id of uniq(capped.flatMap(i => arr(i.origin_notes)))) {
+        const r = s.receipts[id];
+        if (!r || kept.has(id) || r.status === 'applied' || r.status === 'failed') continue;
+        r.status = 'failed'; r.applied_at = now(); this._refreshReceipt(r);
+      }
+    }
+    this._emit(capped.length ? 'postman_capped' : 'postman_retry', { items: batch.map(i => i.id), tries: Math.max(0, ...batch.map(i => i.postman_tries)), error });
+  }
+  /** Puts back a batch left in s.postman (a previous run died or threw outside its try). Never touches a batch that is running now. */
+  _requeuePostman() {
+    const s = this.state;
+    if (this._busy.postman || !arr(s.postman).length) return;
+    s.postbox.unshift(...s.postman); s.postman = null;
+  }
+  /** Failed postman items from s.failed go back to the postbox with a fresh try count; their receipts are queued again. */
+  _restorePostmanItems(items) {
+    const s = this.state;
+    s.postbox.unshift(...items.map(i => ({ ...i, postman_tries: 0 })));
+    for (const id of uniq(items.flatMap(i => arr(i.origin_notes)))) {
+      const r = s.receipts[id];
+      if (r && r.status === 'failed') { r.status = 'queued'; r.applied_at = null; r.receipt = ''; }
+    }
+  }
+  async _postmanBatch(batch) {
+    const s = this.state;
     await this._save();
     this._emit('postman_start', { items: batch.map(i => i.id) });
     for (const it of batch.filter(i => i.type === 'source' && !arr(i.time_points).length)) {

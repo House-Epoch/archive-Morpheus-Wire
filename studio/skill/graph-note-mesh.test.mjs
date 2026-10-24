@@ -467,3 +467,69 @@ test('postman_log keeps only the last 20 answers per project', async () => {
   assert.deepEqual(log.at(-1).deliveries, [{ item: 'inbox_22', level: 4, fragment: 'Note number 22.', about: [], why: 'character' }]);
   assert.equal(ev(t, 'postman_answer').length, 22);
 });
+
+/** A fake Story Atom whose story_atom_graph throws while sa.failGraph > 0 (each throw uses one). Arm it after start(), or the full pass uses the throws. */
+function flakySA() {
+  const sa = fakeSA(); const call = sa.call.bind(sa); sa.failGraph = 0;
+  sa.call = async (name, args) => {
+    if (name === 'story_atom_graph' && sa.failGraph > 0) { sa.failGraph--; throw new Error('story_atom_graph: The document could not be processed.'); }
+    return call(name, args);
+  };
+  return sa;
+}
+const noteTo4 = body => body.items[0].type !== 'note' ? settle(body) : { deliveries: [{ item: body.items[0].item, level: 4, fragment: 'Mara is left handed', about: [], why: 'w' }], none: [] };
+
+test('postman throws before its deliveries (graph read fails): the batch goes back to the postbox, is retried, then delivered; nothing stays in s.postman', async () => {
+  const sa = flakySA();
+  const t = make({ sa, postman: noteTo4 });
+  await t.mesh.start(); await t.mesh.idle();
+  sa.failGraph = 1;
+  const id = await t.mesh.inbox({ kind: 'note', text: 'Mara is left handed.' });
+  await t.mesh.idle();
+  assert.equal(ev(t, 'postman_retry').length, 1, 'the throw is reported as a retry');
+  assert.equal(ev(t, 'postman_start').length, 2, 'the same batch ran twice');
+  assert.equal(ev(t, 'postman_capped').length, 0);
+  const s = t.mesh.status();
+  assert.equal(s.postman.items.length, 0); assert.equal(s.postbox.length, 0);
+  assert.equal(t.mesh.state.postman, null);
+  assert.deepEqual(t.mesh.state.failed, []);
+  assert.equal(t.mesh.receipt(id).status, 'applied');
+  assert.deepEqual(t.mesh.receipt(id).deliveries.map(d => d.level), [4]);
+  assert.ok(allEmpty(s));
+});
+
+test('start() re-queues a batch left in s.postman: it is delivered and its receipt applied', async () => {
+  const t = make({ postman: noteTo4 });
+  await t.mesh.start(); await t.mesh.idle();
+  const id = 'inbox_1', at = new Date().toISOString(), s = t.mesh.state;
+  s.receipts[id] = { id, kind: 'note', seq: 1, at, status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' };
+  s.postbox.push({ id, type: 'note', seq: 1, at, text: 'Mara is left handed.', origin_notes: [id], direct: true, depth: 0, bounces: 0, hops: 0 });
+  s.postman = s.postbox.splice(0);   // stuck in s.postman, as after a throw outside the try
+  assert.equal(t.mesh.status().postman.items.length, 1);
+  await t.mesh.start(); await t.mesh.idle();
+  assert.equal(t.mesh.state.postman, null);
+  assert.equal(t.mesh.receipt(id).status, 'applied');
+  assert.deepEqual(t.mesh.receipt(id).deliveries.map(d => d.level), [4]);
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('postman keeps throwing: after postmanTries the batch is recorded in s.failed and its receipt is failed; start() restores it and it is delivered', async () => {
+  const sa = flakySA();
+  const t = make({ sa, postman: noteTo4 });
+  await t.mesh.start(); await t.mesh.idle();
+  sa.failGraph = 3;   // exactly the default postmanTries
+  const id = await t.mesh.inbox({ kind: 'note', text: 'Mara is left handed.' });
+  await t.mesh.idle();
+  assert.equal(ev(t, 'postman_retry').length, 2);
+  assert.equal(ev(t, 'postman_capped').length, 1);
+  const s = t.mesh.state;
+  assert.equal(s.postman, null); assert.equal(s.postbox.length, 0);
+  assert.deepEqual(s.failed.map(f => [f.level, f.items.map(i => i.id)]), [['postman', [id]]]);
+  assert.equal(t.mesh.receipt(id).status, 'failed');
+  assert.match(s.last_error, /could not be processed/);
+  await t.mesh.start(); await t.mesh.idle();
+  assert.equal(s.failed[0].retried, true);
+  assert.equal(t.mesh.receipt(id).status, 'applied');
+  assert.deepEqual(t.mesh.receipt(id).deliveries.map(d => d.level), [4]);
+  assert.ok(allEmpty(t.mesh.status()));
+});
