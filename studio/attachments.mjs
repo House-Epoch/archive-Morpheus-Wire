@@ -1,0 +1,76 @@
+// Chat attachments: the upload allowlist, the stored metadata, and what each kind becomes in the chat model's turn.
+//   Images go to the model as image parts (data URLs), PDFs and text files as extracted text, audio and video as a note.
+export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
+export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
+const TEXT_CHARS = 200000;
+
+const KINDS = {
+  'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image',
+  'application/pdf': 'pdf',
+  'audio/mpeg': 'audio', 'audio/wav': 'audio', 'audio/x-wav': 'audio', 'audio/ogg': 'audio', 'audio/mp4': 'audio', 'audio/x-m4a': 'audio', 'audio/aac': 'audio',
+  'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video',
+  'text/plain': 'text', 'text/markdown': 'text',
+};
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+/** Validates one upload and returns its stored metadata. The name is display text only: it never becomes a path. */
+export function attachmentMeta({ name, type, bytes }) {
+  const kind = KINDS[type];
+  if (!kind) throw fail(415, 'attachment_type');
+  if (!bytes || !bytes.length) throw fail(400, 'invalid_attachment');
+  if (bytes.length > ATTACHMENT_LIMIT) throw fail(413, 'attachment_too_large');
+  const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f"]/g, ' ').trim();
+  if (!clean || clean.length > 200) throw fail(400, 'invalid_name');
+  return { name: clean, type, size: bytes.length, kind };
+}
+
+/** The metadata a transcript and the stored chat entry keep (never bytes). */
+export const attachmentRef = ({ id, name, type, size, kind }) => ({ id, name, type, size, kind });
+
+/** Extracts the text of a PDF (pdf.js legacy build). Throws when the file cannot be parsed. */
+export async function pdfText(bytes) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 });
+  const doc = await task.promise;
+  try {
+    let out = '';
+    for (let n = 1; n <= doc.numPages && out.length < TEXT_CHARS; n++) {
+      const content = await (await doc.getPage(n)).getTextContent();
+      for (const item of content.items) out += (item.str || '') + (item.hasEOL ? '\n' : ' ');
+      out += '\n';
+    }
+    return out.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
+  } finally { await task.destroy(); }
+}
+
+/**
+ * The user message content for one turn: the text plus what each attached file becomes for the model.
+ * With images the content is an OpenAI-style parts array (text first, then one image_url per image); otherwise a string.
+ */
+export async function turnContent(text, files = []) {
+  const notes = [], images = [];
+  for (const f of files) {
+    if (f.kind === 'image') {
+      images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
+    } else if (f.kind === 'pdf') {
+      notes.push(await pdfNote(f));
+    } else if (f.kind === 'text') {
+      notes.push(`[Attached text "${f.name}": ${Buffer.from(f.bytes).toString('utf8').slice(0, TEXT_CHARS)}]`);
+    } else {
+      notes.push(`[Attached ${f.kind} "${f.name}" (id ${f.id}, ${f.type}, ${f.size} bytes). The Studio holds the file.]`);
+    }
+  }
+  const str = [text, ...notes].filter(Boolean).join('\n\n');
+  return images.length ? [{ type: 'text', text: str }, ...images] : str;
+}
+
+async function pdfNote(f) {
+  try {
+    const text = await pdfText(f.bytes);
+    if (!text) throw new Error('no_text');
+    return `[Attached PDF "${f.name}": ${text}]`;
+  } catch {
+    return `[Attached PDF "${f.name}" could not be read]`;
+  }
+}

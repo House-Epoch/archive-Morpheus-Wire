@@ -3,9 +3,12 @@
 //   getProjects(user) -> { [project_id]: { name?, archived?, created_at?, opened_at?, updated } },
 //   setProject(user, project_id, { name?, archived?, created_at?, opened_at? }) (created_at/opened_at are server-only ISO strings),
 //   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
-//   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script).
+//   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script),
+//   putAttachment(user, project, { name, type, bytes }) -> { id, name, type, size, kind }, getAttachment(user, project, id) -> { name, type, size, kind, bytes } | null (a chat file).
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { ATTACHMENT_ID, attachmentMeta } from './attachments.mjs';
 
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
@@ -70,6 +73,8 @@ export function createFileStore(dir) {
   const projectsFile = user => path.join(dir, 'projects', okUser(user) + '.json');
   const sourceFile = (user, project) => path.join(dir, 'sources', okUser(user), okProject(project) + '.json');
   const orderFile = (user, project) => path.join(dir, 'comic-order', okUser(user), okProject(project) + '.json');
+  // Ids are generated here and checked again on read, so a file path never comes from the request or the file name.
+  const attachmentFile = (user, project, id, ext) => path.join(dir, 'attachments', okUser(user), okProject(project), id + ext);
   const readOrders = async file => {
     try { const v = JSON.parse(await readFile(file, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
     catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
@@ -115,6 +120,24 @@ export function createFileStore(dir) {
       try { return JSON.parse(await serial(file, () => readFile(file, 'utf8'))); }
       catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
+    async putAttachment(user, project, file) {
+      const meta = attachmentMeta(file);
+      const id = 'att_' + randomBytes(8).toString('hex');
+      const bin = attachmentFile(user, project, id, '.bin');
+      await mkdir(path.dirname(bin), { recursive: true });
+      await writeFile(bin, file.bytes);
+      await writeFile(attachmentFile(user, project, id, '.json'), JSON.stringify(meta)); // the metadata lands last: it marks a complete file
+      return { id, ...meta };
+    },
+    async getAttachment(user, project, id) {
+      okUser(user); okProject(project);
+      if (!ATTACHMENT_ID.test(String(id))) return null;
+      try {
+        const meta = JSON.parse(await readFile(attachmentFile(user, project, id, '.json'), 'utf8'));
+        const bytes = await readFile(attachmentFile(user, project, id, '.bin'));
+        return { name: meta.name, type: meta.type, size: meta.size, kind: meta.kind, bytes };
+      } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+    },
     async getComicOrder(user, project, workspace) {
       const file = orderFile(user, project); okWorkspace(workspace);
       const all = await serial(file, () => readOrders(file));
@@ -154,9 +177,20 @@ export function createFileStore(dir) {
 }
 
 export function createMemoryStore() {
-  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map();
+  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map(), attachments = new Map();
   const key = (user, project) => okUser(user) + '/' + okProject(project);
   return {
+    async putAttachment(user, project, file) {
+      const meta = attachmentMeta(file);
+      const id = 'att_' + randomBytes(8).toString('hex');
+      attachments.set(key(user, project) + '/' + id, { meta, bytes: Buffer.from(file.bytes) });
+      return { id, ...meta };
+    },
+    async getAttachment(user, project, id) {
+      if (!ATTACHMENT_ID.test(String(id))) return null;
+      const held = attachments.get(key(user, project) + '/' + id);
+      return held ? { ...held.meta, bytes: Buffer.from(held.bytes) } : null;
+    },
     async appendChat(user, project, entries) { const k = key(user, project); chats.set(k, [...(chats.get(k) || []), ...structuredClone(entries || [])]); },
     async readChat(user, project) { return structuredClone(chats.get(key(user, project)) || []); },
     async clearChat(user, project) { chats.delete(key(user, project)); },
