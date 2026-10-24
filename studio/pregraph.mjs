@@ -659,10 +659,11 @@ export async function runPregraph({ client, project, report = () => {}, record =
       report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200) });
     }
     if (!lost && reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
-    // Seen live: Story Atom's store call timed out at 15 s while the database still finished the write; resubmitting at
-    // once raced that write and timed out too. So watch the cursor for a while before the one resubmit.
-    const waitMs = lost ? config.recoverLostWaitMs ?? 900000 : config.recoverWaitMs ?? 90000, pollMs = config.recoverPollMs ?? 5000, t0 = Date.now();
-    for (;;) {
+    // Story Atom now runs one submit per project at a time and answers a replay from its receipt (a batch replay writes
+    // nothing), so the build never sits idle: a batch goes again at once; any other job gets a short cursor watch (was up
+    // to 15 minutes) and then the one resubmit. An already_applied answer to that resubmit means the first write landed.
+    const waitMs = extra.batch_time_points ? -1 : lost ? config.recoverLostWaitMs ?? 10000 : config.recoverWaitMs ?? 10000, pollMs = config.recoverPollMs ?? 2000, t0 = Date.now();
+    for (; waitMs >= 0;) {
       const moved = await next();
       if (done(moved) || moved.job !== job.job) {
         report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0 });
@@ -672,6 +673,10 @@ export async function runPregraph({ client, project, report = () => {}, record =
       await sleep(pollMs);
     }
     reply = await client.call('story_atom_submit', args);
+    if (reply?.structuredContent?.already_applied && reply.structuredContent.accepted === false) {
+      report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0, replay: true });
+      return { reply: { structuredContent: { accepted: true, last_submit: reply.structuredContent.last_submit } }, recovered: true, moved: await next() };
+    }
     return { reply };
   };
   const blockedBy = (job, reply, summary) => {
@@ -721,10 +726,20 @@ export async function runPregraph({ client, project, report = () => {}, record =
     // Directive 20: stage1Batch time points per call, every call in one wave (parallel 0 = all at once).
     const batches = batchesOf(texts, config.stage1Batch ?? 1), limit = limitOf(config, batches.length);
     report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
+    // ready: answered rows not saved yet (batch save); wake: the batch saver waiting for the next answers
+    const ready = [];
+    let wake = null;
     const fan = pool(batches, limit, async b => {
-      const call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      let call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      // only a failed call goes again, alone (stage1Retries); the rest of the wave never waits on it
+      for (let n = 1; call.error && call.error !== 'aborted' && n <= (config.stage1Retries ?? 2) && !ctl.signal.aborted; n++) {
+        report({ type: 'stage1_retry', time_points: b.map(t => t.time_point), attempt: n });
+        call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      }
       rows.push(call);
       for (const row of call.rows) waiting.get(row.time_point).resolve(row);
+      ready.push(...call.rows);
+      if (wake) { const w = wake; wake = null; w(); }
       if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
     });
     fan.catch(() => {});
@@ -758,33 +773,36 @@ export async function runPregraph({ client, project, report = () => {}, record =
       return forms;
     };
 
-    // TIME GRAPH BULK SAVE (Nik): every answer is stashed in memory and nothing is written while calls are out. Then
-    // only the failed calls go again (alone, up to stage1Retries rounds), and every time point goes to Story Atom in ONE
-    // submit (all_windows): one write, one graph load. Used when Story Atom offers it (job.windows) on an unscoped run;
-    // otherwise the per-job loop below runs as before.
-    if (!scope && job.windows && config.stage1Bulk !== false) {
-      await fan;
-      for (let round = 1; round <= (config.stage1Retries ?? 2); round++) {
-        const failed = rows.filter(c => c.error && c.error !== 'aborted');
-        if (!failed.length || aborted()) break;
-        report({ type: 'stage1_retry', round, calls: failed.length });
-        await pool(failed, limitOf(config, failed.length), async c => {
-          rows[rows.indexOf(c)] = await stage1Call({ tps: c.rows.map(r => ({ time_point: r.time_point, text: r.text })), config, signal: ctl.signal, record, context });
-        });
+    // TIME GRAPH BATCH SAVE (Nik): answers wait in memory as calls finish; one writer saves whatever is ready as ONE batch
+    // (batch_time_points), so one write is in flight at a time and each write carries everything that arrived meanwhile.
+    // Each saved batch is one 'stage1_batch_saved' event (one patch for the Studio). Failed calls already went again alone
+    // in the wave (stage1Retries). Used when Story Atom offers it (job.windows) on an unscoped run; otherwise the per-job
+    // loop below runs as before.
+    if (!scope && job.windows && config.stage1Batching !== false) {
+      const order = new Map(texts.map((t, i) => [t.time_point, i])), total = texts.length;
+      let saved = 0;
+      while (saved < total) {
+        if (aborted()) return bail({ stopped: true });
+        if (!ready.length) await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        if (aborted()) return bail({ stopped: true });
+        if (!ready.length) continue;
+        const take = ready.splice(0).sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
+        const forms = formsOf(job, take), ids = take.map(r => r.time_point);
+        const s0 = Date.now();
+        const { reply, recovered, moved } = await submit(job, forms, { batch_time_points: ids });
+        const saveMs = Date.now() - s0;
+        submitMs += saveMs;
+        if (refused(reply)) return blockedBy(job, reply);
+        saved += take.length;
+        tally.flagged += countOf(reply); tally.jobs++; tally.time_points += take.length;
+        await record({ kind: 'stage1_submit', project, job: job.job, batch: ids.length, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
+          offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ms: saveMs, ...(recovered ? { recovered: true } : {}) });
+        report({ type: 'stage1_batch_saved', time_points: ids, saved, of: total, save_ms: saveMs, ...tally });
+        const n = recovered ? moved : reply?.structuredContent?.next;
+        if (n?.job && n.forms) job = n;   // fresh known_nodes for the next batch, or the job after Stage 1
+        else if (saved >= total) job = await next();
       }
-      if (aborted()) return bail({ stopped: true });
-      const order = new Map(texts.map((t, i) => [t.time_point, i]));
-      const answered = rows.flatMap(c => c.rows).sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
-      const forms = formsOf(job, answered);
-      const s0 = Date.now();
-      const { reply, recovered, moved } = await submit(job, forms, { all_windows: true });
-      submitMs += Date.now() - s0;
-      if (refused(reply)) return blockedBy(job, reply);
-      tally.flagged += countOf(reply); tally.jobs++; tally.time_points += answered.length;
-      await record({ kind: 'stage1_submit', project, job: job.job, bulk: true, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
-        offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ...(recovered ? { recovered: true } : {}) });
-      report({ type: 'stage1_saved', bulk: true, time_points: answered.length, save_ms: Date.now() - s0, wave_ms: s0 - started, ...tally });
-      job = recovered ? moved : await after(reply);
+      if (job.stage === 'extract') job = await next();
     }
 
     // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
