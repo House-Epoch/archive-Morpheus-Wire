@@ -31,7 +31,7 @@ import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createPrefs, higgsfieldClient, PAYERS, payerRoute, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
@@ -752,7 +752,15 @@ app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
 // only from the person's own click on the chat card. The chat model has no path to these routes.
-const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
+// A wave is priced and billed by Morpheus Wire on the person's own connections, so a saved Higgsfield choice must still be
+// connected here, and a Runway choice has no wave path to bill. The wallet choice is passed through unchanged (see the wave DECISION).
+const wavePayer = async person => {
+  const { payer } = await prefs.get(person.id);
+  if (payer === 'runway') throw fail(501, 'runway_not_supported_yet');
+  if (payer === 'higgsfield' && !(await higgsfieldStatus(person)).connected) throw fail(409, 'payer_not_connected');
+  return payer;
+};
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)), payerCheck: wavePayer });
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
@@ -764,8 +772,9 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   res.json(out);
 }));
 
-// Chat images (studio/images.mjs): GPT Image 2.5 Flare on the Studio's Higgsfield key, held and settled in the wallet.
-// The chat only creates a pending request; hold and submit happen on the person's Approve press.
+// Chat images (studio/images.mjs): GPT Image 2.5 Flare on the Studio's Higgsfield key. The saved payer decides the billing:
+// the wallet is held and settled, or the Higgsfield account is charged with no wallet debit. The chat only creates a pending
+// request; the payer is read again, and any hold made, on the person's Approve press.
 const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async media_id => {
   const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
   const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
@@ -776,13 +785,13 @@ const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  payerOf: async user => (await prefs.get(user)).payer, higgsfieldReady: Boolean(env.HIGGSFIELD_API_KEY),
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
   res.json(await images.get((await personFor(req)).id, req.params.id));
 }));
 app.post('/studio-api/images/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
-  if (!env.HIGGSFIELD_API_KEY) throw fail(503, 'images_unavailable');
   res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
 }));
 app.post('/studio-api/images/:id/decline', route(async (req, res) => {

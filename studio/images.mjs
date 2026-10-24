@@ -1,5 +1,6 @@
-// Studio image generation (GPT Image 2.5 Flare via the Studio key, billed to the dev wallet).
-//   request(user, opts) -> view          creates an 'awaiting_approval' record; holds and submits nothing
+// Studio image generation (GPT Image 2.5 Flare via the Studio key). Billed by the person's saved payer: the dev wallet
+// (held, then settled) or the Higgsfield account (no wallet debit). See payerRoute in higgsfield.mjs.
+//   request(user, opts) -> view          creates an 'awaiting_approval' record with the payer shown on its card; holds and submits nothing
 //   get(user, id) -> view, decline(user, id) -> view, approve(user, id, { person }) -> view (job runs in the background)
 //   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType }
 //   sendImageFile(res, file) -> Promise  streams a filePath() result; dotfiles allowed because storage lives under <repo>/.data
@@ -7,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { FLARE_ENDPOINT } from './higgsfield.mjs';
+import { FLARE_ENDPOINT, payerRoute } from './higgsfield.mjs';
 
 export function sendImageFile(res, file) {
   res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
@@ -55,6 +56,7 @@ const MSG = {
 
 export function createImages({
   dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {}, upload = null,
+  payerOf = async () => 'wallet', higgsfieldReady = true,
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
 }) {
@@ -85,7 +87,7 @@ export function createImages({
   const view = r => ({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
-    estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null,
+    estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
     media_id: r.media_id || null, media_error: r.media_error || null,
   });
@@ -113,7 +115,7 @@ export function createImages({
     Object.assign(rec, extra, { status, error: error || null, finished: new Date().toISOString() });
     await persist(rec);
   };
-  const releaseHold = async rec => { try { await wallet.release(rec.user, rec.hold_id); } catch { /* the hold stays visible in the wallet */ } };
+  const releaseHold = async rec => { if (!rec.hold_id) return; try { await wallet.release(rec.user, rec.hold_id); } catch { /* the hold stays visible in the wallet */ } };
 
   async function download(url) {
     if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('bad_url');
@@ -196,8 +198,8 @@ export function createImages({
       await rename(file + '.tmp', file);
       saved = got;
     } catch { saved = null; }
-    await wallet.settle(rec.user, rec.hold_id, price);
-    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: price });
+    if (rec.hold_id) await wallet.settle(rec.user, rec.hold_id, price);
+    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: price, payer: rec.payer || 'wallet' });
     const extra = { credits_spent: price, file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null };
     // Storing in Morpheus Wire runs after the charge and never changes the job's status: a failure is recorded as media_error.
     if (saved && upload) {
@@ -213,6 +215,7 @@ export function createImages({
     async request(user, opts = {}) {
       okUser(user);
       const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'medium', reference_media_ids = [] } = opts;
+      const payer = payerRoute(await payerOf(user), { higgsfieldReady }).payer;
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
@@ -221,7 +224,7 @@ export function createImages({
       if (!Array.isArray(reference_media_ids) || reference_media_ids.length > 4 || !reference_media_ids.every(m => typeof m === 'string' && MEDIA_ID.test(m))) throw bad('invalid_references');
       const id = 'img_' + randomUUID().replace(/-/g, '');
       const rec = {
-        id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality,
+        id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality, payer,
         reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null,
         created: new Date().toISOString(), finished: null,
       };
@@ -240,12 +243,18 @@ export function createImages({
     },
     async approve(user, id, { person } = {}) {
       const rec = await load(user, id);
+      // The payer is read before the status check below, which then runs synchronously with the status change.
+      const route = payerRoute(await payerOf(user), { higgsfieldReady });
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
+      // The card the person approved named one payer; a changed choice needs a new card, not this approval.
+      if ((rec.payer || 'wallet') !== route.payer) throw fail(409, 'payer_changed');
       rec.status = 'running'; // synchronous with the check above: a second approve cannot slip in
       people.set(id, person);
       try {
-        const hold = await wallet.hold(user, reserve, id);
-        rec.hold_id = hold.hold_id;
+        if (route.wallet) {
+          const hold = await wallet.hold(user, reserve, id);
+          rec.hold_id = hold.hold_id;
+        }
       } catch (error) {
         rec.status = 'awaiting_approval';
         people.delete(id);

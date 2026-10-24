@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createImages } from './images.mjs';
+import { higgsfieldClient, payerRoute } from './higgsfield.mjs';
+import { createWaveApprovals } from './waves.mjs';
+
+const KEY = 'id:secret-studio-key';
+const REQ = '123e4567-e89b-12d3-a456-426614174000';
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+/** Stub fetch for Higgsfield's flare, status and the image download; records every call. */
+function stubFetch() {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), headers: init.headers || {} });
+    if (String(url).endsWith('marketing-studio/image/flare')) return json({ request_id: REQ });
+    if (String(url).includes('/requests/')) return json({ status: 'completed', images: [{ url: 'https://cdn.example/out.png' }] });
+    if (String(url) === 'https://cdn.example/out.png') return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+    throw new Error('unexpected ' + url);
+  };
+  return { calls, fetchImpl, submits: () => calls.filter(c => c.url.endsWith('marketing-studio/image/flare')) };
+}
+
+function fakeWallet() {
+  const calls = { hold: [], settle: [], release: [] };
+  return {
+    calls,
+    async hold(user, amount, ref) { calls.hold.push({ user, amount, ref }); return { hold_id: 'hold_' + calls.hold.length, amount }; },
+    async settle(user, hold_id, actual) { calls.settle.push({ user, hold_id, actual }); return { debited: actual, returned: 5 - actual }; },
+    async release(user, hold_id) { calls.release.push({ user, hold_id }); return { returned: 5 }; },
+    async summary() { return { balance: 0, available: 0, held: 0, entries: [] }; },
+  };
+}
+
+const base = { project_id: 'project_one', prompt: 'a red fox' };
+const noSleep = async () => {};
+
+async function imagesWith({ dir, stub, wallet, payer, higgsfieldReady = true }) {
+  const higgsfield = higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl });
+  const state = { payer };
+  const images = createImages({ dir, wallet, higgsfield, payerOf: async () => state.payer, higgsfieldReady,
+    pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
+  return { images, state };
+}
+
+async function codeOf(promise) {
+  try { await promise; } catch (error) { return { code: error.message, status: error.status }; }
+  assert.fail('expected a coded error');
+}
+
+test('payerRoute: wallet bills the wallet, higgsfield does not, runway is refused, a missing key fails closed', () => {
+  assert.deepEqual(payerRoute('wallet'), { payer: 'wallet', wallet: true });
+  assert.deepEqual(payerRoute('higgsfield'), { payer: 'higgsfield', wallet: false });
+  assert.throws(() => payerRoute('runway'), { message: 'runway_not_supported_yet', status: 501 });
+  assert.throws(() => payerRoute('higgsfield', { higgsfieldReady: false }), { message: 'payer_not_connected', status: 409 });
+  assert.throws(() => payerRoute('wallet', { higgsfieldReady: false }), { message: 'images_unavailable', status: 503 });
+  assert.throws(() => payerRoute('card'), { message: 'invalid_payer', status: 400 });
+});
+
+test('wallet picked: the image holds and settles the Morpheus Wallet, submitted with the Studio key', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-w-'));
+  const stub = stubFetch(), wallet = fakeWallet();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'wallet' });
+  const v = await images.request('u1', base);
+  assert.equal(v.payer, 'wallet');
+  await images.approve('u1', v.image_id, { person: 'p1' });
+  await images.jobOf(v.image_id);
+  assert.deepEqual(wallet.calls.hold, [{ user: 'u1', amount: 5, ref: v.image_id }]);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.equal(wallet.calls.release.length, 0);
+  assert.equal(stub.submits().length, 1);
+  assert.equal(stub.submits()[0].headers.Authorization, 'Key ' + KEY);
+  assert.equal((await images.get('u1', v.image_id)).status, 'done');
+});
+
+test('higgsfield picked: the Higgsfield key is used, the wallet is never held, settled or released', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-h-'));
+  const stub = stubFetch(), wallet = fakeWallet();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield' });
+  const v = await images.request('u1', base);
+  assert.equal(v.payer, 'higgsfield');
+  const running = await images.approve('u1', v.image_id, { person: 'p1' });
+  assert.equal(running.status, 'running');
+  await images.jobOf(v.image_id);
+  assert.equal(wallet.calls.hold.length + wallet.calls.settle.length + wallet.calls.release.length, 0);
+  assert.equal(stub.submits().length, 1);
+  assert.equal(stub.submits()[0].headers.Authorization, 'Key ' + KEY);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.payer, 'higgsfield');
+  assert.ok(!JSON.stringify(done).includes(KEY), 'the key never appears in a view');
+});
+
+test('higgsfield picked but not usable: approve refuses with payer_not_connected and submits nothing', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nc-'));
+  const stub = stubFetch(), wallet = fakeWallet();
+  const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield' });
+  const v = await ready.images.request('u1', base);
+  const notReady = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', higgsfieldReady: false });
+  assert.deepEqual(await codeOf(notReady.images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_not_connected', status: 409 });
+  assert.equal(stub.submits().length, 0);
+  assert.equal(wallet.calls.hold.length, 0);
+  assert.equal((await notReady.images.get('u1', v.image_id)).status, 'awaiting_approval');
+});
+
+test('higgsfield picked but not usable: request refuses before any card is made', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-nr-'));
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', higgsfieldReady: false });
+  assert.deepEqual(await codeOf(images.request('u1', base)), { code: 'payer_not_connected', status: 409 });
+});
+
+test('runway picked: refused with runway_not_supported_yet, nothing held or submitted', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-rw-'));
+  const stub = stubFetch(), wallet = fakeWallet();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'runway' });
+  assert.deepEqual(await codeOf(images.request('u1', base)), { code: 'runway_not_supported_yet', status: 501 });
+  assert.equal(stub.calls.length + wallet.calls.hold.length, 0);
+});
+
+test('the payer changed after the card was shown: approve refuses with payer_changed, nothing moves', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pc-'));
+  const stub = stubFetch(), wallet = fakeWallet();
+  const { images, state } = await imagesWith({ dir, stub, wallet, payer: 'wallet' });
+  const v = await images.request('u1', base);
+  state.payer = 'higgsfield';
+  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_changed', status: 409 });
+  assert.equal(wallet.calls.hold.length, 0);
+  assert.equal(stub.submits().length, 0);
+  assert.equal((await images.get('u1', v.image_id)).status, 'awaiting_approval');
+});
+
+// ---- waves: the payer gate runs before any press
+
+const WS = 'ws_main';
+const PROJECT = 'project_abc123';
+const WAVE = 'wave_' + 'a1'.repeat(16);
+const HASH = 'f0'.repeat(32);
+const body = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE };
+const A = { id: 'alice' };
+
+function waveSetup(payerState) {
+  const calls = [];
+  const saved = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE, manifest_hash: HASH, version: 3, state: 'pending_approval', estimate_credits: 6, items: [] };
+  const call = async (person, name, args) => {
+    calls.push(name);
+    if (name === 'get_approval_state') return { structuredContent: { ...saved } };
+    if (name === 'story_atom_approve') return { structuredContent: {}, _meta: { 'story_atom/press_ticket': 'T', 'story_atom/approval': { manifest_hash: HASH, expected_version: 3, ticket_expires_at: new Date(Date.now() + 60000).toISOString() } } };
+    if (name === 'story_atom_press') { saved.state = 'approved'; return { structuredContent: { ok: true } }; }
+    throw new Error('unexpected ' + name);
+  };
+  const payerCheck = async () => {
+    if (payerState.payer === 'higgsfield' && !payerState.connected) throw Object.assign(new Error('payer_not_connected'), { status: 409 });
+    return payerState.payer;
+  };
+  const waves = createWaveApprovals({ call, payerCheck });
+  return { waves, calls, count: name => calls.filter(c => c === name).length };
+}
+
+test('waves: wallet picked passes through unchanged and the press runs once', async () => {
+  const t = waveSetup({ payer: 'wallet' });
+  const p = await t.waves.preview(A, body);
+  assert.equal(p.payer, 'wallet');
+  const v = await t.waves.approve(A, body);
+  assert.equal(v.outcome, 'approved');
+  assert.equal(t.count('story_atom_press'), 1);
+  t.waves.close();
+});
+
+test('waves: higgsfield picked and connected presses once and reports the payer', async () => {
+  const t = waveSetup({ payer: 'higgsfield', connected: true });
+  await t.waves.preview(A, body);
+  const v = await t.waves.approve(A, body);
+  assert.equal(v.payer, 'higgsfield');
+  assert.equal(t.count('story_atom_press'), 1);
+  t.waves.close();
+});
+
+test('waves: higgsfield picked but disconnected before approve: payer_not_connected, no press', async () => {
+  const state = { payer: 'higgsfield', connected: true };
+  const t = waveSetup(state);
+  await t.waves.preview(A, body);
+  state.connected = false;
+  await assert.rejects(t.waves.approve(A, body), { message: 'payer_not_connected', status: 409 });
+  assert.equal(t.count('story_atom_press'), 0);
+  t.waves.close();
+});
+
+test('waves: higgsfield picked and disconnected at preview: no ticket is minted', async () => {
+  const t = waveSetup({ payer: 'higgsfield', connected: false });
+  await assert.rejects(t.waves.preview(A, body), { message: 'payer_not_connected' });
+  assert.equal(t.count('story_atom_approve'), 0);
+  t.waves.close();
+});

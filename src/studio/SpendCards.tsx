@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { studio } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
+import { PAYER_NAMES, type PayerId } from './payer-status';
 
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
@@ -105,7 +106,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
 type ImageView = {
   image_id: string; status: 'awaiting_approval' | 'running' | 'done' | 'failed' | 'unconfirmed' | 'declined';
   prompt: string; aspect_ratio?: string; resolution?: string; quality?: string; estimate_credits?: number | null;
-  credits_spent: number | null; error: string | null; has_file: boolean;
+  payer?: PayerId; credits_spent: number | null; error: string | null; has_file: boolean;
 };
 
 /** One image the agent proposed: approve it, wait while it is made, then see it. */
@@ -172,6 +173,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
           <p className="st-clamp">{view.prompt}</p>
           {view.resolution || view.quality ? <p>Size: {[view.resolution, view.quality].filter(Boolean).join(' · ')}</p> : null}
           {typeof view.estimate_credits === 'number' ? <p>Cost: about {credits(view.estimate_credits)}</p> : null}
+          {view.payer ? <p data-testid="image-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
           <small>Nothing is spent until you approve.</small>
           <div className="cc-actions">
             <button type="button" className="cc-btn-quiet" disabled={busy} onClick={decline}>Not yet</button>
