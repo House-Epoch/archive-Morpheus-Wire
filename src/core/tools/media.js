@@ -1,6 +1,7 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
+import { checkImage } from '../execution/provider-output.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
@@ -76,8 +77,18 @@ export const mediaTools = [
   },
   {
     name: 'finalize_media_upload', title: 'Finish upload', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, widget: true,
-    description: 'Mark an upload ready once the stored object\'s size and type match the reservation.',
-    run: async (ctx, p) => ({ data: { project_id: p.project_id, ...(await gate(ctx, 'finalize_media_upload', p)) }, summary: 'Upload is ready.', view: { project_id: p.project_id, tab: 'media' } }),
+    description: 'Mark an upload ready once the stored object\'s size and type match the reservation. An image must decode and must not be blank; its width and height are read from the stored bytes.',
+    run: async (ctx, p) => {
+      // The storage size and type check runs in the finalize SQL. An image is read and checked first, so a refused upload stays pending.
+      const media = await gate(ctx, 'media_capability', { project_id: p.project_id, media_id: p.media_id });
+      let dims = {};
+      if (media.mime_type.startsWith('image/')) {
+        const check = await checkImage(await ctx.repo.download(media.object_path));
+        if (!check.ok) throw Object.assign(Error('upload_check_failed'), { status: 422, problems: check.problems });
+        dims = { width: check.width, height: check.height };
+      }
+      return { data: { project_id: p.project_id, ...(await gate(ctx, 'finalize_media_upload', { ...p, ...dims })), ...dims }, summary: 'Upload is ready.', view: { project_id: p.project_id, tab: 'media' } };
+    },
   },
   {
     name: 'select_media', title: 'Select media', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, widget: true,
