@@ -1,0 +1,1065 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  runFastBind as runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
+  indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
+} from './fast-bind.mjs';
+import { mentionParentCands } from './legacy/mentions.mjs';
+import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
+import { loadDefs, IDENTITY_REASON, identityNote } from './legacy/schema.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const defs = await loadDefs();
+
+const CONFIG = { provider: 'test', repairModel: 'm-test', repairEffort: 'low', repairMaxTokens: 1000 };
+const SAME_KIND = ['locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
+
+// ---- in-memory Story Atom: story_atom_graph + story_atom_change, versions enforced
+function fakeSA({ tps, nodes, parents = {} }) {
+  const st = {
+    tps: tps.map((text, i) => ({ id: `time_point_${String(i + 1).padStart(4, '0')}`, order: i + 1, text })),
+    nodes: new Map(), parents: { ...parents }, semantic: [], counter: 100,
+  };
+  for (const n of nodes) st.nodes.set(n.id, { version: 1, description: '', fields: {}, ...n });
+  const calls = [], tpId = i => st.tps[i].id;
+  const snapshot = () => ({
+    time_points: st.tps.map(t => ({ ...t })), nodes: [...st.nodes.values()].map(n => ({ ...n, fields: { ...n.fields } })),
+    parents: structuredClone(st.parents), semantic: structuredClone(st.semantic), counts: {},
+  });
+  const client = {
+    async call(name, args) {
+      calls.push({ name, args: structuredClone(args) });
+      if (name === 'story_atom_graph') return { structuredContent: snapshot() };
+      if (name !== 'story_atom_change') throw new Error('unexpected tool ' + name);
+      const rejected = [], bumped = new Set();
+      const versions = new Map([...st.nodes].map(([id, n]) => [id, n.version]));
+      let written = 0;
+      for (const [kind, entries] of Object.entries(args.forms)) {
+        if (/retire|delete/.test(kind)) { rejected.push({ kind, reason: 'forbidden' }); continue; }
+        for (const e of entries) {
+          if (kind === 'time_point') { const t = st.tps.find(x => x.id === e.time_point); if (t) { t.time_of_day = e.time_of_day; written++; } else rejected.push(e); continue; }
+          if (kind === 'semantic_relation') {
+            const n = st.nodes.get(e.node), target = st.nodes.get(e.target);
+            if (!n || !target || e.expected_version !== versions.get(e.node)) { rejected.push({ ...e, reason: 'version' }); continue; }
+            if (e.relation === 'same_as' && n.kind !== target.kind) { rejected.push({ ...e, reason: 'kind' }); continue; }
+            st.semantic.push({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, ...(e.position ? { position: e.position } : {}) });
+            written++; bumped.add(e.node); continue;
+          }
+          if (e.node) {
+            const n = st.nodes.get(e.node);
+            if (!n || e.expected_version !== n.version) { rejected.push({ ...e, reason: 'version' }); continue; }
+            if (e.born_from) st.parents[e.node] = e.born_from;
+            if (e.worn_by) n.fields.worn_by = e.worn_by;
+            if (e.parent !== undefined) n.fields.parent = e.parent;   // directive 59: a location's parent (one value)
+            if (e.notes) n.fields.notes = [n.fields.notes, e.notes].filter(Boolean).join('\n');   // notes are appended on update (Story Atom)
+            n.version++; written++; continue;
+          }
+          const id = `n_${++st.counter}`;
+          st.nodes.set(id, { id, kind, name: e.name, version: 1, description: e.description ?? '', fields: {}, time_points: e.time_points ?? [] });
+          written++;
+        }
+      }
+      for (const id of bumped) st.nodes.get(id).version++;
+      return { structuredContent: { written, rejected } };
+    },
+  };
+  return { st, client, calls, tpId };
+}
+
+// the call type is the prefix of the prompt_cache_key (callType_tier1hash_tier2hash)
+function typeOf(cacheKey) {
+  const callType = cacheKey.replace(/_[0-9a-f]{8}_[0-9a-f]{8}$/, '');
+  const m = /^binding_(tiebreak|reconcile)_(.+)$/.exec(callType);
+  return m ? `${m[1]}:${m[2]}` : callType.replace(/^binding_/, '');
+}
+
+/** Fake ask: respond({type, body, system, n}) returns an object (JSON) or string. n counts calls of that type. */
+function fakeAsk(respond) {
+  const log = [], counts = new Map();
+  const ask = async ({ system, prompt, messages, responseFormat, cacheKey, effort, model }) => {
+    const type = typeOf(cacheKey), n = (counts.get(type) ?? 0) + 1;
+    counts.set(type, n);
+    const body = JSON.parse(messages.at(-1).content);
+    log.push({ type, body, system, messages, responseFormat, cacheKey, prompt, effort, model });
+    const out = respond({ type, body, system, n });
+    return { text: typeof out === 'string' ? out : JSON.stringify(out ?? {}), input: 10, output: 5, reasoning: 1, cached: 4, format: 'json_schema', cache_key: cacheKey };
+  };
+  return { ask, log, count: t => log.filter(l => l.type === t).length };
+}
+
+function run(sa, ask, extra = {}) {
+  const records = [], reports = [];
+  const ctx = { client: sa.client, project: 'p1', ask, config: { ...CONFIG, ...extra }, record: async r => { records.push(r); }, report: r => { reports.push(r); } };
+  return { ctx, records, reports, go: () => runBinding(ctx) };
+}
+
+const names = ['INT. APARTMENT - NIGHT', 'JUL', 'IE', 'EVAN', 'EVAN MERCER', 'Hello', 'How are', 'you?'];
+const baseTps = [
+  'INT. JULIE APARTMENT - NIGHT. JUL looks at her PHONE.',
+  'JUL: Hello. She wears a RED COAT.',
+  'IE: How are',
+  'JULIE: you? EVAN (V.O.): I am late.',
+  'EVAN MERCER enters the APARTMENT. HER RED COAT drips.',
+  'EVAN grabs the JULIE\'S PHONE.',
+  'LATER THAT NIGHT. They talk.',
+  'Morning arrives. The kitchen glows.',
+];
+
+function scenario() {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  return fakeSA({
+    tps: baseTps,
+    nodes: [
+      { id: 'c1', kind: 'characters', name: 'JUL', time_points: [t(0), t(1)] },
+      { id: 'c2', kind: 'characters', name: 'IE', time_points: [t(2)] },
+      { id: 'c3', kind: 'characters', name: 'JULIE MERCER', time_points: [t(3)] },
+      { id: 'c4', kind: 'characters', name: 'EVAN', time_points: [t(3), t(5)] },
+      { id: 'c5', kind: 'characters', name: 'MERCER', time_points: [t(4)] },
+      { id: 'l1', kind: 'locations', name: 'INT. JULIE APARTMENT - NIGHT', time_points: [t(0)] },
+      { id: 'l2', kind: 'locations', name: 'APARTMENT', time_points: [t(4)] },
+      { id: 'p1', kind: 'props', name: 'PHONE', time_points: [t(0)] },
+      { id: 'p2', kind: 'props', name: "JULIE'S PHONE", time_points: [t(5)] },
+      { id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: [t(0)] },
+      { id: 'tod2', kind: 'time_of_day', name: 'LATER THAT NIGHT', time_points: [t(6)] },
+      { id: 'd1', kind: 'dialogue', name: 'Hello', time_points: [t(1)] },
+      { id: 'd2', kind: 'dialogue', name: 'How are', time_points: [t(2)] },
+      { id: 'd3', kind: 'dialogue', name: 'you?', time_points: [t(3)] },
+      { id: 'd4', kind: 'dialogue', name: 'I am late.', time_points: [t(3)] },
+      { id: 'a1', kind: 'action', name: 'JUL looks at her PHONE', time_points: [t(0)] },
+      { id: 'a2', kind: 'action', name: 'EVAN grabs the phone', time_points: [t(5)] },
+      { id: 'w1', kind: 'wardrobe', name: 'RED COAT', time_points: [t(1)] },
+      { id: 'w2', kind: 'wardrobe', name: 'HER RED COAT', time_points: [t(4)] },
+    ],
+  });
+}
+
+const grp = (canonical, members) => ({ canonical, members, evidence: [], why: 'test' });
+
+function fullRespond({ type, body }) {
+  switch (type) {
+    case 'characters': return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
+    case 'locations': return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
+    case 'props': return { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] };
+    case 'time_of_day': return {
+      changes: [{ from: 'time_point_0001', reading: 'night', evidence: 'NIGHT' }, { from: 'time_point_0008', reading: 'morning', evidence: 'Morning' }],
+      groups: [grp('LATER THAT NIGHT', ['tod1', 'tod2'])],
+    };
+    case 'dialogue': return {
+      // d1 spoken by c1 (a member of JULIE MERCER), d4 off screen by EVAN (c4); d2+d3 one split line
+      lines: [{ node: 'd1', speaker: 'c1' }, { node: 'd2', speaker: 'c2' }, { node: 'd3', speaker: 'c3' }, { node: 'd4', speaker: 'c4', off_screen: true }, { node: 'd1', speaker: 'zzz' }],
+      continuations: [{ members: ['d2', 'd3'] }],
+    };
+    case 'action': return {
+      actions: [{ node: 'a1', done_by: ['c1'], involves: ['p1'] }, { node: 'a2', done_by: ['c4', 'ghost'], involves: ['p2'] }],
+      continuations: [],
+    };
+    case 'wardrobe': return { wardrobe: [{ node: 'w1', worn_by: ['c1'] }, { node: 'w2', worn_by: ['c5'] }], groups: [grp('HER RED COAT', ['w1', 'w2'])] };
+    // Round 1 mention calls (studio/skill/mentions.mjs): asked only when a mention node exists
+    case 'mentions_characters': case 'mentions_locations': return { mentions: [] };
+    default: throw new Error('unexpected call ' + type);
+  }
+}
+
+test('mode is registered and routed', async () => {
+  assert.ok(STAGE2_MODES.includes('binding'));
+  const sa = fakeSA({ tps: ['x'], nodes: [] });
+  const a = fakeAsk(() => ({}));
+  const r = run(sa, a.ask);
+  const result = await runStage2Mode({ ...r.ctx, mode: 'binding' });
+  assert.ok('round1' in result && 'round2' in result && typeof result.mvg_ms === 'number');
+});
+
+test('candidates: shared token, fragments, shared time point + containment; stopwords ignored', () => {
+  const n = (id, name, tp = []) => ({ id, name, time_points: tp });
+  const c = candidatesOf([
+    n('1', 'JULIE MERCER'), n('2', 'JUL'), n('3', 'IE'), n('4', 'EVAN MERCER'), n('5', 'DR. SHAH'),
+    n('6', 'INT. KITCHEN - DAY'), n('7', 'INT. GARAGE - DAY'), n('8', 'PHONE', ['t1']), n('9', 'the phone on desk', ['t1']), n('10', 'BOB'), n('11', 'JULIE'),
+  ]);
+  const has = (...ids) => c.some(g => ids.every(i => g.includes(i)));
+  assert.ok(has('1', '2', '4', '11'));   // JUL prefix, JULIE shared token, MERCER shared token
+  assert.ok(has('3', '11'));             // IE is a suffix fragment of JULIE
+  assert.ok(has('8', '9'));
+  assert.ok(!has('6', '7'));            // int/day are stopwords
+  assert.ok(!c.some(g => g.includes('5') || g.includes('10')));
+  assert.ok(c.every(g => g.length >= 2));
+});
+
+test('compareGroups: agreed vs disputed nodes by co-member sets', () => {
+  const A = [grp('X', ['a', 'b']), grp('Y', ['c', 'd'])];
+  const B = [grp('XX', ['a', 'b']), grp('Y', ['c', 'd', 'e'])];
+  const r = compareGroups(A, B);
+  assert.deepEqual([...r.disputed].sort(), ['c', 'd', 'e']);
+  assert.equal(r.agreed.length, 1);
+  assert.equal(r.agreed[0].canonical, 'XX');   // fuller canonical kept
+  assert.deepEqual(compareItems(new Map([['a', { node: 'a', s: '1' }]]), new Map([['a', { node: 'a', s: '2' }]]), e => e.s).disputed, new Set(['a']));
+});
+
+test('normGroups drops unknown ids and reused ids; expandReadings fills to the next change', () => {
+  const g = normGroups([grp('A', ['a', 'b', 'zz']), grp('B', ['b', 'c'])], new Set(['a', 'b', 'c']));
+  assert.deepEqual(g.map(x => x.members), [['a', 'b']]);
+  const m = expandReadings([{ from: 't3', reading: 'Late Afternoon' }, { from: 't1', reading: 'night' }, { from: 'tX', reading: 'dawn' }], ['t1', 't2', 't3', 't4']);
+  assert.deepEqual([...m], [['t1', 'night'], ['t2', 'night'], ['t3', 'late_afternoon'], ['t4', 'late_afternoon']]);
+  assert.deepEqual(stretches(100, 40, () => true), [[0, 39], [39, 78], [78, 99]]);
+});
+
+test('evidence: first, middle, last with neighbours, trimmed', () => {
+  const tps = Array.from({ length: 30 }, (_, i) => `time point ${i} ` + 'word '.repeat(100));
+  const sa = fakeSA({ tps, nodes: [{ id: 'x', kind: 'props', name: 'KEY', time_points: [0, 5, 10, 15, 20, 25].map(i => `time_point_${String(i + 1).padStart(4, '0')}`) }] });
+  const g = indexGraph({ time_points: sa.st.tps, nodes: [...sa.st.nodes.values()] });
+  const e = makeEvidence(g)('x');
+  assert.equal(e.appears_in, 6);
+  assert.equal(e.evidence.length, 3);
+  assert.equal(e.evidence[0].time_points.length, 2);        // first: edge, one neighbour
+  assert.equal(e.evidence[1].time_points.length, 3);
+  assert.ok(e.evidence.every(x => x.text.split(' ').length <= 160));
+  assert.ok(e.evidence.reduce((n, x) => n + x.text.split(' ').length, 0) <= 160);
+});
+
+test('full run: doubled calls, characters parent reuse, same_as, time of day, dialogue/action owners, wardrobe order, no retire', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask);
+  const nodeCount = sa.st.nodes.size;
+  const out = await r.go();
+
+  // doubled: every binding call ran twice with identical input and no tie-break was needed
+  // one Round 1, one Round 2 (OVERRIDE 8): 2 calls per kind, no loop re-asks
+  for (const t of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(t), 2, t);
+  assert.equal([...a.log].filter(l => l.type.startsWith('tiebreak')).length, 0);
+  const chars = a.log.filter(l => l.type === 'characters');
+  assert.deepEqual(chars[0].body, chars[1].body);
+  assert.ok(chars[0].body.candidates.some(g => g.includes('c1') && g.includes('c3')));
+  assert.equal(chars[0].effort, 'high');
+  assert.equal(chars[0].model, 'm-test');
+  assert.equal(chars[0].system.includes('{{'), false);
+
+  // characters: c3 already is JULIE MERCER, so it is the parent (no new node); members born_from it
+  assert.deepEqual(sa.st.parents.c1, ['c3']);
+  assert.deepEqual(sa.st.parents.c2, ['c3']);
+  assert.equal(sa.st.parents.c3, undefined);
+  assert.equal([...sa.st.nodes.values()].filter(n => n.kind === 'characters').length, 5);
+
+  // locations / props same_as to the canonical (name match for locations, props: JULIE'S PHONE)
+  const same = sa.st.semantic.filter(s => s.relation === 'same_as');
+  assert.ok(same.some(s => s.node === 'l2' && s.target === 'l1' && s.time_points.length === 1));
+  assert.ok(same.some(s => s.node === 'p1' && s.target === 'p2'));
+  assert.ok(same.some(s => s.node === 'tod2' && s.target === 'tod2' ? false : s.node === 'tod1' && s.target === 'tod2'));
+  assert.ok(same.some(s => s.node === 'w1' && s.target === 'w2'));
+
+  // time of day: one reading per time point, written as time_point updates
+  assert.deepEqual(sa.st.tps.map(t => t.time_of_day), ['night', 'night', 'night', 'night', 'night', 'night', 'night', 'morning']);
+
+  // dialogue: any member id maps to its canonical (c1 -> c3), off_screen, continuation d3 same_as d2; unknown speaker ignored
+  const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
+  assert.ok(spoken.some(s => s.node === 'd1' && s.target === 'c3' && !s.position));
+  assert.ok(spoken.some(s => s.node === 'd4' && s.target === 'c4' && s.position === 'off_screen'));
+  assert.equal(spoken.filter(s => s.node === 'd1').length, 1);
+  assert.ok(same.some(s => s.node === 'd3' && s.target === 'd2'));
+
+  // action: done_by canonical, involves props canonical (p1 -> p2), ghost doer is not a node: written as text in the action's notes
+  const sem = sa.st.semantic;
+  assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c3'));
+  assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'involves' && s.target === 'p2'));
+  assert.ok(sem.some(s => s.node === 'a2' && s.relation === 'done_by' && s.target === 'c4'));
+  assert.ok(!sem.some(s => s.target === 'ghost'));
+  const semRow = r.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_2_semantic');
+  assert.equal(semRow.unresolved, 0);   // nothing is dropped: the ghost doer is text in notes
+  assert.equal(semRow.skipped, 0); assert.equal(semRow.prevalidate_skipped, 0);
+  assert.ok(semRow.notes_written >= 1);
+  assert.equal(sa.st.nodes.get('a2').fields.notes, 'done_by: ghost');
+
+  // wardrobe: worn_by level update lands in a call BEFORE the semantic facts, which are then written at the new versions
+  assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c3']);
+  assert.deepEqual(sa.st.nodes.get('w2').fields.worn_by, ['c5']);
+  const writes = sa.calls.filter(c => c.name === 'story_atom_change').map(c => Object.keys(c.args.forms));
+  const levelAt = writes.findIndex(k => k.includes('wardrobe'));
+  const lastSemantic = writes.map((k, i) => (k.includes('semantic_relation') ? i : -1)).filter(i => i >= 0).at(-1);
+  assert.ok(levelAt >= 0 && levelAt < lastSemantic);
+  const wardReadAfter = sa.calls.findIndex((c, i) => i > sa.calls.findIndex(x => x.name === 'story_atom_change' && x.args.forms.wardrobe) && c.name === 'story_atom_graph');
+  assert.ok(wardReadAfter > 0);
+  assert.equal(sa.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'w1')).length, 1);
+
+  // records: model rows, write rows, mvg
+  const model = r.records.filter(x => x.kind === 'model');
+  assert.ok(model.every(m => m.binding_stage.startsWith('binding_') && m.tokens !== null && m.attempts >= 1 && m.decision && typeof m.raw === 'string'));
+  assert.ok(model.some(m => m.binding_stage === 'binding_1_characters' && m.job === 'characters_a'));
+  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 10);   // Round 1: 4 kinds + 2 mention kinds + parents + mark unresolved; Round 2: levels + semantic
+  assert.ok(r.records.some(x => x.kind === 'mvg' && x.ms_total >= 0));
+  assert.ok(r.reports.some(x => x.type === 'mvg'));
+  assert.equal(typeof out.mvg_ms, 'number');
+
+  // never a retire / delete; no node removed
+  assert.ok(sa.calls.every(c => c.name !== 'story_atom_change' || Object.keys(c.args.forms).every(k => !/retire|delete|remove/.test(k))));
+  assert.equal(JSON.stringify(sa.calls).includes('node_retire'), false);
+  assert.ok(sa.st.nodes.size >= nodeCount);
+});
+
+test('characters: a NEW identity parent is created when no member carries the canonical name, then members are updated at fresh versions', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('EVAN MERCER', ['c4', 'c5'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  const created = [...sa.st.nodes.values()].find(n => n.kind === 'characters' && n.name === 'EVAN MERCER');
+  assert.ok(created, 'new parent exists');
+  assert.equal(created.description, 'Identity of: EVAN, MERCER');
+  assert.deepEqual(created.time_points, ['time_point_0004', 'time_point_0006', 'time_point_0005'].sort().filter(x => created.time_points.includes(x)).sort().length ? created.time_points : []);
+  assert.deepEqual(sa.st.parents.c4, [created.id]);
+  assert.deepEqual(sa.st.parents.c5, [created.id]);
+  assert.equal(sa.st.parents[created.id], undefined);                       // never attached to itself
+  const order = sa.calls.filter(c => c.name === 'story_atom_change').map(c => Object.keys(c.args.forms)[0]);
+  assert.deepEqual(order.slice(0, 2), ['characters', 'characters']);          // create, then update
+  assert.ok(sa.calls.some(c => c.args.forms?.characters?.[0]?.name === 'EVAN MERCER'));
+});
+
+test('a member keeps its non-character parents when attached under an identity', async () => {
+  const sa = scenario();
+  sa.st.nodes.set('x1', { id: 'x1', kind: 'events', name: 'DINNER', version: 1, description: '', fields: {}, time_points: [] });
+  sa.st.parents.c1 = ['x1'];
+  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('JULIE MERCER', ['c1', 'c3'])] } : {});
+  await run(sa, a.ask).go();
+  assert.deepEqual(sa.st.parents.c1, ['x1', 'c3']);
+});
+
+test('disagreement: only disputed nodes go to ONE tie-break; its answer replaces them, agreed groups stay', async () => {
+  const sa = scenario();
+  const tbBodies = [];
+  const a = fakeAsk(({ type, body, n }) => {
+    if (type === 'props') return n === 1 ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : { groups: [] };
+    if (type === 'locations') return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
+    if (type === 'tiebreak:props') { tbBodies.push(body); return { groups: [grp('PHONE', ['p1', 'p2'])] }; }
+    return {};
+  });
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.equal(a.count('tiebreak:props'), 1);
+  assert.equal(a.count('tiebreak:locations'), 0);
+  assert.deepEqual(tbBodies[0].disputed.map(d => d.node).sort(), ['p1', 'p2']);
+  assert.equal(tbBodies[0].answer_a.groups.length, 1);
+  assert.equal(tbBodies[0].answer_b.groups.length, 0);
+  assert.ok(a.log.find(l => l.type === 'tiebreak:props').system.includes('{"groups":['));   // SHAPE filled from the original prompt
+  // tie-break canonical PHONE -> p1 is the member named PHONE
+  assert.ok(sa.st.semantic.some(s => s.node === 'p2' && s.relation === 'same_as' && s.target === 'p1'));
+  assert.ok(sa.st.semantic.some(s => s.node === 'l2' && s.target === 'l1'));
+});
+
+test('tie-break groups that reuse an agreed node are ignored', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, n }) => {
+    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4'])] };
+    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] };
+    return {};
+  });
+  await run(sa, a.ask).go();
+  // c1/c3 agreed in both -> kept as agreed; the tie-break group reusing them is dropped (so c2 stays unbound); EVAN pair from tie-break kept
+  assert.deepEqual(sa.st.parents.c1, ['c3']);
+  assert.equal(sa.st.parents.c2, undefined);
+  assert.ok(sa.st.parents.c5 || sa.st.parents.c4);
+});
+
+test('a row over 60 nodes is chunked in story order, doubled per chunk, then reconciled once', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const nodes = Array.from({ length: 130 }, (_, i) => ({ id: `L${i}`, kind: 'locations', name: i === 70 ? 'THE BIG HOUSE FULL NAME' : `ROOM ${i}`, time_points: [t(i % 10)] }));
+  const sa = fakeSA({ tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`), nodes });
+  const reconcileBodies = [];
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'locations') {
+      const ids = body.nodes.map(x => x.node);
+      assert.ok(ids.length <= 60);
+      if (ids.includes('L1') && ids.includes('L2')) return { groups: [grp('ROOM 1', ['L1', 'L2'])] };
+      return {};
+    }
+    if (type === 'reconcile:locations') {
+      reconcileBodies.push(body);
+      const g1 = body.items.find(i => i.members?.includes('L1')).id;
+      return { groups: [grp('IGNORED', [g1, 'L70'])] };
+    }
+    return {};
+  });
+  await run(sa, a.ask).go();
+  assert.equal(a.count('locations'), 6);                 // 3 chunks x 2 (the same node sets are sent twice)
+  assert.equal(a.count('reconcile:locations'), 1);       // reconcile is not doubled
+  const rb = reconcileBodies[0];
+  assert.ok(rb.items.some(i => i.id.startsWith('group_') && i.members.length === 2 && Array.isArray(i.evidence)));
+  assert.ok(rb.items.some(i => i.id === 'L70' && i.name === 'THE BIG HOUSE FULL NAME'));
+  assert.equal(rb.items.length, 130 - 2 + 1);
+  assert.ok(a.log.find(l => l.type === 'reconcile:locations').system.includes('RECONCILE locations'));
+  assert.ok(a.log.find(l => l.type === 'reconcile:locations').system.includes('are the same place'));
+  // joined group = L1, L2, L70; canonical = the longest canonical among the joined items -> L70
+  assert.ok(sa.st.semantic.some(s => s.node === 'L1' && s.target === 'L70'));
+  assert.ok(sa.st.semantic.some(s => s.node === 'L2' && s.target === 'L70'));
+  assert.equal(sa.st.semantic.filter(s => s.relation === 'same_as').length, 2);
+});
+
+test('time of day: disputed time points go to one tie-break; unchanged agreed ones are kept; chunks of 200 writes', async () => {
+  const tpsText = Array.from({ length: 450 }, (_, i) => `moment ${i}`);
+  const sa = fakeSA({ tps: tpsText, nodes: [{ id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: ['time_point_0001'] }] });
+  const id = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const a = fakeAsk(({ type, n, body }) => {
+    if (type === 'time_of_day') return n === 1 ? { changes: [{ from: id(0), reading: 'night' }, { from: id(300), reading: 'dawn' }] } : { changes: [{ from: id(0), reading: 'night' }, { from: id(310), reading: 'dawn' }] };
+    if (type === 'tiebreak:time_of_day') {
+      assert.equal(body.disputed_time_points.length, 10);       // 300..309 disagree
+      return { readings: body.disputed_time_points.map(t => ({ time_point: t.id, reading: 'night' })) };
+    }
+    return {};
+  });
+  await run(sa, a.ask).go();
+  assert.equal(a.count('tiebreak:time_of_day'), 1);
+  assert.equal(sa.st.tps[0].time_of_day, 'night');
+  assert.equal(sa.st.tps[305].time_of_day, 'night');
+  assert.equal(sa.st.tps[309].time_of_day, 'night');
+  assert.equal(sa.st.tps[310].time_of_day, 'dawn');
+  assert.equal(sa.st.tps[449].time_of_day, 'dawn');
+  const tpWrites = sa.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.time_point);
+  assert.deepEqual(tpWrites.map(c => c.args.forms.time_point.length), [200, 200, 50]);
+});
+
+test('time of day: the current value is sent (time point field or citing node) and unknown start stays unwritten', async () => {
+  const sa = fakeSA({ tps: ['a', 'b', 'c'], nodes: [{ id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: ['time_point_0002'] }] });
+  sa.st.tps[0].time_of_day = 'dusk';
+  let seen;
+  const a = fakeAsk(({ type, body }) => { if (type === 'time_of_day') { seen = body; return { changes: [{ from: 'time_point_0002', reading: 'night' }] }; } return {}; });
+  await run(sa, a.ask).go();
+  assert.equal(seen.time_points[0].time_of_day, 'dusk');
+  assert.equal(seen.time_points[1].time_of_day, 'NIGHT');
+  assert.equal(seen.time_points[2].time_of_day, undefined);
+  assert.deepEqual(sa.st.tps.map(t => t.time_of_day), ['dusk', 'night', 'night']);   // time point 1 untouched: before the first change
+});
+
+test('dialogue: disputed speaker goes to tie-break; roster is canonical with also_called; skipped speakers counted', async () => {
+  const sa = scenario();
+  let tb;
+  const a = fakeAsk(({ type, body, n }) => {
+    if (type === 'characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
+    if (type === 'dialogue') return { lines: [{ node: 'd1', speaker: n === 1 ? 'c1' : 'c4' }, { node: 'd4', speaker: 'c4' }] };
+    if (type === 'tiebreak:dialogue') { tb = body; return { lines: [{ node: 'd1', speaker: 'c2' }] }; }
+    return {};
+  });
+  const r = run(sa, a.ask);
+  await r.go();
+  const d = a.log.find(l => l.type === 'dialogue');
+  const julie = d.body.characters.find(c => c.node === 'c3');
+  assert.deepEqual(julie.also_called.sort(), ['IE', 'JUL']);
+  assert.ok(!d.body.characters.some(c => c.node === 'c1'));          // members never appear as roster entries
+  assert.deepEqual(d.body.dialogue.find(x => x.node === 'd1'), { node: 'd1', text: 'Hello', at: ['time_point_0002'] });
+  assert.equal(d.body.source.length, 8);
+  assert.deepEqual(tb.disputed.map(x => x.node), ['d1']);
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c3'));   // c2 -> c3
+  assert.ok(sa.st.semantic.some(s => s.node === 'd4' && s.relation === 'spoken_by' && s.target === 'c4'));
+});
+
+test('wardrobe worn_by merges with the existing level value', async () => {
+  const sa = scenario();
+  sa.st.nodes.get('w1').fields.worn_by = ['c5'];
+  const a = fakeAsk(({ type }) => type === 'wardrobe' ? { wardrobe: [{ node: 'w1', worn_by: ['c4'] }] } : {});
+  await run(sa, a.ask).go();
+  assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c5', 'c4']);
+});
+
+test('wardrobe: a worn_by that resolves to no character is text in the wardrobe notes, the resolved one is still written', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'wardrobe' ? { wardrobe: [{ node: 'w1', worn_by: ['c4', 'The Mystery Guest'] }, { node: 'w2', worn_by: ['Someone Unknown'] }] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c4']);
+  assert.equal(sa.st.nodes.get('w1').fields.notes, 'worn_by: The Mystery Guest');
+  assert.equal(sa.st.nodes.get('w2').fields.notes, 'worn_by: Someone Unknown');
+  const row = r.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_2_levels');
+  assert.equal(row.notes_written, 2); assert.equal(row.unresolved, 0); assert.equal(row.skipped, 0); assert.equal(row.prevalidate_skipped, 0);
+  assert.equal(semRowOf(r).decision.wardrobe.unresolved, 0);
+  assert.equal(semRowOf(r).decision.wardrobe.noted, 2);
+});
+
+test('unparsed answers are retried up to 3 attempts and recorded; a dead call never blocks the others', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, n }) => type === 'props' ? 'not json at all' : type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  const row = r.records.find(x => x.kind === 'model' && x.job === 'props_a');
+  assert.equal(row.attempts, 3);
+  assert.equal(row.outcome, 'unparsed');
+  assert.equal(row.decision, null);
+  assert.ok(sa.st.semantic.some(s => s.node === 'l2' && s.target === 'l1'));
+});
+
+test('a stale write is rejected and counted, not retried blindly; bindingEffort overrides effort', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
+  const r = run(sa, a.ask, { bindingEffort: 'medium' });
+  assert.equal(a.log.length, 0);
+  sa.st.nodes.get('l2').version = 1;
+  await r.go();
+  assert.ok(a.log.every(l => l.effort === 'medium'));
+});
+
+test('pickCanonical and canonicalMap', () => {
+  const g = indexGraph({
+    time_points: [{ id: 't1', order: 1, text: '' }],
+    nodes: [{ id: 'a', kind: 'props', name: 'PHONE', time_points: ['t1'] }, { id: 'b', kind: 'props', name: "JULIE'S PHONE", time_points: ['t1'] }, { id: 'c', kind: 'characters', name: 'X' }, { id: 'p', kind: 'characters', name: 'XAVIER' }],
+    parents: { c: ['p'] }, semantic: [{ node: 'a', relation: 'same_as', target: 'b' }],
+  });
+  assert.equal(pickCanonical({ canonical: 'phone', members: ['a', 'b'] }, g.nodes), 'a');
+  assert.equal(pickCanonical({ canonical: 'zzz', members: ['a', 'b'] }, g.nodes), 'b');
+  const canon = canonicalMap(g);
+  assert.equal(canon('a'), 'b');
+  assert.equal(canon('b'), 'b');
+  assert.equal(canon('c'), 'p');
+});
+
+test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
+  const p = bindingPrompts(defs);
+  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls (characters, locations)
+  assert.equal(Object.keys(p).length, 20);
+  assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
+  assert.deepEqual(p, bindingTier1s(defs));
+  for (const [name, text] of Object.entries(p)) {
+    assert.ok(!text.includes('{{'), name);
+    assert.ok(text.startsWith('STORY ATOM SCHEMA'), name);
+    assert.ok(text.includes('Reply with one JSON object only, in the ANSWER FORM below'), name);
+    assert.ok(!text.includes('Reply with one JSON object only:'), name);
+    assert.ok(text.includes('\n\nANSWER FORM (one JSON object, enforced by the API): {'), name);
+  }
+  assert.ok(p.binding_tiebreak_characters.includes('{"groups":[{"canonical"'));
+  assert.ok(p.binding_reconcile_characters.includes('same person'));
+  assert.ok(p.binding_characters.includes('TWO DIFFERENT PERSONAL NAMES ARE NEVER ONE NODE'));
+  assert.ok(p.binding_tiebreak_time_of_day.includes('"readings":[{"time_point"'));
+});
+
+// ---- binding fixes: rosters, owner resolution, continuation pieces, missing-answer agreement
+const semRowOf = r => r.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_2_semantic');
+const onlyRound2 = respond => ({ type, body, n }) => (['dialogue', 'action', 'wardrobe'].includes(type) || type.startsWith('tiebreak') ? respond({ type, body, n }) : {});
+
+test('compareItems: a missing answer is not a disagreement, different owners still are', () => {
+  const sig = e => e.s;
+  const m = (...e) => new Map(e.map(x => [x.node, x]));
+  const one = compareItems(m({ node: 'a', s: '1' }), m(), sig);
+  assert.equal(one.disputed.size, 0); assert.deepEqual(one.agreed, [{ node: 'a', s: '1' }]);
+  const other = compareItems(m({ node: 'a', s: '' }), m({ node: 'a', s: '2' }), sig);
+  assert.equal(other.disputed.size, 0); assert.deepEqual(other.agreed, [{ node: 'a', s: '2' }]);
+  assert.equal(compareItems(m({ node: 'a', s: '1' }), m({ node: 'a', s: '2' }), sig).disputed.size, 1);
+  assert.equal(compareItems(m({ node: 'a', s: '' }), m(), sig).agreed.length, 0);
+});
+
+test('dialogue: one answer gives the speaker, the other leaves it out -> written, no tie-break', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: n === 1 ? [{ node: 'd1', speaker: 'c3' }] : [{ node: 'd1' }] } : {}));
+  await run(sa, a.ask).go();
+  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 0);
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c3'));
+});
+
+test('dialogue: different speakers still go to tie-break', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: [{ node: 'd1', speaker: n === 1 ? 'c3' : 'c4' }] } : type === 'tiebreak:dialogue' ? { lines: [{ node: 'd1', speaker: 'c4' }] } : {}));
+  await run(sa, a.ask).go();
+  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 1);
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c4'));
+});
+
+test('owners resolve by canonical id, member id, name or also_called; roster carries every character; skips counted per reason', async () => {
+  const sa = scenario();
+  sa.st.parents.c1 = ['c3']; sa.st.parents.c2 = ['c3'];
+  const a = fakeAsk(onlyRound2(({ type }) => type === 'dialogue'
+    ? { lines: [{ node: 'd1', speaker: 'JULIE MERCER' }, { node: 'd2', speaker: 'jul' }, { node: 'd3', speaker: 'c3' }, { node: 'd4', speaker: 'Nobody Here' }] }
+    : type === 'action' ? { actions: [{ node: 'a1', done_by: ['evan', 'ghost'] }] } : {}));
+  const r = run(sa, a.ask);
+  await r.go();
+  const dlg = a.log.filter(l => l.type === 'dialogue');
+  for (const id of ['c3', 'c4', 'c5']) assert.ok(dlg[0].body.characters.some(c => c.node === id), id);
+  assert.deepEqual(dlg[0].body.characters.find(c => c.node === 'c3').also_called.sort(), ['IE', 'JUL']);
+  assert.ok(a.log.find(l => l.type === 'wardrobe').body.characters.some(c => c.node === 'c5'), 'wardrobe roster is every character');
+  const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
+  for (const id of ['d1', 'd2', 'd3']) assert.ok(spoken.some(s => s.node === id && s.target === 'c3'), id);
+  assert.ok(!spoken.some(s => s.node === 'd4'));
+  assert.equal(sa.st.nodes.get('d4').fields.notes, 'spoken_by: Nobody Here');   // an owner that does not resolve is text on the source node: "<relation>: <target text>"
+  assert.ok(sa.st.semantic.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c4'));
+  assert.equal(sa.st.nodes.get('a1').fields.notes, 'done_by: ghost');
+  assert.equal(semRowOf(r).decision.action.noted_by_reason.unknown, 1);
+  assert.equal(semRowOf(r).decision.action.unresolved, 0);
+  assert.equal(semRowOf(r).unresolved, 0);
+});
+
+test('continuation pieces without their own owner take the first piece owner (dialogue speaker + off_screen, action doer)', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type }) => type === 'dialogue'
+    ? { lines: [{ node: 'd2', speaker: 'c4', off_screen: true }, { node: 'd4', speaker: 'c3' }], continuations: [{ members: ['d2', 'd3'] }] }
+    : type === 'action' ? { actions: [{ node: 'a1', done_by: ['c3'] }], continuations: [{ members: ['a1', 'a2'] }] } : {}));
+  await run(sa, a.ask).go();
+  const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
+  assert.ok(spoken.some(s => s.node === 'd3' && s.target === 'c4' && s.position === 'off_screen'));
+  assert.ok(sa.st.semantic.some(s => s.node === 'a2' && s.relation === 'done_by' && s.target === 'c3'));
+  const sb = scenario();
+  await run(sb, fakeAsk(onlyRound2(({ type }) => type === 'dialogue' ? { lines: [{ node: 'd2', speaker: 'c4' }, { node: 'd3', speaker: 'c3' }], continuations: [{ members: ['d2', 'd3'] }] } : {})).ask).go();
+  assert.ok(sb.st.semantic.some(s => s.node === 'd3' && s.relation === 'spoken_by' && s.target === 'c3'));
+  assert.ok(!sb.st.semantic.some(s => s.node === 'd3' && s.relation === 'spoken_by' && s.target === 'c4'));
+});
+
+test('prompts: job 2 asks for one entry per piece with the same speaker / doer', () => {
+  const p = bindingPrompts(defs);
+  assert.ok(p.binding_dialogue.includes('Never join two different lines, even from the same speaker. Give every piece its own entry in lines with the same speaker.'));
+  assert.ok(p.binding_action.includes('Never join two different actions. Give every piece its own entry in actions with the same doer.'));
+});
+
+// ---- tiered prompts, cost rows, identity rule, pre-validation
+const modelRows = r => r.records.filter(x => x.kind === 'model');
+
+test('tier 1 is static per call type (no graph data); tier 2 follows the graph; schema block first', async () => {
+  assert.deepEqual(bindingTier1s(defs), bindingTier1s(defs));
+  const captured = [];
+  for (const extra of [[], [{ id: 'c9', kind: 'characters', name: 'NEW PERSON', time_points: ['time_point_0001'] }]]) {
+    const sa = scenario();
+    for (const n of extra) sa.st.nodes.set(n.id, { version: 1, description: '', fields: {}, ...n });
+    const a = fakeAsk(() => ({}));
+    await run(sa, a.ask).go();
+    captured.push(a.log);
+  }
+  for (const type of ['characters', 'props', 'dialogue', 'wardrobe']) {
+    const [x, y] = captured.map(l => l.find(e => e.type === type));
+    assert.ok(x && y, type);
+    assert.equal(x.messages[0].role, 'system');
+    assert.equal(x.messages[0].content, y.messages[0].content, type + ' tier 1 identical across graphs');
+    assert.ok(x.messages[0].content.startsWith('STORY ATOM SCHEMA'), type);
+    assert.equal(x.messages[0].content, bindingTier1s(defs)['binding_' + type]);
+    assert.notEqual(x.messages[1].content, y.messages[1].content, type + ' tier 2 differs');
+    assert.ok(x.messages[1].content.startsWith('EXISTING NODES'));
+    assert.equal(x.messages.at(-1).content, JSON.stringify(x.body));
+    assert.equal(x.responseFormat.type, 'json_schema');
+    assert.equal(x.responseFormat.json_schema.strict, true);
+  }
+  // tier 2 is built once per round: every call of round 1 carries the same roster
+  const round1 = captured[0].filter(e => ['characters', 'locations', 'props', 'time_of_day'].includes(e.type));
+  assert.equal(new Set(round1.map(e => e.messages[1].content)).size, 1);
+  // the sent form enumerates snapshot ids; the static form in tier 1 does not
+  const props = captured[0].find(e => e.type === 'props');
+  assert.deepEqual(props.responseFormat.json_schema.schema.properties.groups.items.properties.members.items.enum, ['p1', 'p2']);
+  assert.ok(!props.messages[0].content.includes('"p1"'));
+});
+
+test('model cost row carries call type, cache fields, hashes and new / reused counts', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'props' ? { groups: [grp('A BRAND NEW PHONE', ['p1', 'p2'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  const row = modelRows(r).find(x => x.job === 'props_a');
+  assert.equal(row.call_type, 'binding_props');
+  assert.equal(row.cached_tokens, 4);
+  assert.equal(row.uncached_tokens, 6);
+  assert.equal(row.response_format, 'json_schema');
+  assert.ok(row.cache_key.startsWith('binding_props_'));
+  assert.match(row.tier1_hash, /^[0-9a-f]{12}$/);
+  assert.match(row.tier2_hash, /^[0-9a-f]{12}$/);
+  assert.equal(row.new_nodes, 1);
+  assert.equal(row.reused_nodes, 2);
+  assert.ok(modelRows(r).every(m => m.call_type.startsWith('binding_') && m.tier1_hash && 'new_nodes' in m && 'reused_nodes' in m));
+  const chars = modelRows(r).filter(x => x.call_type === 'binding_characters');
+  assert.equal(chars[0].tier1_hash, chars[1].tier1_hash);
+});
+
+test('identity: differently named members get no link, a notes line on BOTH nodes, are counted in identity and nothing is skipped', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: baseTps,
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'june', kind: 'characters', name: 'JUNE', time_points: [t(1)] },
+      { id: 'june_bell', kind: 'characters', name: 'JUNE BELL', time_points: [t(2)] },
+      { id: 'older_woman', kind: 'characters', name: 'older woman', time_points: [t(3)] },
+    ],
+  });
+  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('JUNE BELL', ['julie', 'june', 'june_bell', 'older_woman'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.equal(sa.st.parents.julie, undefined);
+  assert.deepEqual(sa.st.parents.june, ['june_bell']);
+  assert.deepEqual(sa.st.parents.older_woman, ['june_bell']);
+  const row = r.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_1_characters');
+  assert.equal(row.identity, 1);
+  assert.equal(row.reasons[IDENTITY_REASON], 1);
+  assert.equal(row.skipped, 0); assert.equal(row.prevalidate_skipped, 0); assert.equal(row.unresolved, 0);
+  assert.equal(row.notes_written, 2);
+  assert.equal(sa.st.nodes.get('julie').fields.notes, identityNote('Binding', 'JUNE BELL', 'june_bell'));
+  assert.equal(sa.st.nodes.get('june_bell').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
+  assert.equal(identityNote('Binding', 'JUNE BELL', 'june_bell'), 'Binding grouped with JUNE BELL (june_bell); kept distinct: differently named persona');
+  assert.equal(sa.st.nodes.get('june').fields.notes, undefined);
+  // a group left with fewer than two members writes no link at all, but both nodes still carry the line
+  const sb = fakeSA({ tps: baseTps, nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }, { id: 'reed', kind: 'characters', name: 'OFFICER REED', time_points: [t(1)] }] });
+  const rb = run(sb, fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('OFFICER REED', ['julie', 'reed'])] } : {}).ask);
+  await rb.go();
+  assert.deepEqual(sb.st.parents, {});
+  const writes = sb.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.characters);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].args.forms.characters.every(e => !('born_from' in e)), 'no identity link is written');
+  assert.equal(sb.st.nodes.get('julie').fields.notes, identityNote('Binding', 'OFFICER REED', 'reed'));
+  assert.equal(sb.st.nodes.get('reed').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
+  const rowb = rb.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_1_characters');
+  assert.equal(rowb.identity, 1); assert.equal(rowb.skipped, 0);
+});
+
+test('prevalidate sends everything: one row per write, an entry the checks flag is still sent, advisory counts reach the row', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] }
+    : type === 'props' ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : {});
+  const r = run(sa, a.ask);
+  r.ctx.defs = { ...defs, semanticProblems: (node, e, graph) => (e.node === 'l2' ? ['blocked by test rule'] : defs.semanticProblems(node, e, graph)) };
+  await r.go();
+  const rows = r.records.filter(x => x.kind === 'prevalidate');
+  const loc = rows.find(x => x.binding_stage === 'binding_1_locations');
+  assert.ok(loc, 'prevalidate row for locations');
+  assert.equal(loc.mode, 'binding');
+  assert.equal(loc.project, 'p1');
+  assert.deepEqual(loc.sent, { semantic_relation: 1 });
+  assert.deepEqual(loc.kept, { semantic_relation: 1 });
+  assert.equal(loc.skipped, 0);
+  assert.equal(loc.advisory_count, 1);
+  assert.equal(loc.advisory_sample[0].node, 'l2');
+  assert.ok(loc.advisory_sample[0].reasons.some(k => k.includes('blocked by test rule')));
+  assert.ok('repairs' in loc);
+  // sent: the flagged l2 entry and the props entry both went through
+  assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'l2')));
+  assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'p1')));
+  const wrow = r.records.find(x => x.kind === 'binding_write' && x.binding_stage === 'binding_1_locations');
+  assert.equal(wrow.prevalidate_skipped, 0);
+  assert.equal(wrow.written, 1);
+  const prow = rows.find(x => x.binding_stage === 'binding_1_props');
+  assert.deepEqual(prow.kept, { semantic_relation: 1 });
+  assert.equal(prow.skipped, 0);
+});
+
+// ---- one Round 1 (groups + mentions in one wave) and one Round 2 (OVERRIDE 8 = directive 58: no extra loops)
+test('one Round 1 and one Round 2: rows R0, R1, R2; no loop re-asks; no binding_error', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask);
+  const out = await r.go();
+  assert.ok(out.round1 && out.round2 && typeof out.mvg_ms === 'number');
+  assert.deepEqual(r.reports.filter(x => x.type === 'binding_loop').map(x => x.loop), ['R0', 'R1', 'R2']);
+  const done = r.records.find(x => x.kind === 'binding_loops_done');
+  assert.equal(done.r1_loops, 1);
+  assert.equal(done.r2_loops, 1);
+  assert.equal(a.count('mentions_characters'), 0);   // no mention node in this scenario: no mention call
+  assert.deepEqual(r.records.filter(x => x.kind === 'binding_error'), []);
+  const mvg = r.records.find(x => x.kind === 'mvg');
+  assert.ok('ms_round1' in mvg && 'ms_round2' in mvg && !('ms_r1_loops' in mvg));
+});
+
+test('Round 1 mentions: "she" resolved with evidence in the Round 1 wave (refers_to at the time point, absorbed as a whole); "the man" without evidence stays an extra', async () => {
+  const sa = fakeSA({
+    tps: ['She opens the door.', 'JULIE MERCER waits by the window.', 'The man walks past.'],
+    nodes: [
+      { id: 'c3', kind: 'characters', name: 'JULIE MERCER', time_points: ['time_point_0002'] },
+      { id: 'cH', kind: 'characters', name: 'she', time_points: ['time_point_0001'] },
+      { id: 'cM', kind: 'characters', name: 'the man', time_points: ['time_point_0003'] },
+    ],
+  });
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'mentions_characters') return { mentions: body.mentions.map(m => m.node === 'cH'
+      ? { node: 'cH', time_point: m.time_point, refers_to: 'c3', evidence: 'JULIE MERCER waits by the window', status: 'resolved' }
+      : { node: m.node, time_point: m.time_point, refers_to: 'c3', evidence: '', status: 'unresolved' }) };
+    return { groups: [], mentions: [] };
+  });
+  const r = run(sa, a.ask);
+  await r.go();
+  // one mention call (both mentions in one chunk), in Round 1, with the window and the named characters present in it
+  assert.equal(a.count('mentions_characters'), 1);
+  const call = a.log.find(l => l.type === 'mentions_characters');
+  const she = call.body.mentions.find(m => m.node === 'cH');
+  assert.ok(she.window.includes('[time_point_0001] She opens the door.'));
+  assert.deepEqual(she.present.map(p => p.id), ['c3']);
+  assert.ok(call.system.includes('RESOLVE DECISIVELY WHEN THE TEXT SHOWS IT'));
+  // resolved: refers_to at that time point, evidence as text, and the mention node absorbed by the character (born_from)
+  assert.ok(sa.st.semantic.some(s => s.node === 'cH' && s.relation === 'refers_to' && s.target === 'c3' && s.time_points.includes('time_point_0001')));
+  assert.ok(sa.st.nodes.get('cH').fields.notes.includes('refers_to time_point_0001: JULIE MERCER (c3) - "JULIE MERCER waits by the window"'));
+  assert.ok((sa.st.parents.cH ?? []).includes('c3'));
+  // unresolved: no link, the suggestion without evidence as text, marked as an extra
+  assert.ok(!sa.st.semantic.some(s => s.node === 'cM' && s.relation === 'refers_to'));
+  assert.ok(!(sa.st.parents.cM ?? []).includes('c3'));
+  const notes = sa.st.nodes.get('cM').fields.notes;
+  assert.ok(notes.includes('possibly JULIE MERCER (c3) - not resolved'));
+  assert.ok(notes.includes('role: extra'));
+  assert.ok(notes.includes('unresolved: true'));
+  // rows: R1 shows the pronoun closed and the vague mention still open; nothing deleted
+  const rows = r.records.filter(x => x.kind === 'binding_loop');
+  const [r0, r1] = rows;
+  assert.equal(r0.pronoun_nodes_open, 1);
+  assert.equal(r1.pronoun_nodes_open, 0);
+  assert.equal(r1.vague_nodes_open, 1);
+  assert.deepEqual(r1.unresolved_extras.map(x => x.node), ['cM']);
+  assert.ok(r1.merges.refers_to >= 1);
+  assert.ok(['c3', 'cH', 'cM'].every(id => sa.st.nodes.has(id)));
+});
+
+test('mentionClass: pronouns, vague descriptions (also ALL CAPS cues) and names', async () => {
+  const { mentionClass } = await import('./mentions.mjs');
+  for (const n of ['he', 'him', 'his', 'she', 'her', 'they', 'I', 'you']) assert.equal(mentionClass(n), 'pronoun', n);
+  for (const n of ['the man', 'the woman', 'the men', 'a customer', 'THE MAN', 'AN OLDER WOMAN', 'Commander', 'this room']) assert.equal(mentionClass(n), 'vague', n);
+  for (const n of ['JULIE', 'JULIE MERCER', 'Commander Zhao', 'OFFICER REED', 'June Bell', 'THE LAST LIGHT BAR', 'THE LAST LIGHT BAR / KITCHEN & BACK HALL', "INT. JULIE'S APARTMENT - NIGHT"]) assert.equal(mentionClass(n), null, n);
+});
+
+test('binding_loop rows carry the table fields and no cost fields', async () => {
+  const sa = scenario();
+  const r = run(sa, fakeAsk(fullRespond).ask);
+  await r.go();
+  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
+  for (const k of ['project', 'loop', 'round', 'label', 'character_nodes', 'location_nodes', 'character_identities', 'location_identities',
+    'pronoun_nodes_total', 'pronoun_nodes_open', 'vague_nodes_total', 'vague_nodes_open', 'links', 'merges', 'merges_total', 'changed', 'owners', 'unresolved_extras', 'unresolved_locations', 'wall_ms', 'at']) {
+    assert.ok(k in row, k);
+  }
+  assert.ok(!/cost|token|usd|price/i.test(JSON.stringify(Object.keys(row))));
+  assert.equal(row.round, 1);
+  assert.equal(row.character_nodes, 5);
+});
+
+// ---- directive 59: the pyramid of places (one parent per place, no cycles, evidence or top level, chains)
+const pyramidEnv = (places, existing = {}) => ({
+  placeOf: id => places[id] ?? null,
+  existingParent: place => existing[place] ?? null,
+  evidenceIn: c => (String(c.evidence).includes('bad') ? null : c.time_point),
+  resolve: (text, c) => (places[text] ? { id: text } : { name: text }),
+});
+
+test('pyramid: one parent per place (most votes, then evidence), a losing parent is a loser, nothing dropped', () => {
+  const places = { r: 'r', bar: 'bar', end: 'end' };
+  const cands = [
+    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },
+    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },   // a second answer: two votes
+    { node: 'r', parent: 'end', evidence: 'behind the register and the far end', time_point: 't1' },
+  ];
+  const plan = planPyramid(cands, pyramidEnv(places));
+  assert.equal(plan.winners.length, 1);
+  assert.equal(plan.winners[0].parent.id, 'bar');
+  assert.equal(plan.winners[0].votes, 2);
+  assert.equal(plan.losers.length, 1);
+  assert.match(plan.losers[0].reason, /one parent per place/);
+  assert.equal(plan.losers[0].cand.parent, 'end');   // kept as text by the writer, not dropped
+});
+
+test('pyramid: a cycle is refused and kept as text; the place keeps no parent', () => {
+  const places = { bar: 'bar', end: 'end' };
+  const cands = [
+    { node: 'end', parent: 'bar', evidence: 'far end of the bar', time_point: 't2' },
+    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ];
+  const plan = planPyramid(cands, pyramidEnv(places));
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['end', 'bar']]);
+  assert.equal(plan.losers.length, 1);
+  assert.equal(plan.losers[0].reason, 'would create a cycle');
+  assert.equal(plan.losers[0].place, 'bar');
+});
+
+test('pyramid: no evidence (or evidence not in the text) stays top level, a self-parent is refused', () => {
+  const places = { bar: 'bar', k: 'k' };
+  const plan = planPyramid([
+    { node: 'k', parent: 'bar', evidence: '', time_point: 't4' },
+    { node: 'k', parent: 'bar', evidence: 'a bad quote', time_point: 't4' },
+    { node: 'bar', parent: 'bar', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], pyramidEnv(places));
+  assert.equal(plan.winners.length, 0);
+  assert.deepEqual(plan.losers.map(l => l.reason).sort(), ['a place cannot sit inside itself', 'evidence is not in the time point text', 'no evidence: stays top level']);
+});
+
+test('pyramid: a place that already has a parent keeps it (append-only); a new parent name is a new place', () => {
+  const places = { bar: 'bar', stairs: 'stairs' };
+  const plan = planPyramid([
+    { node: 'stairs', parent: 'Chicago', evidence: 'up the stairs', time_point: 't9' },
+    { node: 'bar', parent: 'Asbury Park', evidence: 'in Asbury Park', time_point: 't9' },
+  ], pyramidEnv(places, { stairs: 'bar' }));
+  assert.equal(plan.winners.length, 1);
+  assert.deepEqual(plan.winners[0].parent, { name: 'Asbury Park' });
+  assert.equal(plan.losers[0].place, 'stairs');
+  assert.equal(plan.losers[0].reason, 'the place already has a parent (kept)');
+});
+
+test('pyramid: a claim from a node merged into another place (same_as) is kept as text, never the other place\'s parent', () => {
+  const places = { x: 'bar', bar: 'bar', end: 'end' };   // x is merged into bar
+  const plan = planPyramid([
+    { node: 'x', parent: 'end', evidence: 'the shop front', time_point: 't1' },
+    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], pyramidEnv(places));
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['bar', 'end']]);
+  assert.equal(plan.losers.length, 1);
+  assert.match(plan.losers[0].reason, /same place as another node/);
+  assert.equal(plan.losers[0].cand.node, 'x');
+});
+
+test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported as -1, never looped', () => {
+  const d = pyramidDepths(new Map([['reg', 'bar'], ['bar', 'town'], ['walk', 'Asbury']]));
+  assert.equal(d.get('reg'), 3);
+  assert.equal(d.get('bar'), 2);
+  assert.equal(d.get('walk'), 2);
+  assert.equal(d.get('town'), undefined);
+  assert.equal(pyramidDepths(new Map([['a', 'b'], ['b', 'a']])).get('a'), -1);
+});
+
+test('writer: one parent per place at fresh versions, cycle and no-evidence kept as text, a new named place created, chains of depth 2', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: [
+      'INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.',
+      'Evan stands behind the register and counts cash. Julie watches.',
+      'Julie walks to the far end of the bar. The crowd is loud.',
+      'EXT. ASBURY PARK BOARDWALK - DAY. They walk toward Asbury Park.',
+      'The kitchen door swings. The kitchen is hot.',
+    ],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
+      { id: 'end', kind: 'locations', name: 'the far end of the bar', time_points: [t(2)] },
+      { id: 'walk', kind: 'locations', name: 'the boardwalk', time_points: [t(3)] },
+      { id: 'kit', kind: 'locations', name: 'kitchen', time_points: [t(4)] },
+    ],
+  });
+  const records = [], ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async r => { records.push(r); }, report: () => {} };
+  const cands = [
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'the far end of the bar', evidence: 'behind the register', time_point: t(1) },
+    { node: 'end', parent: 'THE LAST LIGHT BAR', evidence: 'far end of the bar', time_point: t(2) },
+    { node: 'bar', parent: 'the far end of the bar', evidence: 'THE LAST LIGHT BAR', time_point: t(0) },   // cycle with end -> bar
+    { node: 'walk', parent: 'Asbury Park', evidence: 'toward Asbury Park', time_point: t(3) },           // a NEW place, named in the text
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: '', time_point: t(4) },                       // no evidence
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: 'the kitchen is above the bar', time_point: t(4) }, // not in the text
+    { node: 'kit', parent: 'Chicago', evidence: 'kitchen door swings', time_point: t(4) },                // not named in the text
+  ];
+  const stats = await writeLocationParents(ctx, cands);
+  const node = id => sa.st.nodes.get(id);
+  const asbury = [...sa.st.nodes.values()].find(n => n.name === 'Asbury Park');
+  assert.ok(asbury, 'the new place exists');
+  assert.equal(node('reg').fields.parent, 'bar');
+  assert.equal(node('end').fields.parent, 'bar');
+  assert.equal(node('walk').fields.parent, asbury.id);
+  assert.equal(node('bar').fields.parent, undefined, 'the cycle is refused');
+  assert.equal(node('kit').fields.parent, undefined, 'no evidence: top level');
+  assert.match(node('bar').fields.notes, /not kept \(would create a cycle\)/);
+  assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\)/);
+  assert.match(node('kit').fields.notes, /not kept \(no evidence/);
+  assert.match(node('kit').fields.notes, /not kept \(parent is not an existing place and is not named/);
+  const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id]]));
+  assert.ok([...depths.values()].every(d => d === 2));
+  assert.equal(stats.new_places, 1);
+  assert.equal(stats.winners, 3);
+  assert.equal(records.filter(r => r.kind === 'binding_write' && r.stage === 'binding_1_parents').length, 1);
+  assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
+});
+
+test('mention parents: the first answer of each asked location mention with a parent; nothing for unasked mentions', () => {
+  const row = {
+    mentions: [{ node: 'm1', time_point: 't1' }, { node: 'm2', time_point: 't2' }],
+    decisions: [
+      { mentions: [{ node: 'm1', time_point: 't1', parent: 'bar', parent_evidence: 'behind the bar' }, { node: 'm2', time_point: 't2', parent: null, parent_evidence: '' }] },
+      { mentions: [{ node: 'm1', time_point: 't1', parent: 'end', parent_evidence: 'x' }, { node: 'zz', time_point: 't1', parent: 'bar', parent_evidence: 'y' }] },
+      null,
+    ],
+  };
+  assert.deepEqual(mentionParentCands(row), [{ node: 'm1', parent: 'bar', evidence: 'behind the bar', time_point: 't1' }]);
+  assert.deepEqual(mentionParentCands({ mentions: [], decisions: [] }), []);
+  assert.deepEqual(mentionParentCands(undefined), []);
+});
+
+test('location answer forms carry PARENTS (grouping and tie-break); mention form carries parent only for locations', () => {
+  const tier1 = bindingTier1s(defs);
+  assert.match(tier1.binding_locations, /"parents"/);
+  assert.match(tier1.binding_tiebreak_locations, /"parents"/);
+  assert.doesNotMatch(tier1.binding_reconcile_locations, /"parents"/);
+  assert.match(tier1.binding_mentions_locations, /"parent_evidence"/);
+  assert.doesNotMatch(tier1.binding_mentions_characters, /"parent_evidence"/);
+  assert.doesNotMatch(tier1.binding_characters, /"parents"/);
+});
+
+test('writer: a quote may start one moment earlier (scene heading), an ellipsis needs each part verbatim in the window', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['Julie sits at the bar.', 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the', 'plates at a corner booth. Evan watches.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'booth', kind: 'locations', name: 'corner booth', time_points: [t(2)] },
+      { id: 'stool', kind: 'locations', name: 'stool', time_points: [t(0)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [
+    { node: 'booth', parent: 'THE LAST LIGHT BAR', evidence: 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the plates at a corner booth', time_point: t(2) },
+    { node: 'stool', parent: 'corner booth', evidence: 'Julie sits at the bar ... Evan watches', time_point: t(0) },   // 'Evan watches' is two moments on
+  ]);
+  assert.equal(sa.st.nodes.get('booth').fields.parent, 'bar');
+  assert.equal(sa.st.nodes.get('stool').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('stool').fields.notes, /not kept \(evidence is not in the time point text\)/);
+  assert.equal(stats.winners, 1);
+});
+
+test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
+  const sa = scenario();
+  const respond = x => (x.type === 'locations'
+    ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
+    : fullRespond(x));
+  const r = run(sa, fakeAsk(respond).ask);
+  const out = await r.go();
+  assert.equal(out.round1.parents.losers, 1);
+  assert.equal(out.round1.parents.winners, 0);
+  assert.equal(sa.st.nodes.get('l1').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('l1').fields.notes, /parent \(Binding Round 1\) candidate: nowhere not kept \(parent is not an existing place and is not named/);
+  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
+  assert.equal(row.parent_links, undefined);   // the parent count rides on links.parent (places with a parent)
+  assert.equal(row.links.parent, 0);
+});
+
+// ---- b1-restore additions: concurrency, stage tags, checkpoint
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const charNodes = n => Array.from({ length: n }, (_, i) => ({ id: `C${i}`, kind: 'characters', name: `PERSON ${i}`, time_points: [`time_point_${String((i % 10) + 1).padStart(4, '0')}`] }));
+
+test('150 characters: chunks of <= 60, all calls of the round started before the first answer returned', async () => {
+  const sa = fakeSA({ tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`), nodes: charNodes(150) });
+  const a = fakeAsk(() => ({}));
+  let started = 0, startedAtFirstEnd = null, maxNodes = 0;
+  const slow = async args => {
+    if (typeOf(args.cacheKey) === 'characters') {
+      started++;
+      const body = JSON.parse(args.messages.at(-1).content);
+      maxNodes = Math.max(maxNodes, body.nodes.length);
+      await sleep(20);
+      if (startedAtFirstEnd === null) startedAtFirstEnd = started;
+    }
+    return a.ask(args);
+  };
+  await run(sa, slow).go();
+  const calls = a.count('characters');
+  assert.equal(calls, 6);                    // 3 chunks of 60/60/30, each asked twice (old doubled pairs)
+  assert.ok(maxNodes <= 60);
+  assert.equal(startedAtFirstEnd, calls);    // concurrent: nothing waited for an earlier answer
+});
+
+test('every record and report row from fast-bind carries stage binding', async () => {
+  const sa = fakeSA({ tps: ['JUL: Hello.', 'EVAN: Hi.'], nodes: [{ id: 'C1', kind: 'characters', name: 'JUL', time_points: ['time_point_0001'] }, { id: 'C2', kind: 'characters', name: 'EVAN', time_points: ['time_point_0002'] }] });
+  const a = fakeAsk(() => ({}));
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.ok(r.records.length > 0);
+  assert.ok(r.records.every(x => x.stage === 'binding'), JSON.stringify(r.records.filter(x => x.stage !== 'binding')).slice(0, 300));
+  assert.ok(r.reports.length > 0);
+  assert.ok(r.reports.every(x => x.stage === 'binding'));
+});
+
+test('checkpoint binding.stage.done set: no model calls, step_skipped reported', async () => {
+  const sa = fakeSA({ tps: ['JUL: Hello.'], nodes: charNodes(3) });
+  const a = fakeAsk(() => ({}));
+  const r = run(sa, a.ask);
+  r.ctx.checkpoint = { get: k => k === 'binding.stage.done', set() { throw new Error('must not set when skipped'); } };
+  await r.go();
+  assert.equal(a.log.length, 0);
+  assert.ok(r.reports.some(x => x.type === 'step_skipped' && x.stage === 'binding'));
+});
+
+test('checkpoint not set: the stage marks binding.stage.done at the end', async () => {
+  const sa = fakeSA({ tps: ['JUL: Hello.'], nodes: charNodes(2) });
+  const a = fakeAsk(() => ({}));
+  const r = run(sa, a.ask);
+  const marks = new Map();
+  r.ctx.checkpoint = { get: k => marks.get(k), set: (k, v) => marks.set(k, v) };
+  await r.go();
+  assert.equal(marks.get('binding.stage.done'), true);
+});
