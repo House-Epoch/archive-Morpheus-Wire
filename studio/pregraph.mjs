@@ -31,6 +31,11 @@ export const CONFIG = {
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   // Stage 2 mode after Stage 1 (DEFAULT 'binding': Time Graph -> Graph Binding R1 + R2 = MVG, Lead decision). Others: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
   stage2Mode: env.PREGRAPH_STAGE2_MODE || 'binding',
+  // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk, no tie-break.
+  bindingPasses: num(env.BINDING_PASSES, 2),
+  bindingDoubled: env.BINDING_DOUBLED === '1',
+  // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
+  stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
