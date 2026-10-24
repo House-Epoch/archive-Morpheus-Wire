@@ -592,6 +592,7 @@ function chatCtx(person, project) {
     },
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
+    imageStatus: id => images.get(person.id, id),
   };
 }
 const projectParam = value => { if (typeof value !== 'string' || !PROJECT_RE.test(value)) throw fail(400, 'invalid_project'); return value; };

@@ -3,7 +3,7 @@
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
 // pregraph waits for their Approve button.
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+//          readSkill(name, offset, length), idempotencyKey(), requestImage(args), imageStatus(id) }
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -350,6 +350,17 @@ export const TOOLS = [
       const v = await ctx.requestImage({ ...a, project_id: needProject(ctx, a) });
       return { image_id: v.image_id, status: v.status, estimate_credits: v.estimate_credits, resolution: v.resolution, quality: v.quality,
         note: 'Waiting for the person to press Approve on the image card. Nothing is made or spent until they do; you cannot approve.' };
+    },
+  },
+  {
+    name: 'image_status',
+    description: 'Read an image the person approved: its status and, once it is done, its media_id to link it with (media_error says why it is not in Morpheus Wire).',
+    params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
+    async handler(ctx, a) {
+      const v = await ctx.imageStatus(a.image_id);
+      return { image_id: v.image_id, status: v.status, media_id: v.media_id, media_error: v.media_error, error: v.error,
+        note: v.status === 'done' ? (v.media_id ? 'Linkable: pass media_id to the media tool with the scene or element the person meant.' : 'Done, but not stored in Morpheus Wire: nothing to link yet.')
+          : v.status === 'awaiting_approval' ? 'Not approved yet. Only the person can approve it on the card.' : 'Not finished yet. Check again later.' };
     },
   },
   // TODO(editor/comic): studio/editor.mjs only exposes HTTP routes and askOpus, and studio/comic.mjs only HTTP routes;

@@ -217,3 +217,34 @@ test('attached script: add_source and build_graph pass the stored text byte-for-
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
   assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
 });
+
+test('image_status reads the person\'s own job: media_id once done, media_error when not stored, nothing before', async () => {
+  const id = 'img_' + 'a'.repeat(32);
+  const reads = [];
+  const jobs = {
+    [id]: { image_id: id, status: 'done', media_id: 'media_' + 'b'.repeat(32), media_error: null, error: null },
+  };
+  const ctx = stubCtx({ async imageStatus(image_id) { reads.push(image_id); if (!jobs[image_id]) throw Object.assign(new Error('not_found'), { status: 404 }); return jobs[image_id]; } });
+  const done = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
+  assert.equal(done.ok, true);
+  assert.equal(done.data.status, 'done');
+  assert.equal(done.data.media_id, 'media_' + 'b'.repeat(32));
+  assert.match(done.data.note, /Linkable/);
+  assert.deepEqual(reads, [id]);
+
+  jobs[id] = { image_id: id, status: 'done', media_id: null, media_error: 'media_upload_unavailable', error: null };
+  const refused = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
+  assert.equal(refused.data.media_error, 'media_upload_unavailable');
+  assert.equal(refused.data.media_id, null);
+
+  jobs[id] = { image_id: id, status: 'running', media_id: null, media_error: null, error: null };
+  const running = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
+  assert.equal(running.data.status, 'running');
+  assert.match(running.data.note, /Check again/);
+
+  const other = await runTool(ctx, 'image_status', JSON.stringify({ image_id: 'img_' + 'c'.repeat(32) }));
+  assert.equal(other.ok, false, 'a job that is not the person\'s is not found');
+  for (const bad of [{ image_id: 'media_' + 'a'.repeat(32) }, { image_id: 'img_xyz' }, {}, { image_id: id, status: 'done' }]) {
+    assert.equal((await runTool(ctx, 'image_status', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
+  }
+});
