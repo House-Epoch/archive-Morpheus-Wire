@@ -24,7 +24,7 @@ import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs'
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
-import { createFileStore } from './store.mjs';
+import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
@@ -531,7 +531,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
-const store = createFileStore(path.dirname(COSTS));
+const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
 /** What the chat's tools run against: this person's services only; startPregraph always waits for their Approve press. */
 function chatCtx(person, project) {

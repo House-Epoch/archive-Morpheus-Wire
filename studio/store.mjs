@@ -10,9 +10,12 @@
 //   readHeld(user, project) -> notes[] (empty when none), writeHeld(user, project, notes[]) replaces the list (the answers held while a build runs).
 //   readGraphPlan(user, project) -> { op, nodes, turns, at } | null, writeGraphPlan(user, project, plan | null) (the graph-edit plan awaiting a yes; null clears it).
 // A document file (pdf, doc, text) is converted once at upload (studio/convert.mjs); the text sits beside the file as <id>.txt.
+// Two backends behind the same interface: createFileStore (dev, tests, STUDIO_STORE=file) and createSupabaseStore (the cloud:
+// studio_* tables, attachment bytes in the private Storage bucket studio-attachments). createStudioStore picks one (studioBackend).
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { createClient } from '@supabase/supabase-js';
 import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
 import { toPlainText } from './convert.mjs';
 
@@ -366,4 +369,239 @@ export function createMemoryStore() {
       return structuredClone(all[project_id]);
     },
   };
+}
+
+// ---- Supabase backend ----------------------------------------------------------------------------------------------------
+// The same interface as createFileStore, over a small db adapter: createSupabaseDb(client) in production, createMemoryDb() in tests.
+// Tables (migration supabase/migrations/20261024170000_studio_stores.sql): studio_chat_entries, studio_sources, studio_attachments,
+// studio_projects, studio_comic_orders, studio_held_notes, studio_graph_plans. Attachment bytes sit in the private Storage bucket
+// studio-attachments under <user_id>/<project_id>/<att_id>. The converted text of a document is stored with its metadata at upload,
+// so the file backend's lazy re-conversion has no counterpart here.
+export const STUDIO_BUCKET = 'studio-attachments';
+const iso = v => (v == null ? null : new Date(v).toISOString());
+
+/** The Supabase db adapter: rows as plain objects, equality filters, one storage bucket. Errors carry the code only. */
+export function createSupabaseDb(client) {
+  const filter = (query, where) => Object.entries(where).reduce((q, [k, v]) => q.eq(k, v), query);
+  const check = ({ data, error }) => {
+    if (error) throw Object.assign(new Error('studio_store_' + (error.code || 'error')), { status: 500 });
+    return data;
+  };
+  return {
+    async select(table, where = {}, { order = [], limit } = {}) {
+      let q = filter(client.from(table).select('*'), where);
+      for (const [column, ascending] of order) q = q.order(column, { ascending });
+      if (limit) q = q.limit(limit);
+      return check(await q) ?? [];
+    },
+    async insert(table, rows) { if (rows.length) check(await client.from(table).insert(rows)); },
+    async upsert(table, row, onConflict) { check(await client.from(table).upsert(row, { onConflict: onConflict.join(',') })); },
+    async update(table, where, patch) { check(await filter(client.from(table).update(patch), where)); },
+    async remove(table, where) { check(await filter(client.from(table).delete(), where)); },
+    storage: {
+      async upload(key, body, contentType) {
+        check(await client.storage.from(STUDIO_BUCKET).upload(key, body, { contentType, upsert: true }));
+      },
+      async download(key) {
+        const { data, error } = await client.storage.from(STUDIO_BUCKET).download(key);
+        if (error) {
+          if (error.statusCode === '404' || /not.?found/i.test(error.message || '')) return null;
+          throw Object.assign(new Error('studio_store_storage'), { status: 500 });
+        }
+        return Buffer.from(await data.arrayBuffer());
+      },
+      async remove(key) { check(await client.storage.from(STUDIO_BUCKET).remove([key])); },
+    },
+  };
+}
+
+/** An in-memory db adapter with the same contract (tests). Rows get an increasing seq, as the identity column does. */
+export function createMemoryDb() {
+  const tables = new Map(), objects = new Map();
+  let seq = 0;
+  const rowsOf = table => { if (!tables.has(table)) tables.set(table, []); return tables.get(table); };
+  const matches = (row, where) => Object.entries(where).every(([k, v]) => row[k] === v);
+  const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const ordered = (rows, order) => rows.sort((a, b) => order.reduce((r, [col, asc]) => r || compare(a[col], b[col]) * (asc ? 1 : -1), 0));
+  const copy = v => structuredClone(v);
+  const bytesOf = async body => (body instanceof Blob ? Buffer.from(await body.arrayBuffer()) : Buffer.from(body));
+  return {
+    async select(table, where = {}, { order = [], limit } = {}) {
+      const rows = ordered(rowsOf(table).filter(r => matches(r, where)).map(copy), order);
+      return limit ? rows.slice(0, limit) : rows;
+    },
+    async insert(table, rows) { for (const r of rows) rowsOf(table).push({ ...copy(r), seq: ++seq }); },
+    async upsert(table, row, onConflict) {
+      const rows = rowsOf(table);
+      const at = rows.findIndex(r => onConflict.every(c => r[c] === row[c]));
+      if (at >= 0) rows[at] = { ...rows[at], ...copy(row) };
+      else rows.push({ ...copy(row), seq: ++seq });
+    },
+    async update(table, where, patch) { for (const r of rowsOf(table)) if (matches(r, where)) Object.assign(r, copy(patch)); },
+    async remove(table, where) { tables.set(table, rowsOf(table).filter(r => !matches(r, where))); },
+    storage: {
+      async upload(key, body) { objects.set(key, await bytesOf(body)); },
+      async download(key) { return objects.has(key) ? Buffer.from(objects.get(key)) : null; },
+      async remove(key) { objects.delete(key); },
+    },
+  };
+}
+
+/** Which backend: Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY are set and STUDIO_STORE is not 'file'. */
+export function studioBackend(env = {}) {
+  return env.STUDIO_STORE !== 'file' && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? 'supabase' : 'file';
+}
+
+let studioDbMemo = null;
+/** The shared Supabase adapter for this process: one client per URL and key (the key is never logged). */
+export function studioDb(env = {}) {
+  if (!studioDbMemo || studioDbMemo.url !== env.SUPABASE_URL || studioDbMemo.key !== env.SUPABASE_SECRET_KEY) {
+    const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    studioDbMemo = { url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, db: createSupabaseDb(client) };
+  }
+  return studioDbMemo.db;
+}
+
+export function createSupabaseStore({ db }) {
+  const serial = serializer();
+  const attachmentKey = (user, project, id) => okUser(user) + '/' + okProject(project) + '/' + id;
+  const findAttachment = async (user, project, id) => {
+    const [row] = await db.select('studio_attachments', { user_id: okUser(user), project_id: okProject(project), id }, { limit: 1 });
+    return row || null;
+  };
+  const entryOf = row => ({
+    ...(row.name != null ? { name: row.name } : {}),
+    ...(row.archived ? { archived: true } : {}),
+    ...(row.project_created_at ? { created_at: iso(row.project_created_at) } : {}),
+    ...(row.opened_at ? { opened_at: iso(row.opened_at) } : {}),
+    updated: iso(row.updated_at),
+  });
+  return {
+    async appendChat(user, project, entries) {
+      okUser(user); okProject(project);
+      const rows = (entries || []).map(e => ({ user_id: user, project_id: project, entry: structuredClone(e) }));
+      await db.insert('studio_chat_entries', rows);
+    },
+    async readChat(user, project) {
+      const rows = await db.select('studio_chat_entries', { user_id: okUser(user), project_id: okProject(project) }, { order: [['seq', true]] });
+      return rows.map(r => r.entry);
+    },
+    async clearChat(user, project) {
+      await db.remove('studio_chat_entries', { user_id: okUser(user), project_id: okProject(project) });
+    },
+    async putSource(user, project, source) {
+      okUser(user); okProject(project);
+      const entry = sourceEntry(source);
+      await db.upsert('studio_sources', { user_id: user, project_id: project, name: entry.name, body: entry.text, words: entry.words, source_at: entry.at }, ['user_id', 'project_id']);
+      return { name: entry.name, words: entry.words };
+    },
+    async getSource(user, project) {
+      const [row] = await db.select('studio_sources', { user_id: okUser(user), project_id: okProject(project) }, { limit: 1 });
+      return row ? { name: row.name, text: row.body, words: row.words, at: iso(row.source_at) } : null;
+    },
+    async putAttachment(user, project, file) {
+      const meta = { ...attachmentMeta(file), at: new Date().toISOString() };
+      const id = 'att_' + randomBytes(8).toString('hex');
+      const key = attachmentKey(user, project, id);
+      let text = null;
+      if (TEXT_KINDS.has(meta.kind)) {
+        const conv = await convertFile({ name: meta.name, type: meta.type, bytes: file.bytes });
+        if (conv) { text = conv.text; Object.assign(meta, { words: conv.words, text_chars: conv.text.length }); }
+        else meta.convert_error = 'unreadable';
+      }
+      await db.storage.upload(key, Buffer.from(file.bytes), meta.type);
+      // The row lands last: it marks a complete upload, as the metadata file does in the file backend.
+      await db.upsert('studio_attachments', {
+        user_id: user, project_id: project, id, name: meta.name, type: meta.type, size: meta.size, kind: meta.kind,
+        words: meta.words ?? null, text_chars: meta.text_chars ?? null, convert_error: meta.convert_error ?? null, body: text, uploaded_at: meta.at,
+      }, ['user_id', 'project_id', 'id']);
+      return { id, ...meta };
+    },
+    async getAttachmentText(user, project, id) {
+      okUser(user); okProject(project);
+      if (!ATTACHMENT_ID.test(String(id))) return null;
+      const row = await findAttachment(user, project, id);
+      if (!row || !TEXT_KINDS.has(row.kind)) return null;
+      if (row.convert_error) return { name: row.name, text: null, words: 0, convert_error: row.convert_error };
+      return { name: row.name, text: row.body, words: row.words ?? 0 };
+    },
+    async latestDocumentAttachment(user, project) {
+      okUser(user); okProject(project);
+      const rows = await db.select('studio_attachments', { user_id: user, project_id: project }, { order: [['uploaded_at', false]] });
+      const hit = rows.find(r => TEXT_KINDS.has(r.kind) && !r.convert_error && r.body != null);
+      return hit ? { id: hit.id, name: hit.name, text: hit.body, words: hit.words } : null;
+    },
+    async attachMedia(user, project, id, media) {
+      if (!ATTACHMENT_ID.test(String(id))) throw Object.assign(new Error('attachment_not_found'), { status: 404 });
+      if (!(await findAttachment(user, project, id))) throw Object.assign(new Error('attachment_not_found'), { status: 404 });
+      const patch = {};
+      if ('media_id' in media) patch.media_id = media.media_id ?? null;
+      if ('media_error' in media) patch.media_error = media.media_error ?? null;
+      await db.update('studio_attachments', { user_id: user, project_id: project, id }, patch);
+    },
+    async getAttachment(user, project, id) {
+      okUser(user); okProject(project);
+      if (!ATTACHMENT_ID.test(String(id))) return null;
+      const row = await findAttachment(user, project, id);
+      if (!row) return null;
+      const bytes = await db.storage.download(attachmentKey(user, project, id));
+      if (!bytes) return null;
+      return {
+        name: row.name, type: row.type, size: row.size, kind: row.kind,
+        ...(row.media_id ? { media_id: row.media_id } : {}), ...(row.media_error ? { media_error: row.media_error } : {}), bytes,
+      };
+    },
+    async getComicOrder(user, project, workspace) {
+      okUser(user); okProject(project); okWorkspace(workspace);
+      const [row] = await db.select('studio_comic_orders', { user_id: user, project_id: project, workspace_id: workspace }, { limit: 1 });
+      return row ? [...row.media_ids] : null;
+    },
+    async setComicOrder(user, project, workspace, media_ids) {
+      okUser(user); okProject(project); okWorkspace(workspace);
+      const ids = okOrder(media_ids);
+      await db.upsert('studio_comic_orders', { user_id: user, project_id: project, workspace_id: workspace, media_ids: ids }, ['user_id', 'project_id', 'workspace_id']);
+      return [...ids];
+    },
+    async readHeld(user, project) {
+      const [row] = await db.select('studio_held_notes', { user_id: okUser(user), project_id: okProject(project) }, { limit: 1 });
+      return row && Array.isArray(row.notes) ? row.notes : [];
+    },
+    async writeHeld(user, project, notes) {
+      okUser(user); okProject(project);
+      const list = okHeld(notes);
+      await db.upsert('studio_held_notes', { user_id: user, project_id: project, notes: list }, ['user_id', 'project_id']);
+      return structuredClone(list);
+    },
+    async readGraphPlan(user, project) {
+      const [row] = await db.select('studio_graph_plans', { user_id: okUser(user), project_id: okProject(project) }, { limit: 1 });
+      return row && row.plan && typeof row.plan === 'object' ? row.plan : null;
+    },
+    async writeGraphPlan(user, project, plan) {
+      okUser(user); okProject(project);
+      if (plan === null) { await db.remove('studio_graph_plans', { user_id: user, project_id: project }); return; }
+      await db.upsert('studio_graph_plans', { user_id: user, project_id: project, plan }, ['user_id', 'project_id']);
+    },
+    async getProjects(user) {
+      const rows = await db.select('studio_projects', { user_id: okUser(user) });
+      return Object.fromEntries(rows.map(r => [r.project_id, entryOf(r)]));
+    },
+    async setProject(user, project_id, patch) {
+      okProject(project_id); okUser(user);
+      return serial('projects/' + user + '/' + project_id, async () => {
+        const [row] = await db.select('studio_projects', { user_id: user, project_id }, { limit: 1 });
+        const next = patchEntry(row ? entryOf(row) : undefined, patch);
+        await db.upsert('studio_projects', {
+          user_id: user, project_id, name: next.name ?? null, archived: Boolean(next.archived),
+          project_created_at: next.created_at ?? null, opened_at: next.opened_at ?? null, updated_at: next.updated,
+        }, ['user_id', 'project_id']);
+        return next;
+      });
+    },
+  };
+}
+
+/** The Studio's store for this process: Supabase or the file backend (dir), chosen by studioBackend(env). db overrides (tests). */
+export function createStudioStore({ dir, env = {}, db } = {}) {
+  if (db || studioBackend(env) === 'supabase') return createSupabaseStore({ db: db ?? studioDb(env) });
+  return createFileStore(dir);
 }
