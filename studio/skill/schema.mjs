@@ -205,7 +205,7 @@ export function renderShape(schema) {
 export async function tieredCall(ask, { callType, tier1, tier2 = '', tier3, format = null, model, effort, maxTokens, verbosity, signal, config }) {
   const messages = tieredMessages({ tier1, tier2, tier3 });
   const key = cacheKey(callType, tier1, tier2);
-  const out = await ask({ model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages,
+  const out = await ask({ callType, model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages,
     responseFormat: format ? responseFormat(callType, format) : undefined, cacheKey: key, effort, maxTokens, verbosity, signal, config });
   return { out, fields: usageFields(out, callType, tier1, tier2) };
 }
@@ -490,7 +490,7 @@ export function repairForms(defs, read, forms, { label = 'Write' } = {}) {
         return true;
       };
       for (const [k, v] of Object.entries(e0)) {
-        if (k === 'node' || k === 'expected_version') continue;
+        if (k === 'node' || k === 'expected_version' || k === 'replace_notes') continue;   // replace_notes: control key (notes replaced whole)
         if (k === NOTES) { if (hasValue(v)) e[k] = typeof v === 'string' ? v : asText(v); else delete e[k]; continue; }
         if (isChar && k === 'identity_of' && typeof v === 'string' && v && conflict(v)) { delete e[k]; continue; }
         const f = fields[k];

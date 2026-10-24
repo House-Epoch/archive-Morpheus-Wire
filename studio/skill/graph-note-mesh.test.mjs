@@ -576,6 +576,18 @@ test('last_error: a failed postman call sets it; the re-sent call that answers c
   assert.equal(t.mesh.status().last_error, null);
 });
 
+test('a source posted with time_points keeps them as pointers (add-source, directive 62): the postman sees them and no source is re-added', async () => {
+  const sa = fakeSA({ nodes: [], time_points: [{ id: 'time_point_0001', text: 'Text 1' }] });
+  const seen = [];
+  const t = make({ sa, postman: body => { seen.push(body); return settle(body); } });
+  const id = await t.mesh.inbox({ kind: 'source', text: 'Text 1', time_points: ['time_point_0001'] });
+  await t.mesh.idle();
+  const item = seen.flatMap(b => b.items).find(i => i.type === 'source');
+  assert.ok(item, 'the postman received the source item');
+  assert.deepEqual(item.time_points, [{ id: 'time_point_0001', text: 'Text 1' }]);
+  assert.equal(t.mesh.receipt(id).kind, 'source');
+});
+
 test('resume on its own: a loaded state with a queued note is pumped without start() (postman runs, receipt applied)', async () => {
   const store = memStore();
   store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 1, user_seq: 1, post_seq: 0, delivery_seq: 0,
