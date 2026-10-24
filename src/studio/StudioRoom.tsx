@@ -9,6 +9,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
+import { tickerOf } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -177,9 +178,13 @@ function phaseOf(status: string, events: unknown[]): BuildPhase | null {
 }
 /** The phase a card starts in, from the status stored with its message (a running build starts in building). */
 const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : phaseOf(status, []) ?? 'waiting');
+type RunSnapshot = { status: string; events: unknown[] };
+const snapshotOf = (v: { status?: unknown; events?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [] });
 
-function ApproveRun({ token, run, project, status, onOpen }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; }) {
+function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
+  // The last read of the run: its status and events drive the ticker (rebuilt from the same events after a reload).
+  const [snap, setSnap] = useState<RunSnapshot>({ status, events: [] });
   // Polling starts once the approve call has answered (or at once for a build that is already running).
   const [polling, setPolling] = useState(() => startPhase(status) === 'building');
   const [declining, setDeclining] = useState(false);
@@ -194,8 +199,9 @@ function ApproveRun({ token, run, project, status, onOpen }: { token: string; ru
       .then((r): Promise<{ status?: unknown; events?: unknown } | null> => (r.ok ? r.json() : Promise.resolve(null)))
       .then(v => {
         if (!alive || !v) return;
-        const s = typeof v.status === 'string' ? v.status : '';
-        const next = s === 'running' ? 'building' : phaseOf(s, Array.isArray(v.events) ? v.events : []);
+        const read = snapshotOf(v);
+        setSnap(read);
+        const next = read.status === 'running' ? 'building' : phaseOf(read.status, read.events);
         if (next === 'building') { setPhase('building'); setPolling(true); } else if (next) setPhase(next);
       })
       .catch(() => undefined);
@@ -213,8 +219,9 @@ function ApproveRun({ token, run, project, status, onOpen }: { token: string; ru
         .then(async (r): Promise<BuildPhase | null> => {
           if (r.status === 404) return 'failed';
           if (!r.ok) return null;
-          const v = await r.json().catch(() => ({})) as { status?: unknown; events?: unknown };
-          return phaseOf(typeof v.status === 'string' ? v.status : '', Array.isArray(v.events) ? v.events : []);
+          const read = snapshotOf(await r.json().catch(() => ({})) as { status?: unknown; events?: unknown });
+          setSnap(read);
+          return phaseOf(read.status, read.events);
         })
         .then(next => {
           if (!alive) return;
@@ -248,19 +255,23 @@ function ApproveRun({ token, run, project, status, onOpen }: { token: string; ru
       .finally(() => setDeclining(false));
   };
 
-  const live = phase === 'starting' || phase === 'building';
+  // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
+  const ticker = tickerOf(snap.events, snap.status);
+  const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
+  const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'failed');
+  const stopped = ticker.steps.some(s => s.state === 'failed');
   const badge = phase === 'waiting' ? <StateBadge tone="amber" label="Needs your approval" />
     : phase === 'starting' ? <StateBadge tone="cyan" label="Starting" />
     : phase === 'building' ? <StateBadge tone="mint" label="Building" />
     : phase === 'done' ? <StateBadge tone="mint" label="Ready" />
     : phase === 'declined' ? <StateBadge tone="muted" label="Not approved" />
     : <StateBadge tone="red" label="Didn't finish" />;
-  const line = phase === 'starting' ? 'Starting your story'
+  const line = starting ? 'Starting your story'
     : phase === 'building' ? 'Building your story. Watch it grow in the graph.'
     : phase === 'done' ? 'Your story graph is ready.'
     : phase === 'declined' ? 'Not started.'
-    : phase === 'failed' ? DIDNT_FINISH : '';
-  const lineClass = [live ? 'st-approve-wait' : '', phase === 'done' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
+    : phase === 'failed' ? (stopped ? 'This step stopped.' : DIDNT_FINISH) : '';
+  const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
   return (
     <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
       <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>
@@ -270,7 +281,15 @@ function ApproveRun({ token, run, project, status, onOpen }: { token: string; ru
           <button type="button" className="cc-btn-quiet" disabled={declining} onClick={decline}>Not yet</button>
           <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">Approve</button>
         </div>
-      </> : <p role="status" className={lineClass} data-testid="build-card-state">{live ? <span className="st-spin" aria-hidden="true" /> : null}{line}</p>}
+      </> : <>
+        {showTicker ? <ol className="st-ticker" aria-label="Build steps" data-testid="build-ticker">
+          {ticker.steps.map(s => <li key={s.label} data-state={s.state} aria-current={s.state === 'active' ? 'step' : undefined}>
+            <span className="st-tick-mark" aria-hidden="true">{s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : null}</span>{s.label}
+          </li>)}
+        </ol> : null}
+        <p role="status" className={lineClass} data-testid="build-card-state">{starting ? <span className="st-spin" aria-hidden="true" /> : null}{line}</p>
+        {phase === 'failed' && stopped ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry} data-testid="build-retry">Try again</button></div> : null}
+      </>}
       {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
     </div>
   );
@@ -555,7 +574,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} />)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onRetry={() => ask('Build the graph again.')} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
