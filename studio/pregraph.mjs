@@ -322,6 +322,13 @@ export const idsIn = job => {
   if (m) return Array.from({ length: Number(m[2]) - Number(m[1]) + 1 }, (_, i) => pad(Number(m[1]) + i));
   return [...String(job.source || '').matchAll(/\[(time_point_\d+)\]/g)].map(x => x[1]);
 };
+// A scoped job's time points: its "A..B" range (Story Atom writes the first and last id) read against the scope's ids in story
+// order, so suffixed ids (time_point_0151_01) work. A range that does not read covers nothing, so the job is blocked, never guessed.
+export const rangeIn = (range, order) => {
+  const m = String(range || '').match(/^(\S+?)\.\.(\S+)$/);
+  const a = m ? order.indexOf(m[1]) : -1, b = m ? order.indexOf(m[2]) : -1;
+  return a < 0 || b < a ? [] : order.slice(a, b + 1);
+};
 
 // An entry shaped to its form: Story Atom's rules say "at" for time points and describe appearance as an object,
 // while the forms take time_points and text. Fields a form doesn't have are NOT dropped: they ride as text lines `field: value`
@@ -619,15 +626,21 @@ export async function runPregraph({ client, project, report = () => {}, record =
 
   if (!done(job) && job.stage === 'extract') {
     // ---- Stage 1 ------------------------------------------------------------------------------------------------
-    const first = Number(String(idsIn(job)[0] || '').match(/(\d+)$/)?.[1]) || 1;
+    // Scoped (add-source): Stage 1 reads the scope's time points only. Unscoped: every time point from the job's first one.
+    const first = scope ? 0 : Number(String(idsIn(job)[0] || '').match(/(\d+)$/)?.[1]) || 1;
     let texts;
     try {
-      const total = Number(jobOf(await client.call('story_atom_projects', { action: 'open', project_id: project })).time_points) || 0;
-      const ids = Array.from({ length: Math.max(0, total - first + 1) }, (_, i) => pad(first + i));
+      let ids;
+      if (scope) ids = [...scope];
+      else {
+        const total = Number(jobOf(await client.call('story_atom_projects', { action: 'open', project_id: project })).time_points) || 0;
+        ids = Array.from({ length: Math.max(0, total - first + 1) }, (_, i) => pad(first + i));
+      }
       texts = [];
       for (let i = 0; i < ids.length; i += 96) for (const s of jobOf(await client.call('story_atom_source', { project_id: project, time_points: ids.slice(i, i + 96) })).source ?? []) texts.push(s);
       texts.sort((a, b) => a.order - b.order);
     } catch (error) { report({ type: 'blocked', job: job.job, reason: error.message }); return result({ blocked: true, job: job.job, reason: error.message }); }
+    const idsOf = scope ? job => rangeIn(job.time_points, texts.map(t => t.time_point)) : idsIn;
 
     // Stage 1's own abort: any early return stops the calls still running.
     const ctl = new AbortController();
@@ -651,7 +664,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     // after every submit, so a name Story Atom already holds is referenced, never created again.
     while (!done(job) && job.stage === 'extract') {
       if (aborted()) return bail({ stopped: true });
-      const ids = idsIn(job), unknown = ids.filter(id => !waiting.has(id));
+      const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
       if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
       const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
       if (!answered || aborted()) return bail({ stopped: true });

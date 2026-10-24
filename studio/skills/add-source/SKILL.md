@@ -56,7 +56,7 @@ GET  /studio-api/add-source/:project           -> status "done" (or "running", "
 
 ## What runs inside
 - Step 1, suggest: the timeline index is read from Story Atom (`story_atom_graph` for the ids, then `story_atom_window` in parts of 90 time points). One model call with the placement prompt (`studio/skill/prompts/add_source_agent.md`, V2) as the system message, the index and the new text as the user message, and the placement form as structured output. No tools. Through `callModel`, reasoning effort high.
-- Step 2, submit: Story Atom's `story_atom_add_source` with `after_time_point` (new time points between the confirmed one and its next; existing time points untouched). The pre-graph (`pre-graph/index.mjs`: Time Graph, then Graph Binding) runs on the new time points only, with the form as its context block ("Context from the graph"). Without a context the prompts are byte-identical to before. The source goes to the Graph Note inbox as a `source` item naming the new time points, and each form relation goes to the inbox as a `note`. The postman sends them to the levels.
+- Step 2, submit: Story Atom's `story_atom_add_source` with `after_time_point` (new time points between the confirmed one and its next; existing time points untouched). The pre-graph (`pre-graph/index.mjs`) runs on the new time points only, with the form as its context block ("Context from the graph"): Stage 1 (Time Graph) first, which reads each new time point's own text and writes its place, time of day and cast, then Graph Binding, scoped to the same time points. Without a context the prompts are byte-identical to before. The source goes to the Graph Note inbox as a `source` item naming the new time points, and each form relation goes to the inbox as a `note`. The postman sends them to the levels.
 - Background work: the Investigator (inside graph note) takes any flags raised by the new part.
 - Logging: every model answer, raw, goes to `answers.jsonl` beside the cost log `studio-costs.jsonl` (directive 72b). Logging only.
 
@@ -65,7 +65,7 @@ GET  /studio-api/add-source/:project           -> status "done" (or "running", "
 - Evidence only: each placement, identity, place, time of day and relation rests on a quote or a time point the model was given. An uncertain answer is a guess the person can correct; the person confirms every placement.
 - The person confirms the placement. The model suggests; submit needs the person's `after` value, and it may differ from the suggestion.
 - One writer per level: the model never writes. Writes go through Story Atom's add path and the postman.
-- No location carry: the place and time of day of a new time point come from the form and from the pre-graph, not from code copying a neighbor.
+- No location carry: the place and time of day of a new time point come from the pre-graph's reading of its own text (Stage 1, then Binding). The form's suggested place is context for that reading, never written as the place, and code never copies a neighbor.
 - Latest note wins: when a note and the story text disagree, the newer note stands.
 - Extras are tagged `role: extra` (the Binding field); a background person is never made a named character.
 - Users fix mistakes with Graph Notes.
