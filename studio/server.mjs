@@ -31,7 +31,7 @@ import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { ATTACHMENT_ID } from './attachments.mjs';
-import { mediaTools } from './media.mjs';
+import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
@@ -816,6 +816,7 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 }));
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
+  upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {

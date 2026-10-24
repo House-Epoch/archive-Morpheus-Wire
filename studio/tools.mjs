@@ -341,7 +341,7 @@ export const TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media. It shows a card with the cost; nothing is made or spent until the person presses Approve on it.',
+    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media; nothing is spent until the person presses Approve. Once approved and ready, link it to the scene or element the person meant.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
