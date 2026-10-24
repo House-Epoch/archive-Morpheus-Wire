@@ -98,7 +98,8 @@ function fakeAsk(respond) {
 
 function run(sa, ask, extra = {}) {
   const records = [], reports = [];
-  const ctx = { client: sa.client, project: 'p1', ask, config: { ...CONFIG, ...extra }, record: async r => { records.push(r); }, report: r => { reports.push(r); } };
+  // the tests below pin the earlier single-pass doubled mode unless they ask otherwise (the default is 2 passes, single calls)
+  const ctx = { client: sa.client, project: 'p1', ask, config: { ...CONFIG, bindingDoubled: true, bindingPasses: 1, ...extra }, record: async r => { records.push(r); }, report: r => { reports.push(r); } };
   return { ctx, records, reports, go: () => runBinding(ctx) };
 }
 
@@ -1217,4 +1218,39 @@ test('one parent and the cycle guard hold with a name-evidence parent (directive
   ], env);
   assert.equal(loop.winners.length, 1);
   assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
+});
+
+// ---- Nik FINAL: two full passes R1 -> R2 -> R1 -> R2, one call per row (no doubled pair, no tie-break), parallel inside a round
+test('default binding: two full passes R1, R2, R1, R2; one call per kind per pass; no tie-break; rounds in order', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask, { bindingDoubled: false, bindingPasses: 2 });
+  const out = await r.go();
+  assert.ok(out.round1 && out.round2);
+  assert.deepEqual(r.reports.filter(x => x.type === 'binding_loop').map(x => x.loop), ['R0', 'R1', 'R2', 'R1.2', 'R2.2']);
+  for (const k of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(k), 2, `${k}: one call in each pass`);
+  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 0);
+  // order: pass 1 R1 kinds, then R2 kinds, then pass 2 R1, then R2
+  const R1 = new Set(['characters', 'locations', 'props', 'time_of_day']), R2 = new Set(['dialogue', 'action', 'wardrobe']);
+  const seq = a.log.map(l => (R1.has(l.type) ? 1 : R2.has(l.type) ? 2 : 0)).filter(Boolean);
+  assert.deepEqual(seq.filter((x, i) => i === 0 || x !== seq[i - 1]), [1, 2, 1, 2]);
+  const done = r.records.find(x => x.kind === 'binding_loops_done');
+  assert.deepEqual([done.passes, done.r1_loops, done.r2_loops, done.doubled], [2, 2, 2, false]);
+  assert.deepEqual(r.records.filter(x => x.kind === 'binding_error'), []);
+});
+
+test('default binding: the calls inside a round are in flight together', async () => {
+  const sa = scenario();
+  let live = 0, peak = 0;
+  const slow = fakeAsk(fullRespond);
+  const ask = async args => { live++; peak = Math.max(peak, live); await new Promise(res => setTimeout(res, 15)); try { return await slow.ask(args); } finally { live--; } };
+  const r = run(sa, ask, { bindingDoubled: false, bindingPasses: 1 });
+  await r.go();
+  assert.ok(peak >= 3, `peak in-flight binding calls ${peak}`);
+});
+
+test('pregraph CONFIG: binding defaults to two passes and single calls', async () => {
+  const { CONFIG: PG } = await import('../pregraph.mjs');
+  assert.equal(PG.bindingPasses, 2);
+  assert.equal(PG.bindingDoubled, false);
 });

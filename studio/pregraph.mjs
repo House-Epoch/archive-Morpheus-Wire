@@ -31,6 +31,11 @@ export const CONFIG = {
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   // Stage 2 mode after Stage 1 (DEFAULT 'binding': Time Graph -> Graph Binding R1 + R2 = MVG, Lead decision). Others: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
   stage2Mode: env.PREGRAPH_STAGE2_MODE || 'binding',
+  // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk, no tie-break.
+  bindingPasses: num(env.BINDING_PASSES, 2),
+  bindingDoubled: env.BINDING_DOUBLED === '1',
+  // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
+  stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
@@ -646,8 +651,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
   // Transport recovery, not a validator: Story Atom can answer a submit INTERNAL_ERROR after its writes landed. Ask next:
   // a moved cursor means the write landed (go on with that job, empty receipt); an unmoved one gets the SAME forms once more
   // (Story Atom's already_applied guard makes that safe). A second failure stays a refusal. Forms are never changed.
-  const submit = async (job, forms) => {
-    const args = { project_id: project, job: job.job, forms };
+  const submit = async (job, forms, extra = {}) => {
+    const args = { project_id: project, job: job.job, forms, ...extra };
     // Seen live (directive 20 run): a large save outlasted the operator's 120 s wait for Story Atom's answer while Story
     // Atom kept writing. A timed-out or dropped answer is the same case as INTERNAL_ERROR, with a longer watch: the write
     // may still be running, and a resubmit while it runs would write the forms twice.
@@ -659,10 +664,11 @@ export async function runPregraph({ client, project, report = () => {}, record =
       report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200) });
     }
     if (!lost && reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
-    // Seen live: Story Atom's store call timed out at 15 s while the database still finished the write; resubmitting at
-    // once raced that write and timed out too. So watch the cursor for a while before the one resubmit.
-    const waitMs = lost ? config.recoverLostWaitMs ?? 900000 : config.recoverWaitMs ?? 90000, pollMs = config.recoverPollMs ?? 5000, t0 = Date.now();
-    for (;;) {
+    // Story Atom now runs one submit per project at a time and answers a replay from its receipt (a batch replay writes
+    // nothing), so the build never sits idle: a batch goes again at once; any other job gets a short cursor watch (was up
+    // to 15 minutes) and then the one resubmit. An already_applied answer to that resubmit means the first write landed.
+    const waitMs = extra.batch_time_points ? -1 : lost ? config.recoverLostWaitMs ?? 10000 : config.recoverWaitMs ?? 10000, pollMs = config.recoverPollMs ?? 2000, t0 = Date.now();
+    for (; waitMs >= 0;) {
       const moved = await next();
       if (done(moved) || moved.job !== job.job) {
         report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0 });
@@ -672,6 +678,10 @@ export async function runPregraph({ client, project, report = () => {}, record =
       await sleep(pollMs);
     }
     reply = await client.call('story_atom_submit', args);
+    if (reply?.structuredContent?.already_applied && reply.structuredContent.accepted === false) {
+      report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0, replay: true });
+      return { reply: { structuredContent: { accepted: true, last_submit: reply.structuredContent.last_submit } }, recovered: true, moved: await next() };
+    }
     return { reply };
   };
   const blockedBy = (job, reply, summary) => {
@@ -721,23 +731,27 @@ export async function runPregraph({ client, project, report = () => {}, record =
     // Directive 20: stage1Batch time points per call, every call in one wave (parallel 0 = all at once).
     const batches = batchesOf(texts, config.stage1Batch ?? 1), limit = limitOf(config, batches.length);
     report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
+    // ready: answered rows not saved yet (batch save); wake: the batch saver waiting for the next answers
+    const ready = [];
+    let wake = null;
     const fan = pool(batches, limit, async b => {
-      const call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      let call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      // only a failed call goes again, alone (stage1Retries); the rest of the wave never waits on it
+      for (let n = 1; call.error && call.error !== 'aborted' && n <= (config.stage1Retries ?? 2) && !ctl.signal.aborted; n++) {
+        report({ type: 'stage1_retry', time_points: b.map(t => t.time_point), attempt: n });
+        call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
+      }
       rows.push(call);
       for (const row of call.rows) waiting.get(row.time_point).resolve(row);
+      ready.push(...call.rows);
+      if (wake) { const w = wake; wake = null; w(); }
       if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
     });
     fan.catch(() => {});
     const bail = extra => { ctl.abort(); return result(extra); };
 
-    // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
-    // after every submit, so a name Story Atom already holds is referenced, never created again.
-    while (!done(job) && job.stage === 'extract') {
-      if (aborted()) return bail({ stopped: true });
-      const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
-      if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
-      const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
-      if (!answered || aborted()) return bail({ stopped: true });
+    // One submit's forms from answered rows (story order); owners and presence are kept for the writes after Stage 1.
+    const formsOf = (job, answered) => {
       const offered = Object.keys(job.forms || {});
       const known = {}, fieldsOf = {};
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
@@ -751,7 +765,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
           else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];
           else {
-            // Same name from another time point of this job: merge its time_points into the first entry (each keeps its tag).
+            // Same name from another time point of this submit: merge its time_points into the first entry (each keeps its tag).
             const mine = forms[kind] || (forms[kind] = []);
             for (const e of list) {
               const first = mine.find(m => normName(m.name) === normName(e.name));
@@ -761,6 +775,50 @@ export async function runPregraph({ client, project, report = () => {}, record =
           }
         }
       }
+      return forms;
+    };
+
+    // TIME GRAPH BATCH SAVE (Nik): answers wait in memory as calls finish; one writer saves whatever is ready as ONE batch
+    // (batch_time_points), so one write is in flight at a time and each write carries everything that arrived meanwhile.
+    // Each saved batch is one 'stage1_batch_saved' event (one patch for the Studio). Failed calls already went again alone
+    // in the wave (stage1Retries). Used when Story Atom offers it (job.windows) on an unscoped run; otherwise the per-job
+    // loop below runs as before.
+    if (!scope && job.windows && config.stage1Batching !== false) {
+      const order = new Map(texts.map((t, i) => [t.time_point, i])), total = texts.length;
+      let saved = 0;
+      while (saved < total) {
+        if (aborted()) return bail({ stopped: true });
+        if (!ready.length) await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        if (aborted()) return bail({ stopped: true });
+        if (!ready.length) continue;
+        const take = ready.splice(0).sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
+        const forms = formsOf(job, take), ids = take.map(r => r.time_point);
+        const s0 = Date.now();
+        const { reply, recovered, moved } = await submit(job, forms, { batch_time_points: ids });
+        const saveMs = Date.now() - s0;
+        submitMs += saveMs;
+        if (refused(reply)) return blockedBy(job, reply);
+        saved += take.length;
+        tally.flagged += countOf(reply); tally.jobs++; tally.time_points += take.length;
+        await record({ kind: 'stage1_submit', project, job: job.job, batch: ids.length, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
+          offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ms: saveMs, ...(recovered ? { recovered: true } : {}) });
+        report({ type: 'stage1_batch_saved', ...tally, time_points: ids, saved, of: total, save_ms: saveMs });
+        const n = recovered ? moved : reply?.structuredContent?.next;
+        if (n?.job && n.forms) job = n;   // fresh known_nodes for the next batch, or the job after Stage 1
+        else if (saved >= total) job = await next();
+      }
+      if (job.stage === 'extract') job = await next();
+    }
+
+    // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
+    // after every submit, so a name Story Atom already holds is referenced, never created again.
+    while (!done(job) && job.stage === 'extract') {
+      if (aborted()) return bail({ stopped: true });
+      const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
+      if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
+      const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
+      if (!answered || aborted()) return bail({ stopped: true });
+      const forms = formsOf(job, answered);
       const s0 = Date.now();
       const { reply, recovered, moved } = await submit(job, forms);
       submitMs += Date.now() - s0;
