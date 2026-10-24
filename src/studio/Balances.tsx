@@ -3,13 +3,13 @@ import { studio } from './api';
 import { SetupDialog } from '../ConnectorGrid';
 import { logoFor } from '../hosts';
 import { REASONS } from '../MediaProviders';
+import { PAYER_NAMES, fmt, payerStatus, type MediaId, type PayerId, type ProviderState } from './payer-status';
 import './balances.css';
 
 type Entry = { seq: number; hold_id?: string; ref?: string; at: number | string; type: 'seed' | 'hold' | 'debit' | 'release'; label: string; amount: number };
 type Wallet = { balance: number; available: number; held: number; entries: Entry[]; requested_at?: string | null };
-type PayerId = 'wallet' | 'higgsfield' | 'runway';
-type Media = { id: 'higgsfield' | 'runway'; name: string; configured: boolean; connected: boolean; credits: number | null };
-type Providers = { payer: PayerId; available: boolean; providers: Media[] };
+type Media = ProviderState['providers'][number];
+type Providers = ProviderState & { payer: PayerId };
 
 export const refreshWallet = () => window.dispatchEvent(new Event('studio:wallet'));
 
@@ -98,8 +98,7 @@ function useDismiss(open: boolean, close: (refocus: boolean) => void) {
 export const STUDIO_RETURN = 'mw:studio-return';
 const TOP_UPS = [100, 250, 500, 1000];
 const WALLET_LOGO = '/brand/morpheus-mark.svg';
-const NAMES: Record<PayerId, string> = { wallet: 'Morpheus Wallet', higgsfield: 'Higgsfield', runway: 'Runway' };
-const fmt = (n: number) => Number(n.toFixed(2)).toLocaleString();
+const NAMES = PAYER_NAMES;
 
 /**
  * The top bar's payer picker: one pill naming who pays for generation (Morpheus Wallet, Higgsfield or Runway) with that
@@ -137,6 +136,13 @@ export function Balances({ token }: { token: string }) {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [loadProviders]);
+
+  // Live credits for one connected provider; a provider that reports none keeps the plain "Connected" line.
+  const loadBalance = useCallback((id: MediaId) => {
+    studio<{ credits: number | null }>(token, '/providers/' + id + '/balance')
+      .then(b => setProv(p => p ? { ...p, providers: p.providers.map(m => (m.id === id ? { ...m, credits: b.credits } : m)) } : p))
+      .catch(() => undefined);
+  }, [token]);
 
   const choose = useCallback((payer: PayerId) => {
     setProv(p => p ? { ...p, payer } : p);
@@ -215,14 +221,10 @@ export function Balances({ token }: { token: string }) {
 
   const payer = prov?.payer ?? 'wallet';
   function media(id: PayerId) { return prov?.providers.find(p => p.id === id); }
-  const status = (id: PayerId): string => {
-    if (id === 'wallet') return wallet ? fmt(wallet.balance) + ' credits' : '';
-    const m = media(id);
-    if (!prov) return '';
-    if (!prov.available || !m?.configured) return 'Unavailable';
-    if (!m.connected) return 'Not connected';
-    return m.credits == null ? 'Connected' : fmt(m.credits) + ' credits';
-  };
+  const status = (id: PayerId): string => payerStatus(id, wallet, prov);
+  // The selected connector's credits, read again each time it is chosen (and when the menu opens, for all connected).
+  const selectedConnected = payer !== 'wallet' && !!media(payer)?.connected;
+  useEffect(() => { if (payer !== 'wallet' && selectedConnected) loadBalance(payer); }, [payer, selectedConnected, loadBalance]);
   const logo = (id: PayerId) => (id === 'wallet' ? WALLET_LOGO : logoFor(id) || '');
   const current = status(payer);
   const rows = wallet ? toRows(wallet.entries) : [];
@@ -242,7 +244,7 @@ export function Balances({ token }: { token: string }) {
       <span className="st-pop" ref={menuRef}>
         <button type="button" className="st-pill st-payer" data-testid="payer-pill" ref={pill} aria-haspopup="menu" aria-expanded={menuOpen}
           aria-label={'Pay with ' + NAMES[payer] + (current ? ', ' + current : '')}
-          onClick={() => { const next = !menuOpen; setMenuOpen(next); setWalletOpen(false); if (next) { loadWallet(); void loadProviders(); } }}>
+          onClick={() => { const next = !menuOpen; setMenuOpen(next); setWalletOpen(false); if (next) { loadWallet(); void loadProviders().then(p => p?.providers.filter(m => m.connected).forEach(m => loadBalance(m.id))); } }}>
           <img className="st-payer-logo" src={logo(payer)} alt="" aria-hidden="true" />
           <span className="st-payer-name">{NAMES[payer]}</span>
           {current ? <b className={'st-payer-amt' + (payer === 'wallet' ? (low ? ' is-low' : '') : !media(payer)?.connected ? ' is-off' : '')}>{current}</b>

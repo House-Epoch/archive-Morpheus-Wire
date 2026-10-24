@@ -31,7 +31,7 @@ import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient, PAYERS } from './higgsfield.mjs';
+import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
@@ -741,6 +741,12 @@ app.post('/studio-api/providers/payer', route(async (req, res) => {
   const payer = req.body?.payer;
   if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
   res.json(await prefs.set(person.id, { payer }));
+}));
+// Credits for one provider, { credits, reason? }: null with a reason until the provider documents a balance endpoint.
+app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
+  await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  res.json(await providerBalance(req.params.id, { key: env.HIGGSFIELD_API_KEY }));
 }));
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed

@@ -54,6 +54,17 @@ export function higgsfieldClient({ key, fetchImpl = fetch, base = 'https://api.h
 /** Who pays for generation: the Morpheus wallet or the person's own connected provider. */
 export const PAYERS = ['wallet', 'higgsfield', 'runway'];
 
+/**
+ * Live credit balance for a provider the person connects. No balance endpoint is documented for Higgsfield (checked in
+ * this repo and the public API docs) and none for Runway, so nothing is fetched and the balance is reported unavailable
+ * rather than guessed. HIGGSFIELD_API_KEY is only checked for presence here; its value is never read out or returned.
+ */
+export async function providerBalance(provider, { key } = {}) {
+  if (provider !== 'higgsfield' && provider !== 'runway') throw bad('invalid_provider');
+  if (provider === 'higgsfield' && !key) return { credits: null, reason: 'not_configured' };
+  return { credits: null, reason: 'balance_not_available' };
+}
+
 /** Per-user preferences: { use_subscription: boolean, payer: one of PAYERS }, defaults false and 'wallet'. */
 export function createPrefs(dir) {
   const file = user => {
