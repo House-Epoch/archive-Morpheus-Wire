@@ -396,7 +396,11 @@ async function submitBatch(store, { project_id, cur, job, forms, written_by, bat
   // a node already in the graph creates its own node unless it references the id (the Studio does that from known_nodes,
   // as before). SA_EXTRACT_NAME_MERGE=1 (or name_merge) folds same-kind same-name entries onto the existing node instead.
   const merge = name_merge ?? process.env.SA_EXTRACT_NAME_MERGE === '1';
-  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: merge ? reconcileWindow(forms, await loadGraph(store, project_id)) : forms, written_by }));
+  // Speed: on the commit store the whole batch is ONE transaction, so it is one durable commit and one apply (the apply
+  // sends each table in chunks of 500 rows). Without it every node, version and flag was its own commit and its own request.
+  // A failure inside undoes the whole batch, and the batch is resubmitted as a whole (the done marks are not yet written).
+  const write = async () => applyForms(store, { project_id, stage: 'extract', forms: merge ? reconcileWindow(forms, await loadGraph(store, project_id)) : forms, written_by });
+  const s = summarize(typeof store.transaction === 'function' && store.commit ? await store.transaction(project_id, write) : await write());
   for (const id of fresh) done.add(id);
   const left = pending.size - fresh.length;
   if (left) p.extract_done = [...done];

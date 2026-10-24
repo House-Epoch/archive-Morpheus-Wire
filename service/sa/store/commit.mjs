@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { keyCols, visibleRow } from './tables.mjs';
-import { createMemoryStore } from './memory.mjs';
+import { createMemoryStore, compareValues } from './memory.mjs';
 import { runId } from '../ids.mjs';
 
 const REVISION = 'sa_graph_revisions';
@@ -30,24 +30,18 @@ function checkOptions(table, o) {
     || o.columns.some(c => typeof c !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(c)))) throw new Error('STORE_INVALID_COLUMNS');
 }
 
-// Postgres-like ordering: NULL is the largest value (last on asc, first on desc); numbers numeric; others by code unit.
-function compareValues(a, b) {
-  const an = a === null || a === undefined, bn = b === null || b === undefined;
-  if (an || bn) return an && bn ? 0 : an ? 1 : -1;
-  if (typeof a === 'boolean') a = Number(a);
-  if (typeof b === 'boolean') b = Number(b);
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
-  const x = String(a), y = String(b);
-  return x < y ? -1 : x > y ? 1 : 0;
-}
-
 // Caller's order ("col.asc,col.desc"), then the key columns ascending (as supabase.mjs appends them).
-function sortRows(table, rows, order) {
+function orderSpec(table, order) {
   const spec = (order || '').split(',').filter(Boolean).map(part => {
     const [col, dir = 'asc'] = part.split('.');
     return { col, dir: dir === 'desc' ? -1 : 1 };
   });
   for (const c of keyCols(table)) if (!spec.some(s => s.col === c)) spec.push({ col: c, dir: 1 });
+  return spec;
+}
+
+function sortRows(table, rows, order) {
+  const spec = orderSpec(table, order);
   return rows.slice().sort((a, b) => {
     for (const { col, dir } of spec) {
       const n = compareValues(a[col], b[col]) * dir;
@@ -475,7 +469,11 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
         if (!enabled(p)) return base.list(table, where, opts);
         // filter, sort and limit on references, then copy only what is returned (a copy of every row per read made
         // each read O(table) in clones)
-        return readProject(p, async e => structuredClone(finalize(table, e.store._refs(table, where, { includeRetired: true }), o)));
+        // a limited read is filtered, ordered and cut in the memory copy (same order as finalize: key columns break ties);
+        // the visibility is the caller's, so retired rows do not take up slots of the limit
+        const refs = o.limit === undefined ? { includeRetired: true }
+          : { includeRetired: !!o.includeRetired, limit: o.limit, order: orderSpec(table, o.order).map(x => `${x.col}.${x.dir < 0 ? 'desc' : 'asc'}`).join(',') };
+        return readProject(p, async e => structuredClone(finalize(table, e.store._refs(table, where, refs), o)));
       }
       return overlayList(table, where, o);
     },
