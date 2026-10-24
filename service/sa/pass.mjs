@@ -57,7 +57,7 @@ export async function currentJob(store, project_id) {
   if (p.extract_through < last) {
     // Every extract window is open at once; the job offered is the first one not staged yet (all staged: the last one,
     // whose submit runs the merge). `windows` lists them all so a caller can send them in parallel.
-    const ws = extractWindows(tps, p.extract_through), staged = await stagedWindows(store, project_id, ws);
+    const ws = extractWindows(tps, p.extract_through, new Set(p.extract_done || [])), staged = await stagedWindows(store, project_id, ws);
     window = (ws.find(w => !staged.has(jobOf(w))) ?? ws.at(-1));
     return { done: false, stage: 'extract', job: jobOf(window), time_points: window.map(t => t.id), window, last,
       windows: { size: EXTRACT_WINDOW, total: ws.length, staged: staged.size, open: ws.filter(w => !staged.has(jobOf(w))).map(jobOf) },
@@ -174,8 +174,8 @@ const RECONCILE = Object.freeze(['characters', 'locations', 'props', 'wardrobe',
 const jobOf = w => `extract_${w[0].id}`;
 const stageId = (project_id, job) => `run_xw_${project_id}_${job}`;
 const sameIds = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-function extractWindows(tps, after) {
-  const rest = tps.filter(t => t.order > after), out = [];
+function extractWindows(tps, after, done = new Set()) {
+  const rest = tps.filter(t => t.order > after && !done.has(t.id)), out = [];
   for (let i = 0; i < rest.length; i += EXTRACT_WINDOW) out.push(rest.slice(i, i + EXTRACT_WINDOW));
   return out;
 }
@@ -318,9 +318,14 @@ export async function submitJob(store, args) {
 
 const submitJobBody = (store, args) => locked(args?.project_id, () => submitLocked(store, args));
 
-async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system', all_windows = false }) {
+async function submitLocked(store, { project_id, job, forms = {}, written_by = 'system', all_windows = false, batch_time_points }) {
   const cur = await currentJob(store, project_id);
-  if (cur.stage === 'extract' && all_windows && job === cur.job) return submitAllWindows(store, { project_id, cur, job, forms, written_by });
+  const batch = all_windows ? (cur.extract_windows?.flat().map(t => t.id) ?? []) : Array.isArray(batch_time_points) ? batch_time_points : null;
+  if (batch && typeof job === 'string' && job.startsWith('extract_')) {
+    if (cur.stage === 'extract') return submitBatch(store, { project_id, cur, job, forms, written_by, batch });
+    // the extract stage already closed: a replayed batch is answered, never written again
+    return { accepted: true, already_applied: true, batch: true, saved: 0, written: 0, rejected: [], rejected_kinds: [], next: await issueJob(store, project_id, { includeLast: false }) };
+  }
   if (cur.stage === 'extract' && cur.extract_windows?.some(w => jobOf(w) === job)) return submitWindow(store, { project_id, cur, job, forms, written_by });
   if (job !== cur.job) {
     // A resubmit after a lost reply: the job was applied once; hand back its receipt instead of a bare refusal.
@@ -368,18 +373,26 @@ async function submitWindow(store, { project_id, cur, job, forms, written_by }) 
     ...merged, next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
-// BULK (Time Graph saving): one submit answers every open window. The forms are reconciled once against the graph and
-// written in one apply (one commit-save transaction), then the cursor moves past the stage. Windows staged earlier are
-// covered by these forms and left as they are.
-async function submitAllWindows(store, { project_id, cur, job, forms, written_by }) {
-  const of = cur.extract_windows.length;
-  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: reconcileWindow(forms, await loadGraph(store, project_id)), written_by }));
+// BATCH SAVE (Time Graph saving): a submit carries the forms for any set of extract time points (batch_time_points; all_windows
+// = every pending one) and is written NOW, reconciled against the graph so a name an earlier batch made lands on that node.
+// The time points get done marks (graph_pass.extract_done); when every pending time point is done the cursor moves past
+// the stage. A replay of a batch whose time points are all done writes nothing, so a lost answer can be resubmitted at once.
+async function submitBatch(store, { project_id, cur, job, forms, written_by, batch }) {
   const p = passOf(await getProject(store, project_id));
-  p.extract_through = cur.extract_windows.at(-1).at(-1).order;
+  // pending = the stage's time points not done yet (currentJob leaves done ones out of the windows)
+  const done = new Set(p.extract_done || []), pending = new Set(cur.extract_windows.flat().map(t => t.id)), of = done.size + pending.size;
+  const fresh = [...new Set(batch)].filter(id => pending.has(id));
+  if (!fresh.length) return { accepted: true, already_applied: true, batch: true, saved: 0, written: 0, rejected: [], rejected_kinds: [],
+    progress: { done: done.size, of }, next: await issueJob(store, project_id, { includeLast: false }) };
+  const s = summarize(await applyForms(store, { project_id, stage: 'extract', forms: reconcileWindow(forms, await loadGraph(store, project_id)), written_by }));
+  for (const id of fresh) done.add(id);
+  const left = pending.size - fresh.length;
+  if (left) p.extract_done = [...done];
+  else { p.extract_through = cur.last; p.extract_done = []; }
   p.last_submit = receiptOf(job, 'extract', s);
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
-  progress(project_id, { state: 'extract_done', windows: of, bulk: true });
-  return { accepted: true, job, bulk: true, windows: { staged: of, of, merged: of }, ...s, next: await issueJob(store, project_id, { includeLast: false }) };
+  progress(project_id, { state: left ? 'batch_saved' : 'extract_done', job, saved: fresh.length, done: of - left, of });
+  return { accepted: true, job, batch: true, saved: fresh.length, progress: { done: of - left, of }, ...s, next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */
