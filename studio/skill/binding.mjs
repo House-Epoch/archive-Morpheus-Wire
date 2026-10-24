@@ -22,7 +22,8 @@ const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'con
 const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
-// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe).
+// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
+// | binding_refine_<kind> (refinement passes, directive 53: characters, locations; studio/skill/refine.mjs).
 const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
 const SCHEMA_OPTS = {
   characters: { kinds: ['characters'], relations: [] },
@@ -33,11 +34,17 @@ const SCHEMA_OPTS = {
   action: { kinds: ['action', 'characters', 'props', 'locations'], relations: ['done_by', 'involves', 'same_as'] },
   wardrobe: { kinds: ['wardrobe', 'characters'], relations: ['same_as'] },
 };
+// Refinement passes (directive 53): mentions resolved per time point (refers_to), identities linked (born_from / same_as), places nested (parent).
+export const REFINE_KINDS = ['characters', 'locations'];
+const REFINE_SCHEMA = {
+  characters: { kinds: ['characters'], relations: ['refers_to'] },
+  locations: { kinds: ['locations'], relations: ['same_as', 'refers_to'] },
+};
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]]) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(tiebreak|reconcile|refine)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'refine' && !REFINE_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -60,6 +67,18 @@ export function answerFormat(defs, callType, ids = null) {
   const owners = d => S.arr(id(OWNER_KINDS[kind] ?? [], d));
   const continuations = () => S.arr(S.obj({ members: S.arr(own()) }));
   if (variant === 'reconcile') return S.obj({ groups: groups() });
+  if (variant === 'refine') {
+    const mention = S.obj({
+      node: own(), time_point: tp('time point id of this mention'),
+      refers_to: id([kind], `canonical ${kind} id the text shows this mention is; null when the text does not show it`, true),
+      evidence: S.str('the exact source words that show it; empty when unresolved'),
+      status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
+    });
+    return S.obj({
+      mentions: S.arr(mention), groups: groups(),
+      ...(kind === 'locations' ? { parents: S.arr(S.obj({ node: own(), parent: id([kind], 'id of the place it sits inside'), evidence: S.str('the exact source words that show it') })) } : {}),
+    });
+  }
   switch (kind) {
     case 'characters': case 'locations': case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
@@ -88,8 +107,8 @@ export function tier1For(defs, callType) {
   const cache = tier1Cache.get(defs);
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
-    const prompt = fill(loadPrompt(variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    const prompt = fill(loadPrompt(variant === 'refine' ? `binding_refine_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'refine' ? REFINE_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
 }
@@ -97,6 +116,7 @@ export function tier1For(defs, callType) {
 const callTypesOf = () => [
   ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
+  ...REFINE_KINDS.map(kind => `binding_refine_${kind}`),
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -109,8 +129,8 @@ export const bindingPrompts = defs => bindingTier1s(defs);
 
 // ---------------------------------------------------------------- Tier 2: one snapshot per round
 /** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
-function makeSnap(defs, g) {
-  const nodes = [...g.nodes.values()].map(({ id, kind, name }) => ({ id, kind, name }));
+function makeSnap(defs, g, { kinds = null } = {}) {
+  const nodes = [...g.nodes.values()].filter(n => !kinds || kinds.includes(n.kind)).map(({ id, kind, name }) => ({ id, kind, name }));
   const byKind = new Map();
   for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
   const formats = new Map();
@@ -440,10 +460,10 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
-async function callBinding(ctx, { round, kind, job, variant = '', body }) {
+async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null }) {
   const { config, ask, record, project, signal } = ctx;
   const defs = ctx.defs ??= await loadDefs();
-  const snap = ctx.snap ??= makeSnap(defs, indexGraph({}));
+  const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = JSON.stringify(body), format = snap.format(callType);
   const effort = config.bindingEffort ?? 'high';
@@ -1058,17 +1078,36 @@ async function runRound2(ctx) {
 }
 
 // ---------------------------------------------------------------- entry
-/** ctx = {client, project, ask, config, record, report, signal}. Returns {round1, round2, mvg_ms}. */
+/**
+ * ctx = {client, project, ask, config, record, report, signal}. Returns {round1, refine, round2, mvg_ms}.
+ * Refinement passes (directive 53, studio/skill/refine.mjs): config.refinePasses (max, default 3; 0 = off), config.refineMinPasses
+ * (default 2), config.refineAt 'after_round1' (default, directive 54: the passes are Round 1 loops, so Round 2 binds owners on the
+ * refined cast) | 'after_round2'. The MVG marker comes after both rounds and the passes.
+ */
 export async function runBinding(input) {
   const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  const passes = Number(ctx.config?.refinePasses ?? 3) || 0, at = ctx.config?.refineAt === 'after_round2' ? 'after_round2' : 'after_round1';
+  const refineNow = async () => {
+    if (!passes || ctx.signal?.aborted) return null;
+    const { runRefine } = await import('./refine.mjs');
+    return guard(ctx, 'refine', () => runRefine(ctx, { maxPasses: passes, minPasses: Number(ctx.config?.refineMinPasses ?? 2) || 1 }), { error: true });
+  };
   const t0 = Date.now();
   const round1 = await runRound1(ctx);
   const t1 = Date.now();
-  if (ctx.signal?.aborted) return { round1, round2: null, mvg_ms: null };
-  const round2 = await runRound2(ctx);
+  if (ctx.signal?.aborted) return { round1, refine: null, round2: null, mvg_ms: null };
+  const refine = at === 'after_round1' ? await refineNow() : null;
   const t2 = Date.now();
-  const mvg = { ms_round1: t1 - t0, ms_round2: t2 - t1, ms_total: t2 - t0 };
+  if (ctx.signal?.aborted) return { round1, refine, round2: null, mvg_ms: null };
+  const round2 = await runRound2(ctx);
+  const t3 = Date.now();
+  const refine2 = at === 'after_round2' ? await refineNow() : null;
+  const t4 = Date.now();
+  const mvg = { ms_round1: t1 - t0, ms_refine: (t2 - t1) + (t4 - t3), ms_round2: t3 - t2, ms_total: t4 - t0, refine_at: at, refine_passes: (refine ?? refine2)?.passes?.length ?? 0 };
   ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
-  return { round1, round2, mvg_ms: mvg.ms_total };
+  return { round1, refine: refine ?? refine2, round2, mvg_ms: mvg.ms_total };
 }
+
+// Internals shared with the refinement passes (studio/skill/refine.mjs).
+export { readGraph, callBinding, makeSnap, writeCharacterGroups, writeFacts, writeNotes, send, newTally, recordWrite, guard, chunkOf, uniq };
