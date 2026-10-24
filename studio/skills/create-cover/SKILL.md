@@ -31,7 +31,7 @@ Chat tool `cover` (`studio/chat-tools/create-cover.mjs`). The project is the ope
 - `hold` returns `{ held: true, id, count, tell: null }`. When a graph exists and no build runs it returns `{ held: false, write_now: true, tell: null }`: write with fill_fields instead.
 - `held` returns `{ notes: [{ id, name, fields }], tell: null }`.
 - `progress` returns `{ building, new, seen_count, unheard, tell: null }`. `new` lists the character, place and prop names now in the graph that were not reported before for this project. `unheard` lists held names not yet in the graph.
-- `match` returns `{ written, ask, missing, failed, tell }`. `written` are the held answers now in the graph (one fill_fields write each). `ask` are names with more than one candidate, or none. `missing` are names given a choice that matches no node. `failed` are answers that did not land and stay held. `tell` asks one question at a time.
+- `match` returns `{ written, ask, missing, failed, tell }`. `written` are the held answers now in the graph (one fill_fields write each). `ask` are names with more than one candidate, or none. `missing` are names given a choice that matches no node. `failed` are answers that did not land and stay held. `tell` asks one question per reply.
 - `set` returns `{ linked, roles, tell }` when the picture is linked to the style node, or `{ linked: false, tell: null, note: 'no style node yet' }`.
 
 ## How to run it
@@ -104,9 +104,10 @@ Pending: lead live proof, round chat-interview. Tests use fakes only (`studio/ch
 5. The cover picture: `generate_image` on the agreed prompt, the person presses Approve, then `cover set` with its media id.
 
 ### What to tell the user
-- Start: "Let's put a cover on it." Then one or two lines on what the story is about and its feel.
+- One question per reply: every reply ends with exactly one specific question, never two and never a dead end. Take each answer (write it, or hold it while the graph builds), then ask the next gap: style, genre and tone first, then the main cast looks, then places.
+- Start: "Let's put a cover on it." Then one or two lines on what the story is about and its feel, and the first question.
 - Look first: two or three options for rendering, palette, light and era.
-- Each character: one question at a time, using the checklist the fill-media-fields skill gives.
+- Each character: one question per reply, using the checklist the fill-media-fields skill gives.
 - After a match: say what was saved, in plain words, then ask the one question the `tell` gives.
 - Done: "The cover is set. Next, the looks of the cast." Only when the exit conditions hold: cover approved, style line and style reference set, main cast described.
 

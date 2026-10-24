@@ -40,7 +40,8 @@ test('note when the loop is stopped: starts it, then sends the note as kind note
   assert.deepEqual(ctx.calls[2], ['note', P, { text: "Rosa is Julie's cousin", kind: 'note' }]);
   assert.equal(out.accepted, true);
   assert.equal(out.note_id, 'inbox_3');
-  assert.equal(out.tell, "Got it - I'll update the story with that.");
+  assert.equal(out.tell, "Sent. I'll check that it landed.");
+  assert.doesNotMatch(out.tell, /Added|update the story/);
 });
 
 test('note with kind correction sends kind correction', async () => {
@@ -105,13 +106,66 @@ test('status when settled with no notes waiting says so; a failed note is named 
   assert.doesNotMatch(failed.tell, /level|\d/i);
 });
 
-test('receipt: applied -> Added.', async () => {
+const receiptWith = async body => {
   const ctx = fakeCtx();
-  ctx.graphNote.receipt = async () => ({ id: 'inbox_3', status: 'applied' });
-  const out = await tool.handler(ctx, { action: 'receipt', id: 'inbox_3' });
+  ctx.graphNote.receipt = async () => ({ id: 'inbox_3', kind: 'note', ...body });
+  return tool.handler(ctx, { action: 'receipt', id: 'inbox_3' });
+};
+
+test('receipt: applied with a write -> Added. and changed true', async () => {
+  const out = await receiptWith({ status: 'applied', deliveries: [{ level: 3, status: 'applied', applied: 'L3: 2 added, 0 updated, 1 linked' }], ripples: [] });
   assert.equal(out.tell, 'Added.');
+  assert.equal(out.changed, true);
   assert.equal(out.status, 'applied');
   assert.equal(out.note_id, 'inbox_3');
+});
+
+test('receipt: applied with a write only in a ripple -> Added. and changed true', async () => {
+  const out = await receiptWith({ status: 'applied', deliveries: [{ level: 3, status: 'applied', applied: 'L3: nothing new to write' }], ripples: [{ level: 4, status: 'applied', applied: 'L4: 1 updated' }] });
+  assert.equal(out.tell, 'Added.');
+  assert.equal(out.changed, true);
+});
+
+test('receipt: applied with zero writes -> not Added; the story did not change; changed false', async () => {
+  const cases = [
+    { deliveries: [], ripples: [] },
+    { deliveries: [{ status: 'applied', applied: null }], ripples: [] },
+    { deliveries: [{ status: 'applied', applied: 'L3: nothing new to write' }], ripples: [] },
+    { deliveries: [{ status: 'applied', applied: 'L3: 0 added, 0 updated, 0 linked' }], ripples: [{ status: 'applied', applied: null }] },
+  ];
+  for (const c of cases) {
+    const out = await receiptWith({ status: 'applied', ...c });
+    assert.equal(out.changed, false, JSON.stringify(c));
+    assert.equal(out.tell, 'That note did not change the story. Do you want me to try saying it another way?', JSON.stringify(c));
+    assert.doesNotMatch(out.tell, /Added/);
+  }
+});
+
+test('receipt: a bounced or failed delivery is not a write', async () => {
+  const out = await receiptWith({ status: 'applied', deliveries: [{ status: 'bounced', applied: 'L3 bounced: wrong level' }], ripples: [] });
+  assert.equal(out.changed, false);
+  assert.doesNotMatch(out.tell, /Added/);
+});
+
+test('receipt: held or unplaced items add "Part of it needs a closer look." to the outcome', async () => {
+  const held = await receiptWith({ status: 'applied', deliveries: [{ status: 'applied', applied: 'L2: 1 added, 0 updated, 0 linked' }], ripples: [], held: [{ level: 4, reason: 'inferred', text: 'x' }] });
+  assert.equal(held.tell, 'Added. Part of it needs a closer look.');
+  const unplaced = await receiptWith({ status: 'applied', deliveries: [], ripples: [], unplaced: [{ from_level: 1, level: 5, text: 'y' }] });
+  assert.equal(unplaced.tell, 'That note did not change the story. Part of it needs a closer look. Do you want me to try saying it another way?');
+  assert.equal(unplaced.changed, false);
+});
+
+test('receipt: a held part is never "Added." when nothing was written', async () => {
+  const out = await receiptWith({ status: 'applied', deliveries: [], ripples: [], held: [{ level: 4, reason: 'x', text: 'y' }] });
+  assert.doesNotMatch(out.tell, /^Added/);
+  assert.match(out.tell, /Part of it needs a closer look\./);
+});
+
+test('receipt: a sum of counts across deliveries and ripples decides changed', async () => {
+  const { writesIn } = await import('./graph-note.mjs');
+  assert.equal(writesIn({ deliveries: [{ status: 'applied', applied: 'L1: 1 added, 2 updated, 0 linked' }], ripples: [{ status: 'applied', applied: 'L2: 0 added, 0 updated, 1 linked' }] }), 4);
+  assert.equal(writesIn({ deliveries: [{ status: 'queued', applied: 'L1: 5 added, 0 updated, 0 linked' }] }), 0);
+  assert.equal(writesIn({}), 0);
 });
 
 test('receipt: queued, routed and applied_rippling -> Still working on that.', async () => {

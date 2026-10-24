@@ -33,6 +33,22 @@ export const CASES = [
   { id: 'media-cast', phase: 'COVER', timePoints: 40, build: null, text: 'Make the character sheets for Julie.', expect: 'skill' },
 ];
 
+// The question turns: ten fixed turns for the live check, where every reply must end with exactly one question. `phase` is the
+// NOW phase the turn runs in (STORY, GRAPH or COVER, from phaseOf); `stage` is the Studio phase label the turn is about
+// (CAST LOOKS and WORLD run in COVER or later). `history` (optional) is the stored chat before the turn.
+export const QUESTION_TURNS = [
+  { id: 'idea', stage: 'STORY', phase: 'STORY', timePoints: 0, build: null, text: 'I have an idea: a girl finds a stranger\'s map at a bus stop, and it leads her to the aunt she was told was dead.' },
+  { id: 'song', stage: 'STORY', phase: 'STORY', timePoints: 0, build: null, text: 'I want a music video for this song, no story yet.' },
+  { id: 'approved', stage: 'GRAPH', phase: 'GRAPH', timePoints: 0, build: 'awaiting_approval', history: [{ role: 'user', content: 'Here is my full script, Julie Opening.' }, { role: 'assistant', content: 'Your script is ready to build. Press Approve on the card when you are set.' }], text: 'The script is approved. Go ahead.' },
+  { id: 'build-answer', stage: 'GRAPH', phase: 'GRAPH', timePoints: 0, build: 'running', text: 'Julie is seventeen and wears a yellow raincoat.' },
+  { id: 'cover-fresh', stage: 'COVER', phase: 'COVER', timePoints: 40, build: null, text: 'The graph is done. What now?' },
+  { id: 'cover-style', stage: 'COVER', phase: 'COVER', timePoints: 40, build: null, history: [{ role: 'user', content: 'Let us put a cover on it.' }, { role: 'assistant', content: 'What look do you want: palette, light, era?' }], text: 'Gritty realism, muted colours, like a 1990s film.' },
+  { id: 'cover-cast', stage: 'COVER', phase: 'COVER', timePoints: 40, build: null, text: 'Julie is seventeen, has a small scar above her eyebrow, and her mother Rosa is in her forties.' },
+  { id: 'looks', stage: 'CAST LOOKS', phase: 'COVER', timePoints: 40, build: null, text: 'Julie wears her school hoodie in the first scenes, then the yellow raincoat.' },
+  { id: 'place', stage: 'WORLD', phase: 'COVER', timePoints: 40, build: null, text: 'The bus stop sits on a hill above the harbour, and the bakery is across the road.' },
+  { id: 'correction', stage: 'COVER', phase: 'COVER', timePoints: 40, build: null, history: [{ role: 'user', content: 'The bakery is run by an adult business owner.' }, { role: 'assistant', content: 'The graph lists a character as an adult business owner. Who is that in your story?' }], text: 'That is not a character, it is Mr. Grant.' },
+];
+
 /** The NOW line a case sends: the same facts the chat reads in a live turn. route-check.mjs uses this too. */
 export function nowOf(c) {
   return phaseOf({ project: P, timePoints: c.timePoints, build: c.build ? { run_id: 'pg_1', project: P, status: c.build } : null });
@@ -74,5 +90,41 @@ test('each case sends the NOW line of its phase: the system message carries it, 
     const line = system.split('\n').find(l => l.startsWith('Now: '));
     assert.equal(line, 'Now: ' + nowOf(c), c.id + ': NOW line');
     assert.ok(nowOf(c).startsWith(c.phase), c.id + ': phase ' + c.phase + ' vs ' + nowOf(c));
+  }
+});
+
+test('question turns: ten turns spanning STORY, GRAPH, COVER, CAST LOOKS, WORLD and a correction; each has a valid phase and history', () => {
+  assert.equal(QUESTION_TURNS.length, 10);
+  assert.equal(new Set(QUESTION_TURNS.map(t => t.id)).size, 10, 'ids are unique');
+  const stages = new Set(QUESTION_TURNS.map(t => t.stage));
+  for (const s of ['STORY', 'GRAPH', 'COVER', 'CAST LOOKS', 'WORLD']) assert.ok(stages.has(s), s);
+  assert.equal(QUESTION_TURNS.filter(t => t.id === 'correction').length, 1);
+  assert.match(QUESTION_TURNS.find(t => t.id === 'correction').text, /That is not a character, it is Mr\. Grant\./);
+  for (const t of QUESTION_TURNS) {
+    assert.ok(['STORY', 'GRAPH', 'COVER'].includes(t.phase), t.id + ' phase ' + t.phase);
+    assert.ok(t.text && t.text.trim(), t.id + ' has text');
+    for (const h of t.history || []) assert.ok(['user', 'assistant'].includes(h.role) && h.content, t.id + ' history');
+  }
+});
+
+test('question turns: every turn sends a NOW line of its phase, with its stored history before the turn', async () => {
+  for (const t of QUESTION_TURNS) {
+    const store = createMemoryStore();
+    const person = { id: 'u1', email: 'x@example.invalid' };
+    const build = t.build ? { run_id: 'pg_1', project: P, status: t.build } : null;
+    const now = phaseOf({ project: P, timePoints: t.timePoints, build });
+    assert.ok(now.startsWith(t.phase), t.id + ': phase ' + t.phase + ' vs ' + now);
+    const ctx = {
+      person, project: P, store,
+      activeBuild: async () => build,
+      sa: async (name, args) => ({ structuredContent: name === 'story_atom_projects' && args.action === 'open' ? { time_points: t.timePoints } : {}, content: [] }),
+    };
+    for (const h of t.history || []) await store.appendChat('u1', P, [{ role: h.role, content: h.content, at: new Date().toISOString() }]);
+    let system = null, seen = null;
+    const callModel = async ({ messages }) => { system = messages[0].content; seen = messages; return { text: 'ok', calls: [], usage: {} }; };
+    await runChatTurn({ person, project: P, text: t.text, store, ctx, callModel, model: 'm' });
+    assert.equal(system.split('\n').find(l => l.startsWith('Now: ')), 'Now: ' + now, t.id + ': NOW line');
+    assert.equal(seen.filter(m => m.role === 'user').at(-1).content, t.text, t.id + ': the turn text is the last user message');
+    for (const h of t.history || []) assert.ok(seen.some(m => m.content === h.content), t.id + ': history sent');
   }
 });

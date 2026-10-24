@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROMPT_VERSION, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { PROMISE_GUARD, PROMPT_VERSION, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -201,14 +201,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-3 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-3');
+test('PROMPT_VERSION is chat-4 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-4');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-3');
+  assert.equal(rec.prompt_version, 'chat-4');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
@@ -280,9 +280,10 @@ test('SYSTEM states the direct-call rule: the skill tool comes first, no read_sk
   assert.match(s, /Fill-in, direct call:/);
 });
 
-test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
+test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE and END THE TURN, except while the graph builds: then ask one cover question\. status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(while the graph builds, a cover question\)\. status or receipt at most once per turn, when asked\./);
+  assert.doesNotMatch(s, /END THE TURN/);
   assert.match(s, /status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
@@ -348,4 +349,83 @@ test('attached script: a short one is answered from the text on the next turn to
   await runChatTurn({ ...base, text: 'And now?' });
   const earlier = seen[1].find(m => m.role === 'user' && /Attached file/.test(m.content));
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
+});
+
+test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Every reply ends with exactly one specific question, with concrete options when useful\. Never two, never an open or dead-end reply\./);
+  assert.match(s, /Loop: take each answer \(write it, or hold it during a build\), then ask the next question on the same thread or pick the next gap\./);
+  assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying; never wait for the person to lead, during a build too\./);
+  assert.doesNotMatch(s, /One or two questions/);
+  assert.doesNotMatch(s, /At most 2/);
+});
+
+test('truthful rule: a change is claimed only from a tool result in this turn; a correction goes to graph_note at once', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Changes: say a change is made, sent or saved only from a tool result in this turn\./);
+  assert.match(s, /A correction goes to graph_note \(kind correction\) at once; never promise it without the call\./);
+  assert.match(s, /If no tool can make the change, say plainly it cannot be done yet\./);
+});
+
+test('promise guard: a promised change with no tool call gets one extra call with the guard message, which calls graph_note', async () => {
+  const store = createMemoryStore();
+  const recorded = [], noted = [];
+  const ctx = {
+    ...mkCtx(store),
+    graphNote: {
+      status: async () => ({ started: true, running: true, settled: false, receipts: [] }),
+      start: async () => ({ started: true, running: true }),
+      note: async (project, body) => { noted.push([project, body]); return { id: 'inbox_1' }; },
+      receipt: async () => null,
+    },
+  };
+  const seen = [];
+  const script = [
+    { text: 'I\'ll fix that now, the story is updated.', calls: [], usage: {} },
+    { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', kind: 'correction', text: 'That is not a character, it is Mr. Grant.' })], usage: {} },
+    { text: 'Sent. I\'ll check that it landed. Is Mr. Grant the bakery owner?', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'That is not a character, it is Mr. Grant.', store, ctx, callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(seen.length, 3, 'promise, guard call, final reply');
+  assert.deepEqual(seen[1].at(-1), { role: 'system', content: PROMISE_GUARD });
+  assert.ok(!seen[2].some(m => m.content === PROMISE_GUARD), 'the guard message is not sent after the guard call');
+  assert.deepEqual(noted, [[P, { text: 'That is not a character, it is Mr. Grant.', kind: 'correction' }]]);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 1);
+  const stored = await store.readChat('u1', P);
+  assert.ok(!stored.some(e => String(e.content).includes(PROMISE_GUARD)), 'the guard message is never persisted');
+});
+
+test('promise guard: does not fire when a tool was called in the turn', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: 'I\'ve changed the cast list. Who is Rosa?', calls: [], usage: {} },
+  ];
+  let n = 0;
+  const callModel = async () => { n++; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'go', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 2);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 0);
+});
+
+test('promise guard: does not fire on a plain question', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  let n = 0;
+  const callModel = async () => { n++; return { text: 'Who is Rosa in the story, and where does she live?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'Tell me about Rosa.', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 1);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 0);
+});
+
+test('promise guard: fires at most once per turn, even when the guard reply promises again', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  let n = 0;
+  const callModel = async () => { n++; return { text: 'I\'ve fixed it.', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'Fix it.', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(n, 2);
+  assert.equal(recorded.filter(r => r.kind === 'promise_guard').length, 1);
 });
