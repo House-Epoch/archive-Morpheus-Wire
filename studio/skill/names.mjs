@@ -177,3 +177,76 @@ export function bestMember(ids, nameOf, countOf = () => 0) {
   });
   return best ? best.name : null;
 }
+
+// Short forms: a name word alone ('Tony', 'Stark'), a title plus one word ('Mr. Stark', 'OFFICER REED'), or a bare title ('OFFICER').
+const SUFFIX_TOKENS = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v', 'vi']);
+
+// The parts of a name: leading titles and the name words after them (upper case, no dots, no suffix). Null when an article opens it.
+function partsOf(name) {
+  let words = clean(name).split(' ').map(w => w.replace(/\.$/, ''));
+  if (words.length > 1 && ARTICLES.has(norm(words[0]))) return null;
+  while (words.length > 1 && SUFFIX_TOKENS.has(norm(words[words.length - 1]))) words = words.slice(0, -1);
+  let i = 0;
+  while (i < words.length && TITLES.has(norm(words[i]))) i += 1;
+  return { titles: words.slice(0, i).map(norm), rest: words.slice(i).map(w => w.toUpperCase()) };
+}
+
+// The shape of a name that can take part in a short-form group, or null (pronouns, descriptions, roles, places).
+function shapeOf(name) {
+  const tier = nameTier(name);
+  const parts = partsOf(name);
+  if (!parts) return null;
+  const { titles, rest } = parts;
+  const title = titles[0] ?? '';
+  if (tier === 1 && rest.length >= 2) return { kind: 'full', title, first: rest[0], last: rest[rest.length - 1] };
+  if (tier === 3 && titles.length === 0 && rest.length === 1) return { kind: 'single', word: rest[0] };
+  if (tier === 2 && titles.length >= 1 && rest.length === 1) return { kind: 'titled', title, word: rest[0] };
+  if (tier === 4 && titles.length >= 1 && rest.length === 0) return { kind: 'title', title };
+  return null;
+}
+
+/**
+ * Short-form groups (code, no model call): a short name joins its one full form when that form is unique in the list.
+ * - a name word alone: the one full name starting or ending with it ('Tony', 'Stark' -> 'Tony Stark'); if none, the one 'title + name' with it
+ * - a title plus one word: the one full name ending with that word ('Mr. Stark', 'OFFICER REED' -> 'Tony Stark')
+ * - a bare title: the one 'title + name' node with that title ('OFFICER' -> 'OFFICER BARBRADY')
+ * Two different full names claiming the same short form leave it alone. Pronouns are never grouped.
+ * @param {{id: string, name: string}[]} nodes
+ * @returns {string[][]} groups of node ids (size >= 2), in list order
+ */
+export function shortFormGroups(nodes) {
+  const shaped = (nodes ?? []).map(n => ({ id: n.id, key: clean(n.name).replace(/\./g, '').toUpperCase(), shape: shapeOf(n.name) })).filter(x => x.shape);
+  const fulls = shaped.filter(x => x.shape.kind === 'full');
+  const titled = shaped.filter(x => x.shape.kind === 'titled');
+  const withTitle = shaped.filter(x => x.shape.kind === 'full' || x.shape.kind === 'titled');
+  // the one target: every candidate carries one name, else no target (a claim by two names is never a merge)
+  const pick = list => {
+    const byKey = new Map();
+    for (const x of list) if (!byKey.has(x.key)) byKey.set(x.key, x);
+    return byKey.size === 1 ? [...byKey.values()][0] : null;
+  };
+  const parent = new Map(shaped.map(x => [x.id, x.id]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const x of shaped) {
+    const s = x.shape;
+    let target = null;
+    if (s.kind === 'single') {
+      const hits = fulls.filter(f => f.shape.first === s.word || f.shape.last === s.word);
+      target = hits.length ? pick(hits) : pick(titled.filter(f => f.shape.word === s.word));
+    } else if (s.kind === 'titled') {
+      target = pick(fulls.filter(f => f.shape.last === s.word));
+    } else if (s.kind === 'title') {
+      target = pick(withTitle.filter(f => f.shape.title === s.title));
+    }
+    if (target && target.id !== x.id) parent.set(find(x.id), find(target.id));
+  }
+  const comps = new Map();
+  for (const x of shaped) {
+    const r = find(x.id);
+    if (!comps.has(r)) comps.set(r, []);
+    comps.get(r).push(x);
+  }
+  return [...comps.values()]
+    .filter(c => c.length >= 2 && new Set(c.filter(x => x.shape.kind === 'full').map(x => x.key)).size <= 1)
+    .map(c => c.map(x => x.id));
+}
