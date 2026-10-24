@@ -20,15 +20,16 @@ const MAX_SCRIPT = 600000;
 const MAX_FILES = 8;
 const MAX_FILE = 25 * 1024 * 1024;
 // Word documents: .docx is read for the agent; legacy .doc is accepted and the agent asks for a save as .docx or PDF.
-const DOC_TYPES = ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'];
+// Final Draft .fdx is a screenplay XML file; browsers report it as an empty type or as XML, so it is matched by extension.
+const DOC_TYPES = ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'application/x-fdx'];
 const UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', ...DOC_TYPES, 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'video/mp4', 'video/webm', 'video/quicktime'];
 // Some systems leave the type empty for these; the extension says what they are.
-const EXT_TYPES: Record<string, string> = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/x-m4a', aac: 'audio/aac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
-const ATTACH_ACCEPT = '.txt,.fountain,.md,text/plain,text/markdown,image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/x-m4a,audio/aac,.m4a,video/mp4,video/webm,video/quicktime';
+const EXT_TYPES: Record<string, string> = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', fdx: 'application/x-fdx', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/x-m4a', aac: 'audio/aac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+const ATTACH_ACCEPT = '.txt,.fountain,.md,text/plain,text/markdown,image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.doc,.fdx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/x-fdx,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/x-m4a,audio/aac,.m4a,video/mp4,video/webm,video/quicktime';
 const TOO_LARGE = 'That file is too large (25 MB max).';
 const BAD_TYPE = "That file type can't be attached.";
-const isTextFile = (f: File) => /\.(txt|fountain|md)$/i.test(f.name) || f.type.startsWith('text/');
-const mimeOf = (f: File) => f.type || EXT_TYPES[/\.([^.]+)$/.exec(f.name)?.[1].toLowerCase() ?? ''] || '';
+const isTextFile = (f: File) => !/\.fdx$/i.test(f.name) && (/\.(txt|fountain|md)$/i.test(f.name) || f.type.startsWith('text/'));
+const mimeOf = (f: File) => /\.fdx$/i.test(f.name) ? EXT_TYPES.fdx : f.type || EXT_TYPES[/\.([^.]+)$/.exec(f.name)?.[1].toLowerCase() ?? ''] || '';
 const kindOf = (mime: string) => mime.startsWith('image/') ? 'image' : mime === 'application/pdf' ? 'pdf' : DOC_TYPES.includes(mime) ? 'doc' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'text';
 const uploadError = (e: unknown) => { const m = e instanceof Error ? e.message : ''; return m.includes('too_large') ? TOO_LARGE : m.includes('attachment_type') ? BAD_TYPE : 'That file could not be attached.'; };
 const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;

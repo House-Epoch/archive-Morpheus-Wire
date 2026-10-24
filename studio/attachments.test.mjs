@@ -7,7 +7,8 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { ZipArchive } from 'archiver';
 import { createFileStore, createMemoryStore } from './store.mjs';
 import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
-import { ATTACHMENT_ID, attachmentMeta, attachmentRef, storeAttachmentMedia, turnContent, zipUnpackedSize } from './attachments.mjs';
+import { ATTACHMENT_ID, attachmentMeta, attachmentRef, storeAttachmentMedia, turnContent } from './attachments.mjs';
+import { zipUnpackedSize } from './convert.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -115,8 +116,8 @@ test('chat turn with a PDF: the extracted text reaches the model; an unreadable 
   const seen = await turn(store, { text: 'Read the brief.', files });
   const content = lastUser(seen[0]).content;
   assert.equal(typeof content, 'string', 'PDFs add text, no image parts');
-  assert.match(content, /\[Attached PDF "brief\.pdf": [^\]]*MORPHEUS PDF PROOF/);
-  assert.match(content, /\[Attached PDF "broken\.pdf" could not be read\]/);
+  assert.match(content, new RegExp(`\\[Attached PDF "brief\\.pdf" \\(${good.id}, \\d+ words\\): [^\\]]*MORPHEUS PDF PROOF`));
+  assert.ok(content.includes(`[Attached PDF "broken.pdf" (${bad.id}) could not be read]`));
 });
 
 test('chat turn with an audio note: the model gets the note, the Studio keeps the file', async () => {
@@ -157,8 +158,8 @@ test('chat turn with a .docx: the extracted text reaches the model; a broken .do
   const seen = await turn(store, { text: 'Read the brief.', files });
   const content = lastUser(seen[0]).content;
   assert.equal(typeof content, 'string', 'documents add text, no image parts');
-  assert.match(content, /\[Attached document "brief\.docx": [^\]]*MORPHEUS DOCX PROOF/);
-  assert.match(content, /\[Attached document "broken\.docx" could not be read\]/);
+  assert.match(content, new RegExp(`\\[Attached document "brief\\.docx" \\(${good.id}, \\d+ words\\): [^\\]]*MORPHEUS DOCX PROOF`));
+  assert.ok(content.includes(`[Attached document "broken.docx" (${bad.id}) could not be read]`));
   const entries = await store.readChat('u1', P);
   assert.equal(entries[0].files[0].kind, 'doc');
 });
@@ -180,7 +181,7 @@ test('chat turn with a zip-bomb .docx: refused before extraction (declared unpac
   const made = await store.putAttachment('u1', P, { name: 'bomb.docx', type: DOCX_TYPE, bytes: bomb });
   const files = [{ id: made.id, ...(await store.getAttachment('u1', P, made.id)) }];
   const seen = await turn(store, { text: 'Read it.', files });
-  assert.equal(lastUser(seen[0]).content, 'Read it.\n\n[Attached document "bomb.docx" could not be read]');
+  assert.equal(lastUser(seen[0]).content, `Read it.\n\n[Attached document "bomb.docx" (${made.id}) could not be read]`);
 });
 
 test('chat turn with a legacy .doc: accepted, and the model is told to ask for .docx or PDF', async () => {

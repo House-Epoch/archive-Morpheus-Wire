@@ -4,11 +4,26 @@
 //   setProject(user, project_id, { name?, archived?, created_at?, opened_at? }) (created_at/opened_at are server-only ISO strings),
 //   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
 //   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script),
-//   putAttachment(user, project, { name, type, bytes }) -> { id, name, type, size, kind }, getAttachment(user, project, id) -> { name, type, size, kind, bytes } | null (a chat file).
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+//   putAttachment(user, project, { name, type, bytes }) -> { id, name, type, size, kind, words?, convert_error? }, getAttachment(user, project, id) -> { name, type, size, kind, bytes } | null (a chat file),
+//   getAttachmentText(user, project, id) -> { name, text, words } | { name, text: null, words: 0, convert_error } | null (the converted text of a document file),
+//   latestDocumentAttachment(user, project) -> { id, name, text, words } | null (the newest readable document file of the project).
+// A document file (pdf, doc, text) is converted once at upload (studio/convert.mjs); the text sits beside the file as <id>.txt.
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { ATTACHMENT_ID, attachmentMeta } from './attachments.mjs';
+import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
+import { toPlainText } from './convert.mjs';
+
+const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
+/** Converts one chat file: { text, words } when it can be read, null when not (the file is kept either way). */
+async function convertFile(file) {
+  try {
+    const { text } = await toPlainText(file);
+    return { text, words: wordsOf(text) };
+  } catch { return null; }
+}
+/** The newest first: a file without a time (uploaded before times were kept) sorts last. */
+const newestFirst = (a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''));
 
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
@@ -83,6 +98,38 @@ export function createFileStore(dir) {
     try { const v = JSON.parse(await readFile(projectsFile(user), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
     catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
   };
+  // The converted text of a document file. A file from before conversion ran is converted now, once, and its text kept.
+  const attachmentText = async (user, project, id) => {
+    okUser(user); okProject(project);
+    if (!ATTACHMENT_ID.test(String(id))) return null;
+    const txt = attachmentFile(user, project, id, '.txt');
+    return serial(txt, async () => {
+      const jsonFile = attachmentFile(user, project, id, '.json');
+      let meta;
+      try { meta = JSON.parse(await readFile(jsonFile, 'utf8')); }
+      catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+      if (!TEXT_KINDS.has(meta.kind)) return null;
+      if (meta.convert_error) return { name: meta.name, text: null, words: 0, convert_error: meta.convert_error };
+      try {
+        const text = await readFile(txt, 'utf8');
+        return { name: meta.name, text, words: meta.words ?? wordsOf(text) };
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      let bytes;
+      try { bytes = await readFile(attachmentFile(user, project, id, '.bin')); }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+      const conv = await convertFile({ name: meta.name, type: meta.type, bytes });
+      if (!conv) {
+        await writeFile(jsonFile + '.tmp', JSON.stringify({ ...meta, convert_error: 'unreadable' }));
+        await rename(jsonFile + '.tmp', jsonFile);
+        return { name: meta.name, text: null, words: 0, convert_error: 'unreadable' };
+      }
+      await writeFile(txt + '.tmp', conv.text);
+      await rename(txt + '.tmp', txt);
+      await writeFile(jsonFile + '.tmp', JSON.stringify({ ...meta, words: conv.words, text_chars: conv.text.length }));
+      await rename(jsonFile + '.tmp', jsonFile);
+      return { name: meta.name, text: conv.text, words: conv.words };
+    });
+  };
   return {
     async appendChat(user, project, entries) {
       const file = chatFile(user, project);
@@ -121,13 +168,42 @@ export function createFileStore(dir) {
       catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
     async putAttachment(user, project, file) {
-      const meta = attachmentMeta(file);
+      const meta = { ...attachmentMeta(file), at: new Date().toISOString() };
       const id = 'att_' + randomBytes(8).toString('hex');
       const bin = attachmentFile(user, project, id, '.bin');
       await mkdir(path.dirname(bin), { recursive: true });
       await writeFile(bin, file.bytes);
+      if (TEXT_KINDS.has(meta.kind)) {
+        const conv = await convertFile({ name: meta.name, type: meta.type, bytes: file.bytes });
+        if (conv) {
+          await writeFile(attachmentFile(user, project, id, '.txt'), conv.text);
+          Object.assign(meta, { words: conv.words, text_chars: conv.text.length });
+        } else meta.convert_error = 'unreadable';
+      }
       await writeFile(attachmentFile(user, project, id, '.json'), JSON.stringify(meta)); // the metadata lands last: it marks a complete file
       return { id, ...meta };
+    },
+    async getAttachmentText(user, project, id) { return attachmentText(user, project, id); },
+    // The newest document file of this project whose text can be read (the chat's fallback when no script was pasted).
+    async latestDocumentAttachment(user, project) {
+      okUser(user); okProject(project);
+      let names;
+      try { names = await readdir(path.join(dir, 'attachments', okUser(user), okProject(project))); }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+      const candidates = [];
+      for (const n of names) {
+        const id = n.endsWith('.json') ? n.slice(0, -5) : '';
+        if (!ATTACHMENT_ID.test(id)) continue;
+        try {
+          const meta = JSON.parse(await readFile(attachmentFile(user, project, id, '.json'), 'utf8'));
+          if (TEXT_KINDS.has(meta.kind) && !meta.convert_error) candidates.push({ id, at: meta.at });
+        } catch { /* a partial or unreadable entry is skipped */ }
+      }
+      for (const { id } of candidates.sort(newestFirst)) {
+        const doc = await attachmentText(user, project, id);
+        if (doc?.text) return { id, name: doc.name, text: doc.text, words: doc.words };
+      }
+      return null;
     },
     // Records where the file went in Morpheus Wire (media_id), or why it did not (media_error). The metadata is rewritten whole.
     async attachMedia(user, project, id, media) {
@@ -191,10 +267,30 @@ export function createMemoryStore() {
   const key = (user, project) => okUser(user) + '/' + okProject(project);
   return {
     async putAttachment(user, project, file) {
-      const meta = attachmentMeta(file);
+      const meta = { ...attachmentMeta(file), at: new Date().toISOString() };
       const id = 'att_' + randomBytes(8).toString('hex');
-      attachments.set(key(user, project) + '/' + id, { meta, bytes: Buffer.from(file.bytes) });
+      let text = null;
+      if (TEXT_KINDS.has(meta.kind)) {
+        const conv = await convertFile({ name: meta.name, type: meta.type, bytes: file.bytes });
+        if (conv) { text = conv.text; Object.assign(meta, { words: conv.words, text_chars: conv.text.length }); }
+        else meta.convert_error = 'unreadable';
+      }
+      attachments.set(key(user, project) + '/' + id, { meta, bytes: Buffer.from(file.bytes), text });
       return { id, ...meta };
+    },
+    async getAttachmentText(user, project, id) {
+      if (!ATTACHMENT_ID.test(String(id))) return null;
+      const held = attachments.get(key(user, project) + '/' + id);
+      if (!held || !TEXT_KINDS.has(held.meta.kind)) return null;
+      if (held.meta.convert_error) return { name: held.meta.name, text: null, words: 0, convert_error: held.meta.convert_error };
+      return { name: held.meta.name, text: held.text, words: held.meta.words };
+    },
+    // The newest document file of this project whose text can be read (the chat's fallback when no script was pasted).
+    async latestDocumentAttachment(user, project) {
+      const prefix = key(user, project) + '/';
+      const held = [...attachments].filter(([k, v]) => k.startsWith(prefix) && TEXT_KINDS.has(v.meta.kind) && v.text !== null)
+        .sort(([, a], [, b]) => newestFirst(a.meta, b.meta))[0];
+      return held ? { id: held[0].slice(prefix.length), name: held[1].meta.name, text: held[1].text, words: held[1].meta.words } : null;
     },
     async attachMedia(user, project, id, media) {
       const held = attachments.get(key(user, project) + '/' + id);

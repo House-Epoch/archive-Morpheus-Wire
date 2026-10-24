@@ -30,7 +30,8 @@
     "pixi.js": "^8.22.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "word-extractor": "^1.0.4"
   },
   "devDependencies": {
     "@types/react": "^19.2.5",

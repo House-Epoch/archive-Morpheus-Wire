@@ -1,4 +1,5 @@
 // Small helpers the chat tool registry (studio/tools.mjs) and the per-skill chat tool modules (studio/chat-tools/*.mjs) share.
+import { baseName } from './convert.mjs';
 export function unwrap(result) {
   if (result?.isError) throw new Error((result.content || []).map(c => c.text).filter(Boolean).join(' ') || 'tool_error');
   if (result?.structuredContent !== undefined && result.structuredContent !== null) return result.structuredContent;
@@ -16,9 +17,19 @@ export const obj = (properties, required) => ({ type: 'object', properties, ...(
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 export const PID_NOTE = { ...PID, description: 'Defaults to the open project.' };
 export const ATTACHED = { type: 'boolean', description: 'Use the script the person attached in this chat, exactly as attached.' };
-/** The person's attached script for the open project; the model never copies it. */
+export const ATTACHMENT = { type: 'string', pattern: '^att_[0-9a-f]{16}$', description: 'Chat file id (att_...) from its note: the full text.' };
+/** The person's attached script for the open project (a pasted script, else the newest readable document file); the model never copies it. */
 export async function attachedSource(ctx) {
   const source = ctx.project ? await ctx.store.getSource(ctx.person.id, ctx.project) : null;
-  if (!source?.text) throw new Error('no_attached_script');
-  return source;
+  if (source?.text) return source;
+  const doc = ctx.project && ctx.store.latestDocumentAttachment ? await ctx.store.latestDocumentAttachment(ctx.person.id, ctx.project) : null;
+  if (!doc?.text) throw new Error('no_attached_script');
+  return { name: baseName(doc.name), text: doc.text, words: doc.words, id: doc.id };
+}
+/** The full text of one chat file the person attached (by id), for build_graph and add_source. Refused when it is not readable. */
+export async function attachmentById(ctx, id) {
+  const doc = ctx.project ? await ctx.store.getAttachmentText(ctx.person.id, ctx.project, id) : null;
+  if (!doc) throw new Error('attachment_not_found');
+  if (doc.convert_error || typeof doc.text !== 'string') throw new Error('attachment_unreadable');
+  return { name: baseName(doc.name), text: doc.text, words: doc.words, id };
 }

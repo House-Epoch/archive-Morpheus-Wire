@@ -1,5 +1,5 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
-import { ATTACHED, PID_NOTE, attachedSource, clean, needProject, obj, sa } from '../tool-helpers.mjs';
+import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
 
@@ -32,8 +32,8 @@ function countsOf(view) {
  * A script given while a project is open goes into that project, never a second one. An empty project takes the script
  * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source).
  */
-async function buildOpenProject(ctx, a) {
-  const text = a.attached ? (await attachedSource(ctx)).text : a.text;
+async function buildOpenProject(ctx, a, source) {
+  const text = source ? source.text : a.text;
   if (!text) throw new Error('text_required');
   const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: ctx.project }) ?? {};
   const raw = overview.time_points;
@@ -41,7 +41,7 @@ async function buildOpenProject(ctx, a) {
   if (!Number.isFinite(points)) throw new Error('project_state_unknown');
   if (points > 0) return { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
   // One start call takes the script as the project's source (server: startPregraph with project_id and text). No separate add_source, so the script is never added twice.
-  const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name }));
+  const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name ?? (a.attachment_id ? source.name : undefined) }));
   return {
     run_id: r.run_id,
     project_id: r.project_id,
@@ -68,16 +68,17 @@ export const TOOLS = [
   {
     name: 'build_graph',
     description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE }),
     async handler(ctx, a) {
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
         return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
       }
+      // A chat file (attachment_id) is read whole from the Studio; an attached script comes from the paste or the newest document file.
+      const source = a.attachment_id ? await attachmentById(ctx, a.attachment_id) : a.attached ? await attachedSource(ctx) : null;
       let args;
-      if (ctx.project && (a.attached || a.text !== undefined)) return buildOpenProject(ctx, a);
-      if (a.attached) {
-        const source = await attachedSource(ctx);
+      if (ctx.project && (source || a.text !== undefined)) return buildOpenProject(ctx, a, source);
+      if (source) {
         args = { name: a.name || source.name, text: source.text };
       } else if (a.text !== undefined || a.name !== undefined) {
         if (!a.name || !a.text) throw new Error('name_and_text_required');

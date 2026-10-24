@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { obs } from './log.mjs';
+import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
@@ -367,28 +368,32 @@ export function argsSummary(args) {
 }
 
 /**
- * Runs one model tool call: parse, validate, then the handler against a guarded ctx. Never throws. Every call is one
- * tool.call line; a failure is one error line whose ref goes back to the model (it tells the person what failed and the ref).
+ * One failed call, twice: the stderr line (ctx.logLine injects the sink; tests use it) and the events.jsonl error record.
+ * Both carry the same ref, which goes back to the model (it tells the person what failed and the ref). No argument text.
  */
+function logFailure(ctx, tool, step, error, extra = {}) {
+  const { args, ms, ...line } = extra;
+  const ref = obs.error('tool.error', Object.assign(error instanceof Error ? error : new Error(String(error)), { step }), { tool, args, ms, status: line.status, body: line.body });
+  logLine({ ...chatToolFailure({ tool, step, error: error instanceof Error ? error.message || 'tool_error' : error, project: ctx.project, user: ctx.person?.id, ...line }), ref }, ctx.logLine);
+  return ref;
+}
+
+/** Runs one model tool call: parse, validate, then the handler against a guarded ctx. Never throws. Every success is one tool.call line. */
 export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
   const started = Date.now();
-  const refused = (error, fields = {}) => {
-    const ref = obs.error('tool.error', Object.assign(new Error(error), { step: 'arguments' }), { tool: name, ...fields });
-    return { ok: false, data: { error, ...fields, ref } };
-  };
   const tool = tools === TOOLS ? byName.get(name) : tools.find(t => t.name === name);
-  if (!tool) return refused('unknown_tool');
+  if (!tool) { const ref = logFailure(ctx, name, 'lookup', 'unknown_tool'); return { ok: false, data: { error: 'unknown_tool', ref } }; }
   let args;
   try { args = typeof rawArgsJson === 'string' ? (rawArgsJson.trim() ? JSON.parse(rawArgsJson) : {}) : (rawArgsJson ?? {}); }
-  catch { return refused('invalid_json_arguments'); }
+  catch { const ref = logFailure(ctx, name, 'parse', 'invalid_json_arguments'); return { ok: false, data: { error: 'invalid_json_arguments', ref } }; }
   const v = validateArgs(tool.params, args);
-  if (!v.ok) return refused('invalid_arguments', { errors: v.errors });
+  if (!v.ok) { const ref = logFailure(ctx, name, 'validate', 'invalid_arguments: ' + v.errors.slice(0, 3).join('; ')); return { ok: false, data: { error: 'invalid_arguments', errors: v.errors, ref } }; }
   try {
     const data = await tool.handler(guardCtx(ctx), args);
     obs.info('tool.call', { tool: name, ok: true, ms: Date.now() - started, args: argsSummary(args) });
     return { ok: true, data };
   } catch (error) {
-    const ref = obs.error('tool.error', error, { tool: name, ms: Date.now() - started, args: argsSummary(args) });
+    const ref = logFailure(ctx, name, 'handler', error, { status: error.status, body: errorBody(error), args: argsSummary(args), ms: Date.now() - started });
     return { ok: false, data: { error: error.message || 'tool_error', ref } };
   }
 }
