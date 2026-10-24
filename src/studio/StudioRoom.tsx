@@ -164,12 +164,14 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
  * The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. After Approve the card
  * follows the build to its end (starting, building, then ready or didn't finish), so there is no silent gap.
  */
-type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'failed' | 'declined';
+// 'partial': a stage-1-only run ended normally (its first part is done); it is not a failure and is not red.
+type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
 const DIDNT_FINISH = "The build didn't finish. Ask in the chat to try again.";
 const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
 /** The phase a run's status and events read as; null while the run has no event yet (still starting). */
 function phaseOf(status: string, events: unknown[]): BuildPhase | null {
   if (status === 'done') return 'done';
+  if (status === 'stage1_done') return 'partial';
   if (FAILED_STATUSES.includes(status)) return 'failed';
   if (status === 'declined') return 'declined';
   return events.length > 0 ? 'building' : null;
@@ -260,20 +262,22 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: s
   // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
   const ticker = tickerOf(snap.events, snap.status, snap.seen);
   const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
-  const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'failed');
+  const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'partial' || phase === 'failed');
   const stopped = ticker.steps.some(s => s.state === 'failed');
   const badge = phase === 'waiting' ? <StateBadge tone="amber" label="Needs your approval" />
     : phase === 'starting' ? <StateBadge tone="cyan" label="Starting" />
     : phase === 'building' ? <StateBadge tone="mint" label="Building" />
     : phase === 'done' ? <StateBadge tone="mint" label="Ready" />
+    : phase === 'partial' ? <StateBadge tone="mint" label="First part done" />
     : phase === 'declined' ? <StateBadge tone="muted" label="Not approved" />
     : <StateBadge tone="red" label="Didn't finish" />;
   const line = starting ? 'Starting your story'
     : phase === 'building' ? 'Building your story. Watch it grow in the graph.'
     : phase === 'done' ? 'Your story graph is ready.'
+    : phase === 'partial' ? 'The first part is done.'
     : phase === 'declined' ? 'Not started.'
     : phase === 'failed' ? (stopped ? 'This step stopped.' : DIDNT_FINISH) : '';
-  const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
+  const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'partial' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
   return (
     <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
       <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>

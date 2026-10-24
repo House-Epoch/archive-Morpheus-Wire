@@ -14,12 +14,20 @@ const LABELS: TickerStep['label'][] = ['Learning', 'Relating', 'Verifying'];
 const LEARNING = new Set(['stage1', 'windows_done', 'stage1_wave_done', 'stage1_batch_saved', 'place', 'stage1_done']);
 const RELATING = new Set(['stage2_mode', 'binding_write', 'binding_loop', 'binding_loops_done']);
 const VERIFYING = new Set(['mvg', 'done']);
+// The stage names a binding pass gives its progress (studio/skill/binding.mjs and mentions.mjs; the tallies are named there).
+const BINDING_STAGES = new Set([
+  'binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
+  'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved', 'binding_2_levels', 'binding_2_semantic',
+]);
 // Story Atom's own jobs after the binding loops: their progress belongs to Verifying.
 const VERIFY_STAGES = new Set(['cleanup', 'l5_pass', 'living_stage']);
 // The events that turn the active step red. Every other event (waiting, submit_answer_lost, internal_error_recovered...) is neutral.
 const STOPS = new Set(['blocked', 'windows_failed']);
-// Run statuses that end without a finished graph: the active step turns red, unless the run is done.
-export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'stage1_done', 'expired'];
+// Run statuses that end without a finished graph: the active step turns red, unless the run is done. stage1_done is not here:
+// it is the normal end of a stage-1-only run, and the card reads it as the first part done (see FIRST_PART_DONE).
+export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'expired'];
+// The stage-1-only end (studio/pregraph.mjs): Learning reads done and nothing is active.
+const FIRST_PART_DONE = 'stage1_done';
 
 /** The key an event is remembered under: its type, or 'progress:<stage>' for a progress event. The server uses the same rule (studio/pregraph-record.mjs). */
 export function keyOf(e: unknown): string {
@@ -47,6 +55,7 @@ function stepOfKey(key: string): number | 'stop' | null {
   if (key.startsWith('progress:')) {
     const stage = key.slice('progress:'.length);
     if (stage === 'stage1') return 0;
+    if (BINDING_STAGES.has(stage)) return 1;
     return VERIFY_STAGES.has(stage) ? 2 : null;
   }
   if (LEARNING.has(key)) return 0;
@@ -78,12 +87,14 @@ export function tickerOf(events: readonly unknown[], status: string, seen?: read
   for (const k of keys) {
     if (reached >= 0 && stepOfKey(k.key) === reached) raisedAt = raisedAt < 0 ? k.first : Math.min(raisedAt, k.first);
   }
+  const firstPartDone = !done && (status === FIRST_PART_DONE || keys.some(k => k.key === FIRST_PART_DONE));
   const started = events.length > 0 || keys.length > 0 || done;
   const stopped = !done && (stopAt > raisedAt || FAILED_STATUSES.includes(status));
   const current = Math.max(reached, 0);
   const steps = LABELS.map((label, i): TickerStep => {
     let state: TickerState;
     if (done) state = 'done';
+    else if (firstPartDone && i === 0) state = 'done';
     else if (!started) state = 'upcoming';
     else if (stopped && i === current) state = 'failed';
     else if (i < current) state = 'done';

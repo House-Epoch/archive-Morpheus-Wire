@@ -220,3 +220,57 @@ test('the ticker keys match the server recorder key rule for every event kind', 
   for (const e of samples) assert.equal(keyOf(e), seenKey(e), JSON.stringify(e));
   assert.equal(keyOf({ type: 'progress', stage: 'stage1' }), 'progress:stage1');
 });
+
+// Every binding stage name (studio/skill/binding.mjs, studio/skill/mentions.mjs) a progress event can carry: each moves to Relating.
+const BINDING_STAGE_NAMES = ['binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
+  'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved', 'binding_2_levels', 'binding_2_semantic'];
+
+test('each binding stage name on a progress event moves the ticker to Relating', () => {
+  for (const stage of BINDING_STAGE_NAMES) {
+    const progress = { type: 'progress', job: 'binding_job', stage, jobs: 1, flagged: 0 };
+    assert.deepEqual(states([...through(4), progress]), ['done', ACTIVE, 'upcoming'], stage);
+    assert.deepEqual(states([...through(4), progress], 'running'), ['done', ACTIVE, 'upcoming'], stage);
+    assert.deepEqual(tickerOf([], 'running', [{ key: `progress:${stage}`, first: 70, last: 70 }]).steps.map(s => s.state), ['done', ACTIVE, 'upcoming'], stage);
+  }
+});
+
+test('a binding stage progress after Verifying has begun does not move the ticker back to Relating', () => {
+  for (const stage of BINDING_STAGE_NAMES) {
+    assert.deepEqual(states([...through(9), { type: 'progress', job: 'binding_job', stage }]), ['done', 'done', ACTIVE], stage);
+  }
+});
+
+test('the binding stage names the ticker reads are the names the binding sources write', () => {
+  const src = ['../../studio/skill/binding.mjs', '../../studio/skill/mentions.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+  for (const literal of ['binding_1_parents', 'binding_1_characters', 'binding_1_time_of_day', 'binding_2_levels', 'binding_2_semantic', 'binding_1_mark_unresolved']) {
+    assert.ok(src.includes(`'${literal}'`), literal);
+  }
+  // The template names: the kinds the sources loop over.
+  assert.ok(src.includes("[['locations', locs], ['props', props]]") && src.includes('`binding_1_${kind}`'), 'locations and props');
+  assert.ok(src.includes("for (const kind of ['characters', 'locations'])") && src.includes('`binding_1_mentions_${kind}`'), 'mentions');
+});
+
+// stage1_done: the normal end of a stage-1-only run. The first part is done, nothing pulses, and nothing is red.
+test('stage1_done is not a red status', () => {
+  assert.equal(FAILED_STATUSES.includes('stage1_done'), false);
+});
+
+test('stage1_done (event or status) reads Learning done, Relating and Verifying upcoming, nothing active or failed', () => {
+  const stage1Only = [...through(3), { type: 'stage1_done', calls: 1 }];
+  assert.deepEqual(states(stage1Only, 'stage1_done'), ['done', 'upcoming', 'upcoming']);
+  assert.deepEqual(states(stage1Only, 'running'), ['done', 'upcoming', 'upcoming']);
+  assert.deepEqual(states([], 'stage1_done'), ['done', 'upcoming', 'upcoming']);
+  const ticker = tickerOf(stage1Only, 'stage1_done');
+  assert.equal(ticker.started, true);
+  assert.equal(ticker.done, false);
+  assert.equal(ticker.steps.some(s => s.state === 'active' || s.state === 'failed'), false);
+});
+
+test('stage1_done with the seen keys reads the same as with the events', () => {
+  const stage1Only = [...through(3), { type: 'stage1_done', calls: 1 }];
+  assert.deepEqual(tickerOf([], 'stage1_done', seenOf(stage1Only)), tickerOf(stage1Only, 'stage1_done'));
+});
+
+test('a run that goes on after stage1_done moves past Learning as usual', () => {
+  assert.deepEqual(states([...through(3), { type: 'stage1_done' }, { type: 'stage2_mode', mode: 'binding' }], 'running'), ['done', ACTIVE, 'upcoming']);
+});
