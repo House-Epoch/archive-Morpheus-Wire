@@ -33,6 +33,24 @@ export const PROMISE_GUARD = 'You promised a story change without calling a tool
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
 export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, or say plainly what was not saved.';
 // The last call of a turn that ran out of turns or ended with no text. No tools: the reply is written from the tool results so far.
+/** The build notices the card sends (studio/StudioRoom.tsx): the Approve press, then each ticker step that turns green. */
+export const NOTICE_STEPS = ['started', 'learning', 'relating', 'verifying', 'complete'];
+const NOTICE_PREFIX = '[Build notice, from the Studio, not the person] ';
+const NOTICE_LINES = {
+  started: 'The build has started. Say so in a few plain words, then ask your first question: what media type it is (film, series, short or music video).',
+  learning: 'The Learning step is done. Say so in one short plain line, then ask one question for the next gap.',
+  relating: 'The Relating step is done. Say so in one short plain line, then ask one question for the next gap.',
+  verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
+  complete: 'The build is complete. Say so in one short plain line, then ask one question for the next gap.',
+};
+/** A notice from the request body: { run, step }, the run id checked by shape. The key is what the chat remembers (one answer per run and step). */
+export function noticeOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const { run, step } = raw;
+  if (typeof run !== 'string' || !/^[\w-]{1,80}$/.test(run) || !NOTICE_STEPS.includes(step)) return null;
+  return { key: run + ':' + step, step };
+}
+
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words, and end with exactly one specific question as the last line.';
 
 const ROLE_LINE = 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.';
@@ -61,6 +79,7 @@ const RULES = [
   'Changes: say a change is made, sent or saved only from a tool result this turn. Rename, merge, nest, link, unlink, retire, move, or "X is not a character / is really Y": graph-edit, run once, no graph_note or cover. Looks, ages, other story details: graph_note (kind correction if wrong). If no tool can make it, say so.',
   'Plain words: no ids (project_, img_, pg_), tool names, raw data or internal words (graph, built, held, pipeline, node, scene or time-point counts). Never narrate a build: say "your story", then the next question. Use names and titles; "storyboard", never "board". Light Markdown: short paragraphs, bold names.',
   'Lead-ins: one plain sentence before a tool call. A card: say so briefly, never whether it is approved.',
+  'A "[Build notice" message is the Studio, not the person; answer it as the notice says.',
 ];
 const PHASES = [
   '1 STORY: a mature script stands as is; an idea is built into a visual treatment with the person (story-first). Exit: the person approves the script or treatment.',
@@ -206,14 +225,19 @@ function isCorrectionNote(args) {
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
  */
-export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
+  // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
+  if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true };
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
   const held = attachment ? await store.getSource(user, project) : null;
   const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
   // Files persist as references only (never bytes); their model content is built once for this turn, below.
-  const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
+  // A notice is the Studio speaking: its entry is marked, so the transcript and the person-turn counts skip it.
+  const userEntry = notice
+    ? { role: 'user', notice: true, notice_key: notice.key, content: NOTICE_PREFIX + NOTICE_LINES[notice.step], at: new Date().toISOString() }
+    : { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
@@ -328,6 +352,8 @@ export function transcript(entries, { runStatus } = {}) {
   let current = null; // the assistant message being merged
   for (const e of entries || []) {
     if (e?.role === 'user') {
+      // A build notice is not a person bubble; the reply to it starts a new assistant message.
+      if (e.notice) { current = null; continue; }
       out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}), ...(e.files?.length ? { files: e.files.map(attachmentRef) } : {}) });
       current = null; continue;
     }
