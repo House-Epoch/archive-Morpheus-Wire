@@ -22,6 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { graphNote } from './skills/graph-note/index.mjs';
+import { suggestPlacement, submitPlacement } from './skills/add-source/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { Investigator } from './skill/investigator.mjs';
@@ -73,6 +74,14 @@ async function recordCost(entry) {
   await mkdir(path.dirname(COSTS), { recursive: true });
   await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
 }
+
+// Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
+const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
+CONFIG.onAnswer = entry => {
+  mkdir(path.dirname(ANSWERS), { recursive: true })
+    .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
+    .catch(() => {});
+};
 
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
 // verified by supabase.auth.getUser.
@@ -252,6 +261,7 @@ setInterval(() => {
     if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
     if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id);
   }
+  for (const [project, st] of addSources) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) addSources.delete(project);
 }, 60000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
@@ -269,7 +279,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  if (pregraphActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
   try {
     let project = null, words = null, source = null;
@@ -466,6 +476,92 @@ app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) =>
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   try { res.json(await graphNote(loop, { action: 'receipt', id: req.params.id })); }
   catch (e) { if (e?.code === 'not_found') throw fail(404, 'not_found'); if (e?.code === 'invalid_request') throw fail(400, 'invalid_request'); throw e; }
+}));
+
+// Add Source (directive 62): new source on an existing project. The pre-graph runs on the new time points only, then the result
+// goes to the project's Graph Note inbox as a source. Same allowlist, caps and ownership as the pregraph; one run per person
+// (shared with the pregraph); answers at once and runs in the background, GET shows its state.
+const addSources = new Map();
+const addSourceActive = new Set();
+app.post('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.params.project);
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  const { text, name } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) throw fail(400, 'text_required');
+  if (text.length > PREGRAPH_MAX_CHARS || text.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+  if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  addSourceActive.add(person.id);
+  try {
+    const opened = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
+    if (!opened.project_id) throw fail(404, 'not_found');
+    // Step 1 (directive 70b): the agent reads the graph and fills the form. Nothing is written here.
+    const id = 'as_' + randomUUID();
+    const state = { id, user: person.id, project, text, name: typeof name === 'string' ? name.slice(0, 200) : null, status: 'running', stage: 'suggest', requested: new Date().toISOString(), events: [], result: null };
+    addSources.set(project, state);
+    const stop = new AbortController();
+    state.stop = stop;
+    const live = livePerson(person);
+    const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+    const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
+    suggestPlacement({ client, project, text, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
+      .then(r => { state.result = r; state.status = 'suggested'; })
+      .catch(e => { state.status = 'failed'; state.result = { error: e.code ?? e.message }; })
+      .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });
+    res.json({ id, project, status: state.status });
+  } catch (error) { addSourceActive.delete(person.id); throw error; }
+}));
+// Step 2 (directive 70b): the person confirms the placement. `after` is the time point the new text follows (null: it opens the
+// story). The submit is refused without `after`. Only then is the source added and pre-graphed, and posted to the inbox.
+app.post('/studio-api/add-source/:project/submit', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.params.project);
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  const state = addSources.get(project);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status !== 'suggested') throw fail(409, 'no_suggestion');
+  // No confirmed placement yet: nothing is written; the suggested placement is returned for the person to confirm.
+  if (!req.body || !('after' in req.body)) return res.json({ id: state.id, project, status: 'needs placement confirmation', suggested: state.result?.form ?? null, placement_written: false });
+  const after = req.body.after;
+  if (after !== null && (typeof after !== 'string' || !after)) throw fail(400, 'invalid_request');
+  if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  addSourceActive.add(person.id);
+  try {
+    const loop = await graphNoteFor(person, project);
+    await loop.ready;
+    // Binding and the Graph Note specialists never run together (directive 55b): a running mesh blocks the add.
+    if (loop.status().running) throw fail(409, 'graph_note_running');
+    const stop = new AbortController();
+    state.stop = stop;
+    state.stage = 'submit';
+    state.status = 'running';
+    const live = livePerson(person);
+    const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+    const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
+    submitPlacement({ client, project, text: state.text, name: state.name ?? undefined, loop, form: state.result?.form ?? null, confirmed_after: after, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
+      .then(r => { state.result = r; state.status = r.done ? 'done' : r.status; })
+      .catch(e => { state.status = 'failed'; state.result = { ...(state.result ?? {}), error: e.code ?? e.message }; })
+      .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });
+    res.json({ id: state.id, project, status: state.status });
+  } catch (error) { addSourceActive.delete(person.id); throw error; }
+}));
+app.get('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = addSources.get(projectParam(req.params.project));
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  const { stop: _stop, ...shown } = state;
+  res.json({ ...shown, events: state.events.slice(-30) });
+}));
+app.delete('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = addSources.get(projectParam(req.params.project));
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  state.stop?.abort();
+  res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project

@@ -32,7 +32,8 @@ export const WINDOW = { before: 4, after: 1, words: 150 };   // ~200 tokens of s
 const PLACE_POINTERS = ['here', 'there', 'inside', 'outside', 'upstairs', 'downstairs', 'this', 'that', 'everywhere', 'somewhere', 'nowhere'];
 const POINTER_WORDS = new Set([...PRONOUNS, ...PLACE_POINTERS]);
 const DETERMINERS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'some', 'another', 'one', 'every', 'each', 'all', 'any', 'his', 'her', 'their', 'my', 'your', 'our', 'its', 'no', 'other']);
-const BARE_TITLES = new Set(['commander', 'master', 'madame', 'madam', 'mistress', 'merchant', 'officer', 'captain', 'general', 'marshal', 'magistrate', 'lord', 'lady', 'sir',
+// Descriptors that are not names even when capitalised in ALL CAPS ('An older MAN'): 'man', 'woman' and the like.
+const BARE_TITLES = new Set(['man', 'men', 'woman', 'women', 'boy', 'girl', 'guy', 'kid', 'child', 'commander', 'master', 'madame', 'madam', 'mistress', 'merchant', 'officer', 'captain', 'general', 'marshal', 'magistrate', 'lord', 'lady', 'sir',
   'doctor', 'dr', 'mr', 'mrs', 'ms', 'miss', 'elder', 'sister', 'brother', 'aunt', 'auntie', 'uncle', 'father', 'mother', 'teacher', 'boss', 'chief', 'young', 'old']);
 
 /** 'pronoun' | 'vague' | null (a name). See the DETECTOR note above. */
@@ -148,7 +149,8 @@ function presentIn(g, kind, tps) {
  */
 export async function mentionRow(ctx, g, kind) {
   const st = mentionState(g, kind);
-  const chunks = chunkOf(st.mentions, MENTION_CHUNK);
+  const mentions = st.mentions.filter(m => !ctx.scope || ctx.scope.has(m.time_point));   // Add Source: only the scope's mentions
+  const chunks = chunkOf(mentions, MENTION_CHUNK);
   // directive 64: location mentions also get the context of their moment and the wide window where the nearby text names no place
   const placeNames = kind === 'locations' ? g.byKind('locations').filter(n => !mentionClass(n.name)).map(n => n.name) : [];
   const row = m => {
@@ -162,7 +164,7 @@ export async function mentionRow(ctx, g, kind) {
     round: 1, kind, job: `${kind}_mentions${i + 1}`, variant: 'mentions',
     body: { mentions: chunk.map(row) },
   })));
-  return { mentions: st.mentions, decisions, calls: chunks.length };
+  return { mentions, decisions, calls: chunks.length };
 }
 
 /**
@@ -275,7 +277,9 @@ export async function markUnresolved(ctx) {
   const lines = new Map();
   let marked = 0;
   for (const kind of ['characters', 'locations']) {
-    for (const [id, left] of mentionState(g, kind).open) {
+    for (const [id, open] of mentionState(g, kind).open) {
+      const left = ctx.scope ? open.filter(t => ctx.scope.has(t)) : open;   // Add Source: an extra is marked only at a scope time point
+      if (!left.length) continue;
       const n = g.nodes.get(id), have = String(n.fields?.notes ?? n.notes ?? '');
       const list = [`unresolved: true (time points: ${left.join(', ')})`];
       if (kind === 'characters') list.push(extraLine(left));
