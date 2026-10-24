@@ -1,5 +1,7 @@
 import {createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import {ownedProject} from '../sa/projects.mjs';
+import {getObs} from '../obs-instance.mjs';
+import {codeOf} from '../sa/errors.mjs';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
 const edgeKey = e => JSON.stringify([e.source,e.target,e.kind||'']);
 const delta = (before,after,key) => {
@@ -43,7 +45,8 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         }
         h.revision=revision;h.refreshed=now();
       } catch(e) {
-        for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}
+        const ref=getObs().error('stream.failed',e,{step:'update',code:codeOf(e)});
+        for(const c of [...h.clients]){emit(c,'unavailable',{retry:true,ref});c.res.end();h.clients.delete(c);}
       }
     })().finally(()=>{h.loading=null;});
     return h.loading;
@@ -62,17 +65,21 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         if(h.revision!==revision||now()-h.refreshed>=30000)await update(h,revision);
         if(now()-h.heartbeat>=10000){h.heartbeat=now();for(const c of h.clients)if(!c.res.writableEnded)c.res.write(': heartbeat\n\n');}
       }));
-    }catch{for(const h of hubs.values())for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}}
+    }catch(e){const ref=getObs().error('stream.failed',e,{step:'tick',code:codeOf(e)});for(const h of hubs.values())for(const c of [...h.clients]){emit(c,'unavailable',{retry:true,ref});c.res.end();h.clients.delete(c);}}
     finally{running=false;schedule();}
   }
   async function handle(req,res) {
     const token=/^Bearer (.+)$/i.exec(req.headers.authorization||'')?.[1],who=verifyStreamTicket(secret,token,now());
     const fail=status=>{res.writeHead(status,{'content-type':'application/json','access-control-allow-origin':'*','cache-control':'no-store'});res.end(JSON.stringify({error:'stream_unavailable'}));};
-    if(!who)return fail(401);
-    try{await ownedProject(store,who.user,who.project);}catch{return fail(403);}
+    if(!who){getObs().warn('stream.failed',{step:'ticket',code:'UNAUTHORIZED'});return fail(401);}
+    try{await ownedProject(store,who.user,who.project);}catch(e){
+      const code=codeOf(e);
+      if(code==='INTERNAL_ERROR')getObs().error('stream.failed',e,{step:'ownership',code});else getObs().warn('stream.failed',{step:'ownership',code});
+      return fail(403);
+    }
     let total=0,userTotal=0;for(const h of hubs.values()){total+=h.clients.size;if(h.user===who.user)userTotal+=h.clients.size;}
     const key=who.user+'|'+who.project;
-    if(total>=1024||userTotal>=16||(!hubs.has(key)&&hubs.size>=256))return fail(429);
+    if(total>=1024||userTotal>=16||(!hubs.has(key)&&hubs.size>=256)){getObs().warn('stream.failed',{step:'capacity',code:'CAPACITY'});return fail(429);}
     let h=hubs.get(key);
     if(!h){h={user:who.user,project:who.project,clients:new Set(),refreshed:0,heartbeat:now()};hubs.set(key,h);}
     const client={res,exp:who.exp};h.clients.add(client);

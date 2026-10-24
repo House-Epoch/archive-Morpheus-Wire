@@ -11,6 +11,7 @@ dist/
 .env
 .env*.local
 *.log
+logs/
 
 # OS & Editor
 .DS_Store

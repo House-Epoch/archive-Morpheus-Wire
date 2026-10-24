@@ -8,22 +8,15 @@ import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
 import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
-import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
+import { verifyToken, bearerOf, inactiveReason, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
+import { createObs, setContext } from './obs.mjs';
+import { getObs, setObs, defaultLogDir } from './obs-instance.mjs';
+import { codeOf, stageOf } from './sa/errors.mjs';
 
 const MAX_BODY = 1024 * 1024;
-const ERROR_STAGES = [
-  [/^(CHOOSE_ONE_SOURCE|MISSING_SOURCE|NO_SUCH_SOURCE|SOURCE_PATH_DISABLED)$/, 'source-selection'],
-  [/^(INVALID_FILE_URL|FILE_URL_NOT_ALLOWED|FILE_HOST_UNAVAILABLE|FILE_DOWNLOAD_TIMEOUT|FILE_DOWNLOAD_FAILED|FILE_TOO_LARGE)$/, 'download'],
-  [/^(INVALID_FILE|EMPTY_FILE|UNSUPPORTED_FILE_TYPE|FILE_TYPE_MISMATCH|UNSUPPORTED_FILE_ENCODING|PDF_TOO_MANY_PAGES|DOCUMENT_TEXT_TOO_LARGE|PDF_NO_EXTRACTABLE_TEXT|PDF_PARSE_FAILED|DOCX_PARSE_FAILED|EMPTY_SOURCE)$/, 'extract'],
-  [/^NO_SUCH_/, 'lookup'],
-  [/^(UNAUTHORIZED|FORBIDDEN_SCOPE)$/, 'auth'],
-  [/^(UNKNOWN_TOOL|UNKNOWN_ACTION)$/, 'dispatch'],
-  [/^MORPHEUS_/, 'handoff'],
-  [/^PRESS_/, 'press'],
-];
 const MESSAGES = {
   NO_SUCH_PROJECT: 'That project was not found among your projects. List them with story_atom_projects.',
   NO_SUCH_WORKSPACE: 'That workspace was not found in this project.', NO_SUCH_NODE: 'That node was not found; search with story_atom_find.',
@@ -35,8 +28,8 @@ const MESSAGES = {
   PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',
   PRESS_REQUIRED: 'This widget action needs a real person press. A saved wave also supports the separate story_atom_approval contextual chat/voice confirmation flow.',
 };
-const code = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
-const stage = c => (ERROR_STAGES.find(([re]) => re.test(c)) || [null, 'internal'])[1];
+const code = codeOf;
+const stage = stageOf;
 const human = (c, e) => MESSAGES[c] || (stage(c) === 'internal' && c !== 'INTERNAL_ERROR' ? c.toLowerCase().replace(/_/g, ' ') + (e?.problems ? ': ' + e.problems.join('; ') : '') : readableUploadError(e));
 const WRITE_TOOLS = new Set(TOOLS.filter(t => !t.annotations.readOnlyHint).map(t => t.name));
 
@@ -53,7 +46,9 @@ const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Ty
  * createApp({store, env, morpheus, deps, log}) → (req, res) handler.
  * env: SERVICE_TOKEN, SA_PUBLIC_URL, WEB_HOME_URL (the OAuth authorization server), SA_DEV_USER (local only).
  */
-export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: env.SERVICE_TOKEN }), deps = {}, log = rec => console.error(JSON.stringify(rec)) }) {
+export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: env.SERVICE_TOKEN }), deps = {}, log = rec => console.error(JSON.stringify(rec)),
+  obs = createObs({ service: 'sa', dir: defaultLogDir() }) }) {
+  setObs(obs);   // the one logger for this app; modules reach it through getObs()
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
   const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
@@ -86,6 +81,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     if (m.method === 'ping') return {};
     if (m.method === 'tools/call') {
       const name = m.params?.name, args = m.params?.arguments || {}, t0 = Date.now();
+      if (typeof args.project_id === 'string') setContext({ project: args.project_id });
       const base = { tool: name, user_id: who?.user_id, project_id: typeof args.project_id === 'string' ? args.project_id : null, host: hostOf.get(sid) ?? null,
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
@@ -97,6 +93,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         const out = owner ? await store.transaction(args.project_id, run) : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
+        obs.info('tool.call', { tool: name, ms: Date.now() - t0, ok: true });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
         const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
         const text = typeof out === 'string' ? out : out?.content_text || JSON.stringify(r);
@@ -104,14 +101,16 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       } catch (e) {
         const c = code(e);
         await observe({ ...base, ok: false, latency_ms: Date.now() - t0, error_code: c });
-        log({ at: new Date().toISOString(), cid, tool: name, stage: stage(c), code: c, ...(c === 'INTERNAL_ERROR' && env.SA_LOG_STACKS ? { stack: String(e?.stack||e).split('\n').slice(0,12).join(' | ') } : {}) });   // never the arguments
-        return { isError: true, content: [{ type: 'text', text: human(c, e) }], structuredContent: { code: c, stage: stage(c), cid, ...(e.problems ? { problems: e.problems } : {}) } };
+        obs.info('tool.call', { tool: name, ms: Date.now() - t0, ok: false, code: c });
+        const ref = obs.error('tool.error', e, { tool: name, stage: stage(c), code: c, cid });   // the ref the person can quote; never the arguments
+        log({ at: new Date().toISOString(), cid, tool: name, stage: stage(c), code: c, ref, ...(c === 'INTERNAL_ERROR' && env.SA_LOG_STACKS ? { stack: String(e?.stack||e).split('\n').slice(0,12).join(' | ') } : {}) });   // never the arguments
+        return { isError: true, content: [{ type: 'text', text: human(c, e) }], structuredContent: { code: c, stage: stage(c), cid, ref, ...(e.problems ? { problems: e.problems } : {}) } };
       }
     }
     throw Object.assign(new Error('method not found'), { code: -32601 });
   }
 
-  return async function handler(req, res) {
+  const handler = async function handler(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
@@ -137,15 +136,24 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         if (b.error) return send(res, 400, { jsonrpc: '2.0', error: { code: -32700, message: 'parse error' }, id: null });
         const msg = b.value, list = Array.isArray(msg) ? msg : [msg];
         const who = await identify(req);
+        if (who) setContext({ user: who.user_id });
         // OAuth: an unauthenticated tool call answers 401 + WWW-Authenticate so the host starts sign-in at web-home
-        if (!who && list.some(m => m?.method === 'tools/call')) return send(res, 401, { jsonrpc: '2.0', error: { code: -32001, message: 'Sign in to Story Atom.' }, id: list[0]?.id ?? null }, challenge);
+        if (!who && list.some(m => m?.method === 'tools/call')) {
+          const token = bearerOf(req.headers.authorization);
+          obs.warn('auth.refused', token ? { why: 'inactive_token', reason: await inactiveReason(store, token).catch(() => 'unknown') } : { why: 'no_token' });
+          return send(res, 401, { jsonrpc: '2.0', error: { code: -32001, message: 'Sign in to Story Atom.' }, id: list[0]?.id ?? null }, challenge);
+        }
         let sid = req.headers['mcp-session-id'];
         if (list.some(m => m?.method === 'initialize')) sid = 'session_' + randomUUID().replace(/-/g, '');
         const cid = req.headers['x-request-id'] || randomUUID();
         const out = [];
         for (const m of list.filter(m => m && m.id !== undefined)) {
           try { out.push({ jsonrpc: '2.0', id: m.id, result: await rpc(m, sid, cid, who) }); }
-          catch (e) { out.push({ jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: e.code ? e.message : 'internal error', data: { cid } } }); }
+          catch (e) {
+            // an unknown method is the caller's mistake (no record); anything else is ours and gets a ref
+            const ref = e?.code === -32601 ? null : obs.error('mcp.error', e, { cid, method: m.method });
+            out.push({ jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: e.code ? e.message : 'internal error', data: { cid, ...(ref ? { ref } : {}) } } });
+          }
         }
         const h = sid ? { 'Mcp-Session-Id': sid } : {};
         if (!out.length) return send(res, 202, undefined, h);
@@ -155,8 +163,13 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       if (path === '/mcp' && req.method === 'DELETE') return send(res, 200, {});
       if (path === '/' || path === '/health') return send(res, 200, { service: 'story-atom', mcp: '/mcp', store: store.kind });
       send(res, 404, { error: 'not_found' });
-    } catch {
-      send(res, 500, { error: 'unavailable' });
+    } catch (e) {
+      const ref = obs.error('http.unhandled', e, { method: req.method, path });
+      res.locals = { ...(res.locals || {}), ref };
+      send(res, 500, { error: 'unavailable', ref });
     }
   };
+  // every request runs inside the logger's trace context: takes or makes x-morpheus-trace, echoes it, logs one 'http' line
+  const traced = obs.http({ prefix: 'r', skip: req => req.method === 'GET' && ['/', '/health'].includes(new URL(req.url, 'http://x').pathname) });
+  return function observedHandler(req, res) { traced(req, res, () => { handler(req, res).catch(() => {}); }); };
 }

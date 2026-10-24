@@ -1,5 +1,6 @@
 import { ownedProject } from '../sa/projects.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
+import { traceHeaders } from '../obs.mjs';
 
 // The separate Morpheus service owns every schema, price, job and provider call.
 // This adapter is only a typed namespace and verified-identity handoff.
@@ -61,7 +62,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     try{
     let r;
     try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
-      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
+      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json',...traceHeaders()},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
     catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail('MORPHEUS_UNAVAILABLE');}
     metric.http_status=r.status;

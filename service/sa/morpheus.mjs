@@ -8,6 +8,8 @@
 //   POST {MW}/internal/approve         {project_id, workspace_id, wave_id | job_id, manifest_hash, expected_version, press_id}   APPROVE press
 // Only widgets.mjs press() calls these; no model-callable tool reaches them.
 import { PRESS_ID_RE } from './presses.mjs';
+import { traceHeaders } from '../obs.mjs';
+import { getObs } from '../obs-instance.mjs';
 
 export const USER_HEADER = 'x-user-id';
 export const REBASE_CHOICES = Object.freeze(['rebase', 'edit_only', 'keep_old']);
@@ -22,10 +24,13 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
     let res;
     try {
       res = await fetchImpl(base + path, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, [USER_HEADER]: user }, body: JSON.stringify(body) });
-    } catch { throw fail('MORPHEUS_UNAVAILABLE', 503); }
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, [USER_HEADER]: user, ...traceHeaders() }, body: JSON.stringify(body) });
+    } catch { getObs().warn('mw.call', { path, status: null, why: 'transport' }); throw fail('MORPHEUS_UNAVAILABLE', 503); }
+    const text = await res.text().catch(() => '');
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    if (!res.ok) getObs().warn('mw.call', { path, status: res.status, body: text.slice(0, 300) });
     if (res.status >= 500) throw fail('MORPHEUS_UNAVAILABLE', 503);
-    const data = await res.json().catch(() => null);
     if (!res.ok) throw Object.assign(fail('MORPHEUS_REJECTED', res.status), { detail: typeof data?.error === 'string' ? data.error.slice(0, 200) : null });
     return data ?? {};
   }

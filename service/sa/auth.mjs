@@ -110,5 +110,16 @@ export async function verifyToken(store, token, now = Date.now()) {
     exp: row.expires_at ? Math.floor(Date.parse(row.expires_at) / 1000) : null };
 }
 
+// Why a presented secret does not authorize a call (log field only; verifyToken's answer is unchanged).
+export async function inactiveReason(store, token, now = Date.now()) {
+  const row = await rowOf(store, token);
+  if (!row) return 'unknown';
+  if (row.kind === 'refresh') return 'refresh_token';
+  if (row.revoked_at) return 'revoked';
+  if (!live(row, now)) return 'expired';
+  if (!(await store.get('sa_users', { id: row.user_id }))) return 'user_gone';
+  return 'unknown';
+}
+
 // bearer secret from an Authorization header (Bearer only; nothing else is a credential)
 export const bearerOf = header => /^Bearer ([A-Za-z0-9_\-.~+/]{16,512}=*)$/.exec(String(header || ''))?.[1] ?? null;

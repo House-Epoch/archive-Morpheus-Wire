@@ -16,13 +16,13 @@ export async function listen(handler) {
 }
 
 // mwUrl: Morpheus' private API; a function is read on every call (a Morpheus started after Story Atom, on its own port)
-export async function startStoryAtom({ store = createMemoryStore(), env = {}, mwUrl = null, deps = {} } = {}) {
+export async function startStoryAtom({ store = createMemoryStore(), env = {}, mwUrl = null, deps = {}, obs = undefined } = {}) {
   const fullEnv = { SERVICE_TOKEN, SA_PUBLIC_URL: 'https://storyatom.example', WEB_HOME_URL: 'https://home.example', ...env };
   const late = typeof mwUrl === 'function';
   const morpheus = morpheusClient({ url: late ? 'http://morpheus.late' : mwUrl, serviceToken: fullEnv.SERVICE_TOKEN,
     ...(late ? { fetchImpl: (url, init) => fetch(String(url).replace('http://morpheus.late', mwUrl()), init) } : {}) });
   const logs = [];
-  const srv = await listen(createApp({ store, env: fullEnv, morpheus, deps, log: r => logs.push(r) }));
+  const srv = await listen(createApp({ store, env: fullEnv, morpheus, deps, log: r => logs.push(r), ...(obs ? { obs } : {}) }));
   let id = 0;
   const mcp = async (token, method, params, { raw = false } = {}) => {
     const r = await fetch(srv.url + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },

@@ -25,6 +25,7 @@ import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
 import { verifyPress } from './presses.mjs';
+import { getObs } from '../obs-instance.mjs';
 
 export const USER_HEADER = 'x-user-id';
 const sha = s => createHash('sha256').update(String(s)).digest();
@@ -59,7 +60,7 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
   const { store } = ctx;
   if (!ctx.serviceToken) return { status: 404, body: { error: 'not_found' } };
   const presented = /^Bearer (\S{1,4096})$/.exec(headers.authorization || '')?.[1];
-  if (!serviceTokenMatches(presented, ctx.serviceToken)) return { status: 401, body: { error: 'unauthorized' } };
+  if (!serviceTokenMatches(presented, ctx.serviceToken)) { getObs().warn('auth.refused', { why: 'service_token', path, method }); return { status: 401, body: { error: 'unauthorized' } }; }
   try {
     if (method === 'GET' && path === '/internal/health') return { status: 200, body: { status: 'ok', service: 'story_atom', store: store.kind } };
     if (method !== 'POST') return { status: 404, body: { error: 'not_found' } };
@@ -106,6 +107,9 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     if (path === '/internal/frame_flag') return { status: 200, body: await frameFlag(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point, value: b.value }) };
     return { status: 404, body: { error: 'not_found' } };
   } catch (e) {
-    return { status: statusOf(e), body: errorBody(e) };
+    const status = statusOf(e);
+    if (status < 500) { getObs().warn('internal.refused', { path, method, status, why: String(e?.message || '').slice(0, 80) }); return { status, body: errorBody(e) }; }
+    const ref = getObs().error('internal.failed', e, { path, method, status });
+    return { status, body: { ...errorBody(e), ref } };
   }
 }

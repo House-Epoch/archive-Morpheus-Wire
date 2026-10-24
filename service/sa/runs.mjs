@@ -8,6 +8,7 @@ import { runId } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
 import { addUpload, addSource, segmentSource } from './sources.mjs';
 import { getProject, reopenLivingStage } from './projects.mjs';
+import { getObs } from '../obs-instance.mjs';
 
 export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
@@ -56,12 +57,14 @@ export async function startBackgroundRun(store, { project_id = null, kind, jobs 
       await finish({ status: 'done', result: result ?? null, ...(jobs ? { job: jobs } : {}) });
     } catch (e) {
       const code = codeOf(e);
+      getObs().error('build.failed', e, { run_id: id, step: 'work', kind, code });
       // The store itself may be what failed (Supabase down): the run must never take the process down with it.
       // What could not be written stays 'running' in sa_runs and the startup sweep marks it interrupted + flags it.
       try {
         await finish({ status: 'failed', error: code });
         if (project_id) await raiseFlag(store, { project_id, kind: e?.flagKind || 'run_failed', node: id, message: `${kind} run ${id} failed: ${code}` });
       } catch (storeError) {
+        getObs().error('build.failed', storeError, { run_id: id, step: 'finish', kind, code: codeOf(storeError) });
         runEvents.emit('update', { type: 'run-store-error', run: id, kind, error: code, store_error: codeOf(storeError) });
       }
     }

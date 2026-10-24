@@ -14,6 +14,9 @@ import { getWorkspace } from '../sa/workspaces.mjs';
 import { TICKET_TTL_MS,readTicket } from '../sa/presses.mjs';
 import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
+import { getObs } from '../obs-instance.mjs';
+import { setContext, traceHeaders } from '../obs.mjs';
+import { codeOf, stageOf } from '../sa/errors.mjs';
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
@@ -87,7 +90,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     let r;
     try {r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+path,{
       method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(timeout),
-      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json'},
+      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json',...traceHeaders()},
       ...(body?{body:JSON.stringify(body)}:{})});}
     catch {throw error('MORPHEUS_UNAVAILABLE');}
     if(!r.ok)throw error('MORPHEUS_READ_FAILED');
@@ -149,7 +152,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       morpheus:{status:'untested'},media_delivery:{status:'untested'},graph_workflow:{status:'untested'},media_generation:{status:'untested'},widget_display:{status:'untested'}};
     if(env.MW_INTERNAL_URL && env.SERVICE_TOKEN){
       try {
-        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+env.SERVICE_TOKEN},signal:AbortSignal.timeout(5000)});
+        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+env.SERVICE_TOKEN,...traceHeaders()},signal:AbortSignal.timeout(5000)});
         const data=await r.json();
         checks.morpheus={status:r.ok&&data.status==='ok'?'passed':'failed',...(r.ok?{}:{code:'HANDOFF_REJECTED'})};
       } catch { checks.morpheus={status:'failed',code:'HANDOFF_UNREACHABLE'}; }
@@ -307,7 +310,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   }
   const bridge=async function bridge(headers,message) {
     let who;
-    try {who=await identify(headers);}catch(e){return {status:e.code==='UNAUTHORIZED_ADAPTER'?403:401,body:{error:'authorization_required'}};}
+    try {who=await identify(headers);}catch(e){getObs().warn('auth.refused',{why:e?.code||'identify_failed'});return {status:e.code==='UNAUTHORIZED_ADAPTER'?403:401,body:{error:'authorization_required'}};}
+    setContext({user:who.user_id});
     const list=Array.isArray(message)?message:[message],out=[];
     for(const m of list){
       if(!m||m.id===undefined)continue;
@@ -325,18 +329,22 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           result({contents:[{uri:m.params.uri,mimeType:'text/html+skybridge',text:html(),_meta:widgetMeta()}]});
         }else if(m.method==='tools/call'){
           const a=m.params?.arguments||{},name=m.params?.name,t0=Date.now();
+          if(typeof a.project_id==='string')setContext({project:a.project_id});
           try {
             const value=await invoke(who,name,a);
             if(known.get(name)?.annotations?.readOnlyHint===false)stream.notify();
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:true,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
+            getObs().info('tool.call',{tool:name,ms:Date.now()-t0,ok:true});
             result(jsonResult(value));
           }catch(e){
-            const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
+            const code=codeOf(e);
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
+            getObs().info('tool.call',{tool:name,ms:Date.now()-t0,ok:false,code});
+            const ref=getObs().error('tool.error',e,{tool:name,stage:stageOf(code),code,cid:headers['x-request-id']||null});
+            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,ref,...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
-      }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}
+      }catch(e){const ref=getObs().error('bridge.failed',e,{method:m.method,tool:m.params?.name??null});out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error',data:{ref}}});}
     }
     return {status:out.length?200:202,body:out.length?(Array.isArray(message)?out:out[0]):undefined};
   };

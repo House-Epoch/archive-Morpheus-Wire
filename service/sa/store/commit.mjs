@@ -8,6 +8,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { keyCols, visibleRow } from './tables.mjs';
 import { createMemoryStore } from './memory.mjs';
 import { runId } from '../ids.mjs';
+import { getObs } from '../../obs-instance.mjs';
+import { errorFields } from '../../obs.mjs';
 
 const REVISION = 'sa_graph_revisions';
 const APPLY_ORDER = ['sa_projects', 'sa_sources', 'sa_time_points', 'sa_nodes', 'sa_edges', 'sa_node_versions', 'sa_workspaces', 'sa_flags'];
@@ -343,7 +345,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     }
     if (durable) {
       await durable;
-      try { api.onCommit?.(p); } catch { /* listeners never fail a commit */ }
+      try { api.onCommit?.(p); } catch (e) { getObs().warn('commit.listener_failed', { project_id: p, ...errorFields(e) }); /* listeners never fail a commit */ }
     }
     return result;
   }
