@@ -177,8 +177,107 @@ function presentIn(g, kind, tps) {
   return g.byKind(kind).filter(n => !mentionClass(n.name) && (n.time_points ?? []).some(t => want.has(t))).map(n => ({ id: n.id, name: n.name }));
 }
 
+const isTarget = (g, kind, id) => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
+const keyOf = m => `${m.node}|${m.time_point}`;
+
+/** The first answer per asked mention key (the first-answer rule of writeMentions). */
+export function answersOf(row) {
+  const asked = new Set(row.mentions.map(keyOf)), out = new Map();
+  for (const d of Array.isArray(row?.decisions) ? row.decisions : []) {
+    for (const m of Array.isArray(d?.mentions) ? d.mentions : []) {
+      if (!m || typeof m !== 'object') continue;
+      const key = keyOf(m);
+      if (asked.has(key) && !out.has(key)) out.set(key, m);
+    }
+  }
+  return out;
+}
+
+/** An answer resolves a mention when it names a named node of the kind, with evidence, and is not marked unresolved (writeMentions' rule). */
+export const resolves = (g, kind, m) => isTarget(g, kind, m?.refers_to) && !!quote(m.evidence) && m.status !== 'unresolved' && m.refers_to !== m.node;
+
+/** Named (non-mention) character cues of a window: ALL-CAPS speaker cues such as "JULIE:" or "JULIE (V.O.):", as "[time_point] NAME". */
+export function cuesIn(tps) {
+  const out = [];
+  for (const t of tps) {
+    for (const x of String(t.text ?? '').matchAll(/(?:^|\s)([A-Z][A-Z .'-]{1,40}?)(?:\s*\([^)]*\))?:\s/g)) {
+      const line = `[${t.id}] ${x[1].trim()}`;
+      if (x[1].trim() && !out.includes(line)) out.push(line);
+    }
+  }
+  return out.slice(0, 20);
+}
+
+/** The nearest named character that spoke or acted (spoken_by / done_by) at or before time point index i: {id, name, time_point} or null. */
+export function lastNamedActor(g, i) {
+  let best = null;
+  for (const s of g.semantic) {
+    if (s.relation !== 'spoken_by' && s.relation !== 'done_by') continue;
+    if (g.nodes.get(s.target)?.kind !== 'characters' || mentionClass(g.nodes.get(s.target).name)) continue;
+    for (const t of s.time_points ?? []) {
+      const j = g.tpIdx.get(t);
+      if (j !== undefined && j <= i && (!best || j > best.j)) best = { j, id: s.target, name: nameOf(g, s.target), time_point: t };
+    }
+  }
+  return best ? { id: best.id, name: best.name, time_point: best.time_point } : null;
+}
+
+/** One mention row of the second (wide) pass: the widened window, the speaker cues in it, the named characters present at this time point and the 2 before it, the last named actor. */
+function wideRow(g, kind, m) {
+  const i = g.tpIdx.get(m.time_point) ?? 0;
+  const wide = widenedWindow(g, m.time_point);
+  const tps = wide ? wide.time_points.map(id => g.tps[g.tpIdx.get(id)]) : windowTps(g, m.time_point, WIDE);
+  const recent = g.tps.slice(Math.max(0, i - 2), i + 1);
+  return {
+    node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: wide ? wide.text : windowLines(tps),
+    cues: cuesIn(tps), present: presentIn(g, kind, recent), characters_present: presentIn(g, 'characters', recent),
+    last_named_actor: lastNamedActor(g, i), wide: true,
+  };
+}
+
+/**
+ * Second pass (Binding Round 1, mentions): every mention the first pass left unresolved (no answer, or an answer without a named
+ * node and evidence) goes once more with the wide window, the speaker cues, the characters present at its time point and the 2 before,
+ * and the last named actor. Only still-open mentions are sent. Returns {decisions, calls, asked}.
+ */
+export async function secondPass(ctx, g, kind, row) {
+  const first = answersOf(row);
+  const open = row.mentions.filter(m => !resolves(g, kind, first.get(keyOf(m))));
+  const chunks = chunkOf(open, MENTION_CHUNK);
+  const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {
+    round: 1, kind, job: `${kind}_mentions_wide${i + 1}`, variant: 'mentions',
+    body: { pass: 'second', mentions: chunk.map(m => wideRow(g, kind, m)) },
+  })));
+  return { decisions, calls: chunks.length, asked: open.length };
+}
+
+/**
+ * Merge the second pass into the first: for each mention whose first answer does not resolve it, the second pass's answer for that
+ * mention replaces it (the name wins when the wide pass finds it). Answers the first pass never asked about are appended. The result
+ * has the same shape as mentionRow: {mentions, decisions, calls}.
+ */
+export function mergePasses(g, kind, row, second) {
+  const first = answersOf(row), over = new Map();
+  for (const d of Array.isArray(second?.decisions) ? second.decisions : []) {
+    for (const m of Array.isArray(d?.mentions) ? d.mentions : []) {
+      if (m && typeof m === 'object' && !over.has(keyOf(m))) over.set(keyOf(m), m);
+    }
+  }
+  const decisions = row.decisions.map(d => {
+    if (!d || !Array.isArray(d.mentions)) return d;
+    return { ...d, mentions: d.mentions.map(m => {
+      if (!m || typeof m !== 'object' || first.get(keyOf(m)) !== m || resolves(g, kind, m)) return m;
+      return over.get(keyOf(m)) ?? m;
+    }) };
+  });
+  const appended = [...over].filter(([k]) => !first.has(k)).map(([, m]) => m);
+  if (appended.length) decisions.push({ mentions: appended });
+  return { mentions: row.mentions, decisions, calls: (row.calls ?? 0) + (second?.calls ?? 0) };
+}
+
 /**
  * The mention calls of one kind, from the graph read at the start of Round 1 (in parallel; called inside the Round 1 wave).
+ * First pass: the narrow window per mention. Second pass (secondPass): the still-open mentions once more, with the wide window.
  * Returns {mentions, decisions, calls}.
  */
 export async function mentionRow(ctx, g, kind) {
@@ -198,7 +297,9 @@ export async function mentionRow(ctx, g, kind) {
     round: 1, kind, job: `${kind}_mentions${i + 1}`, variant: 'mentions',
     body: { mentions: chunk.map(row) },
   })));
-  return { mentions, decisions, calls: chunks.length };
+  const first = { mentions, decisions, calls: chunks.length };
+  const second = await secondPass(ctx, g, kind, first);
+  return mergePasses(g, kind, first, second);
 }
 
 /**
