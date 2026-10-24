@@ -334,7 +334,12 @@ export const IDENTITY_REASON = 'identity link between differently named personas
 /** The notes line for a grouping that was kept distinct: `<label> grouped with <name> (<id>); kept distinct: differently named persona`. */
 export const identityNote = (label, name, id) => `${label} grouped with ${name}${id ? ` (${id})` : ''}; kept distinct: differently named persona`;
 const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'doctor', 'officer', 'detective', 'det', 'sgt', 'sergeant', 'captain', 'capt', 'lt', 'lieutenant', 'agent',
-  'professor', 'prof', 'sir', 'madam', 'lady', 'lord', 'aunt', 'uncle', 'father', 'mother']);
+  'professor', 'prof', 'sir', 'madam', 'lady', 'lord', 'aunt', 'uncle', 'father', 'mother',
+  // directive 53: forms of address and ranks that come before a personal name (Master Min, Madame Chou, Merchant Min Zhu, Commander Zhao)
+  'master', 'madame', 'mistress', 'merchant', 'commander', 'marshal', 'general', 'magistrate', 'lady', 'elder', 'sister', 'brother', 'auntie']);
+// directive 53: a bare pronoun is a mention, not a personal name: it may join the named person the evidence shows (never a persona conflict)
+export const PRONOUNS = new Set(['he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself', 'they', 'them', 'their', 'theirs', 'themselves', 'i', 'me', 'my', 'mine', 'myself',
+  'you', 'your', 'yours', 'yourself', 'we', 'us', 'our', 'ours', 'it', 'its', 'one', 'someone', 'somebody', 'anyone', 'everyone', 'nobody', 'who']);
 const ARTICLES = new Set(['a', 'an', 'the', 'his', 'her', 'their', 'my', 'your', 'our', 'its']);
 const GENERIC = new Set(['man', 'woman', 'men', 'women', 'older', 'old', 'young', 'younger', 'elderly', 'girl', 'boy', 'guy', 'lady', 'kid', 'child', 'person', 'someone',
   'stranger', 'figure', 'voice', 'cop', 'officer', 'bartender', 'waitress', 'waiter', 'customer', 'driver', 'nurse', 'doctor', 'regular', 'regulars', 'patron', 'clerk',
@@ -347,7 +352,7 @@ export function personalName(name) {
   const raw = words(base);
   let tokens = raw.filter(t => !ARTICLES.has(t));
   while (tokens.length && TITLES.has(tokens[0])) tokens = tokens.slice(1);   // leading titles; a lone title leaves nothing
-  const descriptor = ['a', 'an', 'the', 'his', 'her', 'their', 'some'].includes(raw[0]) || !tokens.length || tokens.every(t => GENERIC.has(t));
+  const descriptor = ['a', 'an', 'the', 'his', 'her', 'their', 'some'].includes(raw[0]) || !tokens.length || tokens.every(t => GENERIC.has(t)) || (raw.length > 0 && raw.every(t => PRONOUNS.has(t)));
   return { descriptor, tokens };
 }
 const tokenMatch = (a, b, loose) => a === b || (loose && Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a) || a.endsWith(b) || b.endsWith(a)));
