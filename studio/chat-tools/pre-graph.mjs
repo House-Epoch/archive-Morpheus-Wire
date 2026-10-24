@@ -1,5 +1,6 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
 import { createHash } from 'node:crypto';
+import { graphUnfinished } from '../build-facts.mjs';
 import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
@@ -30,12 +31,6 @@ function countsOf(view) {
 }
 
 /**
- * A project with time points whose graph is not finished: Story Atom's overview reports living_stage_completed_at as null
- * (the key is present and null). A finished graph (a date) or an overview without the key is not unfinished.
- */
-const unfinished = overview => Number(overview.time_points) > 0 && overview.living_stage_completed_at === null;
-
-/**
  * Resumes an unfinished project's build through the R1 resume logic: no new approval card (the person approved the original build),
  * the run continues at Story Atom's current job. A build already running for this person answers with its id, or busy.
  */
@@ -59,7 +54,7 @@ async function buildOpenProject(ctx, a, source) {
   const raw = overview.time_points;
   const points = raw === undefined || raw === null ? NaN : Number(raw);
   if (!Number.isFinite(points)) throw new Error('project_state_unknown');
-  if (points > 0) return unfinished(overview) ? resumeOf(ctx, ctx.project) : { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
+  if (points > 0) return graphUnfinished(overview) ? resumeOf(ctx, ctx.project) : { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
   // One start call takes the script as the project's source (server: startPregraph with project_id and text). No separate add_source, so the script is never added twice.
   const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name ?? (a.attachment_id ? source.name : undefined) }));
   return {
@@ -122,7 +117,7 @@ export const TOOLS = [
         // Build / try again / continue on a project with saved time points: an unfinished graph resumes; a finished one goes on as before.
         const project_id = needProject(ctx, a);
         const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id }) ?? {};
-        if (unfinished(overview)) return resumeOf(ctx, project_id);
+        if (graphUnfinished(overview)) return resumeOf(ctx, project_id);
         args = { project_id };
       }
       const r = await ctx.startPregraph(args);

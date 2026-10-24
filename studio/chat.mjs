@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 
@@ -50,6 +51,10 @@ export function noticeOf(raw) {
   if (typeof run !== 'string' || !/^[\w-]{1,80}$/.test(run) || !NOTICE_STEPS.includes(step)) return null;
   return { key: run + ':' + step, step };
 }
+
+// The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
+export const CARD_QUESTION = 'Shall I make it, or change something first?';
+export const NEXT_QUESTION = 'What would you like to change or add next?';
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words, and end with exactly one specific question as the last line.';
 
@@ -100,23 +105,24 @@ const CATALOG = [
   ['add-source', 'new pages or a new scene for a built graph.'],
   ['create-cover', 'the cover right after the graph: style, style reference, main cast.'],
   ['fill-media-fields', 'details a character, place or prop needs before its picture.'],
-  ['suggest-states', 'looks per character (runs through states until folder exists).'],
-  ['generate-cast-references', 'cast picture sheets (runs through wave references until folder exists).'],
-  ['generate-location-references', 'place pictures (runs through wave references until folder exists).'],
-  ['generate-prop-references', 'prop pictures (runs through wave references until folder exists).'],
-  ['make-references', 'all pictures in one pass, once look and style are confirmed (runs through wave references until folder exists).'],
-  ['build-storyboard', 'beat by beat frames for review in the Studio (runs through wave storyboards until folder exists).'],
+  ['suggest-states', 'looks per character (via states until folder exists).'],
+  ['generate-cast-references', 'cast picture sheets (via wave references until folder exists).'],
+  ['generate-location-references', 'place pictures (via wave references until folder exists).'],
+  ['generate-prop-references', 'prop pictures (via wave references until folder exists).'],
+  ['make-references', 'all pictures in one pass, once look and style are confirmed (via wave references until folder exists).'],
+  ['build-storyboard', 'beat by beat frames for review in the Studio (via wave storyboards until folder exists).'],
 ];
 
 /**
- * The NOW line: the phase the project is in, from facts only. A build for this project wins; no project or no time points is
- * STORY; time points are COVER or later. Unknown facts give null (no NOW line).
+ * The NOW line: the phase the project is in, from facts only. A build for this project wins; an unfinished graph (cut off, to resume)
+ * comes next; no project or no time points is STORY; time points are COVER or later. Unknown facts give null (no NOW line).
  */
-export function phaseOf({ project = null, timePoints, build = null } = {}) {
+export function phaseOf({ project = null, timePoints, build = null, unfinished = false } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH (waiting for the person to press Approve)';
     if (build.status === 'running') return 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)';
   }
+  if (project && unfinished) return 'the story was cut off before it was finished; resume it with build_graph before anything else';
   if (!project || timePoints === 0) return 'STORY';
   if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   return null;
@@ -187,14 +193,24 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
 
 const dataObject = data => (data && typeof data === 'object' ? data : null);
 
+/** A tool result that puts an approval card in the chat: an image cost card, a build waiting for Approve, or a wave with its approve binding. */
+const cardTool = (name, data) => {
+  const d = dataObject(data) ?? {};
+  return name === 'generate_image' || d.status === 'awaiting_approval' || d.approve !== undefined;
+};
+
 /** The NOW line for this turn: the person's active build (ctx.activeBuild) and the project's time points. Any error is an unknown fact. */
 async function nowLine(ctx, project) {
-  let build = null, timePoints;
+  let build = null, timePoints, unfinished = false;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
-    try { timePoints = (await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }))).time_points; } catch { timePoints = undefined; }
+    try {
+      const overview = await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }));
+      timePoints = overview.time_points;
+      unfinished = graphUnfinished(overview);
+    } catch { timePoints = undefined; }
   }
-  return phaseOf({ project, timePoints, build });
+  return phaseOf({ project, timePoints, build, unfinished });
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -245,21 +261,25 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
   const now = await nowLine(ctx, project); // read once per user turn, not per model loop
   let turns = 0;
-  let toolUsed = false, guarded = false, guardNext = null;
+  let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
   let lastText = '', failed = false, turn = 0;
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   const ask = (extra, tools) => callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...extra], tools, signal, onText: d => send('text', { delta: d }) });
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
+  // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
+  // the card question when a card is shown this turn.
   const fixQuestion = async r => {
     if (!questionGuard || !r.text || oneQuestion(r.text) || signal?.aborted) return;
     let fixed = null;
     try { fixed = (await callModel({ messages: [{ role: 'system', content: ONE_QUESTION_FIX }, { role: 'user', content: r.text }], signal, onText: () => undefined }))?.text?.trim() || null; }
     catch { fixed = null; }
     const ok = Boolean(fixed) && oneQuestion(fixed);
-    await safeRecord({ kind: 'question_guard', ok });
-    if (ok) { send('replace', { from: r.text, text: fixed }); r.text = fixed; }
+    const text = ok ? fixed : r.text.replace(/\?/g, '.').trimEnd() + '\n\n' + (cardShown ? CARD_QUESTION : NEXT_QUESTION);
+    await safeRecord({ kind: 'question_guard', ok, ...(ok ? {} : { fallback: true }) });
+    send('replace', { from: r.text, text });
+    r.text = text;
   };
 
   for (; turn < maxTurns; turn++) {
@@ -319,6 +339,7 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
       const toolStarted = Date.now();
       const res = await runTool(ctx, c.name, c.args);
       lastFailed = res.ok === false;
+      if (res.ok && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       const body = (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000);

@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { graphUnfinished } from './build-facts.mjs';
+
+// The overview shape Story Atom returned live for an unfinished project (story_atom_projects open, dev 3236, 2026-10-24).
+const LIVE_UNFINISHED = {
+  project_id: 'project_chat_lead_test_5_never_dies', name: 'Chat Lead test 5 never dies', time_points: 830, nodes: 3054,
+  levels: { l6: 1905, l3: 11, l5: 25, l4: 1087, l1: 16, l2: 10 }, open_flags: 208, workspaces: [], current_workspace_id: null,
+  living_stage_complete: false, job: 'cleanup_time_point_0002',
+};
+
+test('graphUnfinished: the live unfinished overview is unfinished', () => {
+  assert.equal(graphUnfinished(LIVE_UNFINISHED), true);
+});
+
+test('graphUnfinished: a finished graph (living_stage_complete true) is not unfinished', () => {
+  assert.equal(graphUnfinished({ ...LIVE_UNFINISHED, living_stage_complete: true, job: null }), false);
+});
+
+test('graphUnfinished: a missing living_stage_complete key is unknown, so not unfinished', () => {
+  const { living_stage_complete, ...rest } = LIVE_UNFINISHED;
+  assert.equal(graphUnfinished(rest), false);
+});
+
+test('graphUnfinished: no time points is not unfinished, and a missing overview is not either', () => {
+  assert.equal(graphUnfinished({ ...LIVE_UNFINISHED, time_points: 0 }), false);
+  assert.equal(graphUnfinished({ living_stage_complete: false }), false);
+  assert.equal(graphUnfinished(undefined), false);
+});

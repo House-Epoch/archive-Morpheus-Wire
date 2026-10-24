@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -534,10 +534,10 @@ test('question guard (on in the server): a reply that breaks the one-question ru
   assert.deepEqual(recorded.filter(r => r.kind === 'question_guard'), [{ kind: 'question_guard', ok: true }]);
 });
 
-test('question guard: a good reply costs no extra call; a failed rewrite keeps the original; off by default', async () => {
+test('question guard: a good reply costs no extra call; a failed rewrite ends with the next-step question; off by default', async () => {
   for (const [questionGuard, replies, calls, kept] of [
     [true, [{ text: 'Which look fits Julie?', calls: [] }], 1, 'Which look fits Julie?'],
-    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.'],
+    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.\n\n' + NEXT_QUESTION],
     [false, [{ text: 'Saved.', calls: [] }], 1, 'Saved.'],
   ]) {
     const store = createMemoryStore();
@@ -703,4 +703,42 @@ test('CLAIM_RE: four plain replies that claim nothing are not caught', () => {
     'Mr. Grant has been part of this from the start.',
   ];
   for (const s of plain) assert.doesNotMatch(s, CLAIM_RE, s);
+});
+
+const LONG = 'Julie waits in the kitchen while the rain keeps falling. '.repeat(20).trim();
+
+test('question guard, card shown: a rewrite that still has no question ends the reply with the card question (no silent gap)', async () => {
+  const store = createMemoryStore();
+  const sent = [], recorded = [];
+  const replies = [
+    { text: '', calls: [toolCall('c1', 'build_graph', { name: 'Julie', text: LONG })], usage: {} },
+    { text: 'Your story is ready. Press Approve on the card.', calls: [], usage: {} },
+    { text: 'Still no question.', calls: [], usage: {} },
+  ];
+  const callModel = async () => replies.shift();
+  await runChatTurn({ person, project: P, text: 'build it', store, ctx: { ...mkCtx(store), project: null }, callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
+  const want = 'Your story is ready. Press Approve on the card.\n\n' + CARD_QUESTION;
+  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: 'Your story is ready. Press Approve on the card.', text: want }]);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, want);
+  assert.ok(oneQuestion(want));
+  assert.deepEqual(recorded.filter(r => r.kind === 'question_guard'), [{ kind: 'question_guard', ok: false, fallback: true }]);
+});
+
+test('question guard: the fallback keeps the reply\'s own facts and drops its stray "?" marks', async () => {
+  const store = createMemoryStore();
+  const replies = [{ text: 'Which look? Julie is tall.', calls: [], usage: {} }, { text: 'Still asking? Yes.', calls: [], usage: {} }];
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => replies.shift(), model: 'm', questionGuard: true });
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + NEXT_QUESTION);
+});
+
+test('NOW line: an unfinished graph says it was cut off and names build_graph; a build for the project still wins', () => {
+  const NOW = 'the story was cut off before it was finished; resume it with build_graph before anything else';
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true }), NOW);
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
+  assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
+  const build = { run_id: 'pg_live', project: P, status: 'running' };
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
+  assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
+  assert.match(s, /Now: the story was cut off before it was finished; resume it with build_graph/);
 });
