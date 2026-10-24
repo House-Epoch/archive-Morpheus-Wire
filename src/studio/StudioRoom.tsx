@@ -192,7 +192,8 @@ function ApproveRun({ token, run, known }: { token: string; run: string; known: 
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
           <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
         </div>
-      ) : <p role="status" className={state === 'approved' || state === 'declined' || state === 'closed' ? 'st-approve-done' + (state === 'approved' ? '' : ' is-neutral') : 'splash-error'}>{state === 'approved' ? "Approved. I'll keep you posted here." : state === 'declined' ? 'Not started.' : state === 'closed' ? 'This request has ended.' : state}</p>}
+      ) : state === 'approved' ? null
+        : <p role="status" className={state === 'declined' || state === 'closed' ? 'st-approve-done is-neutral' : 'splash-error'}>{state === 'declined' ? 'Not started.' : state === 'closed' ? 'This request has ended.' : state}</p>}
     </div>
   );
 }

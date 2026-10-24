@@ -67,6 +67,9 @@
 
 /* Copy action and failed-send bubble. */
 .st-msg .st-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 32px; min-height: 0; margin: 6px 0 0; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
+/* Under a reply, Copy stays quiet (no outline, muted) so the conversation reads first; it brightens on hover and focus. */
+.st-msg > .st-copy { height: 26px; margin: 2px 0 0 -8px; padding: 0 8px; border-color: transparent; background: transparent; color: rgba(170, 186, 230, 0.55); font-weight: 500; }
+.st-msg > .st-copy:hover, .st-msg > .st-copy:focus-visible { color: rgba(214, 226, 255, 0.95); background: rgba(155, 170, 255, 0.08); }
 .st-copy svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .st-msg.st-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 16px 16px 16px 4px; border: 1px solid rgba(255, 159, 159, 0.3); background: rgba(255, 159, 159, 0.08); color: #ffd0d0; }
 .st-msg.st-failed p { margin: 0; }
