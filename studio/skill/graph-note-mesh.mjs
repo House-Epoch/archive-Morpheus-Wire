@@ -296,8 +296,9 @@ export class GraphNoteMesh extends GraphNoteBase {
     const open = r.ripples.filter(d => d.status === 'queued' || d.status === 'running');
     const waiting = open.length ? open.map(x => `L${x.level} ${x.status}`).join(', ') : 'changes not yet routed';
     const tail = rippling ? ` Deliveries applied. Ripples still in flight: ${waiting}. Not applied yet.` : ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
+    const held = r.held?.length ? ' Held, not written (a ripple only links or updates existing nodes): ' + r.held.map(h => `L${h.level} ${h.reason}: ${h.text}`).join(' | ') + '.' : '';
     return `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
-      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + tail;
+      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + held + tail;
   }
   /**
    * One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap.
@@ -550,7 +551,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     await this._save();
     this._emit('specialist_start', { level: L, items: batch.map(i => i.item), running_levels });
     const stage = 'graph_note_L' + L;
-    const stats = { added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, identity: 0, notes_written: 0, unattached: [], converted: 0, bounced: 0 };
+    const stats = { added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, identity: 0, notes_written: 0, unattached: [], converted: 0, bounced: 0, held: 0 };
     const ctx = { stage, level: L, stats };
     const acc = { changed: new Map(), receipts: new Map(), bounced: new Set() };
     try {
@@ -617,6 +618,16 @@ export class GraphNoteMesh extends GraphNoteBase {
     const view = new Map();
     for (const i of batch) { const v = view.get(i.item); if (!v || i.seq > v.seq) view.set(i.item, i); }
     const describe = (lead, o) => [lead, ...Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => !['kind', 'node', 'item'].includes(k) && !isEmpty(v)).map(([k, v]) => k.replace(/_/g, ' ') + ': ' + asText(v))].join('\n');
+    // Ripples do not invent (directive 65): a ripple may only link or update existing nodes. Its creates, and any write marked inferred,
+    // are not written; the text is kept on the receipts of the notes behind it (nothing silently lost).
+    const sourcesOf = item => { const src = batch.filter(i => i.item === str(item)); return src.length ? src : batch; };
+    const fromRipple = item => { const src = sourcesOf(item); return src.length > 0 && src.every(i => i.type === 'ripple'); };
+    const holdRipple = (item, text, reason) => {
+      const held = { level: L, reason, text: text.slice(0, 1200) };
+      for (const id of uniq(sourcesOf(item).flatMap(i => arr(i.origin_notes)))) { const r = this.state.receipts[id]; if (r) { (r.held ||= []).push(held); this._refreshReceipt(r); } }
+      stats.held++;
+      this._emit('ripple_held', { level: L, item: str(item) || null, reason });
+    };
     // (0) receipts and bounces
     for (const r of arr(d.receipts)) if (view.has(str(r?.item)) && str(r.applied).trim()) acc.receipts.set(r.item, `L${L}: ${str(r.applied).trim().slice(0, 400)}`);
     for (const b of arr(d.bounce)) {
@@ -637,17 +648,26 @@ export class GraphNoteMesh extends GraphNoteBase {
     // (1) split own-level from other-level content
     const ownAdds = [], ownUpd = [];
     for (const a of arr(d.add)) {
+      const text = describe(`Add ${a?.kind || 'node'} "${str(a?.name)}"`, a);
+      if (fromRipple(a?.item)) { holdRipple(a?.item, text, 'create not written: a ripple adds no node'); continue; }
       const lk = levelOfKind(str(a?.kind));
       if (lk === L) ownAdds.push(a);
-      else this._forward(L, batch, { level: lk ?? 4, kind: lk ? a.kind : 'information', text: describe(`Add ${a?.kind || 'node'} "${str(a?.name)}"`, a), item: a?.item }, stats);
+      else this._forward(L, batch, { level: lk ?? 4, kind: lk ? a.kind : 'information', text, item: a?.item }, stats);
     }
     for (const u of arr(d.update)) {
+      if (u?.inferred === true && fromRipple(u?.item)) { holdRipple(u.item, describe(`Update "${str(u?.node)}"`, u), 'inferred write not written'); continue; }
       const n = resolveNode(ix0, str(u?.node));
       if (n && this._levelOf(defs, n) === L) { ownUpd.push(u); continue; }
       if (n) this._forward(L, batch, { level: this._levelOf(defs, n), kind: n.kind, text: describe(`Update ${n.kind} ${n.id} "${n.name}"`, u), about: [n.id], item: u?.item }, stats);
       else this._forward(L, batch, { level: 4, kind: 'information', text: describe(`About "${str(u?.node)}" (no such node)`, u), item: u?.item }, stats);
     }
-    const plan = toForms({ add: ownAdds, update: ownUpd, links: arr(d.links) }, g0, { dag: defs, relations: levelRelations(defs, L) });
+    // Links carry no item: a batch with a ripple in it cannot attribute an inferred link, so it is held (never written).
+    const links = arr(d.links).filter(l => {
+      if (l?.inferred !== true || !batch.some(i => i.type === 'ripple')) return true;
+      holdRipple(null, describe(`Link "${str(l?.node)}" ${str(l?.relation)} "${str(l?.target)}"`, l), 'inferred link not written');
+      return false;
+    });
+    const plan = toForms({ add: ownAdds, update: ownUpd, links }, g0, { dag: defs, relations: levelRelations(defs, L) });
     stats.inferred += plan.inferred;
     for (const x of plan.unattached) this._forward(L, batch, { level: 4, kind: 'information', text: describe(x.type === 'link' ? 'Link with no node at either end' : 'Unattached ' + x.type, x.item), item: x.item?.item }, stats);
     // (2) new nodes
