@@ -1,6 +1,7 @@
 // Presentation-only projection of Morpheus's owner-scoped clean media onto Story Atom's
 // canonical nodes. This does not write graph truth or expose signed URLs in tool text.
 // Only short-lived private WebP thumbnail URLs returned by Morpheus are accepted.
+import {castIdentities} from '../sa/reads.mjs';
 const IMAGE=/^image\/(?:webp|png|jpeg)$/;
 const isId=v=>typeof v==='string'&&/^[a-z][a-z0-9_]*$/.test(v);
 const number=v=>Number.isFinite(Number(v))?Number(v):null;
@@ -106,6 +107,27 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
    const frame=(mediaByNode.get(tp.id)||[]).slice().sort(byPreference(frameScore)).find(x=>x.role==='frame')||null;
    tp.media=items;tp.thumbnail_url=frame?.thumbnail_url;
    tp.thumbnail_ratio=frame?.width&&frame?.height?frame.width/frame.height:null;
+ }
+ decorateCastIdentities(graph,nodeRows);
+ return graph;
+}
+
+// CAST LISTS + DOT ICONS (A12, C1): a state link never becomes a node's dot image. A state with no own non-state image
+// falls back to its base's reference/sheet only. Each base cast node carries identities[] (age variants with states[])
+// in its navigator props. Runs after decorateGraphMedia's pass, so it replaces the thumbnail that pass may have chosen.
+export function decorateCastIdentities(graph,nodeRows=[]){
+ const nodeById=new Map(graph.nodes.map(n=>[n.id,n]));
+ const rowById=new Map(nodeRows.map(r=>[r.id,r]));
+ const own=n=>(n?.media||[]).filter(m=>m.source_node===n?.id&&m.role!=='state');
+ const best=list=>list.slice().sort(byPreference(profileScore))[0]||null;
+ // a row's own direct links (state rows keep their state links here; cast rows keep their icon and sheet)
+ const mediaOf=row=>(nodeById.get(row.id)?.media||[]).filter(m=>m.source_node===row.id).map(m=>({media_id:m.media_id,role:m.role,stale:false}));
+ for(const n of graph.nodes){
+   const row=rowById.get(n.id);
+   const pick=best(own(n))||(row?.kind==='state'&&row.fields?.of_node?best(own(nodeById.get(row.fields.of_node))):null);
+   n.thumbnail_url=pick?.thumbnail_url;
+   n.thumbnail_ratio=pick?.width&&pick?.height?pick.width/pick.height:null;
+   if(row?.kind==='characters'&&!row.fields?.identity_of)n.props={...n.props,identities:castIdentities(row,nodeRows,mediaOf)};
  }
  return graph;
 }
