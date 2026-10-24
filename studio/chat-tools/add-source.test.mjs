@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOLS, POLL, firstSentence, placeName } from './add-source.mjs';
 import { createMemoryStore } from '../store.mjs';
+import { readFile } from 'node:fs/promises';
 
 const P = 'project_julie_opening';
 const TP = 'time_point_0121';
@@ -153,17 +154,19 @@ test('confirm without after is refused and calls nothing', async () => {
   }
 });
 
-test('status reports done with the count of new time points', async () => {
-  const ctx = fakeCtx({ views: [{ status: 'done', result: { new_time_points: [1, 2, 3] } }] });
+test('status reports done with the count only in the structured field, never in the tell', async () => {
+  const ctx = fakeCtx({ views: [{ status: 'done', result: { new_time_points: [1, 2, 3, 4, 5] } }] });
   const out = await tool.handler(ctx, { action: 'status' });
   assert.equal(out.status, 'done');
-  assert.equal(out.new_time_points, 3);
-  assert.equal(out.tell, 'The new scene is in, with its people and places. It adds 3 new time points.');
+  assert.equal(out.new_time_points, 5);
+  assert.equal(out.tell, 'The new scene is in, with its people and places.');
+  assert.doesNotMatch(out.tell, /time point|\d/);
 });
 
 test('status with one new time point and a running add', async () => {
   const done = await tool.handler(fakeCtx({ views: [{ status: 'done', result: { new_time_points: [TP] } }] }), { action: 'status' });
-  assert.equal(done.tell, 'The new scene is in, with its people and places. It adds 1 new time point.');
+  assert.equal(done.new_time_points, 1);
+  assert.equal(done.tell, 'The new scene is in, with its people and places.');
   const running = await tool.handler(fakeCtx({ views: [{ status: 'running' }] }), { action: 'status' });
   assert.equal(running.tell, 'Still adding the new scene.');
 });
@@ -292,4 +295,11 @@ test('firstSentence takes the first full sentence without cues or headers and ca
   assert.equal(firstSentence('One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen.'), 'One two three four five six seven eight nine ten eleven twelve thirteen fourteen…');
   assert.equal(firstSentence('EXT. ROOF - DAY'), '');
   assert.equal(firstSentence(''), '');
+});
+
+test('no tell the person reads says "time point"', async () => {
+  const src = await readFile(new URL('./add-source.mjs', import.meta.url), 'utf8');
+  const tells = src.split('\n').filter(line => /\btell\b/.test(line));
+  assert.ok(tells.length >= 8, 'found the tells');
+  for (const line of tells) assert.doesNotMatch(line, /time points?/i, line.trim());
 });

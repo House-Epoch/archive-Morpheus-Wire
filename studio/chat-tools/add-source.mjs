@@ -7,7 +7,6 @@ import { attachedSource, ATTACHED, clean, needProject, obj, PID_NOTE, sa } from 
 export const POLL = { intervalMs: 2000, timeoutMs: 150000 };
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const PLACE_ID = /^(location|place)_/;
 /** A place in words: a node id such as location_julies_house becomes "Julies House"; a plain name is kept as it is. */
@@ -127,7 +126,7 @@ async function status(ctx, a) {
   const state = await ctx.addSource.view(needProject(ctx, a));
   if (state?.status === 'done') {
     const n = (state.result?.new_time_points ?? []).length;
-    return { status: 'done', new_time_points: n, tell: `The new scene is in, with its people and places. It adds ${plural(n, 'new time point')}.` };
+    return { status: 'done', new_time_points: n, tell: 'The new scene is in, with its people and places.' };
   }
   if (state?.status === 'failed') return { status: 'failed', error: state.result?.error ?? null, tell: 'The new scene could not be added.' };
   if (state?.status === 'suggested') return { status: 'suggested', tell: 'The placement is waiting for the person to confirm it.' };
