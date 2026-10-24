@@ -200,22 +200,45 @@ export function candidatesOf(nodes) {
   return [...groups.values()].filter(g => g.length >= 2);
 }
 
-/** Group list from a model answer: only valid ids, an id in at most one group, size >= 2 after filtering. */
-export function normGroups(list, valid, nameOf = id => id) {
-  const seen = new Set(), out = [];
-  for (const g of Array.isArray(list) ? list : []) {
-    if (!g || typeof g !== 'object') continue;
-    const members = [];
-    for (const id of Array.isArray(g.members) ? g.members : []) if (typeof id === 'string' && valid.has(id) && !seen.has(id) && !members.includes(id)) members.push(id);
-    if (members.length < 2) continue;
-    members.forEach(id => seen.add(id));
-    out.push({
-      canonical: typeof g.canonical === 'string' && g.canonical.trim() ? g.canonical.trim() : longest(members.map(nameOf)),
-      members, evidence: Array.isArray(g.evidence) ? g.evidence.map(x => (typeof x === 'string' ? x : JSON.stringify(x))) : (g.evidence == null ? [] : [typeof g.evidence === 'string' ? g.evidence : JSON.stringify(g.evidence)]),
-      ...(typeof g.why === 'string' ? { why: g.why } : {}),
-    });
+/**
+ * Claims groups in list order (directive 69 b, send-back 1: nothing the model wrote is dropped). One membership per node: a member id
+ * that is not in valid (not a node of the row, or invented) is kept as `unknown` text on its group; a member that an earlier group
+ * already holds stays in that earlier group and is kept as `overlap` ({node, with: that group's canonical}) text on the node.
+ * A group with fewer than two members and no text holds no content and is dropped; anything else is kept.
+ */
+export function claimGroups(list, valid, nameOf = id => id) {
+  const holder = new Map(), out = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!e || typeof e !== 'object') continue;
+    const members = [], unknown = [...(Array.isArray(e.unknown) ? e.unknown : [])], overlap = [...(Array.isArray(e.overlap) ? e.overlap : [])];
+    for (const raw of Array.isArray(e.members) ? e.members : []) {
+      if (typeof raw !== 'string' || !valid.has(raw)) { unknown.push(typeof raw === 'string' ? raw : JSON.stringify(raw)); continue; }
+      if (members.includes(raw) || overlap.some(o => o.node === raw)) continue;
+      if (holder.has(raw)) { overlap.push({ node: raw, with: holder.get(raw).canonical }); continue; }
+      members.push(raw);
+    }
+    if (members.length < 2 && !unknown.length && !overlap.length) continue;
+    const canonical = typeof e.canonical === 'string' && e.canonical.trim() ? e.canonical.trim() : longest(members.map(nameOf));
+    const entry = {
+      canonical, members, evidence: Array.isArray(e.evidence) ? e.evidence : [],
+      ...(typeof e.why === 'string' ? { why: e.why } : {}),
+      ...(unknown.length ? { unknown } : {}), ...(overlap.length ? { overlap } : {}),
+    };
+    members.forEach(id => holder.set(id, entry));
+    out.push(entry);
   }
   return out;
+}
+
+/** Group list from a model answer: the answer's groups claimed against the valid ids (see claimGroups). */
+export function normGroups(list, valid, nameOf = id => id) {
+  return claimGroups((Array.isArray(list) ? list : []).filter(g => g && typeof g === 'object').map(g => ({
+    canonical: typeof g.canonical === 'string' ? g.canonical : undefined,
+    members: Array.isArray(g.members) ? g.members : [],
+    evidence: Array.isArray(g.evidence) ? g.evidence.map(x => (typeof x === 'string' ? x : JSON.stringify(x)))
+      : (g.evidence == null ? [] : [typeof g.evidence === 'string' ? g.evidence : JSON.stringify(g.evidence)]),
+    ...(typeof g.why === 'string' ? { why: g.why } : {}),
+  })), valid, nameOf);
 }
 
 /** Map node -> first entry, for per-item answers ({node, ...}). */
@@ -575,12 +598,13 @@ async function resolveDoubled(ctx, o) {
 async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
   if (!nodes.length) return { groups: [], stats: { chunks: 0, disputed: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
+  const validAll = new Set(nodes.map(n => n.id));   // directive 69 b: an id of the row in another chunk is written, not dropped
   const chunks = chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
     return resolveDoubled(ctx, {
       round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
-      body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf, evidenceOf: ev,
+      body: spec.body, valid: validAll, nameOf, evidenceOf: ev,
       groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
     });
   }));
@@ -589,7 +613,7 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
   const stats = { chunks: chunks.length, disputed: results.reduce((n, r) => n + r.disputed, 0), tiebreaks: results.filter(r => r.tiebreak).length };
-  if (chunks.length === 1) return { groups: chunkGroups[0], items, raw, stats };
+  if (chunks.length === 1) return { groups: claimGroups(chunkGroups[0], validAll, nameOf), items, raw, stats };
 
   // ONE reconcile over the chunk results (not doubled)
   const rItems = [], grouped = new Set(), byId = new Map();
@@ -603,18 +627,24 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const candidates = candidatesOf(rItems.map(it => ({ id: it.id, name: it.canonical ?? it.name, time_points: uniq((it.members ?? [it.id]).flatMap(m => g.nodes.get(m)?.time_points ?? [])) })));
   const decision = await callBinding(ctx, { round, kind, job: `${kind}_reconcile`, variant: 'reconcile', body: { items: rItems, candidates } });
   const joins = normGroups(decision?.groups, new Set(byId.keys()), id => byId.get(id)?.canonical ?? id);
-  const joinedItems = new Set(joins.flatMap(j => j.members));
+  const joinedItems = new Set(joins.flatMap(j => [...j.members, ...(j.overlap ?? []).map(o => o.node)]));
   const groups = [];
   chunkGroups.forEach((list, i) => list.forEach((gr, j) => { if (!joinedItems.has(`group_${i + 1}_${j + 1}`)) groups.push(gr); }));
+  const expand = ids => uniq(ids.flatMap(id => byId.get(id)?.members ?? [id]));
   for (const j of joins) {
     groups.push({
       canonical: longest(j.members.map(id => byId.get(id).canonical)),
-      members: uniq(j.members.flatMap(id => byId.get(id).members)),
+      members: expand(j.members),
       evidence: j.evidence, ...(j.why ? { why: j.why } : {}),
+      ...(j.unknown ? { unknown: j.unknown } : {}),
+      ...(j.overlap?.length ? { overlap: j.overlap.flatMap(o => expand([o.node]).map(node => ({ node, with: o.with }))) } : {}),
     });
   }
   stats.reconciled = joins.length;
-  return { groups, items, raw, stats };
+  const final = claimGroups(groups, validAll, nameOf);   // one membership per node across chunks and reconciled joins
+  stats.overlaps = final.reduce((n, gr) => n + (gr.overlap?.length ?? 0), 0);
+  stats.unknown = final.reduce((n, gr) => n + (gr.unknown?.length ?? 0), 0);
+  return { groups: final, items, raw, stats };
 }
 
 // directive 59: a location's parent is compared like an owner (the normalised parent text); disputed ones go to the one tie-break
@@ -688,10 +718,11 @@ const factsFor = (map, node, fact) => { if (!map.has(node)) map.set(node, []); m
 export function sameAsFacts(g, groups, map = new Map(), unattached = []) {
   for (const gr of groups) {
     const members = gr.members.filter(id => g.nodes.has(id));
-    const missing = gr.members.filter(id => !g.nodes.has(id));
-    if (!members.length) { for (const id of missing) unattached.push({ node: id, line: `same_as group ${gr.canonical}`, why: 'member not in the graph' }); continue; }
-    const target = pickCanonical({ ...gr, members }, g.nodes);
-    for (const id of missing) factsFor(map, target, { relation: 'same_as', text_only: id });   // a member not in the graph: text on the group's node
+    const missing = [...gr.members.filter(id => !g.nodes.has(id)), ...(gr.unknown ?? [])];   // not nodes of the graph: text on the group's node
+    const target = members.length ? pickCanonical({ ...gr, members }, g.nodes) : null;
+    for (const o of gr.overlap ?? []) if (g.nodes.has(o.node)) factsFor(map, o.node, { relation: 'same_as', text_only: `also in the group ${o.with}` });
+    if (!target) { for (const id of missing) unattached.push({ node: String(id), line: `same_as group ${gr.canonical}`, why: 'member not in the graph' }); continue; }
+    for (const id of missing) factsFor(map, target, { relation: 'same_as', text_only: String(id) });
     if (members.length < 2) continue;
     for (const id of members) {
       if (id === target) continue;
@@ -775,6 +806,8 @@ async function writeCharacterGroups(ctx, tally, groups) {
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const gr of groups) {
     const members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
+    for (const o of gr.overlap ?? []) if (g.nodes.has(o.node)) noteOn(o.node, `also grouped with ${o.with} (its first group holds it; text, not written twice)`);
+    for (const u of gr.unknown ?? []) { if (members[0]) noteOn(members[0], `grouped with ${u} (not a node of the graph)`); else tally.unattached.push({ node: String(u), line: `grouped with ${gr.canonical}`, why: 'member not in the graph' }); }
     let entry = null;
     if (members.length >= 2) {
       const cn = normName(gr.canonical);
@@ -1110,7 +1143,7 @@ export function parentEnv(g) {
  */
 export async function writeLocationParents(ctx, cands) {
   const tally = newTally('binding_1_parents');
-  const stats = { candidates: cands.length, places: 0, placed: 0, new_places: 0, others_as_text: 0, unplaced: 0, self_parents: 0, cycles: 0, notes_written: 0 };
+  const stats = { candidates: cands.length, places: 0, placed: 0, new_places: 0, others_as_text: 0, also_named: 0, unplaced: 0, self_parents: 0, cycles: 0, notes_written: 0 };
   if (!cands.length) { await recordWrite(ctx, 1, 'parents', tally, { stats }); return stats; }
   ctx.defs ??= await loadDefs();
   let g = await readGraph(ctx);
@@ -1164,6 +1197,7 @@ export async function writeLocationParents(ctx, cands) {
     const n = g.nodes.get(p.place), pn = g.nodes.get(p.parentId);
     const line = `${PLACE_NOTE}: ${pn?.name ?? p.parentId} (${p.parentId}) - ${quoteOfCand(p.cand)}${atOf(p.cand)}`;
     if (p.previous && p.previous !== p.parentId) noteOn(p.place, `${PLACE_NOTE} previous parent replaced: ${g.nodes.get(p.previous)?.name ?? p.previous} (${p.previous})`);
+    stats.also_named += p.also.length;
     for (const a of p.also) noteOn(p.place, `${PLACE_NOTE} also named ${g.nodes.get(a)?.name ?? a} (${a}): the parent field took ${pn?.name ?? p.parentId}`);
     for (const o of p.others) { stats.others_as_text++; noteOn(p.place, `${PLACE_NOTE} candidate, not the parent field: ${o.parent} (${o.votes} vote(s)) - ${quoteOfCand(o)}${atOf(o)}`); }
     entries.push({ node: p.place, expected_version: n.version, parent: p.parentId, ...(hasNote(n, line) ? {} : { notes: line }) });
@@ -1337,6 +1371,8 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
         // directive 69 (b): every owner the model gave is written as given; the same owner again is a no-op, a different one is a second link
         const slot = textOnly ? `${e.node}|text|${f.relation}|${f.text_only}` : `${e.node}|${f.relation}|${f.target}`;
         if (taken.has(slot)) continue;
+        // a second owner for a line is a second link (send-back 1 item 7): counted, never demoted to text
+        if (f.relation === 'spoken_by' && (facts.get(e.node) ?? []).some(x => x.relation === 'spoken_by')) stats.second_owners = (stats.second_owners ?? 0) + 1;
         taken.set(slot, f.target); stats.lines++;
         factsFor(facts, e.node, f);
       }

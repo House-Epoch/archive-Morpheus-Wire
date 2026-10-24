@@ -7,7 +7,7 @@ import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, pyramidDepths,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
-  canonicalKey, nameParts, familyStats, pickIdx, chainFor, parentChainOf, planParents, sameAsFacts, writeNotes, newTally, writeLocationParents,
+  canonicalKey, nameParts, familyStats, pickIdx, chainFor, parentChainOf, planParents, sameAsFacts, writeNotes, newTally, writeLocationParents, claimGroups,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow, writeMentions } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
@@ -203,9 +203,12 @@ test('compareGroups: agreed vs disputed nodes by co-member sets', () => {
   assert.deepEqual(compareItems(new Map([['a', { node: 'a', s: '1' }]]), new Map([['a', { node: 'a', s: '2' }]]), e => e.s).disputed, new Set(['a']));
 });
 
-test('normGroups drops unknown ids and reused ids; expandReadings fills to the next change', () => {
+test('normGroups keeps unknown ids as text and a second membership as overlap text (send-back 1); expandReadings fills to the next change', () => {
   const g = normGroups([grp('A', ['a', 'b', 'zz']), grp('B', ['b', 'c'])], new Set(['a', 'b', 'c']));
-  assert.deepEqual(g.map(x => x.members), [['a', 'b']]);
+  assert.deepEqual(g.map(x => x.members), [['a', 'b'], ['c']]);
+  assert.deepEqual(g[0].unknown, ['zz'], 'an id that is not a node of the row is text on its group');
+  assert.deepEqual(g[1].overlap, [{ node: 'b', with: 'A' }], 'a node already held by group A is text on the node, naming A');
+  assert.equal(g[1].canonical, 'B');
   const m = expandReadings([{ from: 't3', reading: 'Late Afternoon' }, { from: 't1', reading: 'night' }, { from: 'tX', reading: 'dawn' }], ['t1', 't2', 't3', 't4']);
   assert.deepEqual([...m], [['t1', 'night'], ['t2', 'night'], ['t3', 'late_afternoon'], ['t4', 'late_afternoon']]);
   assert.deepEqual(stretches(100, 40, () => true), [[0, 39], [39, 78], [78, 99]]);
@@ -1036,6 +1039,81 @@ test.skip('identity: differently named members the model grouped are written as 
   });
   await run(sa, fakeAsk(({ type }) => (type === 'characters' ? { groups: [grp('JUNE BELL', ['julie', 'june_bell'])] } : {})).ask).go();
   assert.deepEqual(sa.st.parents.julie, ['june_bell']);
+});
+
+
+// ---- send-back 1 (directive 69 b): nothing the model wrote is dropped in group claims or mention answers
+test('claimGroups: one membership per node in list order; a singleton with no text holds nothing and is dropped', () => {
+  const valid = new Set(['a', 'b', 'c', 'd']);
+  const out = claimGroups([
+    { canonical: 'X', members: ['a', 'b'] },
+    { canonical: 'Y', members: ['b', 'c'] },
+    { canonical: 'Z', members: ['d'] },
+    { canonical: 'W', members: ['c', 'ghost'] },
+  ], valid);
+  assert.deepEqual(out.map(g => g.members), [['a', 'b'], ['c'], []]);
+  assert.deepEqual(out[1].overlap, [{ node: 'b', with: 'X' }]);
+  assert.deepEqual(out[2].unknown, ['ghost']);
+  assert.deepEqual(out[2].overlap, [{ node: 'c', with: 'Y' }]);
+  assert.equal(out.length, 3, 'the singleton Z with no text is not kept');
+});
+
+test('a node held by two groups stays in the first; the second group keeps its other members and names the first on the node', () => {
+  const g = evGraph({ a: { name: 'A', at: ['tp1'] }, b: { name: 'B', at: ['tp2'] }, c: { name: 'C', at: ['tp3'] } });
+  const map = sameAsFacts(g, claimGroups([
+    { canonical: 'AB', members: ['a', 'b'] },
+    { canonical: 'BC', members: ['b', 'c'] },
+  ], new Set(['a', 'b', 'c'])));
+  assert.deepEqual(map.get('b'), [{ relation: 'same_as', target: 'a' }, { relation: 'same_as', text_only: 'also in the group AB' }]);
+  assert.deepEqual(map.get('c'), undefined, 'a singleton group writes no same_as');
+});
+
+test('sameAsFacts: a member the graph does not hold and a second membership are text on the group node, nothing silent', () => {
+  const g = evGraph({ a: { name: 'A', at: ['tp1'] }, b: { name: 'B', at: ['tp2'] } });
+  const un = [];
+  const map = sameAsFacts(g, [
+    { canonical: 'AB', members: ['a', 'b'], unknown: ['ghost'], overlap: [{ node: 'a', with: 'AX' }] },
+  ], undefined, un);
+  assert.deepEqual(map.get('b'), [{ relation: 'same_as', target: 'a' }]);
+  assert.deepEqual(map.get('a'), [{ relation: 'same_as', text_only: 'also in the group AX' }, { relation: 'same_as', text_only: 'ghost' }]);
+  assert.equal(un.length, 0);
+});
+
+test('mention answers: a not-asked answer for an existing node is written; the latest of two answers for one slot is written, the earlier is text', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['JULIE sits down.', 'She orders a drink.', 'She leaves.'],
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'she1', kind: 'characters', name: 'she', time_points: [t(1)] },
+      { id: 'she2', kind: 'characters', name: 'she', time_points: [t(2)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const row = {
+    calls: 1,
+    mentions: [{ node: 'she1', time_point: t(1) }],
+    decisions: [
+      { mentions: [{ node: 'she1', time_point: t(1), refers_to: null, evidence: '', status: 'unresolved' }, { node: 'she2', time_point: t(2), refers_to: 'julie', evidence: 'She leaves.', status: 'resolved' }] },
+      { mentions: [{ node: 'she1', time_point: t(1), refers_to: 'julie', evidence: 'She orders a drink.', status: 'resolved' }] },
+    ],
+  };
+  const stats = await writeMentions(ctx, 'characters', row);
+  const links = sa.st.semantic.filter(s => s.relation === 'refers_to');
+  assert.ok(links.some(s => s.node === 'she1' && s.target === 'julie'), 'the latest answer for the asked slot is written');
+  assert.ok(links.some(s => s.node === 'she2' && s.target === 'julie'), 'a not-asked answer for an existing node is written');
+  assert.equal(stats.not_asked, 1);
+  assert.equal(stats.duplicates, 1);
+  assert.match(sa.st.nodes.get('she1').fields.notes, /earlier answer: no reference - superseded by a later answer/);
+});
+
+test('mention answers for a node that is not in the graph are counted as unattached, never silent', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({ tps: ['JULIE sits.', 'She leaves.'], nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }] });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeMentions(ctx, 'characters', { calls: 1, mentions: [], decisions: [{ mentions: [{ node: 'ghost', time_point: t(1), refers_to: 'julie', evidence: 'x', status: 'resolved' }] }] });
+  assert.equal(stats.unattached, 1);
+  assert.equal(sa.st.semantic.length, 0);
 });
 
 // ---- directive 64 / 65: location evidence (name parsing, neighbours, window widening), name cleanup in code, sub-places are children

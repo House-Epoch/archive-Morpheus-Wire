@@ -164,16 +164,36 @@ export async function writeMentions(ctx, kind, row) {
   const g = await readGraph(ctx), canon = canonicalMap(g);
   const asked = new Set(row.mentions.map(m => `${m.node}|${m.time_point}`));
   const isTarget = id => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
-  const resolved = new Map(), unresolvedNotes = new Map(), seen = new Set();
+  const resolved = new Map(), unresolvedNotes = new Map();
+  const tally = newTally(`binding_1_mentions_${kind}`);
   const noteOn = (map, id, line) => { if (!map.has(id)) map.set(id, []); map.get(id).push(line); };
   const stats = { calls: row.calls, failed_calls: row.decisions.filter(d => !d).length, asked: row.mentions.length, resolved: 0, unresolved: 0, unanswered: 0,
-    no_evidence: 0, links: { refers_to: 0, born_from: 0, same_as: 0 }, notes_written: 0 };
+    no_evidence: 0, not_asked: 0, duplicates: 0, unattached: 0, links: { refers_to: 0, born_from: 0, same_as: 0 }, notes_written: 0 };
+  // directive 69 (b), send-back 1: every answer is kept. One slot per (mention node, time point); the latest answer for a slot is the one
+  // written, every earlier answer for the same slot is text on the node (superseded). An answer for a mention that was not asked is written
+  // like an asked one when its node exists; a node that does not exist is counted as unattached.
+  const answers = new Map();
   for (const d of row.decisions) {
     for (const m of Array.isArray(d?.mentions) ? d.mentions : []) {
       if (!m || typeof m !== 'object') continue;
       const key = `${m.node}|${m.time_point}`;
-      if (!asked.has(key) || seen.has(key)) continue;   // an answer for a mention that was not asked (or twice): the first one stands
-      seen.add(key);
+      if (!answers.has(key)) answers.set(key, []);
+      answers.get(key).push(m);
+    }
+  }
+  for (const [key, list] of answers) {
+    const m = list.at(-1);
+    if (!g.nodes.has(m.node)) {
+      stats.unattached++;
+      tally.unattached.push({ node: String(m.node), line: `mention ${m.time_point}: refers_to ${m.refers_to ?? ''}`, why: 'mention node not in the graph' });
+      continue;
+    }
+    if (!asked.has(key)) stats.not_asked++;
+    for (const e of list.slice(0, -1)) {
+      stats.duplicates++;
+      noteOn(unresolvedNotes, m.node, `mention ${m.time_point}: earlier answer${typeof e.refers_to === 'string' && e.refers_to ? ` ${nameOf(g, e.refers_to)} (${e.refers_to})` : ': no reference'} - superseded by a later answer for this mention`);
+    }
+    {
       // directive 69 (b): the model's refers_to is written as answered, its evidence goes on the link's line (none is refused). The only
       // checks are routing: the target must be a named node of this kind (a link needs an existing node) and not the mention itself.
       const target = isTarget(m.refers_to) ? canon(m.refers_to) : null;
@@ -191,8 +211,7 @@ export async function writeMentions(ctx, kind, row) {
       }
     }
   }
-  stats.unanswered = [...asked].filter(k => !seen.has(k)).length;
-  const tally = newTally(`binding_1_mentions_${kind}`);
+  stats.unanswered = [...asked].filter(k => !answers.has(k)).length;
   // resolved mentions: one refers_to link per (mention node, identity), time-scoped; the evidence as a notes line on the mention node
   if (resolved.size) {
     const per = new Map(), lines = new Map();
