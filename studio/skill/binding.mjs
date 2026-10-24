@@ -795,8 +795,8 @@ async function writeFacts(ctx, tally, build) {
 
 /**
  * Characters: one identity parent per group (a member that already is the parent, else a new node), every other member born_from it.
- * Differently named personas are never linked (identity rule): such a member gets no link and a notes line on both nodes
- * (`Binding grouped with <name> (<id>); kept distinct: differently named persona`); it is counted in tally.identity, never skipped.
+ * Differently named personas: the grouping the model gave is written as given (directive 69, no identity gate); it is counted in
+ * tally.identity for the audit, never skipped.
  */
 async function writeCharacterGroups(ctx, tally, groups) {
   if (!groups.length) return;

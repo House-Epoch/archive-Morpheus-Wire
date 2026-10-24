@@ -34,12 +34,12 @@ After the minimum viable graph (MVG) exists, the graph grows level by level thro
   - `running` means at least one task is in flight (`graph-note-mesh.mjs:220`).
   - `settled` means no task in flight, an empty postbox and empty inboxes (`:220`, `_hasWork` at `:170`).
 - **`note`, `source`, `correction`** return `{ id }`, for example `inbox_3`. Ids are per project (`graph-note-mesh.mjs:205-211`).
-- **`receipt`** returns `{ id, kind, seq, at, status, deliveries, ripples, applied_at, receipt, unplaced? }` (`GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`).
+- **`receipt`** returns `{ id, kind, seq, at, status, deliveries, ripples, applied_at, receipt, landed? }` (`GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`).
   - `status`: `queued` -> `routed` -> `applied_rippling` -> `applied` (final), or `failed` (final). The transitions are in `_checkReceipts` (`graph-note-mesh.mjs:350-368`).
   - `deliveries[]`: `{ id: 'dl_N', level, fragment, status, applied, at, pointer, via? }`. Status values: `queued`, `running`, `applied`, `failed`, `bounced`.
   - `ripples[]`: `{ id, level, from_level, fragment, status, applied, at, depth, pointer }`. Status values: `queued`, `running`, `applied`, `failed`, `capped`. A capped ripple has `id: null`.
   - `pointer`: for a direct item `{ item, part, of, spans }`, where `spans[k]` is `[start, end]` of fragment line k in the item text, or null if not verbatim (`spansOf`, `graph-note-mesh.mjs:34-46`). For a ripple `{ item, from_level }`.
-  - `unplaced: [{from_level, level, text}]` is set when an item has been forwarded more than `hopsMax` times (`graph-note-mesh.mjs:599`).
+  - `landed: [{from_level, level, text, landed_on}]` is set when content has been forwarded more than `hopsMax` times (`graph-note-mesh.mjs:_landOverCap`). The cap stops its routing only: the text is written as a notes line on the node it is about, else on the nearest node of the level it was headed for, and `landed_on` names those nodes (`null` when that level has no node: the receipt is then the only place the text is kept). The receipt text says where it landed.
 
 ## How to run it
 One entry call: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Over HTTP (`studio/server.mjs`):
@@ -103,7 +103,7 @@ Investigator section: supplied by the Repair Lead (storyatom-loop-investigator),
 - **Latest note wins.** A replaced description or field value overwrites the node's value (`set_description` and `set_fields`, `graph-note-mesh.mjs:74-75`). `resolveReplacements` keeps the highest `seq` per field (`graph-note-mesh.mjs:108`). No "Earlier version" line is written (`graph-note-mesh.mjs:10`). Earlier values stay in Story Atom's node versions (directive 57). That is inferred: this code does not read node versions.
 - **Extras tagged `role: extra`.** This skill does not add extras. Pre-graph's `role: extra` markings on background characters are kept as they are.
 - **Users fix mistakes with Graph Notes.** A correction is sent as a Graph Note (`action: correction`) and gets its own receipt, the same as any note.
-- **Every item gets a receipt.** Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times are recorded as `unplaced` on the receipt (`graph-note-mesh.mjs:599`).
+- **Every item gets a receipt.** Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times stop routing; their content is written as notes text on the node it is about (or the nearest node of the level it was headed for) and the receipt records where it landed (`graph-note-mesh.mjs` `_forward`, `_landOverCap`).
 - **Autostart.** After pre-graph reports `mvg` in binding mode, the server starts the mesh unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337-338`).
 
 ## Errors and what they mean

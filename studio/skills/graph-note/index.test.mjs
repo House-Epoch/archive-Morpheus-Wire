@@ -98,8 +98,8 @@ test('a full inbox keeps code inbox_full and its status 429 through graphNote', 
   loop.inbox = async () => { throw Object.assign(new Error('inbox_full'), { code: 'inbox_full', status: 429 }); };
   await assert.rejects(graphNote(loop, { action: 'note', text: 'hi' }), err => err.code === 'inbox_full' && err.status === 429);
 });
-test('descriptor output lists the receipt pointer, unplaced and the ripple statuses', () => {
-  for (const word of ['pointer', 'spans', 'unplaced', 'capped', 'bounced', 'unsupported_kind', 'inbox_full', 'settled'])
+test('descriptor output lists the receipt pointer, landed and the ripple statuses', () => {
+  for (const word of ['pointer', 'spans', 'landed', 'capped', 'bounced', 'unsupported_kind', 'inbox_full', 'settled'])
     assert.ok(GRAPH_NOTE.output.includes(word), 'output mentions ' + word);
 });
 
