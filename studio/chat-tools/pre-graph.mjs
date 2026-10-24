@@ -1,5 +1,6 @@
 // Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
 import { createHash } from 'node:crypto';
+import { graphUnfinished } from '../build-facts.mjs';
 import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
@@ -17,7 +18,10 @@ const TELL = {
   needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
   stage1_done: () => 'The build stopped before it finished. Do you want me to try again?',
   failed: () => 'The build stopped before it finished. Do you want me to try again?',
-  expired: () => 'The approval window closed, so nothing was built. Do you want me to ask again?',
+  // An expired card built nothing: the tell is chosen by the project's state (expiredTell), never the bare status.
+  expired: () => 'That card ran out, so nothing was built. Shall I put up a fresh one?',
+  expiredUnfinished: () => 'That card ran out before anything was built, and your story was cut off earlier. Shall I pick it up where it stopped?',
+  expiredBuilt: () => 'That card ran out, so nothing new was built. Your story is already built. What would you like to change?',
   declined: () => 'The build was declined, so nothing was built.',
 };
 
@@ -33,8 +37,21 @@ function countsOf(view) {
 }
 
 /**
+ * Resumes an unfinished project's build through the R1 resume logic: no new approval card (the person approved the original build),
+ * the run continues at Story Atom's current job. A build already running for this person answers with its id, or busy.
+ */
+async function resumeOf(ctx, project) {
+  const r = await ctx.resumeProject(project);
+  if (r.blocked) return r.blocked.id
+    ? { status: 'already_building', run_id: r.blocked.id, project_id: project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
+  return { run_id: r.run.id, project_id: project, status: 'running', tell: 'Picking your story up where it stopped.' };
+}
+
+/**
  * A script given while a project is open goes into that project, never a second one. An empty project takes the script
- * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source).
+ * as its source and builds there; a project that already has time points is not rebuilt (the model switches to add_source),
+ * unless its graph is unfinished: then the build resumes.
  */
 async function buildOpenProject(ctx, a, source) {
   const text = source ? source.text : a.text;
@@ -43,7 +60,7 @@ async function buildOpenProject(ctx, a, source) {
   const raw = overview.time_points;
   const points = raw === undefined || raw === null ? NaN : Number(raw);
   if (!Number.isFinite(points)) throw new Error('project_state_unknown');
-  if (points > 0) return { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
+  if (points > 0) return graphUnfinished(overview) ? resumeOf(ctx, ctx.project) : { status: 'has_graph', tell: 'This project already has a story. Shall I add these pages as a new scene instead?' };
   // One start call takes the script as the project's source (server: startPregraph with project_id and text). No separate add_source, so the script is never added twice.
   const r = await ctx.startPregraph(clean({ project_id: ctx.project, text, name: a.name ?? (a.attachment_id ? source.name : undefined) }));
   return {
@@ -62,13 +79,24 @@ function alreadyBuilding(ctx, a, active, sent) {
   const target = a.project_id ?? ctx.project ?? null;
   const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'));
   return same
-    ? { status: 'already_building', tell: "Your story is already being built. Let's keep going on the details meanwhile." }
+    ? { status: 'already_building', run_id: active.run_id, project_id: active.project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
     : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
 }
 
 /** A pasted script shorter than this is an idea or a sketch, not a story: the agent writes the treatment with the person first. */
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
+
+/**
+ * An expired card (never approved, lapsed after 30 minutes) built nothing. The tell follows the project: no saved time points ->
+ * a fresh card for the same story; saved and unfinished -> resume; already built -> no add-scene offer (only new pages do that).
+ */
+async function expiredTell(ctx, project) {
+  if (!project) return TELL.expired();
+  const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }) ?? {};
+  if (graphUnfinished(overview)) return TELL.expiredUnfinished();
+  return Number(overview.time_points) > 0 ? TELL.expiredBuilt() : TELL.expired();
+}
 
 function tellOf(status, name, counts) {
   const say = TELL[status] ?? TELL.running;
@@ -107,7 +135,13 @@ export const TOOLS = [
       } else if (a.text !== undefined || a.name !== undefined) {
         if (!a.name || !a.text) throw new Error('name_and_text_required');
         args = { name: a.name, text: a.text };
-      } else args = { project_id: needProject(ctx, a) };
+      } else {
+        // Build / try again / continue on a project with saved time points: an unfinished graph resumes; a finished one goes on as before.
+        const project_id = needProject(ctx, a);
+        const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id }) ?? {};
+        if (graphUnfinished(overview)) return resumeOf(ctx, project_id);
+        args = { project_id };
+      }
       const r = await ctx.startPregraph(args);
       const name = args.name ?? 'this project';
       return {
@@ -127,12 +161,13 @@ export const TOOLS = [
       const status = v.status;
       const name = v.name ?? 'your project';
       const counts = countsOf(v);
+      const project_id = v.project_id ?? v.project;
       return {
         run_id: v.run_id ?? v.id,
-        project_id: v.project_id ?? v.project,
+        project_id,
         status,
         counts,
-        tell: tellOf(status, name, counts),
+        tell: status === 'expired' ? await expiredTell(ctx, project_id) : tellOf(status, name, counts),
       };
     },
   },

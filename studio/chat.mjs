@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 
@@ -20,7 +21,7 @@ export const PROMPT_VERSION = 'chat-5';
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
 /** A reply that claims a save, hold or update (checked with PROMISE_RE when the last tool call failed). */
-export const CLAIM_RE = /\b(saved|held|updated|added)\b/i;
+export const CLAIM_RE = /\b(saved|held|updated|added|now on record|is now (called|inside|linked|retired|folded|merged|renamed|moved|recorded|with|no longer)|(has|have) been (changed|merged|retired|renamed|moved|folded|updated)|i['’]?ve (changed|merged|folded|moved|renamed|retired|updated)|is recorded as)\b/i;
 /** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). */
 export function oneQuestion(text) {
   const t = String(text ?? '').trim();
@@ -33,6 +34,28 @@ export const PROMISE_GUARD = 'You promised a story change without calling a tool
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
 export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, or say plainly what was not saved.';
 // The last call of a turn that ran out of turns or ended with no text. No tools: the reply is written from the tool results so far.
+/** The build notices the card sends (studio/StudioRoom.tsx): the Approve press, then each ticker step that turns green. */
+export const NOTICE_STEPS = ['started', 'learning', 'relating', 'verifying', 'complete'];
+const NOTICE_PREFIX = '[Build notice, from the Studio, not the person] ';
+const NOTICE_LINES = {
+  started: 'The build has started. Say so in a few plain words, then ask one interview question from the script: the look and style, or a main character\'s look.',
+  learning: 'The Learning step is done. Say so in one short plain line, then ask one question for the next gap.',
+  relating: 'The Relating step is done. Say so in one short plain line, then ask one question for the next gap.',
+  verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
+  complete: 'The build is complete. Say so in one short plain line, then ask one question with three options listed above it: what are we making, a comic, a storyboard or a video?',
+};
+/** A notice from the request body: { run, step }, the run id checked by shape. The key is what the chat remembers (one answer per run and step). */
+export function noticeOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const { run, step } = raw;
+  if (typeof run !== 'string' || !/^[\w-]{1,80}$/.test(run) || !NOTICE_STEPS.includes(step)) return null;
+  return { key: run + ':' + step, step };
+}
+
+// The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
+export const CARD_QUESTION = 'Shall I make it, or change something first?';
+export const NEXT_QUESTION = 'What would you like to change or add next?';
+
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words, and end with exactly one specific question as the last line.';
 
 const ROLE_LINE = 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.';
@@ -61,11 +84,12 @@ const RULES = [
   'Changes: say a change is made, sent or saved only from a tool result this turn. Rename, merge, nest, link, unlink, retire, move, or "X is not a character / is really Y": graph-edit, run once, no graph_note or cover. Looks, ages, other story details: graph_note (kind correction if wrong). If no tool can make it, say so.',
   'Plain words: no ids (project_, img_, pg_), tool names, raw data or internal words (graph, built, held, pipeline, node, scene or time-point counts). Never narrate a build: say "your story", then the next question. Use names and titles; call frames the "storyboard". Light Markdown: short paragraphs, bold names.',
   'Lead-ins: one plain sentence before a tool call. A card: say so briefly, never whether it is approved.',
+  'A "[Build notice" message is the Studio, not the person; answer it as the notice says.',
 ];
 const PHASES = [
   '1 STORY: a mature script stands as is; an idea is built into a visual treatment with the person (story-first). Exit: the person approves the script or treatment.',
   '2 GRAPH: build_graph. While it builds, keep the chat live: interview from the script, cover first (style, genre, tone, main characters and looks); hold answers with cover hold; never write mid-build or start a second build of the same story. Exit: build done, held notes written (cover match).',
-  '3 COVER: right after the graph, first move: "let us put a cover on it" (create-cover). Exit: cover approved, style line, style reference, main cast described.',
+  '3 COVER: ask what we are making (comic, storyboard or video), then cover (create-cover). Exit: cover approved, style, cast.',
   '4 CAST LOOKS: each main character\'s profile and story looks (fill-media-fields, suggest-states, generate-cast-references). Exit: looks chosen, references approved.',
   '5 WORLD: places and props that matter (fill-media-fields, generate-location-references, generate-prop-references, make-references). Exit: references approved.',
   '6 STORYBOARD: beat by beat frames, reviewed in the Studio (build-storyboard). Exit: storyboard approved.',
@@ -81,23 +105,26 @@ const CATALOG = [
   ['add-source', 'new pages or a new scene for a built graph.'],
   ['create-cover', 'the cover right after the graph: style, style reference, main cast.'],
   ['fill-media-fields', 'details a character, place or prop needs before its picture.'],
-  ['suggest-states', 'looks per character (runs through states until folder exists).'],
-  ['generate-cast-references', 'cast picture sheets (runs through wave references until folder exists).'],
-  ['generate-location-references', 'place pictures (runs through wave references until folder exists).'],
-  ['generate-prop-references', 'prop pictures (runs through wave references until folder exists).'],
-  ['make-references', 'all pictures in one pass, once look and style are confirmed (runs through wave references until folder exists).'],
-  ['build-storyboard', 'beat by beat frames for review in the Studio (runs through wave storyboards until folder exists).'],
+  ['suggest-states', 'looks per character (via states until folder exists).'],
+  ['generate-cast-references', 'cast picture sheets (via wave references until folder exists).'],
+  ['generate-location-references', 'place pictures (via wave references until folder exists).'],
+  ['generate-prop-references', 'prop pictures (via wave references until folder exists).'],
+  ['make-references', 'all pictures in one pass, once look and style are confirmed (via wave references until folder exists).'],
+  ['build-storyboard', 'beat by beat frames for review in the Studio (via wave storyboards until folder exists).'],
 ];
 
 /**
- * The NOW line: the phase the project is in, from facts only. A build for this project wins; no project or no time points is
- * STORY; time points are COVER or later. Unknown facts give null (no NOW line).
+ * The NOW line: the phase the project is in, from facts only. A build for this project wins; an unfinished graph (cut off, to resume)
+ * comes next; a finished graph with no making choice asks what we make first; no project or no time points is STORY; time points are
+ * COVER or later (a finished graph with a choice is COVER). Unknown facts give null (no NOW line).
  */
-export function phaseOf({ project = null, timePoints, build = null } = {}) {
+export function phaseOf({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH (waiting for the person to press Approve)';
     if (build.status === 'running') return 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)';
   }
+  if (project && unfinished) return 'the story was cut off before it was finished; first call build_graph with no arguments (it resumes), no reads before it';
+  if (project && finished && !MAKING.includes(making)) return 'the story is finished; first ask what we are making (a comic, a storyboard or a video), then record it (projects, action making)';
   if (!project || timePoints === 0) return 'STORY';
   if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   return null;
@@ -168,14 +195,27 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
 
 const dataObject = data => (data && typeof data === 'object' ? data : null);
 
+/** A tool result that puts an approval card in the chat: an image cost card, a build waiting for Approve, or a wave with its approve binding. */
+const cardTool = (name, data) => {
+  const d = dataObject(data) ?? {};
+  return name === 'generate_image' || d.status === 'awaiting_approval' || d.approve !== undefined;
+};
+
 /** The NOW line for this turn: the person's active build (ctx.activeBuild) and the project's time points. Any error is an unknown fact. */
-async function nowLine(ctx, project) {
-  let build = null, timePoints;
+async function nowLine(ctx, project, store, user) {
+  let build = null, timePoints, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
-    try { timePoints = (await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }))).time_points; } catch { timePoints = undefined; }
+    try {
+      const overview = await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }));
+      timePoints = overview.time_points;
+      unfinished = graphUnfinished(overview);
+      finished = graphFinished(overview);
+    } catch { timePoints = undefined; }
   }
-  return phaseOf({ project, timePoints, build });
+  // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
+  if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
+  return phaseOf({ project, timePoints, build, unfinished, finished, making });
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -206,36 +246,45 @@ function isCorrectionNote(args) {
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
  */
-export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
+  // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
+  if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true };
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
   const held = attachment ? await store.getSource(user, project) : null;
   const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
   // Files persist as references only (never bytes); their model content is built once for this turn, below.
-  const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
+  // A notice is the Studio speaking: its entry is marked, so the transcript and the person-turn counts skip it.
+  const userEntry = notice
+    ? { role: 'user', notice: true, notice_key: notice.key, content: NOTICE_PREFIX + NOTICE_LINES[notice.step], at: new Date().toISOString() }
+    : { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
-  const now = await nowLine(ctx, project); // read once per user turn, not per model loop
+  const now = await nowLine(ctx, project, store, user); // read once per user turn, not per model loop
   let turns = 0;
-  let toolUsed = false, guarded = false, guardNext = null;
+  let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
   let lastText = '', failed = false, turn = 0;
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   const ask = (extra, tools) => callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...extra], tools, signal, onText: d => send('text', { delta: d }) });
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
+  // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
+  // the card question when a card is shown this turn.
   const fixQuestion = async r => {
     if (!questionGuard || !r.text || oneQuestion(r.text) || signal?.aborted) return;
     let fixed = null;
     try { fixed = (await callModel({ messages: [{ role: 'system', content: ONE_QUESTION_FIX }, { role: 'user', content: r.text }], signal, onText: () => undefined }))?.text?.trim() || null; }
     catch { fixed = null; }
     const ok = Boolean(fixed) && oneQuestion(fixed);
-    await safeRecord({ kind: 'question_guard', ok });
-    if (ok) { send('replace', { from: r.text, text: fixed }); r.text = fixed; }
+    const text = ok ? fixed : r.text.replace(/\?/g, '.').trimEnd() + '\n\n' + (cardShown ? CARD_QUESTION : NEXT_QUESTION);
+    await safeRecord({ kind: 'question_guard', ok, ...(ok ? {} : { fallback: true }) });
+    send('replace', { from: r.text, text });
+    r.text = text;
   };
 
   for (; turn < maxTurns; turn++) {
@@ -295,6 +344,7 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
       const toolStarted = Date.now();
       const res = await runTool(ctx, c.name, c.args);
       lastFailed = res.ok === false;
+      if (res.ok && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       const body = (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000);
@@ -328,6 +378,8 @@ export function transcript(entries, { runStatus } = {}) {
   let current = null; // the assistant message being merged
   for (const e of entries || []) {
     if (e?.role === 'user') {
+      // A build notice is not a person bubble; the reply to it starts a new assistant message.
+      if (e.notice) { current = null; continue; }
       out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}), ...(e.files?.length ? { files: e.files.map(attachmentRef) } : {}) });
       current = null; continue;
     }

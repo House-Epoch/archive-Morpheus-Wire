@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
@@ -40,6 +40,7 @@ import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
+import { resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -471,6 +472,39 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json(pregraphView(await personFor(req), req.params.id));
 }));
+// Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
+// Story Atom's current job, with no new project, no add-scene offer and no approval card. Answers 409 with the live run's id when this project already has one.
+async function resumeRun(person, project) {
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
+  const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: activeBuildOf(pregraphs, person.id), project });
+  if (blocked) return { blocked };
+  // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
+  pregraphActive.add(person.id);
+  try {
+    const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
+    if (!overview.project_id) throw fail(404, 'not_found');
+    const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
+    if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
+    const id = 'pg_' + randomUUID();
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points });
+    pregraphs.set(id, state);
+    logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
+    launchPregraph(person, state);
+    return { run: { id, project, status: state.status } };
+  } catch (error) {
+    pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_resume_failed', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
+    throw error;
+  }
+}
+app.post('/studio-api/pregraph/resume', route(async (req, res) => {
+  const r = await resumeRun(await personFor(req), req.body?.project);
+  if (r.blocked) return res.status(409).json(r.blocked);
+  res.json(r.run);
+}));
 app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
@@ -549,6 +583,7 @@ function chatCtx(person, project) {
     },
     pregraphView: id => pregraphView(person, id),
     resumePregraph: id => resumePregraph(person, id),
+    resumeProject: project => resumeRun(person, project),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
@@ -604,7 +639,11 @@ app.post('/studio-api/chat', route(async (req, res) => {
   // Optional files: ids from POST /studio-api/attachments, each checked for this person and project below.
   const fileIds = body.files ?? [];
   if (!Array.isArray(fileIds) || fileIds.length > 8 || fileIds.some(id => typeof id !== 'string')) throw fail(400, 'invalid_request');
-  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length)) throw fail(400, 'invalid_request');
+  // A build notice (the card's Approve or a ticker step) carries no words and no files: the model text is written by the server.
+  const notice = body.notice === undefined ? null : noticeOf(body.notice);
+  if (body.notice !== undefined && (!notice || body.source !== undefined || fileIds.length)) throw fail(400, 'invalid_request');
+  if (notice) text = '';
+  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
   const files = [];
@@ -627,7 +666,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

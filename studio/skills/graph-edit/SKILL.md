@@ -20,7 +20,7 @@ Makes one structural change to the open project's graph and reports only what a 
 For the chat agent. Read this before you change anything structural. The person never sees operation names, ids or the graph.
 
 **The call**
-- `skill` with `action: run`, `name: graph-edit`, `input: { op, node, target?, name?, relation?, time_point?, confirm?, reason? }`.
+- `skill` with `action: run`, `name: graph-edit`, `input: { op, node, target?, name?, relation?, time_point?, confirm?, reason?, choice? }`.
 - `op`: `rename`, `fold`, `nest`, `link`, `unlink`, `retire`, `move`.
 - `node` and `target` are the names the person used, never ids. The open project is the only one changed.
 - `name`: the new name (rename). `relation`: `refers_to`, `persona`, `owner` or `present_at` (link and unlink; `persona` writes a "persona of <name>" note on both characters ("same person", "alias of" map here too); `refers_to` is only for "refers to" links). `time_point`: a part of the story's id (`time_point_...`), from a read of the node or from a search result; never invent it (move, and present_at).
@@ -28,7 +28,9 @@ For the chat agent. Read this before you change anything structural. The person 
 - The yes must come in a later message than the plan, for the same operation and the same nodes, within 30 minutes. A `confirm: true` that does not match the stored plan is refused with `confirm_first` and changes nothing: send the plan again and ask.
 
 **Answers**
-- `{ ask, choices? }`: a name matched nothing or more than one thing. Ask that one question, with the choices in plain words; send nothing else. Do not guess.
+- `{ ask, choices? }`: a name matched nothing or more than one thing. Ask that one question, with the choices in plain words; send nothing else. Do not guess. When two things share a name, the choices say which is which (for example "the one in most of the story" or "the one in a single scene").
+- After a which-one question, the person's next answer goes back to this skill as `choice`, with the same `op` and the same input: their words ("the one in most of the story") or the 0-based index of the option in `choices`. Never send that answer to graph_note or any other tool. If it matches no option, the same question comes back; ask it again.
+- `no_pending_choice`: no which-one question is on record for this change. Ask what they mean again, with the name, and do not claim a change.
 - `{ plan, ask }`: retire and fold. Say the plan in plain words, then ask "Shall I do that?". After a yes in the person's next message, call again with `confirm: true`.
 - A `confirm_first` error: the plan is not on record for this change. Say the plan again and ask; do not retry the confirm in the same message.
 - `{ done, not_done, tell }`: the change ran and was read back. Say `tell` as it is, in plain words. Never say a change landed when `done` does not show it.

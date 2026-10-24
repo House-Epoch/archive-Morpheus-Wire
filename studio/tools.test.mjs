@@ -90,7 +90,7 @@ test('approval gate: no tool or action reaches a forbidden name', async () => {
   assert.ok(ctx.calls.some(c => c[0] === 'morpheus'));
 });
 
-test('build_graph: approved or extra args rejected; always startPregraph, never sa or morpheus', async () => {
+test('build_graph: approved or extra args rejected; a project-only build reads its overview then startPregraph, never morpheus', async () => {
   const ctx = stubCtx();
   for (const bad of [{ approved: true, project_id: P }, { project_id: P, extra: 1 }, { name: 'n', text: 't', approved: false }]) {
     const r = await runTool(ctx, 'build_graph', JSON.stringify(bad));
@@ -107,7 +107,8 @@ test('build_graph: approved or extra args rejected; always startPregraph, never 
   assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: LONG_SCRIPT }]]);
   const b = await runTool(ctx, 'build_graph', '{}');
   assert.equal(b.ok, true);
-  assert.deepEqual(ctx.calls, [['startPregraph', { project_id: P }]]);
+  // The project's overview is read first: an unfinished graph resumes instead (pre-graph.mjs); this one is not, so it starts as before.
+  assert.deepEqual(ctx.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P }]]);
   const s = await runTool(ctx, 'build_graph_status', '{"run_id":"pg_1"}');
   assert.equal(s.ok, true);
   assert.match(s.data.tell, /being built/);
@@ -249,6 +250,17 @@ test('runTool: unknown tool, bad json, handler error, isError unwrap', async () 
   assert.equal(r.data.error, 'boom');
   const noProject = await runTool(stubCtx({ project: null }), 'graph_flags', '{}');
   assert.equal(noProject.ok, false);
+});
+
+test('projects: making is recorded per project; a value outside comic, storyboard, video is refused', async () => {
+  const ctx = stubCtx();
+  const r = await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: P, making: 'storyboard' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data, { project_id: P, making: 'storyboard' });
+  assert.equal((await ctx.store.getProjects('u1'))[P].making, 'storyboard');
+  assert.equal((await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: P, making: 'podcast' }))).ok, false);
+  assert.equal((await runTool(ctx, 'projects', JSON.stringify({ action: 'making', project_id: 'project_not_mine', making: 'comic' }))).ok, false);
+  assert.equal((await ctx.store.getProjects('u1'))[P].making, 'storyboard');
 });
 
 test('projects: list merge, hide archived, rename and archive ownership', async () => {
