@@ -169,13 +169,23 @@ export async function requiredMedia(store, project_id, workspace_id) {
   const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
   // a location step is filled only by a link of that very slot (one draft never fills the final)
   const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
+  // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
+  // route prop_grid) over the base and every CONFIRMED, not-dropped state, required only while a confirmed state has no cell
+  // image. Never prop_mode: a prop state is a cell of its grid. states = the ordered state ids, n = how many states (the base is cell 1).
+  const propItems = n => {
+    if (!currentLinks(n.media).some(l => (l.slot === 'prop_base' || l.role === 'icon') && (!l.workspace_id || l.workspace_id === workspace_id)))
+      items.push({ node: n.id, slot: 'prop_base', kind: 'reference', route: 'prop_base' });
+    const confirmed = nodes.filter(s => stateConfirmed(s) && s.fields?.of_node === n.id);
+    if (confirmed.some(s => !has(currentLinks(s.media), ['state', 'reference'], workspace_id)))
+      items.push({ node: n.id, slot: 'prop_grid', kind: 'reference', route: 'prop_grid', states: confirmed.map(s => s.id), n: confirmed.length });
+  };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') {
       // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
       const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
       need(n, 'cast_turnaround', ['reference', 'sheet'], base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {});
     }
-    else if (n.kind === 'props') need(n, 'prop_grid', ['reference', 'sheet']);
+    else if (n.kind === 'props') propItems(n);
     else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
     else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
     else if (n.kind === 'locations') {
@@ -185,7 +195,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
       // only a state the person confirmed is generated; a suggested or dropped state is never queued
       if (!stateConfirmed(n)) continue;
       const base = byId.get(n.fields?.of_node);
-      const slot = { characters: 'cast_state', locations: 'location_state', props: 'prop_mode', wardrobe: 'wardrobe' }[base?.kind];
+      // a prop state has no slot of its own: it is a cell of its prop's grid (propItems)
+      const slot = { characters: 'cast_state', locations: 'location_state', wardrobe: 'wardrobe' }[base?.kind];
       if (slot) need(n, slot, ['state', 'reference']);
     }
   }

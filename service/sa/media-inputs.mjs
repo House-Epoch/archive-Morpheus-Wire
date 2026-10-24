@@ -4,6 +4,7 @@
 //   locationSlice: a location's FULL slice (node fields, description, sub-locations, contained props, fixtures, layout
 //                  notes, interior|exterior) with every person and their actions stripped: the dollhouse has no people.
 //   identityFields: a cast identity's CHARACTER NAME, APPEARANCE, AGE, WARDROBE and NOTABLE MARK, mapped from existing fields.
+//   propSlice: a prop's NAME, DESCRIPTION, MATERIAL and DETAILS (appearance), people stripped.
 // graphFields is the one internal read (POST /internal/graph_fields) that Morpheus Wire calls for these.
 import { currentLinks } from './stale.mjs';
 import { getWorkspace } from './workspaces.mjs';
@@ -12,6 +13,7 @@ import { splitLook } from './state-suggest.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
+const PROP = 'props';
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -109,9 +111,22 @@ export async function identityFields(store, project_id, nodeId) {
 }
 
 /**
+ * A prop's slice for its prop prompt (propSliceFill reads these four names): name, description, material, details.
+ * description = the node's description, details = its stated appearance, material = fields.material (no form asks for it yet,
+ * so it is null until one does). People are stripped from every text. Returns null when node is not a prop.
+ */
+export async function propSlice(store, project_id, nodeId) {
+  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
+  const p = nodes.find(n => n.id === nodeId && n.kind === PROP);
+  if (!p) return null;
+  const text = v => stripPeople(v, nodes.filter(n => n.kind === CAST).map(n => n.name));
+  return { name: clean(p.name), description: text(p.description), material: text(p.fields?.material), details: text(p.fields?.appearance) };
+}
+
+/**
  * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
- * its contents (a location's tags) and its full location slice, or a cast identity's fields. A node that is neither is
- * NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
+ * its contents (a location's tags) and its full location slice, a cast identity's fields, or a prop's slice. A node that is none
+ * of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
  */
 export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
   const project = await getProject(store, project_id);
@@ -119,8 +134,10 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   if (!node) return out;
   const loc = await locationSlice(store, project_id, node);
   const who = loc ? null : await identityFields(store, project_id, node);
-  if (!loc && !who) throw new Error('NO_SUCH_NODE');
+  const prop = loc || who ? null : await propSlice(store, project_id, node);
+  if (!loc && !who && !prop) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice });
   if (who) out.identity = who;
+  if (prop) out.prop_slice = prop;
   return out;
 }
