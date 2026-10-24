@@ -23,6 +23,12 @@ export const READINGS = ['dawn', 'morning', 'midday', 'afternoon', 'late_afterno
 const ATTEMPTS = 3;
 const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'continuous', 'v', 'o', 's', 'cont', 'd']);
 const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
+// Directive 72: model content that has no target id to be written on lands as this labelled notes text on the nearest valid node.
+export const UNPLACED = 'binding (unplaced)';
+/** The landing line: the label, the content, and the id it was for when that id is not in the graph. */
+export const unplacedText = (line, was = '') => `${UNPLACED}: ${line}${was ? ` (for ${was}, not in the graph)` : ''}`;
+const realGroups = list => list.filter(gr => gr.members.length);
+const unplacedGroups = list => list.filter(gr => !gr.members.length);
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
 // callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
@@ -207,23 +213,30 @@ export function candidatesOf(nodes) {
  * already holds stays in that earlier group and is kept as `overlap` ({node, with: that group's canonical}) text on the node.
  * A group with fewer than two members and no text holds no content and is dropped; anything else is kept.
  */
-export function claimGroups(list, valid, nameOf = id => id) {
+export function claimGroups(list, valid, nameOf = id => id, home = [...valid][0] ?? null) {
   const holder = new Map(), out = [];
   for (const e of Array.isArray(list) ? list : []) {
     if (!e || typeof e !== 'object') continue;
     const members = [], unknown = [...(Array.isArray(e.unknown) ? e.unknown : [])], overlap = [...(Array.isArray(e.overlap) ? e.overlap : [])];
+    const unplaced = [...(Array.isArray(e.unplaced) ? e.unplaced : [])];
     for (const raw of Array.isArray(e.members) ? e.members : []) {
       if (typeof raw !== 'string' || !valid.has(raw)) { unknown.push(typeof raw === 'string' ? raw : JSON.stringify(raw)); continue; }
       if (members.includes(raw) || overlap.some(o => o.node === raw)) continue;
       if (holder.has(raw)) { overlap.push({ node: raw, with: holder.get(raw).canonical }); continue; }
       members.push(raw);
     }
-    if (members.length < 2 && !unknown.length && !overlap.length) continue;
-    const canonical = typeof e.canonical === 'string' && e.canonical.trim() ? e.canonical.trim() : longest(members.map(nameOf));
+    // directive 72 (item 13): a name given to a group of one (or of none) is text on its member (the home node when there is none)
+    const named = typeof e.canonical === 'string' && e.canonical.trim() ? e.canonical.trim() : null;
+    if (named && members.length < 2 && !(members.length === 1 && normName(named) === normName(nameOf(members[0])))) {
+      unplaced.push(members.length ? `group named "${named}" (only this member is in the group)` : `group named "${named}" (no member of this row)`);
+    }
+    if (members.length < 2 && !unknown.length && !overlap.length && !unplaced.length) continue;
+    const canonical = named ?? longest(members.map(nameOf));
     const entry = {
       canonical, members, evidence: Array.isArray(e.evidence) ? e.evidence : [],
       ...(typeof e.why === 'string' ? { why: e.why } : {}),
-      ...(unknown.length ? { unknown } : {}), ...(overlap.length ? { overlap } : {}),
+      ...(unknown.length ? { unknown } : {}), ...(overlap.length ? { overlap } : {}), ...(unplaced.length ? { unplaced } : {}),
+      home: e.home ?? home,
     };
     members.forEach(id => holder.set(id, entry));
     out.push(entry);
@@ -231,23 +244,54 @@ export function claimGroups(list, valid, nameOf = id => id) {
   return out;
 }
 
-/** Group list from a model answer: the answer's groups claimed against the valid ids (see claimGroups). */
-export function normGroups(list, valid, nameOf = id => id) {
-  return claimGroups((Array.isArray(list) ? list : []).filter(g => g && typeof g === 'object').map(g => ({
-    canonical: typeof g.canonical === 'string' ? g.canonical : undefined,
-    members: Array.isArray(g.members) ? g.members : [],
-    evidence: Array.isArray(g.evidence) ? g.evidence.map(x => (typeof x === 'string' ? x : JSON.stringify(x)))
-      : (g.evidence == null ? [] : [typeof g.evidence === 'string' ? g.evidence : JSON.stringify(g.evidence)]),
-    ...(typeof g.why === 'string' ? { why: g.why } : {}),
-  })), valid, nameOf);
+/**
+ * Group list from a model answer: the answer's groups claimed against the valid ids (see claimGroups). Directive 72: a non-object group
+ * entry, or a members value that is not a list, is kept as text on the home node (nothing is refused).
+ */
+export function normGroups(list, valid, nameOf = id => id, home = [...valid][0] ?? null) {
+  const items = (Array.isArray(list) ? list : []).map(g => {
+    if (g === null || g === undefined) return null;
+    if (typeof g !== 'object' || Array.isArray(g)) return { members: [], evidence: [], unplaced: [`group entry: ${JSON.stringify(g)}`] };
+    const unplaced = g.members !== undefined && g.members !== null && !Array.isArray(g.members) ? [`members: ${JSON.stringify(g.members)}`] : [];
+    return {
+      canonical: typeof g.canonical === 'string' ? g.canonical : undefined,
+      members: Array.isArray(g.members) ? g.members : [],
+      evidence: Array.isArray(g.evidence) ? g.evidence.map(x => (typeof x === 'string' ? x : JSON.stringify(x)))
+        : (g.evidence == null ? [] : [typeof g.evidence === 'string' ? g.evidence : JSON.stringify(g.evidence)]),
+      ...(typeof g.why === 'string' ? { why: g.why } : {}),
+      ...(unplaced.length ? { unplaced } : {}),
+    };
+  });
+  return claimGroups(items.filter(Boolean), valid, nameOf, home);
 }
 
-/** Map node -> first entry, for per-item answers ({node, ...}). */
+/** Map node -> first entry, for per-item answers ({node, ...}): the first entry of a node in the valid set (later ones: itemTextOf). */
 export function normItems(list, valid) {
   const out = new Map();
   for (const e of Array.isArray(list) ? list : []) if (e && typeof e === 'object' && typeof e.node === 'string' && valid.has(e.node) && !out.has(e.node)) out.set(e.node, e);
   return out;
 }
+
+/**
+ * Directive 72 (item 12): the item entries normItems does not hold as values, as text: a later entry for a node, an entry for a node outside
+ * the valid set (text on home, the nearest valid node), a non-object entry (text on home). Returns [{node, unplaced: [line]}].
+ */
+export function itemTextOf(list, valid, home) {
+  const out = [], first = new Set();
+  for (const e of Array.isArray(list) ? list : []) {
+    if (e === null || e === undefined || !home) continue;
+    if (!e || typeof e !== 'object' || typeof e.node !== 'string' || !valid.has(e.node)) {
+      out.push({ node: home, unplaced: [`entry for ${typeof e?.node === 'string' ? e.node : 'no node in this row'}: ${JSON.stringify(e)}`] });
+      continue;
+    }
+    if (!first.has(e.node)) { first.add(e.node); continue; }   // the first entry of a node is its value (normItems)
+    out.push({ node: e.node, unplaced: [`later entry for this node: ${JSON.stringify(e)}`] });
+  }
+  return out;
+}
+
+/** The raw item entries of an answer, unnormalised (every entry; a non-object one is kept as it is): the candidates of the parent writer. */
+export const rawItemsOf = list => (Array.isArray(list) ? list : []).filter(e => e !== null && e !== undefined);
 
 /**
  * Partition comparison of two group lists, restricted to nodes either grouped. A node is AGREED when its set of co-members is
@@ -282,11 +326,21 @@ export function normReading(r) {
   return READINGS.includes(k) ? k : null;
 }
 
-/** Expand changes [{from, reading}] over the ordered time point ids: one reading per time point, from each change to the next. */
-export function expandReadings(changes, tpIds) {
+/**
+ * Expand changes [{from, reading}] over the ordered time point ids: one reading per time point, from each change to the next. Directive 72
+ * (item 17): a change at a time point not in the list, a reading word that is not a time of day, or a non-object entry is pushed to lost.
+ */
+export function expandReadings(changes, tpIds, lost = []) {
   const idx = new Map(tpIds.map((id, i) => [id, i]));
   const list = [];
-  for (const c of Array.isArray(changes) ? changes : []) if (c && idx.has(c.from)) list.push({ i: idx.get(c.from), reading: normReading(c.reading) });
+  if (changes !== undefined && changes !== null && !Array.isArray(changes)) lost.push({ change: changes, why: 'changes is not a list' });
+  for (const c of Array.isArray(changes) ? changes : []) {
+    if (!c || typeof c !== 'object') { lost.push({ change: c, why: 'entry is not an object' }); continue; }
+    if (!idx.has(c.from)) { lost.push({ change: c, why: 'time point is not in the story' }); continue; }
+    const reading = normReading(c.reading);
+    if (!reading) lost.push({ change: c, why: 'reading is not a time of day' });
+    list.push({ i: idx.get(c.from), reading });
+  }
   list.sort((x, y) => x.i - y.i);
   const out = new Map(), last = new Map();
   for (const c of list) last.set(c.i, c);   // same time point twice: the later entry wins
@@ -462,7 +516,8 @@ async function change(ctx, forms, { tally = null, read = null } = {}) {
 }
 
 // skipped / prevalidate_skipped / unresolved are kept for the health tool and always read 0 now (nothing is dropped); notes_written counts the non-fitting items sent as text.
-const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, notes_written: 0, reasons: {}, unattached: [] });
+// unplaced: lines that had no node of their own and landed as labelled text on the nearest valid node (directive 72); unattached: no node to land on at all
+const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, notes_written: 0, unplaced: 0, reasons: {}, unattached: [] });
 function add(t, r) {
   t.written += r.written; t.rejected += r.rejected.length;
   t.prevalidate_skipped += r.prevalidate_skipped ?? 0;
@@ -477,7 +532,7 @@ async function recordWrite(ctx, round, name, tally, decision) {
   const row = {
     kind: 'binding_write', stage: `binding_${round}_${name}`, mode: 'binding', round, project: ctx.project,
     written: tally.written, rejected: tally.rejected, rejected_sample: tally.sample.slice(0, 8), errors: tally.errors.slice(0, 4),
-    skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, notes_written: tally.notes_written, reasons: tally.reasons,
+    skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, notes_written: tally.notes_written, unplaced: tally.unplaced, reasons: tally.reasons,
     unresolved: tally.unresolved, unattached: tally.unattached.length, unattached_sample: tally.unattached.slice(0, 12), decision, at: new Date().toISOString(),
   };
   ctx.report?.({ type: 'binding_write', mode: 'binding', round, phase: name, written: tally.written, rejected: tally.rejected, unresolved: tally.unresolved, notes_written: tally.notes_written });
@@ -490,7 +545,7 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
-async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null }) {
+async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null, at = null }) {
   const { config, ask, record, project, signal } = ctx;
   const defs = ctx.defs ??= await loadDefs();
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
@@ -521,6 +576,11 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
       outcome = 'unparsed';
     }
   }
+  if (outcome === 'unparsed') {
+    // directive 72 (item 18): the raw answer of a call that did not parse lands as text on the node the call is about (flushUnparsed)
+    await record({ kind: 'binding_error', mode: 'binding', project, label: callType, error: `unparsed after ${attempts} attempts` });
+    if (text.trim()) (ctx.unparsedText ??= []).push({ at, callType, job, text });
+  }
   const { refs, news } = refsNews(decision, snap);
   await record({
     kind: 'model', stage: `binding_${round}_${kind}`, mode: 'binding', round, job,
@@ -540,56 +600,109 @@ async function guard(ctx, label, fn, fallback) {
   }
 }
 
+/**
+ * Directive 72 (item 18): the raw answers of calls that did not parse after three attempts land as labelled text on the node their call was
+ * about (writeNotes lands it on the nearest valid node when that node is not in the graph). Written once, after the rounds, one writer.
+ */
+async function flushUnparsed(ctx) {
+  const list = ctx.unparsedText ?? [];
+  if (!list.length) return;
+  ctx.unparsedText = [];
+  const lines = new Map();
+  for (const u of list) {
+    const key = u.at ?? '';
+    if (!lines.has(key)) lines.set(key, []);
+    lines.get(key).push(`raw answer of ${u.callType} (${u.job}), not parsed after ${ATTEMPTS} attempts: ${u.text.replace(/\s+/g, ' ').trim()}`);
+  }
+  const tally = newTally('binding_unparsed');
+  const g = await readGraph(ctx);   // a line on a node of the graph is labelled here; one for an absent node is labelled by writeNotes
+  for (const [key, texts] of lines) if (g.nodes.has(key)) lines.set(key, texts.map(line => unplacedText(line)));
+  await writeNotes(ctx, tally, lines);
+  await recordWrite(ctx, 2, 'unparsed', tally, { calls: list.length });
+}
+
 // ---------------------------------------------------------------- doubled call + tie-break
 /**
+ * Directive 72 (items 1, 16): the disputed entries a tie-break did not settle. The first answer's entries stand (value); the second
+ * answer's entries are text on their node (unplaced). `open` = the disputed node ids still open.
+ */
+const groupFallback = (listA, listB, open, home) => {
+  const touch = list => list.filter(gr => gr.members.some(id => open.has(id)));
+  return {
+    value: touch(listA).map(gr => ({ ...gr })),
+    unplaced: touch(listB).map(gr => ({
+      canonical: gr.canonical, members: [], evidence: [], home: gr.members.find(id => open.has(id)) ?? home,
+      unplaced: [`second answer groups these as "${gr.canonical}": ${gr.members.join(', ')}`],
+    })),
+  };
+};
+const itemFallback = (mapA, mapB, open) => [...open].flatMap(id => {
+  if (!mapA.has(id)) return mapB.has(id) ? [{ node: id, unplaced: [`second answer: ${JSON.stringify(mapB.get(id))}`] }] : [];
+  return mapB.has(id) ? [mapA.get(id), { node: id, unplaced: [`second answer: ${JSON.stringify(mapB.get(id))}`] }] : [mapA.get(id)];
+});
+
+/**
  * Run one binding call twice with identical input, compare, tie-break only what differs.
- * o: {round, kind, job, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra}
+ * o: {round, kind, job, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra, home}
  * Returns {merged: {<groupKey>: [...], <itemKey>: [...]}, disputed, tiebreak, doubled}.
  */
 async function resolveDoubled(ctx, o) {
-  const groupKeys = o.groupKeys ?? [], itemSpecs = o.itemSpecs ?? {};
+  const groupKeys = o.groupKeys ?? [], itemSpecs = o.itemSpecs ?? {}, itemKeys = Object.keys(itemSpecs);
+  const home = o.home ?? [...o.valid][0] ?? null;   // directive 72: the node the call is about; text that has no node of its own lands there
   const norm = d => {
     if (!d) return null;
     return {
-      groups: Object.fromEntries(groupKeys.map(k => [k, normGroups(d[k], o.valid, o.nameOf)])),
-      items: Object.fromEntries(Object.keys(itemSpecs).map(k => [k, normItems(d[k], o.valid)])),
+      groups: Object.fromEntries(groupKeys.map(k => [k, normGroups(d[k], o.valid, o.nameOf, home)])),
+      items: Object.fromEntries(itemKeys.map(k => [k, normItems(d[k], o.valid)])),
+      texts: Object.fromEntries(itemKeys.map(k => [k, itemTextOf(d[k], o.valid, home)])),
+      raw: Object.fromEntries(itemKeys.map(k => [k, rawItemsOf(d[k])])),
     };
   };
-  const emit = n => ({ ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])) });
+  const emit = n => ({
+    ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])),
+    ...Object.fromEntries(itemKeys.map(k => [k, [...n.items[k].values(), ...n.texts[k]]])),
+  });
   // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
-  const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, body: o.body })))).map(norm);
+  const allRaw = (...ns) => Object.fromEntries(itemKeys.map(k => [k, ns.flatMap(n => (n ? n.raw[k] : []))]));
+  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, body: o.body, at: home })))).map(norm);
   if (!A && !B) return { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
   if (!A || !B) return { merged: emit(A ?? B), raw: allRaw(A ?? B), disputed: 0, tiebreak: false, doubled: false };
 
-  const disputed = new Set(), agreedNodes = {}, merged = {};
+  const disputed = new Set(), open = {}, merged = {};
   for (const k of groupKeys) {
-    const c = compareGroups(A.groups[k], B.groups[k]);
+    const c = compareGroups(realGroups(A.groups[k]), realGroups(B.groups[k]));
     c.disputed.forEach(id => disputed.add(id));
-    merged[k] = c.agreed;
-    agreedNodes[k] = new Set(c.agreed.flatMap(g => g.members));
+    merged[k] = [...c.agreed, ...unplacedGroups(A.groups[k]), ...unplacedGroups(B.groups[k])];
+    open[k] = c.disputed;
   }
-  for (const [k, sig] of Object.entries(itemSpecs)) {
-    const c = compareItems(A.items[k], B.items[k], sig);
+  for (const k of itemKeys) {
+    const c = compareItems(A.items[k], B.items[k], itemSpecs[k]);
     c.disputed.forEach(id => disputed.add(id));
-    merged[k] = c.agreed;
+    merged[k] = [...c.agreed, ...A.texts[k], ...B.texts[k]];
+    open[k] = c.disputed;
   }
   if (!disputed.size) return { merged, raw: allRaw(A, B), disputed: 0, tiebreak: false, doubled: true };
 
   const touching = (n) => ({
     ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k].filter(g => g.members.some(id => disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence }))])),
-    ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()].filter(e => disputed.has(e.node))])),
+    ...Object.fromEntries(itemKeys.map(k => [k, [...n.items[k].values()].filter(e => disputed.has(e.node))])),
   });
   const ids = [...disputed];
   const decision = await callBinding(ctx, {
-    round: o.round, kind: o.kind, job: `${o.job}_tiebreak`, variant: 'tiebreak',
+    round: o.round, kind: o.kind, job: `${o.job}_tiebreak`, variant: 'tiebreak', at: home,
     body: { disputed: ids.map(id => o.evidenceOf(id)), answer_a: touching(A), answer_b: touching(B), ...(o.extra ?? {}) },
   });
   const T = norm(decision);
-  if (T) {
-    // directive 69 (b): the tie-break answer is written as given (its overlap with agreed nodes is not dropped; the writers keep both)
-    for (const k of groupKeys) merged[k] = [...merged[k], ...T.groups[k]];
-    for (const k of Object.keys(itemSpecs)) merged[k] = [...merged[k], ...[...T.items[k].values()]];
+  // directive 69 (b): the tie-break answer is written as given (its overlap with agreed nodes is not dropped; the writers keep both)
+  for (const k of groupKeys) {
+    const answered = new Set(T ? T.groups[k].flatMap(gr => gr.members) : []);
+    const fb = groupFallback(A.groups[k], B.groups[k], new Set([...open[k]].filter(id => !answered.has(id))), home);   // directive 72 (item 1)
+    merged[k] = [...merged[k], ...fb.value, ...fb.unplaced, ...(T ? T.groups[k] : [])];
+  }
+  for (const k of itemKeys) {
+    const answered = new Set(T ? T.items[k].keys() : []);
+    merged[k] = [...merged[k], ...itemFallback(A.items[k], B.items[k], [...open[k]].filter(id => !answered.has(id)))];
+    if (T) merged[k] = [...merged[k], ...T.items[k].values(), ...T.texts[k]];
   }
   return { merged, raw: allRaw(A, B, T), disputed: disputed.size, tiebreak: true, doubled: true };
 }
@@ -606,7 +719,7 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
     return resolveDoubled(ctx, {
       round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
       body: spec.body, valid: validAll, nameOf, evidenceOf: ev,
-      groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
+      groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra, home: chunk[0]?.id ?? null,
     });
   }));
   const items = {};
@@ -614,11 +727,13 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
   const stats = { chunks: chunks.length, disputed: results.reduce((n, r) => n + r.disputed, 0), tiebreaks: results.filter(r => r.tiebreak).length };
-  if (chunks.length === 1) return { groups: claimGroups(chunkGroups[0], validAll, nameOf), items, raw, stats };
+  const home = nodes[0].id;   // directive 72: the row's node, where text with no node of its own lands
+  if (chunks.length === 1) return { groups: claimGroups(chunkGroups[0], validAll, nameOf, home), items, raw, stats };
 
   // ONE reconcile over the chunk results (not doubled)
   const rItems = [], grouped = new Set(), byId = new Map();
   chunkGroups.forEach((groups, i) => groups.forEach((gr, j) => {
+    if (!gr.members.length) return;   // text only (directive 72): kept as text below, not sent to the reconcile
     const id = `group_${i + 1}_${j + 1}`;
     rItems.push({ id, canonical: gr.canonical, members: gr.members, evidence: ev(gr.members[0]).evidence });
     byId.set(id, { canonical: gr.canonical, members: gr.members });
@@ -626,8 +741,8 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   }));
   for (const n of nodes) if (!grouped.has(n.id)) { rItems.push({ id: n.id, name: n.name, evidence: ev(n.id).evidence }); byId.set(n.id, { canonical: n.name, members: [n.id] }); }
   const candidates = candidatesOf(rItems.map(it => ({ id: it.id, name: it.canonical ?? it.name, time_points: uniq((it.members ?? [it.id]).flatMap(m => g.nodes.get(m)?.time_points ?? [])) })));
-  const decision = await callBinding(ctx, { round, kind, job: `${kind}_reconcile`, variant: 'reconcile', body: { items: rItems, candidates } });
-  const joins = normGroups(decision?.groups, new Set(byId.keys()), id => byId.get(id)?.canonical ?? id);
+  const decision = await callBinding(ctx, { round, kind, job: `${kind}_reconcile`, variant: 'reconcile', body: { items: rItems, candidates }, at: home });
+  const joins = normGroups(decision?.groups, new Set(byId.keys()), id => byId.get(id)?.canonical ?? id, home);
   const joinedItems = new Set(joins.flatMap(j => [...j.members, ...(j.overlap ?? []).map(o => o.node)]));
   const groups = [];
   chunkGroups.forEach((list, i) => list.forEach((gr, j) => { if (!joinedItems.has(`group_${i + 1}_${j + 1}`)) groups.push(gr); }));
@@ -639,10 +754,11 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
       evidence: j.evidence, ...(j.why ? { why: j.why } : {}),
       ...(j.unknown ? { unknown: j.unknown } : {}),
       ...(j.overlap?.length ? { overlap: j.overlap.flatMap(o => expand([o.node]).map(node => ({ node, with: o.with }))) } : {}),
+      ...(j.unplaced ? { unplaced: j.unplaced } : {}), home: j.home,
     });
   }
   stats.reconciled = joins.length;
-  const final = claimGroups(groups, validAll, nameOf);   // one membership per node across chunks and reconciled joins
+  const final = claimGroups(groups, validAll, nameOf, home);   // one membership per node across chunks and reconciled joins
   stats.overlaps = final.reduce((n, gr) => n + (gr.overlap?.length ?? 0), 0);
   stats.unknown = final.reduce((n, gr) => n + (gr.unknown?.length ?? 0), 0);
   return { groups: final, items, raw, stats };
@@ -666,50 +782,77 @@ const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
   const nodes = g.byKind('time_of_day');
-  if (!g.tps.length) return { readings: new Map(), groups: [], stats: {} };
-  const citing = new Map();
-  for (const n of nodes) for (const t of n.time_points) if (!citing.has(t)) citing.set(t, n.name);
+  const home = nodes[0]?.id ?? null;   // directive 72: the row's node, where text with no node of its own lands
+  // text for the record (directive 72): lines land on the node that cites the time point, else on home
+  const lines = new Map();
+  const noteOn = (id, line) => { if (!lines.has(id)) lines.set(id, []); lines.get(id).push(unplacedText(line)); };
+  if (!g.tps.length) return { readings: new Map(), groups: [], stats: {}, lines, home };
+  const citing = new Map(), citingId = new Map();
+  for (const n of nodes) for (const t of n.time_points) if (!citing.has(t)) { citing.set(t, n.name); citingId.set(t, n.id); }
+  const landAt = tp => citingId.get(tp) ?? home;
   const current = t => t.time_of_day ?? t.fields?.time_of_day ?? citing.get(t.id);
   const tpView = t => ({ id: t.id, text: t.text, ...(current(t) ? { time_of_day: current(t) } : {}) });
   const body = { time_points: g.tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
   const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = g.tps.map(t => t.id);
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(d =>
-    d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
-  if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true } };
-  if (!A || !B) { const S = A ?? B; return { readings: S.readings, groups: S.groups, stats: { doubled: false } }; }
+  const readingsOf = d => {
+    const lost = [];
+    const readings = expandReadings(d.changes, tpIds, lost);
+    for (const l of lost) noteOn(home, `time of day change ${JSON.stringify(l.change)}: ${l.why}`);   // directive 72 (items 16, 17)
+    return { readings, groups: normGroups(d.groups, valid, nameOf, home) };
+  };
+  const [dA, dB] = await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body, at: home })));
+  const A = dA ? readingsOf(dA) : null, B = dB ? readingsOf(dB) : null;
+  if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true }, lines, home };
+  if (!A || !B) { const S = A ?? B; return { readings: S.readings, groups: S.groups, stats: { doubled: false }, lines, home }; }
 
   const readings = new Map(), disputedTps = [];
   for (const id of tpIds) {
     const a = A.readings.get(id), b = B.readings.get(id);
     if (a === b) { if (a) readings.set(id, a); } else disputedTps.push(id);
   }
-  const cg = compareGroups(A.groups, B.groups);
-  let groups = cg.agreed;
+  const cg = compareGroups(realGroups(A.groups), realGroups(B.groups));
+  let groups = [...cg.agreed, ...unplacedGroups(A.groups), ...unplacedGroups(B.groups)];
   const stats = { disputed_time_points: disputedTps.length, disputed_nodes: cg.disputed.size, tiebreak: false };
   if (disputedTps.length || cg.disputed.size) {
     stats.tiebreak = true;
     const answer = S => ({
       readings: disputedTps.filter(id => S.readings.has(id)).map(id => ({ time_point: id, reading: S.readings.get(id) })),
-      groups: S.groups.filter(gr => gr.members.some(id => cg.disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence })),
+      groups: realGroups(S.groups).filter(gr => gr.members.some(id => cg.disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence })),
     });
     const decision = await callBinding(ctx, {
-      round: 1, kind: 'time_of_day', job: 'time_of_day_tiebreak', variant: 'tiebreak',
+      round: 1, kind: 'time_of_day', job: 'time_of_day_tiebreak', variant: 'tiebreak', at: home,
       body: {
         disputed_time_points: disputedTps.map(id => tpView(g.tps[g.tpIdx.get(id)])),
         disputed_nodes: [...cg.disputed].map(id => ev(id)),
         answer_a: answer(A), answer_b: answer(B),
       },
     });
+    const dset = new Set(disputedTps), settled = new Set();
+    let answeredNodes = new Set();
     if (decision) {
-      const dset = new Set(disputedTps);
       for (const r of Array.isArray(decision.readings) ? decision.readings : []) {
-        const reading = normReading(r?.reading);
-        if (reading && dset.has(r.time_point)) readings.set(r.time_point, reading);
+        const reading = normReading(r?.reading), tp = r?.time_point;
+        // directive 72 (item 16): a reading for a disputed time point is written; any other is text on the node that cites its time point
+        if (!tpIds.includes(tp)) noteOn(home, `tie-break reading ${JSON.stringify(r)}: time point is not in the story`);
+        else if (!reading) noteOn(landAt(tp), `tie-break reads ${tp} as "${String(r?.reading ?? '')}": not a time of day reading`);
+        else if (!dset.has(tp)) noteOn(landAt(tp), `tie-break reads ${tp} as ${reading}: not a disputed time point (the agreed reading stands)`);
+        else { readings.set(tp, reading); settled.add(tp); }
       }
-      groups = [...groups, ...normGroups(decision.groups, valid, nameOf)];   // written as given, overlap with agreed nodes included
+      const TG = normGroups(decision.groups, valid, nameOf, home);
+      answeredNodes = new Set(TG.flatMap(gr => gr.members));
+      groups = [...groups, ...TG];   // written as given, overlap with agreed nodes included
+    }
+    // directive 72 (item 1): what the tie-break left open: the first answer stands, the second answer is text on its node
+    const fb = groupFallback(A.groups, B.groups, new Set([...cg.disputed].filter(id => !answeredNodes.has(id))), home);
+    groups = [...groups, ...fb.value, ...fb.unplaced];
+    for (const id of disputedTps) {
+      if (settled.has(id)) continue;
+      const a = A.readings.get(id), b = B.readings.get(id), value = a ?? b;
+      if (value) readings.set(id, value);
+      if (a && b && a !== b) noteOn(landAt(id), `second answer reads ${id} as ${b} (the first answer's ${a} stands)`);
     }
   }
-  return { readings, groups, stats };
+  return { readings, groups, stats, lines, home };
 }
 
 // ---------------------------------------------------------------- writes
@@ -721,8 +864,18 @@ export function sameAsFacts(g, groups, map = new Map(), unattached = []) {
     const members = gr.members.filter(id => g.nodes.has(id));
     const missing = [...gr.members.filter(id => !g.nodes.has(id)), ...(gr.unknown ?? [])];   // not nodes of the graph: text on the group's node
     const target = members.length ? pickCanonical({ ...gr, members }, g.nodes) : null;
-    for (const o of gr.overlap ?? []) if (g.nodes.has(o.node)) factsFor(map, o.node, { relation: 'same_as', text_only: `also in the group ${o.with}` });
-    if (!target) { for (const id of missing) unattached.push({ node: String(id), line: `same_as group ${gr.canonical}`, why: 'member not in the graph' }); continue; }
+    // directive 72: text with no node of its own (absent node, or no member in the graph) lands on the group's home, the nearest valid node
+    const home = target ?? (gr.home && g.nodes.has(gr.home) ? gr.home : null);
+    const landed = (line, was = '') => {
+      if (home) factsFor(map, home, { relation: UNPLACED, text_only: was ? `${line} (for ${was}, not in the graph)` : line });
+      else unattached.push({ node: String(was), line, why: 'no node to land on' });
+    };
+    for (const o of gr.overlap ?? []) {
+      if (g.nodes.has(o.node)) factsFor(map, o.node, { relation: 'same_as', text_only: `also in the group ${o.with}` });
+      else landed(`also in the group ${o.with}`, String(o.node));
+    }
+    for (const line of gr.unplaced ?? []) landed(line);
+    if (!target) { for (const id of missing) landed(`same_as group ${gr.canonical}`, String(id)); continue; }
     for (const id of missing) factsFor(map, target, { relation: 'same_as', text_only: String(id) });
     if (members.length < 2) continue;
     for (const id of members) {
@@ -741,15 +894,25 @@ const notesOf = n => String(n?.fields?.notes ?? n?.notes ?? '');
 export const hasNote = (n, line) => notesOf(n).split(NL).some(l => l.trim() === String(line).trim());
 
 /**
- * Sends notes lines (Map node id -> [line]) as level updates with fresh versions, in chunks. Only nodes that exist can carry a
- * line; the lines are counted in tally.notes_written.
+ * Sends notes lines (Map node id -> [line]) as level updates with fresh versions, in chunks. A line for a node that is not in the graph
+ * (directive 72) lands as labelled text on home, the nearest valid node (else the first node of this batch that is in the graph); with
+ * no node at all it is counted as unattached. Lines are counted in tally.notes_written; the landed ones also in tally.unplaced.
  */
-async function writeNotes(ctx, tally, lines) {
+async function writeNotes(ctx, tally, lines, home = null) {
   if (!lines.size) return;
   const g = await readGraph(ctx);
+  const fallback = g.nodes.has(home) ? home : [...lines.keys()].find(id => g.nodes.has(id)) ?? null;
+  const at = new Map();
+  const put = (id, line) => { if (!at.has(id)) at.set(id, []); at.get(id).push(line); };
+  for (const [id, list] of lines) {
+    for (const line of list) {
+      if (g.nodes.has(id)) put(id, line);
+      else if (fallback) { put(fallback, unplacedText(line, id)); tally.unplaced++; }
+      else tally.unattached.push({ node: String(id), line, why: 'no node to land on' });
+    }
+  }
   // a line the node already carries (e.g. the same owner text from an earlier loop) is not written twice
-  for (const [id, list] of lines) if (!g.nodes.has(id)) for (const line of uniq(list)) tally.unattached.push({ node: id, line, why: 'node not in the graph' });
-  const deferred = [...lines].filter(([id]) => g.nodes.has(id)).flatMap(([node, list]) => uniq(list).filter(line => !hasNote(g.nodes.get(node), line)).map(line => ({ node, line })));
+  const deferred = [...at].flatMap(([node, list]) => uniq(list).filter(line => !hasNote(g.nodes.get(node), line)).map(line => ({ node, line })));
   if (!deferred.length) return;
   tally.notes_written += deferred.length;
   const forms = deferredForms(g.raw, deferred);
@@ -769,9 +932,17 @@ async function writeFacts(ctx, tally, build) {
   const label = t => g.nodes.get(t)?.name ?? t;
   const perNode = [], noteLines = new Map();
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
+  const fallback = [...facts.keys()].find(id => g.nodes.has(id)) ?? null;   // directive 72: an absent node's facts land on the nearest valid node of this write
   for (const [id, list] of facts) {
     const n = g.nodes.get(id);
-    if (!n) { for (const f of list) tally.unattached.push({ node: id, line: `${f.relation}: ${f.target ?? f.text_only ?? ''}`, why: 'node not in the graph' }); continue; }
+    if (!n) {
+      for (const f of list) {
+        const line = `${f.relation}: ${f.target ?? f.text_only ?? ''}`;
+        if (fallback) { noteOn(fallback, unplacedText(line, id)); tally.unplaced++; }
+        else tally.unattached.push({ node: id, line, why: 'no node to land on' });
+      }
+      continue;
+    }
     const entries = [];
     for (const f of list) {
       if (f.text_only !== undefined) { noteOn(id, `${f.relation}: ${label(f.text_only)}`); continue; }
@@ -807,8 +978,15 @@ async function writeCharacterGroups(ctx, tally, groups) {
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const gr of groups) {
     const members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
-    for (const o of gr.overlap ?? []) if (g.nodes.has(o.node)) noteOn(o.node, `also grouped with ${o.with} (its first group holds it; text, not written twice)`);
-    for (const u of gr.unknown ?? []) { if (members[0]) noteOn(members[0], `grouped with ${u} (not a node of the graph)`); else tally.unattached.push({ node: String(u), line: `grouped with ${gr.canonical}`, why: 'member not in the graph' }); }
+    // directive 72: text with no node of its own lands on the group's home (its first member, else the nearest valid node)
+    const home = members[0] ?? (gr.home && g.nodes.has(gr.home) ? gr.home : null);
+    const landed = (line, was = '') => { if (home) { noteOn(home, unplacedText(line, was)); tally.unplaced++; } else tally.unattached.push({ node: String(was), line, why: 'no node to land on' }); };
+    for (const o of gr.overlap ?? []) {
+      if (g.nodes.has(o.node)) noteOn(o.node, `also grouped with ${o.with} (its first group holds it; text, not written twice)`);
+      else landed(`also grouped with ${o.with} (its first group holds it; text, not written twice)`, String(o.node));
+    }
+    for (const u of gr.unknown ?? []) landed(`grouped with ${u} (not a node of the graph)`);
+    for (const line of gr.unplaced ?? []) landed(line);
     let entry = null;
     if (members.length >= 2) {
       const cn = normName(gr.canonical);
@@ -1078,8 +1256,14 @@ export function familyStats(g) {
  */
 export function planParents(cands, env) {
   const placed = [], unplaced = [], groups = new Map(), votes = new Map(), claims = new Set();
+  // directive 72 (item 14): a candidate that is not an object, or whose node or parent is not text, is unplaced with its JSON as text
+  const asText = c => ({ node: '', parent: '', evidence: '', time_point: '', text: JSON.stringify(c) });
   for (const c of Array.isArray(cands) ? cands : []) {
-    if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;   // no parent claimed: nothing to write
+    if (c === null || c === undefined) continue;
+    if (typeof c !== 'object' || Array.isArray(c)) { unplaced.push({ cand: asText(c), reason: 'candidate is not an object' }); continue; }
+    if (c.parent === undefined || c.parent === null || (typeof c.parent === 'string' && !c.parent.trim())) continue;   // no parent claimed: nothing to write
+    if (typeof c.node !== 'string') { unplaced.push({ cand: asText(c), reason: 'node is not text' }); continue; }
+    if (typeof c.parent !== 'string') { unplaced.push({ cand: { ...asText(c), node: c.node }, reason: 'parent is not text' }); continue; }
     const place = env.placeOf(c.node);
     if (!place) { unplaced.push({ cand: c, reason: 'node is not a location of the graph' }); continue; }
     const vk = place + '|' + normName(c.parent);
@@ -1096,7 +1280,8 @@ export function planParents(cands, env) {
     const top = items[0], r = env.resolve(top.c.parent);
     placed.push({
       place, parent: r.id ? { id: r.id } : { name: r.name }, cand: top.c, votes: top.votes, previous: env.existingParent(place), also: r.also ?? [],
-      others: items.slice(1).filter(x => normName(x.c.parent) !== normName(top.c.parent)).map(x => ({ ...x.c, votes: x.votes })),
+      // directive 72 (item 15): every other candidate is text on the place: another parent, or the same parent with other evidence (the writer labels which)
+      others: items.slice(1).map(x => ({ ...x.c, votes: x.votes })),
     });
   }
   return { placed, unplaced };
@@ -1200,10 +1385,15 @@ export async function writeLocationParents(ctx, cands) {
     if (p.previous && p.previous !== p.parentId) noteOn(p.place, `${PLACE_NOTE} previous parent replaced: ${g.nodes.get(p.previous)?.name ?? p.previous} (${p.previous})`);
     stats.also_named += p.also.length;
     for (const a of p.also) noteOn(p.place, `${PLACE_NOTE} also named ${g.nodes.get(a)?.name ?? a} (${a}): the parent field took ${pn?.name ?? p.parentId}`);
-    for (const o of p.others) { stats.others_as_text++; noteOn(p.place, `${PLACE_NOTE} candidate, not the parent field: ${o.parent} (${o.votes} vote(s)) - ${quoteOfCand(o)}${atOf(o)}`); }
+    for (const o of p.others) {
+      stats.others_as_text++;
+      const same = normName(o.parent) === normName(p.cand.parent);
+      noteOn(p.place, `${PLACE_NOTE} ${same ? 'further evidence for the same parent' : 'candidate, not the parent field'}: ${o.parent} (${o.votes} vote(s)) - ${quoteOfCand(o)}${atOf(o)}`);
+    }
     entries.push({ node: p.place, expected_version: n.version, parent: p.parentId, ...(hasNote(n, line) ? {} : { notes: line }) });
   }
-  for (const u of plan.unplaced) { stats.others_as_text++; noteOn(u.cand.node, `${PLACE_NOTE} candidate (not written): ${u.cand.parent} - ${quoteOfCand(u.cand)}${atOf(u.cand)}`); }
+  // unplaced candidates: on their own node when it is a location, else (absent or not text) writeNotes lands them on the nearest valid node
+  for (const u of plan.unplaced) { stats.others_as_text++; noteOn(u.cand.node, `${PLACE_NOTE} candidate (not written): ${u.cand.text ?? u.cand.parent} - ${quoteOfCand(u.cand)}${atOf(u.cand)}`); }
   const read = { sc: g.raw };
   for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, tally, { locations: part }, read);
   await writeNotes(ctx, tally, lines);
@@ -1262,6 +1452,7 @@ async function runRound1(ctx) {
     for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
   });
   await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups, undefined, t.unattached)));
+  await guard(ctx, 'write time_of_day text', () => writeNotes(ctx, t, tod.lines ?? new Map(), tod.home ?? null));   // directive 72: unplaced readings, changes and tie-break text
   await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
   out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected, stats: tod.stats };
 
@@ -1359,7 +1550,7 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
       valid: new Set(inside.map(n => n.id)), nameOf,
       evidenceOf: id => { const n = g.nodes.get(id); return { node: id, text: n.name, at: atOf(n), source: atOf(n).map(t => ({ id: t, text: g.tps[g.tpIdx.get(t)].text })) }; },
-      groupKeys: ['continuations'], itemSpecs: { [cfg.itemKey]: sig }, extra: { [cfg.rosterKey]: roster },
+      groupKeys: ['continuations'], itemSpecs: { [cfg.itemKey]: sig }, extra: { [cfg.rosterKey]: roster }, home: inside[0]?.id ?? null,
     });
     return { res, owners };
   }));
@@ -1367,6 +1558,8 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
   for (const { res, owners } of results) {
     stats.stretches++; stats.disputed += res.disputed;
     for (const e of res.merged[cfg.itemKey] ?? []) {
+      // directive 72: the text entries (second answer, later or outside entries) are text on their node
+      for (const line of e.unplaced ?? []) factsFor(facts, e.node, { relation: UNPLACED, text_only: line });
       for (const f of cfg.facts(e, owners, why => { stats.noted++; const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
         const textOnly = f.text_only !== undefined;
         // directive 69 (b): every owner the model gave is written as given; the same owner again is a no-op, a different one is a second link
@@ -1379,6 +1572,10 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
       }
     }
     for (const c of res.merged.continuations ?? []) {
+      // directive 72: what a continuation carries beyond its links (text, members not in this stretch, a second membership) is text on its home node
+      const at = c.home ?? c.members[0] ?? null;
+      const extra = [...(c.unplaced ?? []), ...(c.unknown ?? []).map(u => `continuation member ${u} (not a node of this stretch)`), ...(c.overlap ?? []).map(o => `continuation also holds ${o.node} (its first group holds it)`)];
+      if (at) for (const line of extra) factsFor(facts, at, { relation: UNPLACED, text_only: line });
       for (let i = 1; i < c.members.length; i++) {
         if (seenSame.has(c.members[i]) || c.members[i] === c.members[0]) continue;
         seenSame.add(c.members[i]);
@@ -1434,6 +1631,7 @@ const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 
 /** Wardrobe: chunked like round 1, doubled; worn_by (level) per node, groups (same_as) after. */
 async function wardrobeRow(ctx, g, ev, canon) {
   const nodes = g.byKind('wardrobe');
+  const home = nodes[0]?.id ?? null;   // directive 72: the row's node, where text with no node of its own lands
   const entities = canonicalEntities(g, canon, ['characters']);
   const stats = { unresolved: 0, noted: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   const rosterOf = chunk => {
@@ -1453,16 +1651,28 @@ async function wardrobeRow(ctx, g, ev, canon) {
   });
   const updates = [];
   for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node
-    const n = g.nodes.get(e.node), r = rosters.get(e.node);
-    if (!n || !r) { if (e && typeof e.node === 'string') stats.unattached = (stats.unattached ?? 0) + 1; continue; }   // not in this row: counted, never silent
-    const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
-    const ok = r.owners(raw);
+    // directive 72: a text entry (second answer, later or outside entry) lands as notes on its node
+    if (Array.isArray(e.unplaced)) { stats.unplaced = (stats.unplaced ?? 0) + e.unplaced.length; updates.push({ node: e.node, notes: e.unplaced.map(line => unplacedText(line)).join('\n') }); continue; }
+    const n = g.nodes.get(e.node);
+    if (!n) { if (home) updates.push({ node: home, notes: unplacedText(`worn_by of ${e.node}: ${JSON.stringify(e.worn_by ?? null)}`) }); continue; }   // not in the graph: on the row's node
+    const owners = (rosters.get(e.node) ?? { owners: ownerResolver(g, canon, entities, new Set()) }).owners;   // a node of the graph outside this chunk: resolved as given
+    // a worn_by that is not a list is one value, written or kept as text like the others
+    const raw = Array.isArray(e.worn_by) ? e.worn_by : e.worn_by === undefined || e.worn_by === null ? [] : [e.worn_by];
+    const ok = owners(raw);
     const notes = [];
-    for (const id of raw) if (!r.owners([id]).length) { stats.noted++; const why = r.owners.why(id) || 'unknown'; stats.noted_by_reason[why] = (stats.noted_by_reason[why] ?? 0) + 1; notes.push(`worn_by: ${typeof id === 'string' ? id : JSON.stringify(id)}`); }
+    for (const id of raw) if (!owners([id]).length) { stats.noted++; const why = owners.why(id) || 'unknown'; stats.noted_by_reason[why] = (stats.noted_by_reason[why] ?? 0) + 1; notes.push(`worn_by: ${typeof id === 'string' ? id : JSON.stringify(id)}`); }
     const merged = uniq([...worn(n), ...ok]);
     if (merged.length > worn(n).length || notes.length) updates.push({ node: n.id, ...(merged.length > worn(n).length ? { worn_by: merged } : {}), ...(notes.length ? { notes: notes.join('\n') } : {}) });
   }
-  return { updates, groups: res.groups, stats: { ...res.stats, ...stats } };
+  // one update per node (one entry per node in a write): the value and the text of a node ride together
+  const byNode = new Map();
+  for (const u of updates) {
+    const cur = byNode.get(u.node);
+    if (!cur) { byNode.set(u.node, { ...u }); continue; }
+    if (u.worn_by) cur.worn_by = uniq([...(cur.worn_by ?? []), ...u.worn_by]);
+    if (u.notes) cur.notes = [cur.notes, u.notes].filter(Boolean).join('\n');
+  }
+  return { updates: [...byNode.values()], groups: res.groups, home, stats: { ...res.stats, ...stats } };
 }
 
 async function runRound2(ctx) {
@@ -1482,12 +1692,15 @@ async function runRound2(ctx) {
   let t = newTally('binding_2_levels');
   await guard(ctx, 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
-    for (const u of ward.updates) if (!fresh.nodes.has(u.node)) t.unattached.push({ node: u.node, line: 'worn_by / wardrobe note', why: 'node not in the graph' });
+    // directive 72 (item 3): an update for a node that is not in the graph lands as text on the nearest valid node
+    const absent = new Map();
+    for (const u of ward.updates) if (!fresh.nodes.has(u.node)) absent.set(u.node, [...(absent.get(u.node) ?? []), ...[u.worn_by ? `worn_by: ${u.worn_by.join(', ')}` : null, u.notes].filter(Boolean)]);
     const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
+    t.notes_written += entries.reduce((n, e) => n + (e.notes ? e.notes.split('\n').length : 0), 0);
     const read = { sc: fresh.raw };
     for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
+    if (absent.size) await writeNotes(ctx, t, absent, ward.home ?? null);
   });
-  t.notes_written += ward.updates.filter(u => u.notes).reduce((n, u) => n + u.notes.split('\n').length, 0);
   await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
   out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
 
@@ -1525,6 +1738,7 @@ export async function runBinding(input) {
   const r1 = await row({ loop: 'R1', round: 1, label: 'Binding Round 1 (groups + mentions + parents)', before: r0?.counts, wall_ms: t1 - t0, extra: { mentions: round1.mentions ?? null, parents: round1.parents ?? null } });
   if (ctx.signal?.aborted) return { round1, round2: null, mvg_ms: null };
   const round2 = await runRound2(ctx);
+  await guard(ctx, 'flush unparsed answers', () => flushUnparsed(ctx), null);
   const t2 = Date.now();
   const r2 = await row({ loop: 'R2', round: 2, label: 'Binding Round 2 (dialogue, action, wardrobe owners)', before: r1?.counts, wall_ms: t2 - t1 });
   const final = r2?.row ?? r1?.row ?? null;

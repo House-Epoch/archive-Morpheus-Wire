@@ -22,7 +22,7 @@
 //   null      otherwise (a name: "Commander Zhao", "the Marshalling Commander Zhao", "Mei-er", "A-Qiao", "JULIE").
 import {
   readGraph, callBinding, writeNotes, send, newTally, recordWrite, chunkOf, uniq, canonicalMap, charParents, writeFacts,
-  windowAt, namesAny, contextAt, WIDE, parentChainOf,
+  windowAt, namesAny, contextAt, WIDE, parentChainOf, unplacedText,
 } from './binding.mjs';
 import { PRONOUNS, personalName } from './schema.mjs';
 
@@ -107,7 +107,10 @@ export function locationWindow(g, tp, placeNames) {
 }
 
 const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;
-const quote = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+// a model value as one line of text: strings as they are, other values as JSON (directive 72: nothing the model wrote is shown as [object Object])
+const asLine = v => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
+const quote = s => asLine(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+const shown = v => asLine(v).trim() || 'nothing';
 
 /** Named (non-mention) nodes of the kind that appear in the window's time points: the evidence-backed candidates. */
 function presentIn(g, kind, tps) {
@@ -133,7 +136,7 @@ export async function mentionRow(ctx, g, kind) {
   };
   const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {
     round: 1, kind, job: `${kind}_mentions${i + 1}`, variant: 'mentions',
-    body: { mentions: chunk.map(row) },
+    body: { mentions: chunk.map(row) }, at: chunk[0]?.node ?? null,
   })));
   return { mentions: st.mentions, decisions, calls: chunks.length };
 }
@@ -150,7 +153,9 @@ export function mentionParentCands(row) {
       const key = `${m.node}|${m.time_point}`;
       if (!asked.has(key) || seen.has(key)) continue;
       seen.add(key);
-      if (typeof m.parent === 'string' && m.parent.trim()) out.push({ node: m.node, parent: m.parent, evidence: m.parent_evidence, time_point: m.time_point });
+      // no claim: null, or an empty text. A non-text parent is still a claim: planParents keeps it as text (directive 72)
+      if (m.parent === undefined || m.parent === null || (typeof m.parent === 'string' && !m.parent.trim())) continue;
+      out.push({ node: m.node, parent: m.parent, evidence: m.parent_evidence, time_point: m.time_point });
     }
   }
   return out;
@@ -168,14 +173,24 @@ export async function writeMentions(ctx, kind, row) {
   const tally = newTally(`binding_1_mentions_${kind}`);
   const noteOn = (map, id, line) => { if (!map.has(id)) map.set(id, []); map.get(id).push(line); };
   const stats = { calls: row.calls, failed_calls: row.decisions.filter(d => !d).length, asked: row.mentions.length, resolved: 0, unresolved: 0, unanswered: 0,
-    no_evidence: 0, not_asked: 0, duplicates: 0, unattached: 0, links: { refers_to: 0, born_from: 0, same_as: 0 }, notes_written: 0 };
+    no_evidence: 0, not_asked: 0, duplicates: 0, unplaced: 0, unattached: 0, links: { refers_to: 0, born_from: 0, same_as: 0 }, notes_written: 0 };
   // directive 69 (b), send-back 1: every answer is kept. One slot per (mention node, time point); the latest answer for a slot is the one
   // written, every earlier answer for the same slot is text on the node (superseded). An answer for a mention that was not asked is written
-  // like an asked one when its node exists; a node that does not exist is counted as unattached.
+  // like an asked one when its node exists; a node that does not exist lands as text (directive 72, below).
+  // directive 72 (items 8, 19): an answer for a node not in the graph, or one that is not an object, lands as text on the nearest valid
+  // node: the live asked mention of its time point, else the first live asked mention, else the first node of the kind (none: unattached)
+  const liveAsked = row.mentions.filter(m => g.nodes.has(m.node));
+  const landAt = tp => liveAsked.find(m => m.time_point === tp)?.node ?? liveAsked[0]?.node ?? g.byKind(kind)[0]?.id ?? null;
   const answers = new Map();
   for (const d of row.decisions) {
     for (const m of Array.isArray(d?.mentions) ? d.mentions : []) {
-      if (!m || typeof m !== 'object') continue;
+      if (m === null || m === undefined) continue;
+      if (typeof m !== 'object' || Array.isArray(m)) {
+        const home = landAt(null);
+        if (home) { stats.unplaced++; noteOn(unresolvedNotes, home, unplacedText(`mention answer that is not an object: ${JSON.stringify(m)}`)); }
+        else { stats.unattached++; tally.unattached.push({ node: '', line: JSON.stringify(m), why: 'no node to land on' }); }
+        continue;
+      }
       const key = `${m.node}|${m.time_point}`;
       if (!answers.has(key)) answers.set(key, []);
       answers.get(key).push(m);
@@ -184,8 +199,12 @@ export async function writeMentions(ctx, kind, row) {
   for (const [key, list] of answers) {
     const m = list.at(-1);
     if (!g.nodes.has(m.node)) {
-      stats.unattached++;
-      tally.unattached.push({ node: String(m.node), line: `mention ${m.time_point}: refers_to ${m.refers_to ?? ''}`, why: 'mention node not in the graph' });
+      for (const a of list) {
+        const line = `mention ${a.time_point}: refers_to ${shown(a.refers_to)}${quote(a.evidence) ? ` - "${quote(a.evidence)}"` : ''}`;
+        const home = landAt(a.time_point);
+        if (home) { stats.unplaced++; noteOn(unresolvedNotes, home, unplacedText(line, String(a.node))); }
+        else { stats.unattached++; tally.unattached.push({ node: String(a.node), line, why: 'no node to land on' }); }
+      }
       continue;
     }
     if (!asked.has(key)) stats.not_asked++;
@@ -207,6 +226,9 @@ export async function writeMentions(ctx, kind, row) {
         if (typeof m.refers_to === 'string' && m.refers_to) {
           stats.no_evidence++;
           noteOn(unresolvedNotes, m.node, `mention ${m.time_point}: possibly ${nameOf(g, m.refers_to)} (${m.refers_to}) - not linked (not a named ${kind} node of the graph)${evidence ? `: "${evidence}"` : ''}`);
+        } else if (m.refers_to !== undefined && m.refers_to !== null && m.refers_to !== '') {
+          // directive 72: a reference that is not text is kept as text on the mention node
+          noteOn(unresolvedNotes, m.node, `mention ${m.time_point}: refers_to ${shown(m.refers_to)} - not linked (not a text reference)`);
         }
       }
     }

@@ -8,6 +8,7 @@ import {
   indexGraph, canonicalMap, makeEvidence, pickCanonical, pyramidDepths,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
   canonicalKey, nameParts, familyStats, pickIdx, chainFor, parentChainOf, planParents, sameAsFacts, writeNotes, newTally, writeLocationParents, claimGroups,
+  normItems, itemTextOf, writeCharacterGroups,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow, writeMentions } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
@@ -963,15 +964,15 @@ test('same_as: a group with no member in the graph is recorded as unattached, ne
   assert.deepEqual(un.map(u => u.node), ['ghost1', 'ghost2']);
 });
 
-test('notes for a node that is not in the graph are counted as unattached in the tally (never silent)', async () => {
+test('notes for a node that is not in the graph land as labelled text on the nearest valid node (directive 72: never silent)', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({ tps: ['x'], nodes: [{ id: 'real', kind: 'locations', name: 'Hall', time_points: [t(0)] }] });
   const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
   const tally = newTally('test');
   await writeNotes(ctx, tally, new Map([['ghost', ['a line']], ['real', ['kept line']]]));
-  assert.equal(tally.unattached.length, 1);
-  assert.equal(tally.unattached[0].node, 'ghost');
-  assert.equal(sa.st.nodes.get('real').fields.notes, 'kept line');
+  assert.equal(tally.unattached.length, 0, 'a node exists in the batch: nothing is left unplaced');
+  assert.equal(tally.unplaced, 1);
+  assert.equal(sa.st.nodes.get('real').fields.notes, 'binding (unplaced): a line (for ghost, not in the graph)\nkept line');
 });
 
 test('tie-break answers are written as given: a tie-break group that reuses an agreed node is not dropped', async () => {
@@ -1042,7 +1043,7 @@ test('identity: differently named members the model grouped are written as given
 
 
 // ---- send-back 1 (directive 69 b): nothing the model wrote is dropped in group claims or mention answers
-test('claimGroups: one membership per node in list order; a singleton with no text holds nothing and is dropped', () => {
+test('claimGroups: one membership per node in list order; a name given to a group of one is text on its member (directive 72); a nameless singleton holds nothing', () => {
   const valid = new Set(['a', 'b', 'c', 'd']);
   const out = claimGroups([
     { canonical: 'X', members: ['a', 'b'] },
@@ -1050,11 +1051,14 @@ test('claimGroups: one membership per node in list order; a singleton with no te
     { canonical: 'Z', members: ['d'] },
     { canonical: 'W', members: ['c', 'ghost'] },
   ], valid);
-  assert.deepEqual(out.map(g => g.members), [['a', 'b'], ['c'], []]);
+  assert.deepEqual(out.map(g => g.members), [['a', 'b'], ['c'], ['d'], []]);
   assert.deepEqual(out[1].overlap, [{ node: 'b', with: 'X' }]);
-  assert.deepEqual(out[2].unknown, ['ghost']);
-  assert.deepEqual(out[2].overlap, [{ node: 'c', with: 'Y' }]);
-  assert.equal(out.length, 3, 'the singleton Z with no text is not kept');
+  assert.deepEqual(out[1].unplaced, ['group named "Y" (only this member is in the group)'], 'the name of the one-member group is text on its member');
+  assert.deepEqual(out[2].unplaced, ['group named "Z" (only this member is in the group)'], 'Z: its name lands on d');
+  assert.deepEqual(out[3].unknown, ['ghost']);
+  assert.deepEqual(out[3].overlap, [{ node: 'c', with: 'Y' }]);
+  assert.equal(out.length, 4, 'every named group is kept as text');
+  assert.deepEqual(claimGroups([{ members: ['a'] }], valid), [], 'a singleton with no name and no text holds nothing and is dropped');
 });
 
 test('a node held by two groups stays in the first; the second group keeps its other members and names the first on the node', () => {
@@ -1064,7 +1068,8 @@ test('a node held by two groups stays in the first; the second group keeps its o
     { canonical: 'BC', members: ['b', 'c'] },
   ], new Set(['a', 'b', 'c'])));
   assert.deepEqual(map.get('b'), [{ relation: 'same_as', target: 'a' }, { relation: 'same_as', text_only: 'also in the group AB' }]);
-  assert.deepEqual(map.get('c'), undefined, 'a singleton group writes no same_as');
+  assert.deepEqual(map.get('c'), [{ relation: 'binding (unplaced)', text_only: 'group named "BC" (only this member is in the group)' }],
+    'a singleton group writes no same_as; its name is text on its member (directive 72)');
 });
 
 test('sameAsFacts: a member the graph does not hold and a second membership are text on the group node, nothing silent', () => {
@@ -1106,13 +1111,15 @@ test('mention answers: a not-asked answer for an existing node is written; the l
   assert.match(sa.st.nodes.get('she1').fields.notes, /earlier answer: no reference - superseded by a later answer/);
 });
 
-test('mention answers for a node that is not in the graph are counted as unattached, never silent', async () => {
+test('mention answers for a node that is not in the graph land as labelled text on the nearest valid node (directive 72), no link', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({ tps: ['JULIE sits.', 'She leaves.'], nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }] });
   const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
   const stats = await writeMentions(ctx, 'characters', { calls: 1, mentions: [], decisions: [{ mentions: [{ node: 'ghost', time_point: t(1), refers_to: 'julie', evidence: 'x', status: 'resolved' }] }] });
-  assert.equal(stats.unattached, 1);
-  assert.equal(sa.st.semantic.length, 0);
+  assert.equal(stats.unplaced, 1);
+  assert.equal(stats.unattached, 0);
+  assert.equal(sa.st.semantic.length, 0, 'no refers_to link to a node that is not there');
+  assert.match(sa.st.nodes.get('julie').fields.notes, /^binding \(unplaced\): mention time_point_0002: refers_to julie - "x" \(for ghost, not in the graph\)$/);
 });
 
 // ---- directive 64 / 65: location evidence (name parsing, neighbours, window widening), name cleanup in code, sub-places are children
@@ -1228,4 +1235,218 @@ test('slash names: only part A gives a parent candidate (EVAN\'S APARTMENT / LAN
 test('pickIdx: at most three moments, spread over the place', () => {
   assert.deepEqual(pickIdx({ idx: [1, 2] }), [1, 2]);
   assert.equal(pickIdx({ idx: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }).length, 3);
+});
+
+// ---- directive 72: no code gate on what the model wrote. One test per item of the audit72 STILL-GATE list (runs/audit72.coverage.md).
+// Nothing the model returns is refused, held, dropped, filtered, skipped or recorded only: it is written as given, or it lands as a labelled
+// notes text ('binding (unplaced): ...') on the nearest valid node, and is counted in the tally.
+
+test('72 item 1: a tie-break that returns nothing writes the first answer of each disputed group; the second answer is text on its node', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, n, body }) => {
+    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c2'])] } : { groups: [grp('EVAN MERCER', ['c2', 'c4'])] };
+    if (type === 'tiebreak:characters') return 'not json at all';
+    return fullRespond({ type, body });
+  });
+  await run(sa, a.ask).go();
+  assert.equal(a.count('tiebreak:characters'), 3, 'the disputed nodes went to the tie-break: three attempts, none parsed, so nothing came back');
+  assert.ok(sa.st.parents.c1 && sa.st.parents.c2, 'the first answer grouping c1 and c2 is written');
+  assert.equal(sa.st.parents.c4, undefined, 'the second answer is not written as a link');
+  assert.match(sa.st.nodes.get('c2').fields.notes, /binding \(unplaced\): second answer groups these as "EVAN MERCER": c2, c4/);
+});
+
+test('72 item 1 (dialogue): a disputed line the tie-break leaves open: the first answer speaks, the second is text on the line', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, n, body }) => {
+    if (type === 'characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
+    if (type === 'dialogue') return { lines: [{ node: 'd1', speaker: n === 1 ? 'c1' : 'c4' }], continuations: [] };
+    if (type === 'tiebreak:dialogue') return 'not json at all';
+    return fullRespond({ type, body });
+  });
+  await run(sa, a.ask).go();
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by'), 'the first answer is written');
+  assert.ok(!sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c4'), 'the second answer is not a link');
+  assert.match(sa.st.nodes.get('d1').fields.notes, /binding \(unplaced\): second answer: \{"node":"d1","speaker":"c4"\}/);
+});
+
+test('72 item 1 (time of day): a tie-break that returns nothing keeps the first reading and writes the second as text on the citing node', async () => {
+  const sa = fakeSA({ tps: ['a', 'b', 'c'], nodes: [{ id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: ['time_point_0001', 'time_point_0003'] }] });
+  const a = fakeAsk(({ type, n }) => {
+    if (type === 'time_of_day') return n === 1
+      ? { changes: [{ from: 'time_point_0001', reading: 'night' }, { from: 'time_point_0003', reading: 'dawn' }] }
+      : { changes: [{ from: 'time_point_0001', reading: 'night' }, { from: 'time_point_0003', reading: 'morning' }] };
+    if (type === 'tiebreak:time_of_day') return 'not json at all';
+    return {};
+  });
+  await run(sa, a.ask).go();
+  assert.equal(sa.st.tps[2].time_of_day, 'dawn', 'the first answer stands');
+  assert.match(sa.st.nodes.get('tod1').fields.notes, /binding \(unplaced\): second answer reads time_point_0003 as morning \(the first answer's dawn stands\)/);
+});
+
+test('72 item 3: a wardrobe update for a node that is gone at the level write lands as text on the nearest valid node', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'wardrobe') { sa.st.nodes.delete('w2'); return { wardrobe: [{ node: 'w2', worn_by: ['c4'] }] }; }
+    return fullRespond({ type, body });
+  });
+  await run(sa, a.ask).go();
+  assert.match(sa.st.nodes.get('w1').fields.notes, /binding \(unplaced\): worn_by: c4 \(for w2, not in the graph\)/);
+});
+
+test('72 items 5, 6: an overlap line whose node is not in the graph is text on the group node (same_as and character groups)', async () => {
+  const g = evGraph({ a: { name: 'A', at: ['tp1'] }, b: { name: 'B', at: ['tp2'] } });
+  const un = [];
+  const map = sameAsFacts(g, [{ canonical: 'AB', members: ['a', 'b'], overlap: [{ node: 'gone', with: 'AX' }] }], undefined, un);
+  assert.deepEqual(map.get('a'), [{ relation: 'binding (unplaced)', text_only: 'also in the group AX (for gone, not in the graph)' }]);
+  assert.equal(un.length, 0);
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({ tps: ['x'], nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }, { id: 'june', kind: 'characters', name: 'JUNE', time_points: [t(0)] }] });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const tally = newTally('test');
+  await writeCharacterGroups(ctx, tally, [{ canonical: 'JULIE', members: ['julie', 'june'], overlap: [{ node: 'gone', with: 'X' }] }]);
+  assert.match(sa.st.nodes.get('julie').fields.notes, /binding \(unplaced\): also grouped with X \(its first group holds it; text, not written twice\) \(for gone, not in the graph\)/);
+  assert.equal(tally.unplaced, 1);
+});
+
+test('72 items 7, 12: a wardrobe entry for a node outside its row, a later entry for a node and a non-object entry are text on the row node; the first entry is written', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body }) => (type === 'wardrobe'
+    ? { wardrobe: [{ node: 'w1', worn_by: ['c4'] }, { node: 'w1', worn_by: ['c5'] }, { node: 'c1', worn_by: ['c5'] }, 'junk'] }
+    : fullRespond({ type, body })));
+  await run(sa, a.ask).go();
+  const notes = sa.st.nodes.get('w1').fields.notes;
+  assert.ok(sa.st.nodes.get('w1').fields.worn_by.includes('c4'), 'the first entry of the node is written');
+  assert.match(notes, /binding \(unplaced\): later entry for this node: \{"node":"w1","worn_by":\["c5"\]\}/);
+  assert.match(notes, /binding \(unplaced\): entry for c1: \{"node":"c1","worn_by":\["c5"\]\}/);
+  assert.match(notes, /binding \(unplaced\): entry for no node in this row: "junk"/);
+});
+
+test('72 item 12 (unit): normItems keeps the first entry of each node; itemTextOf keeps every other entry as text', () => {
+  const valid = new Set(['d1', 'd2']);
+  const list = [{ node: 'd1', speaker: 'c1' }, { node: 'd1', speaker: 'c2' }, { node: 'zz', speaker: 'c3' }, 'junk', { node: 'd2', speaker: 'c4' }];
+  const m = normItems(list, valid);
+  assert.deepEqual([...m.keys()], ['d1', 'd2']);
+  assert.equal(m.get('d1').speaker, 'c1');
+  const t = itemTextOf(list, valid, 'd2');
+  assert.deepEqual(t.map(x => x.node), ['d1', 'd2', 'd2']);
+  assert.match(t[0].unplaced[0], /^later entry for this node: \{"node":"d1","speaker":"c2"\}$/);
+  assert.match(t[1].unplaced[0], /^entry for zz: \{"node":"zz","speaker":"c3"\}$/);
+  assert.match(t[2].unplaced[0], /^entry for no node in this row: "junk"$/);
+});
+
+test('72 item 13 (unit): normGroups keeps a non-object group entry as text on home, and a named group of none as text on home', () => {
+  const g = normGroups(['junk', { canonical: 'Named', members: ['zz'] }], new Set(['a']), undefined, 'a');
+  assert.equal(g.length, 2);
+  assert.deepEqual(g[0].unplaced, ['group entry: "junk"']);
+  assert.equal(g[0].home, 'a');
+  assert.deepEqual(g[1].unknown, ['zz']);
+  assert.match(g[1].unplaced[0], /^group named "Named" \(no member of this row\)$/);
+});
+
+test('72 item 14: a candidate whose node or parent is not text is unplaced with its JSON as text; a non-text parent never becomes a place', () => {
+  const places = { reg: 'reg', bar: 'bar' };
+  const plan = planParents([
+    { node: 'reg', parent: { x: 1 }, evidence: 'e', time_point: 't1' },
+    'junk',
+    { node: 5, parent: 'bar', evidence: 'f', time_point: 't2' },
+    { node: 'reg', parent: 'bar', evidence: 'g', time_point: 't3' },
+  ], idEnv(places));
+  assert.deepEqual(plan.placed.map(p => p.parent), [{ id: 'bar' }]);
+  assert.equal(plan.unplaced.length, 3);
+  assert.match(plan.unplaced[0].cand.text, /"parent":\{"x":1\}/);
+  assert.equal(plan.unplaced[1].cand.text, '"junk"');
+  assert.match(plan.unplaced[2].cand.text, /"node":5/);
+});
+
+test('72 item 15: another candidate with the same parent but other evidence is kept as text on the place, labelled as further evidence', async () => {
+  const places = { reg: 'reg', bar: 'bar' };
+  const plan = planParents([
+    { node: 'reg', parent: 'bar', evidence: 'behind the bar', time_point: 't1' },
+    { node: 'reg', parent: 'bar', evidence: 'at the bar, again', time_point: 't2' },
+  ], idEnv(places));
+  assert.equal(plan.placed[0].cand.evidence, 'at the bar, again', 'the candidate with more evidence words is the parent field');
+  assert.deepEqual(plan.placed[0].others.map(o => o.evidence), ['behind the bar']);
+
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['Julie sits at the bar.', 'Evan stands by the register.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  await writeLocationParents(ctx, [
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'by the register', time_point: t(1) },
+  ]);
+  assert.equal(sa.st.nodes.get('reg').fields.parent, 'bar');
+  assert.match(sa.st.nodes.get('reg').fields.notes, /further evidence for the same parent: THE LAST LIGHT BAR \(2 vote\(s\)\) - "by the register" at time_point_0002/);
+});
+
+test('72 items 16, 17: tie-break readings that are not written, reading words that are not time of day, and changes outside the story are text on the time-of-day node; the first answer stands', async () => {
+  const sa = fakeSA({ tps: ['a', 'b', 'c'], nodes: [{ id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: ['time_point_0001'] }] });
+  const a = fakeAsk(({ type, n }) => {
+    if (type === 'time_of_day') return n === 1
+      ? { changes: [{ from: 'time_point_0001', reading: 'night' }, { from: 'time_point_0003', reading: 'dawn' }, { from: 'time_point_9999', reading: 'night' }] }
+      : { changes: [{ from: 'time_point_0001', reading: 'night' }, { from: 'time_point_0003', reading: 'morning' }] };
+    if (type === 'tiebreak:time_of_day') return { readings: [{ time_point: 'time_point_0003', reading: 'sparkly' }, { time_point: 'time_point_9999', reading: 'night' }] };
+    return {};
+  });
+  await run(sa, a.ask).go();
+  const notes = sa.st.nodes.get('tod1').fields.notes;
+  assert.match(notes, /binding \(unplaced\): time of day change \{"from":"time_point_9999","reading":"night"\}: time point is not in the story/, 'item 17: a change outside the story');
+  assert.match(notes, /binding \(unplaced\): tie-break reads time_point_0003 as "sparkly": not a time of day reading/);
+  assert.match(notes, /binding \(unplaced\): tie-break reading \{"time_point":"time_point_9999","reading":"night"\}: time point is not in the story/);
+  assert.match(notes, /binding \(unplaced\): second answer reads time_point_0003 as morning \(the first answer's dawn stands\)/);
+  assert.equal(sa.st.tps[2].time_of_day, 'dawn', 'the first answer stands where the tie-break settled nothing');
+});
+
+test('72 item 17 (unit): a change at a time point not in the list, a reading word that is not time of day, and a non-object entry are reported, not dropped', () => {
+  const lost = [];
+  const m = expandReadings([{ from: 'nope', reading: 'night' }, { from: 't1', reading: 'twilight' }, 'x'], ['t1', 't2'], lost);
+  assert.deepEqual(lost.map(l => l.why), ['time point is not in the story', 'reading is not a time of day', 'entry is not an object']);
+  assert.deepEqual([...m], [], 'a word that is not a reading gives no reading');
+});
+
+test('72 item 18: a raw answer that does not parse after three attempts is kept as text on the node its call is about; the binding_error is recorded', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body }) => (type === 'props' ? 'not json at all' : fullRespond({ type, body })));
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.match(sa.st.nodes.get('p1').fields.notes, /binding \(unplaced\): raw answer of binding_props \(props_a\), not parsed after 3 attempts: not json at all/);
+  assert.ok(r.records.some(x => x.kind === 'binding_error' && x.label === 'binding_props'), 'the binding_error record is kept');
+});
+
+test('72 item 19: a mention answer that is not an object lands as text on the nearest valid mention node', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['JULIE sits down.', 'She orders a drink.'],
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'she1', kind: 'characters', name: 'she', time_points: [t(1)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeMentions(ctx, 'characters', {
+    calls: 1, mentions: [{ node: 'she1', time_point: t(1) }],
+    decisions: [{ mentions: ['oops', { node: 'she1', time_point: t(1), refers_to: 'julie', evidence: 'She orders a drink.', status: 'resolved' }] }],
+  });
+  assert.equal(stats.unplaced, 1);
+  assert.match(sa.st.nodes.get('she1').fields.notes, /binding \(unplaced\): mention answer that is not an object: "oops"/);
+  assert.ok(sa.st.semantic.some(s => s.node === 'she1' && s.target === 'julie'), 'the valid answer is still written');
+});
+
+test('72 (mentions): a mention parent that is not text is a parent candidate, so the writer keeps it as text', () => {
+  const row = { mentions: [{ node: 'm1', time_point: 't1' }], decisions: [{ mentions: [{ node: 'm1', time_point: 't1', parent: 7, parent_evidence: 'x' }] }] };
+  assert.deepEqual(mentionParentCands(row), [{ node: 'm1', parent: 7, evidence: 'x', time_point: 't1' }]);
+});
+
+test('72 (continuations): a continuation member that is not in its stretch is text on the stretch node, not dropped', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body }) => (type === 'action'
+    ? { actions: [{ node: 'a1', done_by: ['c1'], involves: ['p1'] }], continuations: [{ members: ['a1', 'nope'] }] }
+    : fullRespond({ type, body })));
+  await run(sa, a.ask).go();
+  assert.match(sa.st.nodes.get('a1').fields.notes, /binding \(unplaced\): continuation member nope \(not a node of this stretch\)/);
 });
