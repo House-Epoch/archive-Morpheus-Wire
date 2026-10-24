@@ -32,7 +32,7 @@ import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
+import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
 import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
@@ -715,6 +715,44 @@ app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
   const person = await personFor(req);
   await prefs.set(person.id, { use_subscription: req.body?.use_subscription });
   res.json(await higgsfieldStatusSafe(person));
+}));
+
+// Provider picker: who pays for generation. The wallet is always there; Higgsfield and Runway are the person's own
+// accounts, connected through the same Morpheus /providers sign-in the homepage Connectors page uses. Credits stay
+// null until Morpheus reports a provider's remaining balance.
+const MEDIA = [{ id: 'higgsfield', name: 'Higgsfield' }, { id: 'runway', name: 'Runway' }];
+app.get('/studio-api/providers', route(async (req, res) => {
+  const person = await personFor(req);
+  const pref = await prefs.get(person.id);
+  let list = null;
+  try { list = await providersCall(person, 'GET', '/connections'); } catch (e) { if (e?.status !== 502) throw e; }
+  res.json({
+    payer: pref.payer,
+    available: Boolean(list),
+    providers: MEDIA.map(m => {
+      const p = (list?.providers || []).find(x => x.id === m.id);
+      return { id: m.id, name: m.name, configured: Boolean(list?.configured && p), connected: Boolean(p?.connection), credits: null };
+    }),
+  });
+}));
+app.post('/studio-api/providers/:id/connect', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  const { url } = await providersCall(person, 'POST', '/' + req.params.id + '/start');
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw fail(502, 'connect_unavailable');
+  res.json({ url });
+}));
+app.post('/studio-api/providers/payer', route(async (req, res) => {
+  const person = await personFor(req);
+  const payer = req.body?.payer;
+  if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
+  res.json(await prefs.set(person.id, { payer }));
+}));
+// Credits for one provider, { credits, reason? }: null with a reason until the provider documents a balance endpoint.
+app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
+  await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  res.json(await providerBalance(req.params.id, { key: env.HIGGSFIELD_API_KEY }));
 }));
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed

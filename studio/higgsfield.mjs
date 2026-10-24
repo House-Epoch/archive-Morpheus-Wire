@@ -51,30 +51,49 @@ export function higgsfieldClient({ key, fetchImpl = fetch, base = 'https://api.h
   };
 }
 
-/** Per-user preferences: { use_subscription: boolean }, default false. */
+/** Who pays for generation: the Morpheus wallet or the person's own connected provider. */
+export const PAYERS = ['wallet', 'higgsfield', 'runway'];
+
+/**
+ * Live credit balance for a provider the person connects. No balance endpoint is documented for Higgsfield (checked in
+ * this repo and the public API docs) and none for Runway, so nothing is fetched and the balance is reported unavailable
+ * rather than guessed. HIGGSFIELD_API_KEY is only checked for presence here; its value is never read out or returned.
+ */
+export async function providerBalance(provider, { key } = {}) {
+  if (provider !== 'higgsfield' && provider !== 'runway') throw bad('invalid_provider');
+  if (provider === 'higgsfield' && !key) return { credits: null, reason: 'not_configured' };
+  return { credits: null, reason: 'balance_not_available' };
+}
+
+/** Per-user preferences: { use_subscription: boolean, payer: one of PAYERS }, defaults false and 'wallet'. */
 export function createPrefs(dir) {
   const file = user => {
     if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user');
     return path.join(dir, 'prefs', user + '.json');
   };
+  const clean = v => ({ use_subscription: v?.use_subscription === true, payer: PAYERS.includes(v?.payer) ? v.payer : 'wallet' });
+  const get = async user => {
+    try {
+      return clean(JSON.parse(await readFile(file(user), 'utf8')));
+    } catch (error) {
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) return clean(null);
+      throw error;
+    }
+  };
   return {
-    async get(user) {
-      try {
-        const v = JSON.parse(await readFile(file(user), 'utf8'));
-        return { use_subscription: v?.use_subscription === true };
-      } catch (error) {
-        if (error.code === 'ENOENT' || error instanceof SyntaxError) return { use_subscription: false };
-        throw error;
-      }
-    },
-    async set(user, { use_subscription } = {}) {
+    get,
+    /** Changes only the fields given; the others keep their saved values. */
+    async set(user, { use_subscription, payer } = {}) {
       const f = file(user);
-      if (typeof use_subscription !== 'boolean') throw bad('invalid_use_subscription');
+      if (use_subscription !== undefined && typeof use_subscription !== 'boolean') throw bad('invalid_use_subscription');
+      if (payer !== undefined && !PAYERS.includes(payer)) throw bad('invalid_payer');
+      if (use_subscription === undefined && payer === undefined) throw bad('invalid_use_subscription');
+      const next = clean({ ...await get(user), ...(use_subscription === undefined ? {} : { use_subscription }), ...(payer === undefined ? {} : { payer }) });
       await mkdir(path.dirname(f), { recursive: true });
       const tmp = f + '.tmp';
-      await writeFile(tmp, JSON.stringify({ use_subscription }));
+      await writeFile(tmp, JSON.stringify(next));
       await rename(tmp, f);
-      return { use_subscription };
+      return next;
     },
   };
 }
