@@ -251,7 +251,17 @@ var f = [
 			fx: t,
 			fy: n
 		});
-		this.refreshCollide(), this.keepLayout = !1, this.boost = !n && performance.now() + 50, this.sim.alpha(n ? .3 : 1).restart(), this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
+		this.refreshCollide(), this.keepLayout = !1, this.boost = !n && performance.now() + 50, this.sim.alpha(n ? .3 : 1).restart();
+		// MW patch (viewer-latency): an opened graph settles within about 30 ms before its first paint, so it opens where it
+		// rests instead of moving after it appears; what little is left eases out at low heat.
+		{
+			let t0 = performance.now();
+			do
+				this.sim.tick();
+			while (performance.now() - t0 < 30 && this.sim.alpha() >= this.sim.alphaMin());
+			this.sim.alpha(Math.min(this.sim.alpha(), .04));
+		}
+		this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
 		for (let e of this.el.vis.querySelectorAll("[data-scroll-key]")) e.scrollTop = Math.max(0, i(n?.trackListScroll?.[e.dataset.scrollKey], 0));
 	}
 	async sync(e, hint) {
