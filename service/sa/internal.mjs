@@ -5,6 +5,9 @@
 //   POST /internal/verify_token   {token} → {active, user_id, scopes, ...}   (service token only)
 //   POST /internal/required_media {project_id, workspace_id} → {items:[{node, slot, kind, ...}]}
 //   POST /internal/stale_set      {project_id, workspace_id} → {items:[{node, media_id, reason}]}
+//   POST /internal/graph_fields   {project_id, workspace_id?, node?} → {style_line, media_style, style_ref, story_confirmed, contents?, location?, identity?}
+//                                  (the inputs a route needs: STYLE LINE, style reference and story_confirmed (bool, the person confirmed the story
+//                                  after the pre-graph; make-references is gated on it); a location's slice; a cast identity's fields)
 //   POST /internal/link_media     {project_id, link_id, node, media_id, role, workspace_id, time_point, rebase, slot?}
 //   POST /internal/raise_flag     {project_id, source:"system", kind, node, message} → {ok, flag_id}
 //   POST /internal/frame_flag     {project_id, workspace_id, time_point, value}
@@ -21,6 +24,7 @@ import { isId, isUserId } from './ids.mjs';
 import { ownedProject, findOrCreateUser } from './projects.mjs';
 import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listApiKeys } from './auth.mjs';
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
+import { graphFields } from './media-inputs.mjs';
 import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
@@ -96,6 +100,12 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     const project_id = b.project_id;
     if(path==='/internal/verify_approval_confirmation')return {status:200,body:await verifyApprovalConfirmation(store,user,b)};
     if (path === '/internal/required_media') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await requiredMedia(store, project_id, b.workspace_id) } }; }
+    // the inputs for a route: {media_style, style_ref (media id), style_line} + contents / location slice, or identity fields for a cast node
+    if (path === '/internal/graph_fields') {
+      need(b.workspace_id == null || isId(b.workspace_id), 'invalid_workspace_id');
+      need(b.node == null || isId(b.node), 'invalid_node');
+      return { status: 200, body: await graphFields(store, { project_id, workspace_id: b.workspace_id ?? null, node: b.node ?? null }) };
+    }
     if (path === '/internal/stale_set') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await staleSet(store, project_id, b.workspace_id) } }; }
     if (path === '/internal/link_media') {
       need(isId(b.node), 'invalid_node');

@@ -1,11 +1,13 @@
 // WORKSPACES - file 12 WORKSPACE FORM: id workspace_<name> · name · output(film|trailer|social|comic|music_video) ·
-// time_points[] · media_style · style_ref. A workspace is ordered time point ids + output type + media style + style ref +
+// time_points[] · media_style. A workspace is ordered time point ids + output type + media style +
 // media pointers; it scopes generate, cost and stale. Truth stays in core: deleting a workspace removes nothing from core.
 // Lifecycle (03 §4): create (three answers: output, which moments in their own running order, media style) · select
-// (one chat = one project + one active output) · reorder time points · set media style + style ref · delete.
+// (one chat = one project + one active output) · reorder time points · set media style · delete. The style reference is
+// NOT a workspace field: it is the current style_ref link on the workspace's media_style node (see styleReference).
 import { workspaceId, isTimePoint } from './ids.mjs';
 import { getProject } from './projects.mjs';
 import { raiseFlag } from './flags.mjs';
+import { currentLinks } from './stale.mjs';
 
 export const WORKSPACE_OUTPUTS = Object.freeze(['film', 'trailer', 'social', 'comic', 'music_video']);
 export const MEDIA_ID_RE = /^media_[0-9a-f]{32}$/;   // Morpheus Wire mints media ids: media_<32 hex>
@@ -16,8 +18,7 @@ export const WORKSPACE_FIELDS = Object.freeze({
   name: { type: 'text', required: true, description: 'What the person calls this output (Trailer, Episode one).' },
   output: { type: 'enum', enum: WORKSPACE_OUTPUTS, required: true, description: 'The kind of output this workspace makes.' },
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'The moments it uses, in its own running order; empty = every time point in story order.' },
-  media_style: { type: 'ref', kinds: ['media_style'], description: 'The L6 media style node for this output; empty = the core default.' },
-  style_ref: { type: 'text', description: 'The chosen style reference image (a Morpheus media id, media_<32 hex>).' },
+  media_style: { type: 'ref', kinds: ['media_style'], description: 'The L6 media style node for this output; empty = the core default. Its style reference image is linked on that node.' },
   aspect_ratio: { type: 'enum', enum: ASPECT_RATIOS, description: 'The shape of this output, chosen by the person in conversation (wide 16:9 film, tall 9:16 social, square 1:1...). Empty = 16:9.' },
 });
 
@@ -33,6 +34,7 @@ export function buildWorkspaceForm({ timePoints = null, mediaStyles = null } = {
 }
 
 const fail = code => { throw new Error(code); };
+const STYLE_REF_ON_NODE = 'style_ref is not a workspace field: link the style reference image on the media_style node (role style_ref)';
 
 async function checkFields(store, project_id, values) {
   const problems = [];
@@ -48,7 +50,7 @@ async function checkFields(store, project_id, values) {
     const n = await store.get('sa_nodes', { project_id, id: values.media_style });
     if (!n || n.kind !== 'media_style') problems.push('media_style must be an existing media_style node');
   }
-  if (values.style_ref != null && values.style_ref !== '' && !MEDIA_ID_RE.test(values.style_ref)) problems.push('style_ref must be a media id (media_<32 hex>)');
+  if ('style_ref' in values) problems.push(STYLE_REF_ON_NODE);
   if (values.aspect_ratio != null && values.aspect_ratio !== '' && !ASPECT_RATIOS.includes(values.aspect_ratio)) problems.push(`aspect_ratio must be one of ${ASPECT_RATIOS.join(', ')}`);
   for (const k of Object.keys(values)) if (!(k in WORKSPACE_FIELDS)) problems.push(k === 'id' ? 'id is built by code; leave it out' : `unknown field ${k}`);
   return problems;
@@ -69,8 +71,8 @@ export async function getWorkspace(store, project_id, id) {
   return ws;
 }
 
-export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, style_ref = null, aspect_ratio = null }) {
-  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, style_ref, aspect_ratio };
+export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null }) {
+  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio };
   const problems = await checkFields(store, project_id, values);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
   const order = time_points?.length ? time_points : await storyOrder(store, project_id);
@@ -81,7 +83,7 @@ export async function createWorkspace(store, { project_id, name, output, time_po
     try {
       // aspect_ratio is written only when the person picked one: a live DB without the column still creates plain workspaces
       ws = await store.insert('sa_workspaces', { project_id, id: n === 1 ? base : `${base}_${n}`, name: name.trim(), output, time_points: order,
-        media_style: media_style || null, style_ref: style_ref || null, ...(aspect_ratio ? { aspect_ratio } : {}), media: {} });
+        media_style: media_style || null, ...(aspect_ratio ? { aspect_ratio } : {}), media: {} });
     } catch (e) { if (e.message !== 'CONFLICT') throw e; }
   }
   await adoptDefaultStyle(store, project_id, ws.media_style);
@@ -129,9 +131,16 @@ export async function deleteWorkspace(store, { project_id, workspace_id }) {
 
 export const listWorkspaces = (store, project_id) => store.list('sa_workspaces', { project_id }, { order: 'created_at.asc' });
 
+// the style reference of a workspace is the current style_ref link on its media style node (or the core default's)
+async function styleRefLinked(store, project_id, ws) {
+  const id = ws.media_style || (await getProject(store, project_id)).default_media_style;
+  const node = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  return currentLinks(node?.media || []).some(l => l.role === 'style_ref');
+}
+
 /**
  * WORKSPACE FORM submit: an entry without `workspace` creates one; with `workspace` it changes that one.
- * Rejections and empty optional fields (media_style, style_ref) raise flags. Returns {written, rejected, flags}.
+ * Rejections and empty optional fields (media_style; a style_ref link on the media style node) raise flags. Returns {written, rejected, flags}.
  */
 export async function submitWorkspaceForm(store, { project_id, entries }) {
   if (!Array.isArray(entries)) fail('ENTRIES_MUST_BE_A_LIST');
@@ -142,9 +151,9 @@ export async function submitWorkspaceForm(store, { project_id, entries }) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems: ['entry must be an object of form fields'] });
       const { workspace, ...values } = entry;
       const unknown = Object.keys(values).filter(k => !(k in WORKSPACE_FIELDS));
-      if (unknown.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems: unknown.map(k => (k === 'id' ? 'id is built by code; leave it out' : `unknown field ${k}`)) });
+      if (unknown.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems: unknown.map(k => (k === 'id' ? 'id is built by code; leave it out' : k === 'style_ref' ? STYLE_REF_ON_NODE : `unknown field ${k}`)) });
       const ws = workspace === undefined ? await createWorkspace(store, { project_id, ...values }) : await updateWorkspace(store, { project_id, workspace_id: workspace, ...values });
-      const empty = ['media_style', 'style_ref'].filter(f => !ws[f]);
+      const empty = [...(ws.media_style ? [] : ['media_style']), ...((await styleRefLinked(store, project_id, ws)) ? [] : ['style_ref (on the media style node)'])];
       if (empty.length) await flag('empty_optional_field', ws.id, `${ws.id}: optional fields left empty: ${empty.join(', ')}`);
       written.push({ index, workspace: ws.id, created: workspace === undefined });
     } catch (e) {

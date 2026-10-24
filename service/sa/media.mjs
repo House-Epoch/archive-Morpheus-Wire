@@ -10,6 +10,7 @@
 import { isTimePoint } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
 import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
+import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { stateConfirmed } from './states.mjs';
@@ -38,6 +39,19 @@ export function locationSlot(row, role) {
 export const BOARD_SIZE = 6;
 const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };
 
+// The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
+// Wire sends it, resolves to the media style that workspace uses (or the core default); any other node must be a media_style.
+async function styleNodeOf(store, project_id, node, workspace_id) {
+  let id = node;
+  if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) {
+    const ws = await getWorkspace(store, project_id, node);
+    id = ws.media_style || (await getProject(store, project_id)).default_media_style || null;
+  }
+  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (row?.kind !== 'media_style') fail('NO_STYLE_NODE');
+  return id;
+}
+
 /**
  * MW → SA link_media. The node may be a graph node, a time point, a workspace (audio) or the project (cover).
  * Idempotent on link_id (Morpheus re-delivers held links after an outage). Returns {ok, node, media_id, snap_back, stale}.
@@ -46,6 +60,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   if (!MEDIA_ID_RE.test(String(media_id || ''))) fail('INVALID_MEDIA_ID');
   if (slot !== null && !(typeof slot === 'string' && slot.length <= 60 && SLOT_RE.test(slot))) fail('INVALID_SLOT');
   if (!MEDIA_ROLES.includes(role)) fail('INVALID_ROLE');
+  if (role === 'style_ref') node = await styleNodeOf(store, project_id, node, workspace_id);
   if (link_id !== null && !LINK_ID_RE.test(String(link_id))) fail('INVALID_LINK_ID');
   if (typeof rebase !== 'boolean') fail('INVALID_REBASE');
   if (workspace_id !== null) await getWorkspace(store, project_id, workspace_id);
@@ -71,7 +86,9 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
     workspace_id ??= node;   // workspace media (audio track): the pointer below is the link
   } else {
     if (link_id && (target.row.media || []).some(l => l.link_id === link_id)) return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
-    const older = (target.row.media || []).map(l => (rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null) && !l.superseded ? { ...l, superseded: true } : l));
+    // a rebase replaces the same role + slot; a style reference replaces the node's previous one (one current style per node)
+    const replaces = l => !l.superseded && ((rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null)) || (role === 'style_ref' && l.role === 'style_ref'));
+    const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
   }
 
@@ -150,15 +167,31 @@ export async function requiredMedia(store, project_id, workspace_id) {
 
   const items = [];
   const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
+  // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
+  // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
+  // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
+  const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+    has_media: has(currentLinks(s.media), ['state', 'reference'], workspace_id), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference'], workspace_id) })) });
   // a location step is filled only by a link of that very slot (one draft never fills the final)
   const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
+  // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
+  // route prop_grid) over the base and every CONFIRMED, not-dropped state, required only while a confirmed state has no cell
+  // image. Never prop_mode: a prop state is a cell of its grid. states = the ordered state ids, n = how many states (the base is cell 1).
+  const propItems = n => {
+    if (!currentLinks(n.media).some(l => (l.slot === 'prop_base' || l.role === 'icon') && (!l.workspace_id || l.workspace_id === workspace_id)))
+      items.push({ node: n.id, slot: 'prop_base', kind: 'reference', route: 'prop_base' });
+    const confirmed = nodes.filter(s => stateConfirmed(s) && s.fields?.of_node === n.id);
+    if (confirmed.some(s => !has(currentLinks(s.media), ['state', 'reference'], workspace_id)))
+      items.push({ node: n.id, slot: 'prop_grid', kind: 'reference', route: 'prop_grid', states: confirmed.map(s => s.id), n: confirmed.length });
+  };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') {
       // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
       const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
       need(n, 'cast_turnaround', ['reference', 'sheet'], base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {});
     }
-    else if (n.kind === 'props') need(n, 'prop_grid', ['reference', 'sheet']);
+    else if (n.kind === 'props') propItems(n);
     else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
     else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
     else if (n.kind === 'locations') {
@@ -168,8 +201,9 @@ export async function requiredMedia(store, project_id, workspace_id) {
       // only a state the person confirmed is generated; a suggested or dropped state is never queued
       if (!stateConfirmed(n)) continue;
       const base = byId.get(n.fields?.of_node);
-      const slot = { characters: 'cast_state', locations: 'location_state', props: 'prop_mode', wardrobe: 'wardrobe' }[base?.kind];
-      if (slot) need(n, slot, ['state', 'reference']);
+      // a prop state has no slot of its own: it is a cell of its prop's grid (propItems)
+      const slot = { characters: 'cast_state', locations: 'location_state', wardrobe: 'wardrobe' }[base?.kind];
+      if (slot) need(n, slot, ['state', 'reference'], stateFields(n, base));
     }
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));

@@ -8,7 +8,7 @@ const number=v=>Number.isFinite(Number(v))?Number(v):null;
 const isCurrent=l=>l.is_current!==false&&!l.stale&&!l.is_stale&&l.variant!=='tagged';
 const asIds=value=>Array.isArray(value)?value.filter(isId):typeof value==='string'&&isId(value)?[value]:[];
 const profileScore=m=>m.role==='icon'?0:m.slot?.includes('icon')?1:m.role==='reference'?2:m.role==='sheet'?3:4;
-const frameScore=m=>m.role==='frame'?0:m.role==='board'?1:4;
+const frameScore=m=>m.role==='frame'?0:4;
 const byPreference=(score)=>((a,b)=>score(a)-score(b)||(b.sequence||0)-(a.sequence||0));
 const pushUnique=(list,seen,item)=>{
  const key=[item.media_id,item.source_node||'',item.time_point||''].join(':');
@@ -26,6 +26,8 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
  const pointsById=new Map(timeRows.map(t=>[t.id,t]));
  for(const link of links){
    if(!isCurrent(link))continue;
+   // the director board is INTERNAL (the video input): users see only frames, so a board never reaches a gallery, thumbnail or time point
+   if(link.role==='board'||link.slot==='director_board')continue;
    const asset=assets.get(link.media_id),url=previews[link.media_id];
    if(!asset||typeof url!=='string'||!url.startsWith('https://'))continue;
    // The SDK only consumes Morpheus-signed image thumbnails, never arbitrary graph text.
