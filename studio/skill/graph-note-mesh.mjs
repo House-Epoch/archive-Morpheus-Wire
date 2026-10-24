@@ -296,9 +296,8 @@ export class GraphNoteMesh extends GraphNoteBase {
     const open = r.ripples.filter(d => d.status === 'queued' || d.status === 'running');
     const waiting = open.length ? open.map(x => `L${x.level} ${x.status}`).join(', ') : 'changes not yet routed';
     const tail = rippling ? ` Deliveries applied. Ripples still in flight: ${waiting}. Not applied yet.` : ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
-    const held = r.held?.length ? ' Held, not written (a ripple only links or updates existing nodes): ' + r.held.map(h => `L${h.level} ${h.reason}: ${h.text}`).join(' | ') + '.' : '';
     return `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
-      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + held + tail;
+      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + tail;
   }
   /**
    * One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap.
@@ -449,8 +448,11 @@ export class GraphNoteMesh extends GraphNoteBase {
         if (!it || !level) continue;
         const list = got.get(it.id), same = list.find(y => y.level === level);
         const about = arr(x.about).filter(a => idSet.has(a));
-        if (same) { same.fragment = [same.fragment, str(x.fragment)].filter(Boolean).join('\n'); same.about = uniq([...same.about, ...about]); }   // one delivery per level
-        else list.push({ level, fragment: str(x.fragment), about, why: str(x.why).slice(0, 300) });
+        // an about id that is not a node is kept as text in the fragment (never dropped)
+        const unknown = arr(x.about).filter(a => !idSet.has(a)).map(a => typeof a === 'string' ? a : JSON.stringify(a));
+        const fragment = [str(x.fragment), unknown.length ? '(about, not a node id: ' + unknown.join(', ') + ')' : ''].filter(Boolean).join('\n');
+        if (same) { same.fragment = [same.fragment, fragment].filter(Boolean).join('\n'); same.about = uniq([...same.about, ...about]); }   // one delivery per level
+        else list.push({ level, fragment, about, why: str(x.why).slice(0, 300) });
       }
     };
     const must = i => i.type !== 'change_report';
@@ -481,7 +483,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     let deliveries = 0;
     for (const i of batch) {
       const all = got.get(i.id);
-      const list = all.filter(d => !(i.type === 'bounce' && d.level === i.from_level && all.length > 1));   // never back to the level that bounced it, unless it is the only one
+      const list = all;   // every delivery the postman chose is made; a level that gets its own bounced item back may bounce it once more (the specialist's rule), then it goes to L4
       list.forEach((d, k) => { if (this._deliver(i, d.level, d.fragment || str(i.text ?? i.fragment), d.about, d.why, { part: k + 1, of: list.length })) deliveries++; });
       if (i.type === 'change_report' && !all.length) this._emit('change_settled', { item: i.id, level: i.level });
     }
@@ -551,7 +553,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     await this._save();
     this._emit('specialist_start', { level: L, items: batch.map(i => i.item), running_levels });
     const stage = 'graph_note_L' + L;
-    const stats = { added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, identity: 0, notes_written: 0, unattached: [], converted: 0, bounced: 0, held: 0 };
+    const stats = { added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, identity: 0, notes_written: 0, unattached: [], converted: 0, bounced: 0 };
     const ctx = { stage, level: L, stats };
     const acc = { changed: new Map(), receipts: new Map(), bounced: new Set() };
     try {
@@ -618,16 +620,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     const view = new Map();
     for (const i of batch) { const v = view.get(i.item); if (!v || i.seq > v.seq) view.set(i.item, i); }
     const describe = (lead, o) => [lead, ...Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => !['kind', 'node', 'item'].includes(k) && !isEmpty(v)).map(([k, v]) => k.replace(/_/g, ' ') + ': ' + asText(v))].join('\n');
-    // Ripples do not invent (directive 65): a ripple may only link or update existing nodes. Its creates, and any write marked inferred,
-    // are not written; the text is kept on the receipts of the notes behind it (nothing silently lost).
-    const sourcesOf = item => { const src = batch.filter(i => i.item === str(item)); return src.length ? src : batch; };
-    const fromRipple = item => { const src = sourcesOf(item); return src.length > 0 && src.every(i => i.type === 'ripple'); };
-    const holdRipple = (item, text, reason) => {
-      const held = { level: L, reason, text: text.slice(0, 1200) };
-      for (const id of uniq(sourcesOf(item).flatMap(i => arr(i.origin_notes)))) { const r = this.state.receipts[id]; if (r) { (r.held ||= []).push(held); this._refreshReceipt(r); } }
-      stats.held++;
-      this._emit('ripple_held', { level: L, item: str(item) || null, reason });
-    };
+    // Every write goes through, a ripple's included (no code hold). The no-invent rule for ripples is a prompt rule (graph_note_postman, graph_note_specialist).
     // (0) receipts and bounces
     for (const r of arr(d.receipts)) if (view.has(str(r?.item)) && str(r.applied).trim()) acc.receipts.set(r.item, `L${L}: ${str(r.applied).trim().slice(0, 400)}`);
     for (const b of arr(d.bounce)) {
@@ -636,8 +629,11 @@ export class GraphNoteMesh extends GraphNoteBase {
         acc.bounced.add(li.delivery); stats.bounced++;
         this._markDelivery(li, { status: 'bounced', applied: `L${L} bounced: ${str(b.why).slice(0, 200)}` });
         const carry = { origin_notes: li.origin_notes, direct: li.direct, depth: li.depth ?? 0, hops: li.hops ?? 0, origin_seq: li.seq, origin_at: li.at, about: li.about, source_text: li.source_text };
+        // levels that are not 1-6 are not routed; they are kept as text in the bounce's why
+        const lv = arr(b.levels), badLevels = lv.filter(x => !validLevel(x));
+        const whyText = str(b.why).slice(0, 300) + (badLevels.length ? ' (levels not understood, kept as text: ' + badLevels.map(x => JSON.stringify(x)).join(', ') + ')' : '');
         if (!(li.bounces > 0)) {
-          this._post({ type: 'bounce', original_item: li.item, original_type: li.type, from_level: L, fragment: li.fragment, why: str(b.why).slice(0, 300), levels: arr(b.levels).map(validLevel).filter(Boolean), bounces: 1, ...carry });
+          this._post({ type: 'bounce', original_item: li.item, original_type: li.type, from_level: L, fragment: li.fragment, why: whyText, levels: lv.map(validLevel).filter(Boolean), bounces: 1, ...carry });
           this._emit('bounced', { item: li.item, level: L, to: 'postman' });
         } else {   // a second bounce: the owner of information (L4) writes it as an information node
           this._post({ type: 'correction', text: li.fragment, hint_level: 4, hint_kind: 'information', from_level: L, bounces: li.bounces + 1, ...carry });
@@ -649,24 +645,18 @@ export class GraphNoteMesh extends GraphNoteBase {
     const ownAdds = [], ownUpd = [];
     for (const a of arr(d.add)) {
       const text = describe(`Add ${a?.kind || 'node'} "${str(a?.name)}"`, a);
-      if (fromRipple(a?.item)) { holdRipple(a?.item, text, 'create not written: a ripple adds no node'); continue; }
       const lk = levelOfKind(str(a?.kind));
       if (lk === L) ownAdds.push(a);
       else this._forward(L, batch, { level: lk ?? 4, kind: lk ? a.kind : 'information', text, item: a?.item }, stats);
     }
     for (const u of arr(d.update)) {
-      if (u?.inferred === true && fromRipple(u?.item)) { holdRipple(u.item, describe(`Update "${str(u?.node)}"`, u), 'inferred write not written'); continue; }
       const n = resolveNode(ix0, str(u?.node));
       if (n && this._levelOf(defs, n) === L) { ownUpd.push(u); continue; }
       if (n) this._forward(L, batch, { level: this._levelOf(defs, n), kind: n.kind, text: describe(`Update ${n.kind} ${n.id} "${n.name}"`, u), about: [n.id], item: u?.item }, stats);
       else this._forward(L, batch, { level: 4, kind: 'information', text: describe(`About "${str(u?.node)}" (no such node)`, u), item: u?.item }, stats);
     }
-    // Links carry no item: a batch with a ripple in it cannot attribute an inferred link, so it is held (never written).
-    const links = arr(d.links).filter(l => {
-      if (l?.inferred !== true || !batch.some(i => i.type === 'ripple')) return true;
-      holdRipple(null, describe(`Link "${str(l?.node)}" ${str(l?.relation)} "${str(l?.target)}"`, l), 'inferred link not written');
-      return false;
-    });
+    // Links carry no item; every link goes through, an inferred one stays marked as the model wrote it (toForms keeps the flag).
+    const links = arr(d.links);
     const plan = toForms({ add: ownAdds, update: ownUpd, links }, g0, { dag: defs, relations: levelRelations(defs, L) });
     stats.inferred += plan.inferred;
     for (const x of plan.unattached) this._forward(L, batch, { level: 4, kind: 'information', text: describe(x.type === 'link' ? 'Link with no node at either end' : 'Unattached ' + x.type, x.item), item: x.item?.item }, stats);
@@ -719,8 +709,8 @@ export class GraphNoteMesh extends GraphNoteBase {
       const w2 = await this._change(byKind, g1, ctx);
       stats.updated += w2.written; stats.rejected += w2.rejected;
     }
-    // (4) links (pointers; they may point to any level's nodes)
-    await this._writeLinks(plan.links, stats, ctx);
+    // (4) links (pointers; they may point to any level's nodes). A link with no node at either end goes to L4 as information, like the unattached ones above.
+    for (const x of await this._writeLinks(plan.links, stats, ctx)) this._forward(L, batch, { level: 4, kind: 'information', text: describe('Link with no node at either end', x), item: null }, stats);
     // (5) what changed, for the change report
     const g2 = await this._graph();
     const before = new Map(g0.nodes.map(n => [n.id, n]));

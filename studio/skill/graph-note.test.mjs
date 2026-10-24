@@ -240,7 +240,7 @@ test('helpers: schema lines, mergeUpdate, toForms, linkEntries', () => {
   assert.deepEqual(mergeUpdate(ex, { add_description: 'B.', add_born_from: ['p1', 'p2'], fields: { x: 'v', list: ['a', 'b'], keep: 'k' } }),
     { node: 'n1', expected_version: 3, description: 'A. B.', born_from: ['p1', 'p2'], x: 'v', list: ['a', 'b'], keep: 'k' });
   assert.equal(mergeUpdate(ex, { add_description: 'A.', add_born_from: ['p1'], fields: { list: ['a'] } }), null);
-  assert.deepEqual(mergeUpdate({ ...ex, fields: { x: 'set' } }, { fields: { x: 'other' } }), { node: 'n1', expected_version: 3, notes: 'x: other' }); // never overwrites a filled field: the other value is text in notes
+  assert.deepEqual(mergeUpdate({ ...ex, fields: { x: 'set' } }, { fields: { x: 'other' } }), { node: 'n1', expected_version: 3, x: 'other', notes: 'x (replaced, previous value): set' }); // directive 69: latest wins, the new value is written and the previous one stays as text
   const graph = { time_points: [{ id: 'tp1' }], nodes: [{ id: 'c1', kind: 'characters', name: 'Mara', version: 1, time_points: ['tp1'] }], semantic: [] };
   const f = toForms({ add: [{ kind: 'characters', name: 'mara', description: 'dup' }, { kind: 'characters', name: 'Mara Kay', born_from: ['Mara'] }, { kind: 'characters', name: 'Mara Kay Jr', born_from: ['Mara Kay'] }, { kind: 'goals', name: 'g' }] }, graph, { kinds: new Set(['characters']) });
   assert.equal(f.forms.characters.length, 2); assert.deepEqual(f.forms.characters[0].born_from, ['Mara']); assert.deepEqual(f.forms.characters[1].born_from, ['Mara Kay']);
@@ -393,4 +393,25 @@ test('start() again re-queues a failed level once; completed levels never re-run
   assert.deepEqual(t.loop.status().completed.map(c => [c.level, c.reason]).at(-1), [4, 'retry_failed']);
   await t.loop.start(); await t.loop.idle();
   assert.equal(t.asks.length, 7);
+});
+
+test('a dialogue line whose node is not in the graph is written as a note on its speaker, never silently dropped (directive 69)', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const { loop } = make({ sa, script: async () => ({}) });
+  const real = loop._change.bind(loop);
+  loop._change = async (forms, graph, ctx) => (forms.dialogue ? { written: 0, rejected: 0, notes_written: 0 } : real(forms, graph, ctx));   // the dialogue node is not written, so its link has no source
+  loop._ctx = { stage: 'test', level: null, stats: { unattached: [] } };
+  await loop._applyPlacements([{ time_point: 'time_point_0001', dialogue: [{ text: 'Hold the line.', speaker: mara }], action: [], characters: [], locations: [], props: [] }]);
+  const mara_node = sa.g.nodes.find(n => n.name === 'Mara');
+  assert.match(String(mara_node.fields.notes), /spoken_by: Hold the line\. \(its dialogue node is not in the graph\)/);
+  assert.equal(loop._ctx.stats.unattached.length, 0);
+});
+
+test('no identity gate in code (directive 69): a model born_from link between differently named personas is written as given', () => {
+  const existing = { id: 'n1', kind: 'characters', name: 'Julie Mercer', version: 3, description: 'A waitress.', fields: {}, born_from: [] };
+  const names = { n2: { id: 'n2', kind: 'characters', name: 'June Bell' } };
+  const e = mergeUpdate(existing, { add_born_from: ['n2'] }, new Set(['n2']), null, { nameOf: x => names[x] ?? null });
+  assert.deepEqual(e.born_from, ['n2']);
+  assert.equal(e.notes, undefined);
 });
