@@ -9,7 +9,9 @@ import { SKILLS, modelTools, runTool } from './tools.mjs';
 export function loadSkillNotes(dir) {
   let names;
   try { names = readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return ''; }
-  return names.map(f => readFileSync(path.join(dir, f), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim()).filter(Boolean).join('\n\n');
+  // Normalize line endings first (CRLF checkouts), so the model never sees \r and the length does not depend on the checkout.
+  const clean = text => text.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').replace(/[ \t]+$/gm, '').trim();
+  return names.map(f => clean(readFileSync(path.join(dir, f), 'utf8'))).filter(Boolean).join('\n\n');
 }
 const STORY_SKILL_NOTES = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
 

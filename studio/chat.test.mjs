@@ -144,6 +144,21 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(SYSTEM(null, []), /No project is open/);
 });
 
+test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'notes-crlf-'));
+  try {
+    await writeFile(path.join(dir, 'a.md'), '---\r\ntitle: x\r\n---\r\nLine one   \r\nLine two\r\n', 'utf8');
+    await writeFile(path.join(dir, 'b.md'), 'Old mac\rline\r', 'utf8');
+    const notes = loadSkillNotes(dir);
+    assert.ok(!notes.includes('\r'), 'notes must not contain \\r');
+    assert.equal(notes, 'Line one\nLine two\n\nOld mac\nline');
+    const s = SYSTEM(P, ['story-atom'], notes);
+    assert.ok(!s.includes('\r'), 'SYSTEM must not contain \\r');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('SYSTEM states the direct-call rule: the skill tool comes first, no read_skill or graph reads before it', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
