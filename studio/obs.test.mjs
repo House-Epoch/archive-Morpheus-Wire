@@ -32,6 +32,7 @@ test('redact: secrets by key and by shape, contents by size only', () => {
   assert.equal(out.Authorization, '[redacted]'); assert.equal(out.access_token, '[redacted]');
   assert.ok(!out.note.includes('eyJ')); assert.equal(out.text, '[omitted 18 chars]'); assert.equal(out.nested.api_key, '[redacted]'); assert.equal(out.nested.ok, 1);
   assert.equal(out.bytes, '[omitted 3 bytes]');
+  assert.deepEqual(redact({ prompt_tokens: 812, has_token: true, token: 'abc' }), { prompt_tokens: 812, has_token: true, token: '[redacted]' });
   assert.ok(!scrub('Bearer sk-abcdefghijklmnop').includes('sk-abc'));
 });
 

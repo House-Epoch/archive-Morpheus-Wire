@@ -7,7 +7,7 @@ import { StudioShelf } from './StudioShelf';
 import { DebugPanel } from './DebugPanel';
 import { ErrorBoundary } from './ErrorBoundary';
 import { installErrorCapture } from './observe';
-import { setReportToken, studio, type StudioProject } from './api';
+import { setReportProject, setReportToken, studio, type StudioProject } from './api';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
@@ -18,6 +18,7 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
   const [nameState, setNameState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // Browser errors go to the operator's log under the person's token; the capture is installed once.
   useEffect(() => { setReportToken(token); }, [token]);
+  useEffect(() => { setReportProject(project); }, [project]);
   useEffect(() => { installErrorCapture(); }, []);
   useEffect(() => {
     setName(''); setNameState('loading');

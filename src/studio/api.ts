@@ -37,6 +37,9 @@ export type ClientErrorEntry = { kind: ClientErrorKind; message?: string; where?
 let reportToken: string | undefined;
 /** The person's token for the error log (sent as the bearer when present); set it whenever the session changes. */
 export function setReportToken(token: string | undefined) { reportToken = token || undefined; }
+let reportProject: string | undefined;
+/** The open project, so page errors land in that project's debug view; set it whenever the open project changes. */
+export function setReportProject(project: string | null | undefined) { reportProject = project || undefined; }
 
 const REPORT_WINDOW_MS = 60000;
 const REPORT_MAX = 20;
@@ -54,7 +57,7 @@ export async function reportClientError(entry: ClientErrorEntry, token: string |
     while (reportTimes.length && now - reportTimes[0] > REPORT_WINDOW_MS) reportTimes.shift();
     if (reportTimes.length >= REPORT_MAX) return null;
     reportTimes.push(now);
-    const body: ClientErrorEntry = { ...entry };
+    const body: ClientErrorEntry = { ...(reportProject ? { project: reportProject } : {}), ...entry };
     if (body.message !== undefined) body.message = scrub(String(body.message));
     if (body.where !== undefined) body.where = scrub(String(body.where), 200);
     if (body.path !== undefined) body.path = scrub(body.path.split('?')[0], 200);
