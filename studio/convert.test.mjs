@@ -142,6 +142,19 @@ test('Final Draft: the same file arrives as application/x-fdx, or as generic XML
   await assert.rejects(toPlainText({ name: 'a.xml', type: 'application/xml', bytes }), /unsupported_type/);
 });
 
+test('Final Draft: a hostile file with unclosed tags is scanned in linear time', () => {
+  // 20000 closed blocks, then an unclosed paragraph full of unclosed runs: each open tag must stop the scan, not rescan the file.
+  const hostile = '<Paragraph Type="Action"><Text>x</Text></Paragraph>'.repeat(20000)
+    + '<Paragraph Type="Action">' + '<Text>'.repeat(50000) + '<Paragraph Type="Action">'.repeat(20000);
+  const started = Date.now();
+  assert.equal(fdxText(hostile), Array(20000).fill('x').join('\n\n'), 'the closed blocks are read');
+  assert.ok(Date.now() - started < 2000, 'no quadratic rescan');
+});
+
+test('legacy .doc: a zip (a renamed .docx) is refused before any reader runs', async () => {
+  await assert.rejects(toPlainText({ name: 'renamed.doc', type: 'application/msword', bytes: await docxBytes(['hello']) }), /not_ole/);
+});
+
 test('a file with no readable text is an error, not an empty answer', async () => {
   await assert.rejects(toPlainText({ name: 'empty.txt', type: 'text/plain', bytes: Buffer.from(' \n ') }), /no_text/);
   await assert.rejects(toPlainText({ name: 'bad.pdf', type: 'application/pdf', bytes: Buffer.from('not a pdf') }));

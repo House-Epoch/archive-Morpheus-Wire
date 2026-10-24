@@ -99,6 +99,8 @@ export async function docxText(bytes) {
 
 /** Extracts the body text of a legacy .doc (word-extractor, pure JS). Throws when it cannot read the file. */
 export async function docText(bytes) {
+  // A real legacy .doc is an OLE file. A zip (a .docx renamed .doc) is refused: it would unpack without the .docx size guard.
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('not_ole');
   const { default: WordExtractor } = await import('word-extractor');
   const doc = await new WordExtractor().extract(Buffer.from(bytes));
   return tidy(doc.getBody());
@@ -114,14 +116,39 @@ const decodeXml = s => s
   .replace(/&amp;/g, '&');
 
 /**
+ * The elements called `name` in an XML string, as [attributes, inner text] pairs. A linear indexOf scan, not a nested regex:
+ * an unclosed tag ends the scan instead of rescanning the rest of the file (no quadratic time on a hostile file).
+ */
+function elements(xml, name) {
+  const open = '<' + name, close = '</' + name + '>';
+  const out = [];
+  let at = 0;
+  for (;;) {
+    const start = xml.indexOf(open, at);
+    if (start < 0) break;
+    const next = xml[start + open.length] ?? '';
+    if (!/[\s/>]/.test(next)) { at = start + open.length; continue; } // a longer name such as <TextBox> is not <Text>
+    const tagEnd = xml.indexOf('>', start);
+    if (tagEnd < 0) break;
+    const attrs = xml.slice(start + open.length, tagEnd);
+    if (attrs.endsWith('/')) { out.push([attrs.slice(0, -1), '']); at = tagEnd + 1; continue; }
+    const end = xml.indexOf(close, tagEnd + 1);
+    if (end < 0) break;
+    out.push([attrs, xml.slice(tagEnd + 1, end)]);
+    at = end + close.length;
+  }
+  return out;
+}
+
+/**
  * The text of a Final Draft (.fdx) screenplay: one block per <Paragraph>, its <Text> runs joined, entities decoded.
- * Scene headings and character names are upper case. Blocks are separated by a blank line. Regex only, no XML library.
+ * Scene headings and character names are upper case. Blocks are separated by a blank line. No XML library.
  */
 export function fdxText(xml) {
   const blocks = [];
-  for (const [, attrs, body] of xml.matchAll(/<Paragraph\b([^>]*?)(?<!\/)>([\s\S]*?)<\/Paragraph>/g)) {
+  for (const [attrs, body] of elements(xml, 'Paragraph')) {
     const type = (attrs.match(/\bType="([^"]*)"/) || [])[1] || '';
-    const runs = [...body.matchAll(/<Text\b[^>]*?(?:\/>|>([\s\S]*?)<\/Text>)/g)].map(m => decodeXml(m[1] || ''));
+    const runs = elements(body, 'Text').map(([, inner]) => decodeXml(inner));
     let line = runs.join('').replace(/\s+/g, ' ').trim();
     if (!line) continue;
     if (type === 'Scene Heading' || type === 'Character') line = line.toUpperCase();
