@@ -41,7 +41,7 @@ function fakeSA({ nodes = NODES, tps = TPS, flags = [] } = {}) {
     g, calls,
     add(node) { g.nodes.push({ version: 1, description: '', fields: {}, ...node }); },
     async call(name, args) {
-      calls.push({ name });
+      calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
       if (name === 'story_atom_graph') return { structuredContent: { time_points: g.time_points, nodes: g.nodes.map(n => ({ ...n, fields: { ...n.fields } })), parents: g.parents, semantic: g.semantic, counts: {} } };
       if (name === 'story_atom_flags') return { structuredContent: { flags } };
       if (name === 'story_atom_node') return { structuredContent: { versions: [] } };
@@ -193,8 +193,9 @@ test('corrections reach the postbox with the owning level as hint_level, and a r
   assert.equal(byNode.location_a_motel.hint, LEVEL_OF('locations'));
   const l4 = t.asks.filter(a => a.who === 'L4').map(a => JSON.stringify(a.body)).join('\n');
   assert.ok(l4.includes('Investigator (flag character_the_man)'), 'the level 4 specialist received the correction');
-  assert.ok(l4.includes('investigated: true'), 'and the investigated line is part of its text');
   assert.equal(mesh.state.postbox.length, 0);
+  const marks = sa.calls.filter(c => c.name === 'story_atom_change').flatMap(c => JSON.stringify(c.args).match(/"node":"character_the_man"[^}]*investigated: true/g) ?? []);
+  assert.equal(marks.length, 1, 'the owning level wrote the investigated line on the flagged node in its own change');
   inv.stop();
 });
 

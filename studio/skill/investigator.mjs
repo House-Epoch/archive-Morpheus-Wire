@@ -264,10 +264,10 @@ export class Investigator {
     if (!this.mesh) return;
     const trail = v.chain.map(s => `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
     const text = v.decision === 'attach'
-      ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name}". Evidence: ${trail}. Write this link on ${f.id}, then add the line "investigated: true" to the notes of ${f.id}.`
-      : `Investigator (flag ${f.id}): the evidence does not support one target for "${f.name}"; it stays as it is (${f.kind} node). Add the line "investigated: true" to the notes of ${f.id}.${v.reason ? ' ' + v.reason : ''}`;
+      ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name}". Evidence: ${trail}. Write this link on ${f.id}. The flag is closed by the mark on ${f.id}.`
+      : `Investigator (flag ${f.id}): the evidence does not support one target for "${f.name}"; it stays as it is (${f.kind} node). The flag is closed by the mark on ${f.id}.${v.reason ? ' ' + v.reason : ''}`;
     const level = this._levelOfKind(g.nodes.get(f.id)?.kind ?? f.kind) ?? 4;
-    await this.mesh.correction({ text, hint_level: level, hint_kind: f.kind, about: uniq([f.id, ...(v.target ? [v.target] : [])]) });
+    await this.mesh.correction({ text, hint_level: level, hint_kind: f.kind, about: uniq([f.id, ...(v.target ? [v.target] : [])]), mark: [f.id] });
     this._log({ type: 'correction', id: f.id, decision: v.decision, to_level: level });
   }
 

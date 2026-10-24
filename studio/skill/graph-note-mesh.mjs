@@ -130,6 +130,7 @@ const freshMesh = project => ({
 const POSTMAN_LOG_MAX = 20;
 // Events after which the graph may have changed: the Investigator (investigator.mjs) looks at the graph again (directive 61b).
 const CHANGE_EVENTS = new Set(['specialist_done', 'settled']);
+const INVESTIGATED = 'investigated: true';   // the line an investigator closure leaves on the flagged node (directive 61e)
 
 export class GraphNoteMesh extends GraphNoteBase {
   constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal, onChange = null }) {
@@ -212,10 +213,10 @@ export class GraphNoteMesh extends GraphNoteBase {
   }
 
   /** A correction from the Investigator (investigator.mjs): straight into the postbox, routed by the postman to hint_level. No receipt. */
-  async correction({ text, hint_level, hint_kind = null, about = [] }) {
+  async correction({ text, hint_level, hint_kind = null, about = [], mark = [] }) {
     await this.ready;
     if (!str(text).trim() || !validLevel(hint_level)) throw new Error('invalid_correction');
-    this._post({ type: 'correction', text, hint_level: validLevel(hint_level), hint_kind, about: arr(about), from_level: 'investigator', origin_notes: [], direct: false, depth: 0 });
+    this._post({ type: 'correction', text, hint_level: validLevel(hint_level), hint_kind, about: arr(about), mark: arr(mark).filter(x => typeof x === 'string'), from_level: 'investigator', origin_notes: [], direct: false, depth: 0 });
     await this._save();
     this._pump();
   }
@@ -334,7 +335,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     const pointer = { item: post.type === 'bounce' ? post.original_item : post.id, part: slot.part, of: slot.of, spans: spansOf(source_text, fragment) };
     const li = this._levelItem({ item: pointer.item, type, fragment, about, why, origin_notes: arr(post.origin_notes), direct: post.direct === true,
       depth: post.depth ?? 0, bounces: post.bounces ?? 0, hops: post.hops ?? 0, seq: post.seq, at: post.at, pointer, source_text,
-      ...(post.time_points ? { time_points: post.time_points } : {}), ...(post.hint_kind ? { hint_kind: post.hint_kind } : {}) }, level);
+      ...(post.time_points ? { time_points: post.time_points } : {}), ...(post.hint_kind ? { hint_kind: post.hint_kind } : {}), ...(arr(post.mark).length ? { mark: post.mark } : {}) }, level);
     if (post.type === 'bounce' || (post.origin_seq !== undefined)) { li.seq = post.origin_seq ?? li.seq; li.at = post.origin_at ?? li.at; }
     s.inboxes[level].push(li);
     for (const r of this._receiptsOf(li)) {
@@ -688,6 +689,15 @@ export class GraphNoteMesh extends GraphNoteBase {
       if (entry) { if (!entry.notes) delete entry.notes; upd.push(entry); }
     }
     stats.identity += counts.identity ?? 0; stats.notes_written += counts.notes ?? 0;
+    // (3b) investigator marks (directive 61e): the flagged nodes of this level get their closing line in this level's own write
+    for (const id of uniq(batch.flatMap(i => arr(i.mark)))) {
+      const n = ix.byId.get(id);
+      if (!n || this._levelOf(defs, n) !== L) continue;
+      const e = upd.find(x => x.node === id);
+      if (e) e.notes = [e.notes, INVESTIGATED].filter(Boolean).join('\n');
+      else upd.push({ node: id, expected_version: n.version, notes: INVESTIGATED });
+      stats.investigated = (stats.investigated ?? 0) + 1;
+    }
     attachDeferred(upd, counts, ix, stats);
     if (upd.length) {
       const byKind = {};
