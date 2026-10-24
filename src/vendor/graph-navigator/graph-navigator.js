@@ -371,6 +371,8 @@ var f = [
 		}), e.fx = e.x, e.fy = e.y, e.vx = e.vy = 0);
 		// MW patch (viewer-latency): new points settle before they are first drawn, within about 10 ms, while every other
 		// point is held; they appear where they rest and stay there. Points a binding moved then ease as before.
+		// Speech bubbles already on screen keep their size while the patch settles; the new ones fit around them.
+		for (let e of this.sim.nodes()) !fresh.has(e) && e._tier !== void 0 && (e._lock = this._tk + 600);
 		let fr = this.sim.nodes().filter((e) => fresh.has(e) && !joined.has(e) && !e.linear);
 		if (fr.length) {
 			let held = [];
@@ -597,6 +599,7 @@ var f = [
 		for (let e of this.sim.nodes()) e.vx = e.vy = 0;
 	}
 	userLayoutChange() {
+		for (let e of this.nodes.values()) e._lock = 0;
 		this.releasePins(), this.keepLayout = !1, this.stableIds.clear(), this.settleAt = performance.now() + 2500;
 	}
 	levelY(e) {
