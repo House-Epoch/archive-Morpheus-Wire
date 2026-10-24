@@ -13,15 +13,24 @@ async function canvas(bytes, width, height) {
 }
 const cut = (bytes, r) => png(sharp(bytes).extract({ left: r.x, top: r.y, width: r.w, height: r.h }));
 
-// Cast turnaround sheet 2048×1152: A front 648×1152 · B back 648×1152 · C icon 752² · D eyes 752×197 · E strip 752×197
-// (A and B side by side, C D E stacked in the right column). States use the same lines.
+// Cast turnaround sheet 2048×1152: A front 648×1152 · B back 648×1152 · C icon 752² · D eyes 752×197 · E head strip 752×197
+// (A and B side by side, C D E stacked in the right column). E is cut in equal thirds (E1 left profile · E2 right profile ·
+// E3 back of head), or is one mark crop when the cast has a notable mark. States use the same lines.
 export const TURNAROUND = Object.freeze({ width: 2048, height: 1152, crops: Object.freeze({
   front: { x: 0, y: 0, w: 648, h: 1152 }, back: { x: 648, y: 0, w: 648, h: 1152 },
-  icon: { x: 1296, y: 0, w: 752, h: 752 }, eyes: { x: 1296, y: 752, w: 752, h: 197 }, strip: { x: 1296, y: 949, w: 752, h: 197 } }) });
-export async function dissectTurnaround(bytes) {
+  icon: { x: 1296, y: 0, w: 752, h: 752 }, eyes: { x: 1296, y: 752, w: 752, h: 197 } }),
+  head: Object.freeze({ x: 1296, y: 949, w: 752, h: 197 }) });
+export const HEAD_TRIO = Object.freeze(['profile_left', 'profile_right', 'back_head']);
+// Equal thirds of the head strip (251 · 250 · 251 px): the three tile the strip exactly, no pixel left out.
+export const headThirds = (box = TURNAROUND.head) => HEAD_TRIO.map((name, i) => {
+  const x0 = Math.round(box.w * i / 3), x1 = Math.round(box.w * (i + 1) / 3);
+  return [name, { x: box.x + x0, y: box.y, w: x1 - x0, h: box.h }];
+});
+export async function dissectTurnaround(bytes, { mark = false } = {}) {
   const sheet = await canvas(bytes, TURNAROUND.width, TURNAROUND.height);
   const out = { sheet };
   for (const [name, r] of Object.entries(TURNAROUND.crops)) out[name] = await cut(sheet, r);
+  for (const [name, r] of mark ? [['mark', TURNAROUND.head]] : headThirds()) out[name] = await cut(sheet, r);
   return out;
 }
 
