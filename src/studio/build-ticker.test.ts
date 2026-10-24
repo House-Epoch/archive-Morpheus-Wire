@@ -274,3 +274,19 @@ test('stage1_done with the seen keys reads the same as with the events', () => {
 test('a run that goes on after stage1_done moves past Learning as usual', () => {
   assert.deepEqual(states([...through(3), { type: 'stage1_done' }, { type: 'stage2_mode', mode: 'binding' }], 'running'), ['done', ACTIVE, 'upcoming']);
 });
+
+test('windows_failed then stage1_done (a stage-1-only run with failed windows) turns Learning red', () => {
+  const failedOnly = [...through(3), { type: 'windows_failed', failed: 1, of: 86 }, { type: 'stage1_done', calls: 86 }];
+  assert.deepEqual(states(failedOnly, 'stage1_done'), ['failed', 'upcoming', 'upcoming']);
+  assert.deepEqual(states(failedOnly, 'running'), ['failed', 'upcoming', 'upcoming']);
+  assert.deepEqual(tickerOf([], 'stage1_done', seenOf(failedOnly)), tickerOf(failedOnly, 'stage1_done'));
+});
+
+test('stage1_done alone, with no failure before it, is not red', () => {
+  assert.deepEqual(states([...through(3), { type: 'stage1_done', calls: 86 }], 'stage1_done'), ['done', 'upcoming', 'upcoming']);
+});
+
+test('blocked mid-Relating: same-step progress after it stays red, a move to Verifying clears it (existing rule, unchanged)', () => {
+  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'progress', job: 'b', stage: 'binding_1_parents' }]), ['done', 'failed', 'upcoming']);
+  assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'mvg' }]), ['done', 'done', ACTIVE]);
+});
