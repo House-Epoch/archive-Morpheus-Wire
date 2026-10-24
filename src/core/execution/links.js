@@ -41,11 +41,17 @@ export async function linkMedia(ctx, project_id, link, { idempotency_key } = {})
 // The tag role under which a clean media item is linked to one node (reference, icon, state, sheet or style_ref), or null
 // when it is not linked to that node with a tag role. The node is named by the caller; a media item is never tagged with
 // a name it is not linked to.
-export async function tagLinkOf(ctx, project_id, node, media_id) {
+// The tag link of a clean media item under one node: { role, label }, or null. The label is the piece label the dissect gave
+// it (association_meta.label, e.g. "Julie · FRONT"); a link without one is named from its node at dispatch.
+export async function tagLinkFor(ctx, project_id, node, media_id) {
   if (!node) return null;
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links;
   const link = links.find(l => l.media_id === media_id && tagRole(l.role));
-  return link ? link.role : null;
+  return link ? { role: link.role, label: link.association_meta?.label ?? null } : null;
+}
+
+export async function tagLinkOf(ctx, project_id, node, media_id) {
+  return (await tagLinkFor(ctx, project_id, node, media_id))?.role ?? null;
 }
 
 // The generation copy of a clean original, stamped in memory now and never stored (spec:11). Returns the bytes only: no

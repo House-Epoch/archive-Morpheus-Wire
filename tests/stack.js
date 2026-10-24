@@ -78,12 +78,14 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, waveFor } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
   const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
-  const repo = makeRepo(db);
+  const base = makeRepo(db);
+  // waveFor(wave) wraps the wave gateway for one test (the app copies the repo, so the wrap must be made here).
+  const repo = waveFor ? { ...base, wave: waveFor(base.wave) } : base;
   const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { nameOf } from '../ids.js';
-import { generationCopy, generationInput, linkMedia, tagLinkOf } from '../execution/links.js';
+import { generationCopy, generationInput, linkMedia, tagLinkFor } from '../execution/links.js';
 import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-sheet.js';
 import { castSheet, locationSheet, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
@@ -19,9 +19,9 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 // stamped in memory and never stored: the bytes generation would receive.
 export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
   ctx.assemblySignal?.throwIfAborted();
-  const role = tagged ? await tagLinkOf(ctx, project_id, node, media_id) : null;
-  if (role) {
-    const copy = await generationCopy(ctx, project_id, media_id, { role, node });
+  const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id) : null;
+  if (tag) {
+    const copy = await generationCopy(ctx, project_id, media_id, { role: tag.role, node, label: tag.label ?? undefined });
     ctx.assemblySignal?.throwIfAborted();
     return copy.bytes;
   }
@@ -162,21 +162,22 @@ export async function dissectAfterIngest(ctx, job, file) {
   const d = job.spec.dissect, a = job.spec.association || {};
   if (!d || !file || !/^image\//.test(file.mime)) return null;
   const project_id = job.project_id, workspace_id = a.workspace_id ?? job.workspace_id ?? null;
-  const link = (m, l, key, label = a.label) => linkMedia(ctx, project_id, { workspace_id, rebase: Boolean(a.rebase), ...l, media_id: m }, { idempotency_key: key, label });
+  const link = (m, l, key) => linkMedia(ctx, project_id, { workspace_id, rebase: Boolean(a.rebase), ...l, media_id: m }, { idempotency_key: key });
   const out = { kind: d.kind, media: [] };
   if (d.kind === 'turnaround') {
     // identity.media / state.media: sheet · front · back · icon · eyes · head (profile left · profile right · back of head, or
     // mark), the same lines for states (04). Icon on a graph node = base icon: a state sheet's icon is only its state_icon.
-    // Each piece is tagged NAME · <piece> on its tagged copy (Nik, round 2). The strip has no piece tag: it stays linked as
-    // the director board's source (internal), so it keeps the node's own label.
+    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it at dispatch
+    // only, never stored (Nik, round 2; r4). The strip has no piece tag: it stays linked as the director board's source
+    // (internal), and at dispatch it takes the node's own name.
     const state = a.role === 'state';
     const who = a.label || nameOf(a.node);
     const parts = await dissectTurnaround(file.bytes, { mark: d.mark === true });
     for (const name of Object.keys(parts).filter(k => k !== 'sheet')) {
       const id = await storeDerived(ctx, project_id, { bytes: parts[name], filename: name + '.png', kind: 'morpheus.turnaround_crop/v1', of_media_id: file.media_id, details: { crop: name } });
       const { role, slot } = turnaroundLink(name, state, a.slot || job.spec.route);
-      const label = PIECE_TAG[name] ? who + ' · ' + PIECE_TAG[name] : a.label;
-      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id } }, 'dissect-' + job.job_id + '-' + name, label);
+      const piece = PIECE_TAG[name] ? { label: who + ' · ' + PIECE_TAG[name] } : {};
+      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + name);
       out.media.push({ crop: name, media_id: id });
     }
   } else if (d.kind === 'prop_grid') {

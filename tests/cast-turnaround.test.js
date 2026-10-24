@@ -125,3 +125,20 @@ test('castTemplateMediaId imports the template once per project: hidden from the
   const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_template'", [PROJECT]);
   assert.equal(count.rows[0].n, 1, 'one template per project');
 });
+
+test('the template grid lines sit where the dissect boxes assume: x 645, 1293, 1546, 1797 and y 197, 949, 6 px each', async () => {
+  // Probe of the shipped file (Nik's export, sha 834a94f1…): a grid line is a run of dark pixels across the band it divides.
+  const { data, info } = await sharp(await castTemplateBytes()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const dark = (x, y) => { const i = (y * info.width + x) * info.channels; return data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80; };
+  const runs = a => a.reduce((acc, v) => { const l = acc[acc.length - 1]; if (l && v === l[1] + 1) l[1] = v; else acc.push([v, v]); return acc; }, []);
+  const vertical = [];
+  for (let x = 6; x < info.width - 6; x++) { let c = 0; for (let y = 0; y < 190; y += 2) if (dark(x, y)) c++; if (c > 40) vertical.push(x); }
+  const strip = [];
+  for (let x = 1290; x < info.width; x++) { let c = 0; for (let y = 960; y < 1146; y += 2) if (dark(x, y)) c++; if (c > 60) strip.push(x); }
+  const horizontal = [];
+  for (let y = 6; y < info.height - 6; y++) { let c = 0; for (let x = 1300; x < 2040; x += 3) if (dark(x, y)) c++; if (c > 120) horizontal.push(y); }
+  assert.deepEqual(runs(vertical).filter(([a]) => a < 1290), [[645, 650]]);
+  assert.deepEqual(runs(vertical).filter(([a]) => a >= 1290 && a < 1300), [[1293, 1298]]);
+  assert.deepEqual(runs(strip).filter(([a]) => a < 1800 && a > 1290), [[1293, 1298], [1546, 1551], [1797, 1802]]);
+  assert.deepEqual(runs(horizontal).filter(([a]) => a > 150 && a < 1000), [[197, 202], [949, 954]]);
+});

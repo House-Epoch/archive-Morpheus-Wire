@@ -6,8 +6,8 @@ import sharp from 'sharp';
 // with the code and never redrawn: image 1 of every cast_turnaround generation. The bytes are pinned by sha256 and checked
 // before every use, so a changed file cannot reach the provider unnoticed.
 export const CAST_TEMPLATE = Object.freeze({
-  path: 'assets/templates/cast-template-2048x1152.png', mime_type: 'image/png', width: 2048, height: 1152, bytes: 39835,
-  sha256: 'c8db84d3c297b8d693202cd5d80c62f8e623dbc07254a01040e059de7f5946ba',
+  path: 'assets/templates/cast-template-2048x1152.png', mime_type: 'image/png', width: 2048, height: 1152, bytes: 40220,
+  sha256: '834a94f1f79fc21571bd475eb49fae5e6421797f0359ff5c718f16e012a27438',
 });
 const fail = (message, status = 409) => Object.assign(Error(message), { status });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');

@@ -31,6 +31,9 @@ async function wired(t, { transcripts = [] } = {}) {
     storyAtom: repo => storyAtom({ url: sa.url, serviceToken: sa.token, repo, now: () => clock.now }),
     transcribe: async () => { if (!heard.length) throw Object.assign(Error('transcription_unavailable'), { status: 503 }); return heard.shift(); },
     trimTail: async (bytes, seconds) => { trimmed.push(seconds); return mp4(); },
+    // A clip needs its storyboard approved (storyboard-prepare-gate.test.js). These tests are about the Whisper check after a
+    // clip, so the board read answers approved; the approval store is not in this test database.
+    waveFor: wave => async (owner, action, p) => (action === 'storyboard_read' ? { board: p.board, approved: true } : wave(owner, action, p)),
   });
   t.after(s.close);
   sa.state.tokens.set(s.token, { user_id: users[0] });
@@ -115,7 +118,7 @@ test('queue: an approved job that cannot be submitted is cancelled (nothing spen
   assert.deepEqual(sa.state.flags.map(f => [f.kind, f.project_id]), [['provider_failure', PROJECT]]);
 });
 
-const clip = (key, extra = {}) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', tool: 'generate_video', prompt: 'GENRE: drama. One continuous shot sequence following the director board, frames 1→2.',
+const clip = (key, extra = {}) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', node: 'board_0001', tool: 'generate_video', prompt: 'GENRE: drama. One continuous shot sequence following the director board, frames 1→2.',
   arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true } },
   association: { role: 'clip', targets: [{ node: 'time_point_0001', time_point: 'time_point_0001' }, { node: 'time_point_0002', time_point: 'time_point_0002' }], workspace_id: WS },
   dialogue: [{ time_point: 'time_point_0001', lines: ['Where were you?'] }, { time_point: 'time_point_0002', lines: ['At the station.'] }],

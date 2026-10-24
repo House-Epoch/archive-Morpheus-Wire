@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { generationInput, tagLinkOf } from '../src/core/execution/links.js';
+import { generationCopy, generationInput, tagLinkFor, tagLinkOf } from '../src/core/execution/links.js';
+import { nameOf } from '../src/core/ids.js';
 import { bridgeInputs } from '../src/core/execution/provider-io.js';
 
 // Name-tagged copies are stamped at dispatch from the clean original, under the node the input names; nothing is stored as
@@ -95,4 +96,18 @@ test('dispatch: a plain input with a provider job id is still bound to that job,
   const bound = await bridgeInputs(h.ctx, h.session, [tool], job([{ role: 'image_references', media_id: 'media_ref' }]), h.execute);
   assert.deepEqual(bound.map(b => [b.value, b.source]), [[UUID, 'provider_job']]);
   assert.equal(h.calls.length, 0);
+});
+
+test('piece label: a turnaround piece link carries its NAME · piece label; the dispatch stamp uses it, a strip with none takes the node name', async () => {
+  const h = await harness({ media: asset(), links: [
+    { node: 'character_julie', media_id: 'media_ref', role: 'reference', association_meta: { crop: 'front', label: 'Julie · FRONT' } },
+    { node: 'character_julie', media_id: 'media_strip', role: 'reference', association_meta: { crop: 'strip' } }] });
+  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_ref'), { role: 'reference', label: 'Julie · FRONT' });
+  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_strip'), { role: 'reference', label: null });
+  assert.equal(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_other'), null);
+  const piece = await generationCopy(h.ctx, PROJECT, 'media_ref', { role: 'reference', node: 'character_julie', label: 'Julie · FRONT' });
+  assert.equal(piece.label, 'Julie · FRONT', 'the stamp is the piece label');
+  const strip = await generationCopy(h.ctx, PROJECT, 'media_ref', { role: 'reference', node: 'character_julie', label: undefined });
+  assert.equal(strip.label, nameOf('character_julie'), 'no piece label: the node name');
+  assert.equal(h.stored.length, 0, 'the stamp is in memory: nothing is stored');
 });

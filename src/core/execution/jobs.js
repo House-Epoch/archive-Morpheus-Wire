@@ -11,6 +11,7 @@ import { PRESET_FIELDS, PRESET_ROUTES, isSet, missingPresetFields, orderPresetIn
 import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
+import { assertStoryboardApproved } from './review.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -126,6 +127,8 @@ async function parentSheet(ctx, p) {
 export async function prepareProviderJob(ctx, p) {
   const base = routeOf(p.route);
   if (!base) throw fail('invalid_request');
+  // A clip only from an approved storyboard (Nik: the board is internal, the storyboard is what the person approves). Checked before anything is stored.
+  await assertStoryboardApproved(ctx, p);
   const preset = PRESET_ROUTES.has(p.route);
   if (preset && p.prompt !== undefined) throw Object.assign(fail('preset_route_prompt'), { details: { route: p.route } });
   if (!preset && !p.prompt) throw fail('invalid_request');

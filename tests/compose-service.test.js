@@ -141,6 +141,9 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_back_head'],
     ['reference', 'cast_turnaround_eyes'], ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_profile_left'], ['reference', 'cast_turnaround_profile_right'], ['reference', 'cast_turnaround_strip']]);
   assert.equal(links.filter(l => l.variant === 'tagged').length, 0, 'no name-tagged copy is stored: it is made at dispatch');
+  // Each piece carries its tag NAME · <piece> on the link (association_meta.label); the strip has none and keeps the node name.
+  assert.deepEqual(links.filter(l => l.variant === 'clean' && l.association_meta?.label).map(l => l.association_meta.label).sort(),
+    ['Julie · BACK', 'Julie · BACK HEAD', 'Julie · EYES', 'Julie · FRONT', 'Julie · ICON', 'Julie · L-PROFILE', 'Julie · R-PROFILE']);
   assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [749, 746]);
   // Prop grid: cell 0 is the prop's icon, the others its states in order.
   const grid = await put(await solid(1024, 1024, '#c90'));
