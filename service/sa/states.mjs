@@ -8,6 +8,7 @@ import { createNode, updateNodeMerged } from './nodes.mjs';
 import { NOTES_DESCRIPTION, noteLine, mergeNotes, replaceNotesText } from './notes.mjs';
 import { raiseFlag } from './flags.mjs';
 import { stateId } from './ids.mjs';
+import { assertMature, suggestStates, suggestionView, pickSuggestions, readSuggestions } from './state-suggest.mjs';
 
 export const STATE_FIELDS = Object.freeze({
   of_node: { type: 'ref', kinds: STATE_BASE_KINDS, required: true, description: 'The cast member, location, prop or wardrobe this state changes (its base).' },
@@ -92,4 +93,126 @@ export async function resolveAt(store, project_id, node, time_point) {
   const states = await store.list('sa_nodes', { project_id, kind: STATE_KIND });
   const hit = states.filter(s => s.fields?.of_node === node && (s.time_points || []).includes(time_point)).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
   return hit ? { node, state: hit.id } : { node, state: null };
+}
+
+// CONFIRM STATES (B2 / F8 / F10): a state is only generated once the person has chosen it. The choice lives in the
+// state node's own fields: fields.confirmed (default false) and fields.dropped (a refused state, kept as history).
+// Neither is a STATE FORM field, so the job loop cannot confirm anything: an extracted state always starts as a
+// suggestion, and a confirm/drop/swap/add comes only from the conversation tool below.
+export const stateStatus = n => (n.fields?.dropped === true ? 'dropped' : n.fields?.confirmed === true ? 'confirmed' : 'suggested');
+export const stateConfirmed = n => n?.kind === STATE_KIND && n.fields?.confirmed === true && n.fields?.dropped !== true;
+
+const LIST_HOW = 'Read the suggested states out in plain words: "I\'m noticing these changes, I recommend these states". ' +
+  'The person confirms, swaps, adds or drops. Never generate a state the person did not choose. Say the cast member\'s name and the change; never read ids aloud.';
+
+export async function listStates(store, project_id) {
+  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const casts = new Map();
+  for (const s of nodes.filter(n => n.kind === STATE_KIND)) {
+    const of = s.fields?.of_node;
+    if (!casts.has(of)) casts.set(of, { of_node: of, name: byId.get(of)?.name ?? null, states: [] });
+    casts.get(of).states.push({ state: s.id, status: stateStatus(s), differences: s.fields?.differences ?? null, time_points: s.time_points ?? [] });
+  }
+  return { project_id, form: 'states_confirm', casts: [...casts.values()], how: LIST_HOW };
+}
+
+async function stateNode(store, project_id, id) {
+  const n = typeof id === 'string' ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (!n || n.kind !== STATE_KIND) throw new Error('NO_SUCH_STATE');
+  return n;
+}
+
+// the choice is written to the state's own fields without a new version: confirming is not a change of content,
+// so it must not mark the state's media stale the way a content write does
+async function setChoice(store, project_id, nodes, choice) {
+  for (const n of nodes) await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...n.fields, ...choice } });
+  return nodes.map(n => n.id);
+}
+
+// the STATE FORM writes the state (add: a new node; swap: an edit of a known node; accept / decline: a suggestion), then the
+// person's choice is recorded: confirmed (generated) or dropped (history, never generated)
+async function chooseAfterForm(store, project_id, written_by, entry, status = 'confirmed') {
+  const r = await submitStateForm(store, { project_id, entries: [entry], written_by });
+  const w = r.written[0];
+  if (!w) throw new Error('STATE_NOT_WRITTEN');
+  const choice = status === 'dropped' ? { confirmed: false, dropped: true } : { confirmed: true, dropped: false };
+  await setChoice(store, project_id, [await stateNode(store, project_id, w.node)], choice);
+  return { state: w.node, status, created: w.created, ...(r.flags.length ? { flags: r.flags } : {}) };
+}
+
+const SUGGEST_HOW = 'Read these out in plain words, one cast member at a time: the summary, and whether each change is stated or inferred. ' +
+  'Say "I\'m noticing these changes, I recommend these states." The person accepts (generated), declines (kept as dropped) or adds. ' +
+  'Pick by index or key; never read the index or the key aloud.';
+const INFERRED_DIFFERENCES = 'a change the setting suggests (inferred)';
+
+// accept / decline: every pick is checked before any write, then each chosen suggestion becomes a state through the STATE FORM,
+// pinned to its time point ids. accept confirms it; decline records it as dropped, so the same change is not suggested again.
+async function takeSuggestions(store, { project_id, user, picks, decide, callModel, status }) {
+  const chosen = pickSuggestions(await readSuggestions(store, project_id, { decide, callModel }), picks);
+  const out = [];
+  for (const s of chosen) {
+    out.push(await chooseAfterForm(store, project_id, user, { of_node: s.cast, differences: s.look ?? INFERRED_DIFFERENCES, time_points: s.time_points }, status));
+  }
+  return out;
+}
+
+/**
+ * story_atom_states: the CONFIRM STATES gate. list shows each cast's states; confirm / drop take state ids (drop keeps the
+ * state as history, never generated); add creates a state from the person's words through the STATE FORM; swap replaces
+ * one state's differences through the STATE FORM. suggest reads the flagged possible states (after the pre-graph is complete);
+ * accept / decline take suggestion indexes or keys. Every write returns the current list for the chat to read back.
+ */
+export async function statesAction(store, { project_id, user, action, states = [], state = null, of_node = null, differences = null, time_points = null,
+  suggestions = [], decide = true, callModel = null }) {
+  const ids = Array.isArray(states) ? states : [states];
+  let changed = [], view = null, flags = null;
+  const suggestAgain = async () => {
+    const r = await suggestStates(store, project_id, { decide, callModel });
+    view = suggestionView(r.suggestions); flags = r.flags;
+  };
+  switch (action) {
+    case 'list': break;
+    case 'confirm':
+    case 'drop': {
+      if (!ids.length) throw new Error('NO_STATES');
+      const nodes = [];
+      for (const id of ids) nodes.push(await stateNode(store, project_id, id));   // all named states must exist before any write
+      const choice = action === 'confirm' ? { confirmed: true, dropped: false } : { confirmed: false, dropped: true };
+      changed = await setChoice(store, project_id, nodes, choice);
+      break;
+    }
+    case 'add': {
+      if (typeof differences !== 'string' || !differences.trim()) throw new Error('MISSING_DIFFERENCES');
+      if (!Array.isArray(time_points) || !time_points.length) throw new Error('MISSING_TIME_POINTS');
+      const base = typeof of_node === 'string' ? await store.get('sa_nodes', { project_id, id: of_node }) : null;
+      if (!base || !STATE_BASE_KINDS.includes(base.kind)) throw new Error('NO_BASE_NODE');
+      changed = [await chooseAfterForm(store, project_id, user, { of_node, differences, time_points })];
+      break;
+    }
+    case 'swap': {
+      if (typeof differences !== 'string' || !differences.trim()) throw new Error('MISSING_DIFFERENCES');
+      await stateNode(store, project_id, state);
+      changed = [await chooseAfterForm(store, project_id, user, { node: state, differences, ...(Array.isArray(time_points) && time_points.length ? { time_points } : {}) })];
+      break;
+    }
+    case 'suggest': {
+      await assertMature(store, project_id);
+      await suggestAgain();
+      break;
+    }
+    case 'accept':
+    case 'decline': {
+      await assertMature(store, project_id);
+      const picks = Array.isArray(suggestions) ? suggestions : [suggestions];
+      if (!picks.length || picks.some(p => p === null || p === undefined || p === '')) throw new Error('NO_SUGGESTIONS');
+      changed = await takeSuggestions(store, { project_id, user, picks, decide, callModel, status: action === 'accept' ? 'confirmed' : 'dropped' });
+      await suggestAgain();   // the flag closes for any cast with nothing left to suggest
+      break;
+    }
+    default: throw new Error('UNKNOWN_ACTION');
+  }
+  const current = await listStates(store, project_id);
+  return { project_id, action, changed: changed.map(x => (typeof x === 'string' ? { state: x } : x)), casts: current.casts, how: current.how,
+    ...(view ? { suggestions: view, flags, suggest_how: SUGGEST_HOW } : {}) };
 }

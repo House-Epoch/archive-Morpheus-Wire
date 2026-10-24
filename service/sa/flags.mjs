@@ -51,6 +51,23 @@ export async function raiseFlagOnce(store, flag) {
 
 export const openFlags = (store, project_id) => store.list('sa_flags', { project_id, status: 'open' }, { order: 'id.asc' });
 
+// STATE EVIDENCE raise path (state-suggest only): one open state_evidence flag per cast. While it is open its message is
+// refreshed in place, so a re-run never stacks flags; a dismissed flag with the same message never returns (NO is final).
+// returns {flag, action: raised | updated | unchanged | dismissed}; flag is null when dismissed.
+export async function raiseStateEvidence(store, { project_id, node, message }) {
+  const where = { project_id, kind: 'state_evidence', node };
+  const open = (await store.list('sa_flags', { ...where, status: 'open' }, { order: 'id.asc' }))[0];
+  if (open) {
+    if (open.message === String(message)) return { flag: open, action: 'unchanged' };
+    const row = await store.update('sa_flags', { project_id, id: open.id }, { message: String(message) }, { status: 'open' });
+    return { flag: row, action: 'updated' };
+  }
+  if ((await store.list('sa_flags', { ...where, status: 'dismissed' })).some(f => f.message === String(message)))
+    return { flag: null, action: 'dismissed' };
+  const flag = await raiseFlag(store, { project_id, source: 'system', kind: 'state_evidence', node, message });
+  return { flag, action: 'raised' };
+}
+
 // FLAG FORM answer: YES resolve, NO dismiss
 export async function answerFlag(store, project_id, id, answer) {
   const status = answer === 'yes' ? 'resolved' : answer === 'no' ? 'dismissed' : null;
