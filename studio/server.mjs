@@ -24,6 +24,7 @@ import { preGraph } from './skills/pre-graph/index.mjs';
 import { graphNote } from './skills/graph-note/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
+import { Investigator } from './skill/investigator.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
@@ -414,12 +415,18 @@ async function graphNoteFor(person, project) {
   const report = e => { events.push({ at: new Date().toISOString(), ...e }); if (events.length > keep) events.shift(); };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report }) };
   const dir = path.join(path.dirname(COSTS), 'graph-note');
+  const investDir = path.join(path.dirname(COSTS), 'investigator');
+  let investigator = null;   // the Investigator (directive 61): its own watcher, started with the mesh, woken by its change events
   const loop = GRAPH_NOTE_MODE === 'sequential'
     ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' }, report,
       record: entry => recordCost({ user: person.id, ...entry }), store: fileStateStore(dir, project) })
     : new GraphNoteMesh({ project, client, ask: callModel, config: { ...CONFIG, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium' }, report,
-      store: fileStateStore(dir, project + '.mesh') });   // no record: the mesh writes no cost rows (directive 55g)
-  graphNotes.set(project, { user: person.id, loop });
+      store: fileStateStore(dir, project + '.mesh'), onChange: () => investigator?.notify() });   // no record: the mesh writes no cost rows (directive 55g)
+  if (GRAPH_NOTE_MODE === 'mesh') {
+    investigator = new Investigator({ project, client, ask: callModel, config: CONFIG, mesh: loop, dir: investDir,
+      store: fileStateStore(investDir, project + '.state') });
+  }
+  graphNotes.set(project, { user: person.id, loop, investigator });
   graphNoteEvents.set(project, events);
   return loop;
 }
@@ -428,7 +435,15 @@ app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   await graphNote(loop, { action: 'start' });
+  graphNotes.get(projectParam(req.params.project))?.investigator?.start().catch(() => undefined);   // alongside the mesh, never awaited by it
   res.json(graphNoteView(loop, req.params.project));
+}));
+// Proof only (directive 61, no UI): the Investigator's flags in and out, its queue and its timeline. Read only.
+app.get('/studio-api/investigator/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const held = graphNotes.get(projectParam(req.params.project));
+  if (!held || held.user !== person.id || !held.investigator) throw fail(404, 'not_found');
+  res.json(held.investigator.status());
 }));
 app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   const person = await personFor(req);

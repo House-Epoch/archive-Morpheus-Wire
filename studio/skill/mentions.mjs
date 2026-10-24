@@ -27,6 +27,7 @@ import { PRONOUNS, personalName } from './schema.mjs';
 
 export const MENTION_CHUNK = 12;      // mentions per call: small calls, many in parallel, so the mention calls end inside the Round 1 wave
 export const WINDOW = { before: 4, after: 1, words: 150 };   // ~200 tokens of source around a mention
+export const WIDE = { before: 6, after: 3, words: 450 };    // the investigator's widened window (directive 61d): ~200-300 tokens more on each side
 const PLACE_POINTERS = ['here', 'there', 'inside', 'outside', 'upstairs', 'downstairs', 'this', 'that', 'everywhere', 'somewhere', 'nowhere'];
 const POINTER_WORDS = new Set([...PRONOUNS, ...PLACE_POINTERS]);
 const DETERMINERS = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those', 'some', 'another', 'one', 'every', 'each', 'all', 'any', 'his', 'her', 'their', 'my', 'your', 'our', 'its', 'no', 'other']);
@@ -83,19 +84,19 @@ export function mentionState(g, kind) {
   return { kind, canon, nodes, refers, mentions, open, counts, linked };
 }
 
-/** The time points of the window around one time point (oldest dropped first past the word cap). */
-function windowTps(g, tp) {
+/** The time points of the window around one time point (oldest dropped first past the word cap). win: WINDOW or WIDE. */
+function windowTps(g, tp, win = WINDOW) {
   const i = g.tpIdx.get(tp);
   if (i === undefined) return [];
-  let parts = g.tps.slice(Math.max(0, i - WINDOW.before), Math.min(g.tps.length, i + WINDOW.after + 1));
+  let parts = g.tps.slice(Math.max(0, i - win.before), Math.min(g.tps.length, i + win.after + 1));
   const count = list => list.reduce((n, t) => n + String(t.text ?? '').split(/\s+/).filter(Boolean).length, 0);
-  while (parts.length > 1 && parts[0].id !== tp && count(parts) > WINDOW.words) parts = parts.slice(1);
+  while (parts.length > 1 && parts[0].id !== tp && count(parts) > win.words) parts = parts.slice(1);
   return parts;
 }
 
 /** The verbatim source around one time point: "[time_point_id] text" lines. */
-export function windowFor(g, tp) {
-  return windowTps(g, tp).map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n');
+export function windowFor(g, tp, win = WINDOW) {
+  return windowTps(g, tp, win).map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n');
 }
 
 const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;

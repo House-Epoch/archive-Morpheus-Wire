@@ -128,11 +128,13 @@ const freshMesh = project => ({
   receipts: {}, ripple_counts: {}, provenance: {}, completed: [], failed: [], max_parallel: 0, runs: 0, last_error: null, postman_log: [],
 });
 const POSTMAN_LOG_MAX = 20;
+// Events after which the graph may have changed: the Investigator (investigator.mjs) looks at the graph again (directive 61b).
+const CHANGE_EVENTS = new Set(['specialist_done', 'settled']);
 
 export class GraphNoteMesh extends GraphNoteBase {
-  constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal }) {
+  constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal, onChange = null }) {
     super();
-    Object.assign(this, { project, client, ask, config, report, store, signal, defs });
+    Object.assign(this, { project, client, ask, config, report, store, signal, defs, onChange });
     this.record = async () => {};   // directive 55g: the mesh writes no cost rows
     this.state = freshMesh(project);
     this._busy = { postman: false, ...Object.fromEntries(LEVELS.map(L => [L, false])) };
@@ -144,6 +146,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     this.ready = this._load();
   }
   opt(k) { return this.config[k] ?? MESH_DEFAULTS[k]; }
+  _emit(event, extra = {}) { super._emit(event, extra); if (CHANGE_EVENTS.has(event)) { try { this.onChange?.(event); } catch { /* a change hook never blocks the mesh */ } } }
 
   async _load() {
     const saved = await this.store?.load?.();
@@ -206,6 +209,15 @@ export class GraphNoteMesh extends GraphNoteBase {
     this._emit('inbox_added', { item: id, kind });
     this._pump();
     return id;
+  }
+
+  /** A correction from the Investigator (investigator.mjs): straight into the postbox, routed by the postman to hint_level. No receipt. */
+  async correction({ text, hint_level, hint_kind = null, about = [] }) {
+    await this.ready;
+    if (!str(text).trim() || !validLevel(hint_level)) throw new Error('invalid_correction');
+    this._post({ type: 'correction', text, hint_level: validLevel(hint_level), hint_kind, about: arr(about), from_level: 'investigator', origin_notes: [], direct: false, depth: 0 });
+    await this._save();
+    this._pump();
   }
 
   receipt(id) { const r = this.state.receipts[id]; return r ? clone(r) : null; }

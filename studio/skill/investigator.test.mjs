@@ -1,0 +1,249 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const { Investigator, investigatorFormat, isOpenFlag, quoteIn } = await import('./investigator.mjs');
+const { GraphNoteMesh } = await import('./graph-note-mesh.mjs');
+const { loadDefs } = await import('./schema.mjs');
+const defs = await loadDefs();
+const LEVEL_OF = k => defs.kinds[k]?.level ?? 4;
+const INVESTIGATOR_MARK = 'STORY ATOM - GRAPH NOTE, INVESTIGATOR';
+
+const TPS = [
+  { id: 'time_point_0001', order: 1, text: 'Rosa stood at the bar and waited for the order.' },
+  { id: 'time_point_0002', order: 2, text: 'A motel sign flickered over the parking lot.' },
+  { id: 'time_point_0003', order: 3, text: 'The man in the jacket said that Rosa should leave by the back door.' },
+  { id: 'time_point_0004', order: 4, text: 'A customer laughed and paid for two drinks.' },
+];
+const open = (tps) => `unresolved: true (time points: ${tps.join(', ')})`;
+const NODES = [
+  { id: 'character_rosa', kind: 'characters', name: 'ROSA', description: 'bartender', fields: {}, time_points: ['time_point_0001', 'time_point_0003'] },
+  { id: 'character_the_man', kind: 'characters', name: 'The man in the jacket', description: '', fields: { notes: open(['time_point_0003']) }, time_points: ['time_point_0003'] },
+  { id: 'character_a_customer', kind: 'characters', name: 'a customer', description: '', fields: { notes: open(['time_point_0004']) }, time_points: ['time_point_0004'] },
+  { id: 'location_a_motel', kind: 'locations', name: 'a motel', description: '', fields: { notes: open(['time_point_0002']) }, time_points: ['time_point_0002'] },
+  { id: 'character_fake_quote', kind: 'characters', name: 'a stranger', description: '', fields: { notes: open(['time_point_0001']) }, time_points: ['time_point_0001'] },
+  { id: 'character_throws', kind: 'characters', name: 'a waiter', description: '', fields: { notes: open(['time_point_0001']) }, time_points: ['time_point_0001'] },
+];
+
+/** In-memory Story Atom for the watcher: graph read, flags, node versions, change (counted, no writes needed here). */
+function fakeSA({ nodes = NODES, tps = TPS, flags = [] } = {}) {
+  const g = { time_points: tps.map(t => ({ ...t })), nodes: nodes.map(n => ({ ...n, version: 1, fields: { ...n.fields } })), parents: {}, semantic: [] };
+  const calls = [];
+  return {
+    g, calls,
+    add(node) { g.nodes.push({ version: 1, description: '', fields: {}, ...node }); },
+    async call(name, args) {
+      calls.push({ name });
+      if (name === 'story_atom_graph') return { structuredContent: { time_points: g.time_points, nodes: g.nodes.map(n => ({ ...n, fields: { ...n.fields } })), parents: g.parents, semantic: g.semantic, counts: {} } };
+      if (name === 'story_atom_flags') return { structuredContent: { flags } };
+      if (name === 'story_atom_node') return { structuredContent: { versions: [] } };
+      if (name === 'story_atom_change') return { structuredContent: { written: 0, rejected: [] } };
+      throw new Error('unexpected tool ' + name);
+    },
+  };
+}
+const memStore = () => ({ data: null, async load() { return this.data ? JSON.parse(JSON.stringify(this.data)) : null; }, async save(s) { this.data = JSON.parse(JSON.stringify(s)); } });
+const reply = obj => ({ text: JSON.stringify(obj), input: 100, output: 50 });
+const CONFIG = { provider: 'test', repairModel: 'm', repairMaxTokens: 1000, sleep: async () => {}, postmanWindowMs: 0, investigator: { pollMs: 1000000, concurrency: 8 } };
+const bodyOf = args => JSON.parse(args.messages.at(-1).content);
+
+/** The investigator's answers, by flag id: attach with a verbatim quote, attach with an invented quote, open, or a failing call. */
+const ANSWERS = {
+  character_the_man: { decision: 'attach', relation: 'refers_to', target_id: 'character_rosa', evidence_chain: [{ time_point: 'time_point_0003', quote: 'The man in the jacket said that Rosa should leave', step: 'the man is the speaker' }], reason: 'the scene names Rosa' },
+  character_a_customer: { decision: 'open', relation: 'none', target_id: '', evidence_chain: [], reason: 'no single target' },
+  location_a_motel: { decision: 'attach', relation: 'part_of', target_id: 'character_rosa', evidence_chain: [{ time_point: 'time_point_0002', quote: 'a quote that is nowhere in the source', step: 'invented' }], reason: 'x' },
+};
+
+/** Model: investigator calls by flag id (ANSWERS; a flag not listed is open; character_throws fails); postman and specialists are scripted by the caller. */
+function makeAsk({ investigatorGate = null, onInvestigator = null, postman = null, level = null } = {}) {
+  const asks = [];
+  let inFlight = 0, maxInFlight = 0;
+  const ask = async args => {
+    const sys = args.system;
+    if (sys.includes(INVESTIGATOR_MARK)) {
+      const body = bodyOf(args), id = body.flag.id;
+      asks.push({ who: 'investigator', id, body });
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        if (onInvestigator) await onInvestigator(id);
+        if (investigatorGate) await investigatorGate;
+        if (id === 'character_throws') throw new Error('model down');
+        return reply(ANSWERS[id] ?? { decision: 'open', relation: 'none', target_id: '', evidence_chain: [], reason: 'nothing' });
+      } finally { inFlight--; }
+    }
+    const who = sys.startsWith('STORY ATOM SCHEMA - ALL SIX LEVELS') ? 'postman' : 'L' + /LEVEL (\d)/.exec(sys)?.[1];
+    const body = bodyOf(args);
+    asks.push({ who, body });
+    if (who === 'postman') return reply(postman ? postman(body) : { deliveries: [], none: body.items.filter(i => i.type === 'change_report').map(i => ({ item: i.item, why: 'settled' })) });
+    return reply(level ? level(who, body) : { add: [], update: [], links: [], notes: '', bounce: [], receipts: [] });
+  };
+  return { ask, asks, maxInFlight: () => maxInFlight };
+}
+
+const newInvestigator = (over = {}) => {
+  const sa = over.sa ?? fakeSA();
+  const ask = over.ask ?? makeAsk().ask;
+  const inv = new Investigator({ project: 'project_x', client: sa, ask, config: CONFIG, mesh: over.mesh ?? null, store: over.store ?? null, dir: over.dir ?? null, defs });
+  return { inv, sa, ask };
+};
+
+test('the flag rule: an open unresolved line with no investigated line', () => {
+  assert.equal(isOpenFlag({ fields: { notes: 'unresolved: true (time points: time_point_0001)' } }), true);
+  assert.equal(isOpenFlag({ fields: { notes: 'unresolved: true\ninvestigated: true' } }), false);
+  assert.equal(isOpenFlag({ fields: { notes: '' } }), false);
+});
+
+test('the answer form and the quote rule', () => {
+  assert.equal(investigatorFormat().properties.decision.enum.join(','), 'attach,open');
+  assert.equal(quoteIn('Rosa   should', ['The man said that rosa should leave']), true);
+  assert.equal(quoteIn('nowhere', ['The man said that Rosa should leave']), false);
+});
+
+test('the queue grows only on NEW flags: a poll with no change calls nothing new, a new flag is queued once', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id !== 'character_throws' && n.id !== 'character_fake_quote') });
+  const t = makeAsk();
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, defs });
+  await inv.start();
+  await inv.idle();
+  assert.equal(inv.counts.in, 3, 'three open flags queued');
+  assert.equal(inv.counts.calls, 3, 'one call per flag');
+  await inv.poll();
+  await inv.idle();
+  assert.equal(inv.counts.in, 3, 'a poll with no new flag queues nothing');
+  assert.equal(inv.counts.calls, 3, 'and calls nothing');
+  sa.add({ id: 'character_late', kind: 'characters', name: 'a latecomer', fields: { notes: open(['time_point_0004']) }, time_points: ['time_point_0004'] });
+  inv.notify();
+  await inv.poll();
+  await inv.idle();
+  assert.equal(inv.counts.in, 4, 'the new flag is queued');
+  assert.equal(inv.counts.calls, 4);
+  const investigated = { id: 'character_done', kind: 'characters', name: 'done', fields: { notes: 'unresolved: true\ninvestigated: true' }, time_points: ['time_point_0001'] };
+  sa.add(investigated);
+  await inv.poll(); await inv.idle();
+  assert.equal(inv.counts.in, 4, 'a node that already carries the investigated line is not a flag');
+  inv.stop();
+});
+
+test('one call per flag, all in flight at once, under the concurrency cap', async () => {
+  const sa = fakeSA({ nodes: [1, 2, 3, 4, 5].map(i => ({ id: 'character_p' + i, kind: 'characters', name: 'a person ' + i, fields: { notes: open(['time_point_0001']) }, time_points: ['time_point_0001'] })) });
+  let release, arrived = 0;
+  const gate = new Promise(r => { release = r; });
+  const t = makeAsk({ investigatorGate: gate, onInvestigator: async () => { if (++arrived === 5) release(); } });
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, defs });
+  await inv.start();
+  await inv.idle();
+  assert.equal(t.maxInFlight(), 5, 'all five calls were in flight together');
+  assert.equal(inv.counts.calls, 5);
+  inv.stop();
+  const sa2 = fakeSA({ nodes: [1, 2, 3, 4, 5].map(i => ({ id: 'character_q' + i, kind: 'characters', name: 'a q ' + i, fields: { notes: open(['time_point_0001']) }, time_points: ['time_point_0001'] })) });
+  const t2 = makeAsk();
+  const capped = new Investigator({ project: 'project_x', client: sa2, ask: t2.ask, config: { ...CONFIG, investigator: { pollMs: 1e6, concurrency: 2 } }, defs });
+  await capped.start(); await capped.idle();
+  assert.ok(t2.maxInFlight() <= 2, 'the concurrency cap holds');
+  assert.equal(capped.counts.closed, 5);
+  capped.stop();
+});
+
+test('every flag closes in one pass: attach with a verbatim quote, open, an invented quote (open), and a failed call (error)', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => ['character_rosa', 'character_the_man', 'character_a_customer', 'location_a_motel', 'character_throws'].includes(n.id)) });
+  const t = makeAsk();
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, defs });
+  await inv.start();
+  await inv.idle();
+  assert.equal(inv.counts.in, 4);
+  assert.equal(inv.counts.closed, inv.counts.in, 'closed == in');
+  const byId = Object.fromEntries([...inv.flags.values()].map(f => [f.id, f]));
+  assert.equal(byId.character_the_man.decision, 'attach');
+  assert.equal(byId.character_the_man.target, 'character_rosa');
+  assert.equal(byId.character_the_man.relation, 'refers_to');
+  assert.equal(byId.character_a_customer.decision, 'open');
+  assert.equal(byId.location_a_motel.decision, 'open', 'an invented quote does not attach');
+  assert.match(byId.location_a_motel.reason, /verbatim|open|nothing|x/);
+  assert.equal(byId.character_throws.decision, 'error');
+  assert.equal(inv.counts.attach, 1);
+  assert.equal(inv.counts.open, 2);
+  assert.equal(inv.counts.error, 1);
+  assert.equal(t.asks.filter(a => a.who === 'investigator').length, 4, 'exactly one call per flag, no retries');
+  inv.stop();
+});
+
+test('corrections reach the postbox with the owning level as hint_level, and a real mesh routes them to that level', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => ['character_the_man', 'location_a_motel'].includes(n.id)) });
+  const seen = [];
+  const t = makeAsk({
+    postman: body => ({ deliveries: body.items.filter(i => i.type === 'correction').map(i => { seen.push({ item: i.item, hint: i.hint_level, about: i.about }); return { item: i.item, level: i.hint_level, fragment: i.text, about: i.about, why: 'hint' }; }), none: [] }),
+  });
+  const mesh = new GraphNoteMesh({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, report: () => {}, store: memStore(), defs });
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, mesh, defs });
+  await inv.start();
+  await inv.idle();
+  await mesh.idle();
+  assert.equal(inv.counts.closed, 2);
+  const byNode = Object.fromEntries(seen.map(s => [s.about[0], s]));
+  assert.equal(byNode.character_the_man.hint, LEVEL_OF('characters'), 'characters are owned by their level (4)');
+  assert.equal(byNode.character_the_man.hint, 4);
+  assert.equal(byNode.location_a_motel.hint, LEVEL_OF('locations'));
+  const l4 = t.asks.filter(a => a.who === 'L4').map(a => JSON.stringify(a.body)).join('\n');
+  assert.ok(l4.includes('Investigator (flag character_the_man)'), 'the level 4 specialist received the correction');
+  assert.ok(l4.includes('investigated: true'), 'and the investigated line is part of its text');
+  assert.equal(mesh.state.postbox.length, 0);
+  inv.stop();
+});
+
+test('the watcher does not block the mesh: a note settles while investigator calls are still pending', async () => {
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'character_the_man') });
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const t = makeAsk({
+    investigatorGate: gate,
+    postman: body => ({ deliveries: body.items.filter(i => i.type === 'note').map(i => ({ item: i.item, level: 4, fragment: i.text, about: [], why: 'note' })), none: [] }),
+    level: (who, body) => ({ add: [], update: [], links: [], notes: '', bounce: [], receipts: body.items.filter(i => i.type === 'note').map(i => ({ item: i.item, applied: 'written' })) }),
+  });
+  const mesh = new GraphNoteMesh({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, report: () => {}, store: memStore(), defs });
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, mesh, defs });
+  await inv.start();
+  const id = await mesh.inbox({ kind: 'note', text: 'Rosa keeps a pencil behind her ear.' });
+  const deadline = Date.now() + 5000;
+  while (mesh.receipt(id)?.status !== 'applied' && Date.now() < deadline) await new Promise(r => setTimeout(r, 5));
+  assert.equal(mesh.receipt(id)?.status, 'applied', 'the note was applied');
+  assert.ok(inv.tasks.size > 0, 'investigator calls were still pending when the note settled');
+  release();
+  await inv.idle();
+  await mesh.idle();
+  assert.equal(inv.counts.closed, 1);
+  inv.stop();
+});
+
+test('the JSONL log records flag in, call start and end, the correction and the close; nothing else is written', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-log-'));
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'character_a_customer') });
+  const t = makeAsk();
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, dir, defs });
+  await inv.start();
+  await inv.idle();
+  inv.stop();
+  const rows = fs.readFileSync(path.join(dir, 'project_x.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.deepEqual(rows.map(r => r.type), ['flag_in', 'call_start', 'call_end', 'closed']);
+  assert.equal(rows.at(-1).decision, 'open');
+});
+
+test('state survives a restart: a closed flag is not queued again, a queued one is', async () => {
+  const store = memStore();
+  const sa = fakeSA({ nodes: NODES.filter(n => n.id === 'character_a_customer') });
+  const t = makeAsk();
+  const first = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, store, defs });
+  await first.start(); await first.idle(); first.stop();
+  await new Promise(r => setTimeout(r, 0));
+  const again = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, store, defs });
+  await again.start(); await again.idle(); again.stop();
+  assert.equal(again.counts.calls, 1, 'the one call was made once, before the restart');
+  assert.equal(again.counts.in, 1);
+});
