@@ -293,10 +293,10 @@ const BASE_TOOLS = [
   },
   {
     name: 'review',
-    description: 'results: one wave as one list, one total. submit: keep or redo per item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. Speak of frames only.',
+    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
-      wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$', description: 'The finished wave.' },
-      decisions: { type: 'array', maxItems: 500, description: 'For submit only: one decision per item of the results list, each item once.',
+      wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
+      decisions: { type: 'array', maxItems: 500, description: 'submit: one decision per item, each once.',
         items: obj({ item: { type: 'string', minLength: 1, maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
     async handler(ctx, a) {
       const project_id = needProject(ctx, a);

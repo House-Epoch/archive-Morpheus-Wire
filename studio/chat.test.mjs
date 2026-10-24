@@ -136,8 +136,8 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
   // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
-  // Raised to 7000 in the w1-hp-merge merge: the media review rules (storyboard review, done means done) add about 560 chars; measured 6835.
-  assert.ok(s.length < 7000, 'length ' + s.length);
+  // Chat Lead decision (w1b-hp-fix): the cap stays 6500; the media review rules are worded to fit.
+  assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
