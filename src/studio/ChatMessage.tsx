@@ -27,7 +27,7 @@ const LABELS: Record<string, [string, string]> = {
   graph_node: ['Looking through your story', 'Read part of your story'],
   graph_window: ['Looking through your story', 'Read part of your story'],
   graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Getting your script ready', 'Script ready for Approve'],
+  build_graph: ['Getting your story ready', 'Story ready for Approve'],
   build_graph_status: ['Checking the build', 'Checked the build'],
   workspace: ['Checking what you have made', 'Checked what you have made'],
   media: ['Checking your images and video', 'Checked your images and video'],
@@ -55,6 +55,14 @@ export function addText(m: Message, delta: string): Message {
   if (last && typeof last.text === 'string') segments[segments.length - 1] = { text: last.text + delta };
   else segments.push({ text: delta });
   return { ...m, content: m.content + delta, segments };
+}
+/** Swaps the streamed end of the reply (`from`) for the server's checked text; nothing changes when the reply does not end with it. */
+export function replaceText(m: Message, from: string, to: string): Message {
+  if (!from || !m.content.endsWith(from)) return m;
+  const segments = [...(m.segments ?? [])];
+  const last = segments[segments.length - 1];
+  if (last && typeof last.text === 'string' && last.text.endsWith(from)) segments[segments.length - 1] = { text: last.text.slice(0, last.text.length - from.length) + to };
+  return { ...m, content: m.content.slice(0, m.content.length - from.length) + to, segments };
 }
 export function addTool(m: Message, tool: ToolChip): Message {
   const segments = [...(m.segments ?? [])];

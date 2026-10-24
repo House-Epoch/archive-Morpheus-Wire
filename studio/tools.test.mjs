@@ -58,7 +58,9 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
-  // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
+  // Cap 12500 (Debug Lead decision). chat-interview base measured 12741 (fails). chat-3 (Slice A): description trims in graph_note,
+  // add_source, workspace, media, states, generate_image, wave cut 1293 chars; the new skill tool adds 405; total now 11854.
+  // Slice B (cover, about 750) and Slice C (fill_fields, +150) add to this: see the round report for the sum.
   assert.ok(json.length < 12500, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
