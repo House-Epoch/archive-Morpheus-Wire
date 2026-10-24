@@ -122,6 +122,24 @@ export async function mentionRow(ctx, g, kind) {
 }
 
 /**
+ * Directive 59: the parent candidates of one mention row (location mentions only): the first answer of each asked mention that
+ * carries a parent, as {node, parent, evidence, time_point}. Same first-answer rule as writeMentions.
+ */
+export function mentionParentCands(row) {
+  const asked = new Set((row?.mentions ?? []).map(m => `${m.node}|${m.time_point}`)), seen = new Set(), out = [];
+  for (const d of Array.isArray(row?.decisions) ? row.decisions : []) {
+    for (const m of Array.isArray(d?.mentions) ? d.mentions : []) {
+      if (!m || typeof m !== 'object') continue;
+      const key = `${m.node}|${m.time_point}`;
+      if (!asked.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      if (typeof m.parent === 'string' && m.parent.trim()) out.push({ node: m.node, parent: m.parent, evidence: m.parent_evidence, time_point: m.time_point });
+    }
+  }
+  return out;
+}
+
+/**
  * Write one kind's mention answers after the Round 1 groups: refers_to links + evidence notes, suggestions without evidence as text,
  * whole mention nodes linked to their one identity. Returns the stats.
  */
