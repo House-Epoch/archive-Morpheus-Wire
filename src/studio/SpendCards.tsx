@@ -38,7 +38,7 @@ const caption = (prompt: string | undefined, max = 90) => {
   const t = (prompt ?? '').replace(/^\s*generate_image\s*:\s*/i, '').replace(/\b(?:img|image|proj|project|wave|ws)[_-][A-Za-z0-9_-]{6,}\b/gi, '').replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{12,}\b/gi, '').replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 };
-const credits = (n: number) => String(Number(n.toFixed(2))) + (n === 1 ? ' credit' : ' credits');
+const credits = (n: number) => Number.isFinite(n) ? String(Number(n.toFixed(2))) + (n === 1 ? ' credit' : ' credits') : '— credits';
 
 /** A spend the agent asked for: nothing is spent until the person approves, and a second click can never go through. */
 export function WaveCard({ token, binding }: { token: string; binding: Binding }) {

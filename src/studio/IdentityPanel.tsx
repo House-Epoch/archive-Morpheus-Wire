@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import type { Shaped } from './identity';
+import { isJsonAnswer, StudioUnavailable } from './api';
 
 type Nav = { selectById(id: string | null): boolean };
 
@@ -102,6 +103,7 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, rang
     Promise.all(chunks.map(async ids => {
       const r = await fetch('/studio-api/source?project=' + encodeURIComponent(project) + '&tps=' + ids.map(encodeURIComponent).join(','), { headers: { Authorization: 'Bearer ' + token }, signal: stop.signal });
       if (!r.ok) throw Error('source');
+      if (!isJsonAnswer(r)) throw new StudioUnavailable();
       const b = await r.json() as { slices?: { id: string; text: string }[] };
       for (const s of b.slices ?? []) lines.set(lineKey(project, s.id), s.text);
       for (const id of ids) if (!lines.has(lineKey(project, id))) lines.set(lineKey(project, id), '');

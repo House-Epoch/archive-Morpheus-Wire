@@ -19,6 +19,7 @@
 import express from 'express';
 import { cloudConfig, sdkConfig, storyAtomConfig } from './chatgpt-config.mjs';
 import { mountOAuthGateway } from './oauth-gateway.mjs';
+import { SPA_ROUTE, studioGate } from './studio-guard.mjs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -456,13 +457,16 @@ app.put('/api/admin/upload', async (req, res) => {
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+// The Studio is a separate service (STUDIO_INTERNAL_URL, private network). Unset: its API says so in JSON
+// instead of falling through to the page. Set: the request is streamed to the Studio service unchanged.
+app.use('/studio-api', studioGate(env.STUDIO_INTERNAL_URL, { log }));
 
 if (existsSync(dist)) {
   // Built assets carry a content hash in their names, so they can be cached for good.
   app.use('/assets', express.static(path.join(dist, 'assets'), { index: false, immutable: true, maxAge: '1y', fallthrough: false }));
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
   // Every other route is the page itself.
-  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  app.get(SPA_ROUTE, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
 // Errors answer in JSON with a plain message; the details go to the log, never to the browser.
