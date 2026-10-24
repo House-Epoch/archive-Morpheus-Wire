@@ -259,7 +259,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, get a delivery link, or link a media_id to a node. Never read ids aloud.',
+    description: 'List media, get a delivery link, or link a media_id to a node in a role. Plain words, never ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
@@ -293,7 +293,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'review',
-    description: 'results: the wave as one list. submit: keep or redo each item; redo items go as one wave the person Approves. Video only after the storyboard is approved.',
+    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       decisions: { type: 'array', maxItems: 500, description: 'submit: one decision per item, each once.',
@@ -320,7 +320,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
+    description: 'Ask to make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
@@ -346,7 +346,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'states',
-    description: 'After the graph is complete, suggest looks per character; the person chooses. Never read ids aloud.',
+    description: 'After the graph is complete, suggest looks per character; read them in plain words. The person chooses. Never read ids aloud.',
     params: obj({ action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] }, project_id: PID_NOTE,
       suggestions: { type: 'array', items: { type: ['integer', 'string'] }, maxItems: 50 },
       decide: { type: 'boolean' },

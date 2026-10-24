@@ -149,7 +149,7 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
+  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe the internal sheet\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
   assert.match(s, /Offer options; write back only the pick\./);
