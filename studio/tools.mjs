@@ -4,6 +4,7 @@
 // pregraph waits for their Approve button.
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +160,28 @@ export function waveCard(out) {
 }
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
+// Roles a media item can take on a story node (Story Atom MEDIA_ROLES). The help text is what the chat agent reads.
+export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref'];
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point). '
+  + 'state = a look that differs from the base. sheet, reference, board, clip, comic_page, cover, style_ref = as named.';
+
+/** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
+export function linkKey(project, node, media_id, role, time_point) {
+  return 'link_' + createHash('sha256').update([project, node, media_id, role, time_point ?? ''].join('|')).digest('hex').slice(0, 24);
+}
+
+async function linkMedia(ctx, a) {
+  const project_id = needProject(ctx, a);
+  if (!a.media_id) throw new Error('media_id_required');
+  if (!a.node?.trim()) throw new Error('node_required');
+  if (!a.role) throw new Error('role_required');
+  if (a.role === 'frame' && !a.time_point) throw new Error('time_point_required_for_frame');
+  const node = a.node.trim();
+  const args = clean({ project_id, media_id: a.media_id, node, role: a.role, time_point: a.time_point, label: a.label, workspace_id: a.workspace_id,
+    idempotency_key: linkKey(project_id, node, a.media_id, a.role, a.time_point) });
+  return mw(ctx, 'link_node_media', args);
+}
+
 // ---------------------------------------------------------------- tools
 export const TOOLS = [
   {
@@ -261,10 +284,16 @@ export const TOOLS = [
   },
   {
     name: 'media',
-    description: 'List a project\'s media, or get a delivery link for one media_id.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+    description: 'List a project\'s media, get a delivery link for one media_id, or link a media_id to a story node in a role. Say what you linked in plain words (the node\'s name, "its picture"), never ids.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      node: { type: 'string', minLength: 1, maxLength: 200, description: 'Story Atom node id to attach the media to (link only).' },
+      role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
+      time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}(_[0-9]{2,})?$', description: 'Time point id. Required for role frame; optional otherwise.' },
+      label: { type: 'string', maxLength: 120, description: 'Short name for the link (link only).' },
+      workspace_id: { type: 'string', maxLength: 100 },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
     async handler(ctx, a) {
+      if (a.action === 'link') return linkMedia(ctx, a);
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
