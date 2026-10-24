@@ -161,8 +161,8 @@ export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (needs time_point, or a node that is the time point). '
-  + 'state = a look that differs from the base. reference, sheet, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (see time_point). '
+  + 'state = a look other than the base. Others as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -267,7 +267,7 @@ const BASE_TOOLS = [
       time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'true when this picture replaces the base look; pictures made from the old one are marked stale' },
+      rebase: { type: 'boolean', description: 'true when this replaces the base look; pictures made from the old one are marked stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);

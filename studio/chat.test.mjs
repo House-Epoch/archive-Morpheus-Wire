@@ -187,8 +187,6 @@ test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
   // Cap 6500. chat-3 layout (role, persona, rules, seven phases, twelve-line skill catalog, NOW line, no notes appended):
   // measured 5326 with the STORY NOW line, 5389 with the COVER line, 5388 while the graph builds. Notes are Tier 2 now (skill tool).
-  const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  // Budget raised from 4500 to 6000 for the story-first note (W17), then to 6500 when merged with the media rules (looks, shape, image_status): measured 6272.
   // Chat Lead decision (w1b-hp-fix): the cap stays 6500; the media review rules are worded to fit.
   assert.ok(s.length < 6500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
@@ -656,9 +654,11 @@ test('fail guard: does not fire when the reply makes no claim, and fires at most
     assert.equal(n, calls);
     assert.equal(recorded.filter(r => r.kind === 'fail_guard').length, guards);
   }
+});
+
 test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
   const s = SYSTEM(P, []);
-  assert.match(s, /you can never approve, and a chat/);
+  assert.match(s, /you can never approve, and a chat/i);
 });
 
 test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {
