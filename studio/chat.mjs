@@ -122,7 +122,7 @@ export function phaseOf({ project = null, timePoints, build = null, unfinished =
     if (build.status === 'awaiting_approval') return 'GRAPH (waiting for the person to press Approve)';
     if (build.status === 'running') return 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)';
   }
-  if (project && unfinished) return 'the story was cut off before it was finished; resume it with build_graph before anything else';
+  if (project && unfinished) return 'the story was cut off before it was finished; first call build_graph with no arguments (it resumes), no reads before it';
   if (!project || timePoints === 0) return 'STORY';
   if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   return null;

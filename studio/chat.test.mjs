@@ -732,7 +732,7 @@ test('question guard: the fallback keeps the reply\'s own facts and drops its st
 });
 
 test('NOW line: an unfinished graph says it was cut off and names build_graph; a build for the project still wins', () => {
-  const NOW = 'the story was cut off before it was finished; resume it with build_graph before anything else';
+  const NOW = 'the story was cut off before it was finished; first call build_graph with no arguments (it resumes), no reads before it';
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true }), NOW);
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
@@ -740,5 +740,27 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
-  assert.match(s, /Now: the story was cut off before it was finished; resume it with build_graph/);
+  assert.match(s, /Now: the story was cut off before it was finished; first call build_graph with no arguments/);
+});
+
+test('unfinished project: the first model call is build_graph, and no read runs before it', async () => {
+  const store = createMemoryStore();
+  const recorded = [];
+  let calls = 0, system = '';
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 830, living_stage_complete: false }) : ok({})),
+    activeBuild: async () => null,
+    resumePregraph: async project => ({ run: { id: 'pg_resumed', project, status: 'running' } }),
+  };
+  const callModel = async ({ messages }) => {
+    calls++;
+    if (calls === 1) { system = messages[0].content; return { text: '', calls: [toolCall('c1', 'build_graph', {})], usage: {} }; }
+    return { text: 'Picking your story up where it stopped. Which scene do you want to talk about first?', calls: [], usage: {} };
+  };
+  await runChatTurn({ person, project: P, text: "Let's continue my story.", store, ctx, callModel, model: 'm', record: async r => recorded.push(r) });
+  assert.match(system, /^Now: the story was cut off before it was finished; first call build_graph with no arguments/m);
+  assert.deepEqual(recorded.filter(r => r.kind === 'tool').map(r => r.tool), ['build_graph'], 'build_graph is the only tool before the reply');
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries.find(e => e.role === 'tool').ok, true);
 });

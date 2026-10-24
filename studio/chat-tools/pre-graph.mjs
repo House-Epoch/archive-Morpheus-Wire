@@ -15,7 +15,10 @@ const TELL = {
   needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
   stage1_done: () => 'The build stopped before it finished. Do you want me to try again?',
   failed: () => 'The build stopped before it finished. Do you want me to try again?',
-  expired: () => 'The approval window closed, so nothing was built. Do you want me to ask again?',
+  // An expired card built nothing: the tell is chosen by the project's state (expiredTell), never the bare status.
+  expired: () => 'That card ran out, so nothing was built. Shall I put up a fresh one?',
+  expiredUnfinished: () => 'That card ran out before anything was built, and your story was cut off earlier. Shall I pick it up where it stopped?',
+  expiredBuilt: () => 'That card ran out, so nothing new was built. Your story is already built. What would you like to change?',
   declined: () => 'The build was declined, so nothing was built.',
 };
 
@@ -81,6 +84,17 @@ function alreadyBuilding(ctx, a, active, sent) {
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 
+/**
+ * An expired card (never approved, lapsed after 30 minutes) built nothing. The tell follows the project: no saved time points ->
+ * a fresh card for the same story; saved and unfinished -> resume; already built -> no add-scene offer (only new pages do that).
+ */
+async function expiredTell(ctx, project) {
+  if (!project) return TELL.expired();
+  const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }) ?? {};
+  if (graphUnfinished(overview)) return TELL.expiredUnfinished();
+  return Number(overview.time_points) > 0 ? TELL.expiredBuilt() : TELL.expired();
+}
+
 function tellOf(status, name, counts) {
   const say = TELL[status] ?? TELL.running;
   if (status !== 'done' || !Object.keys(counts).length) return say(name);
@@ -139,12 +153,13 @@ export const TOOLS = [
       const status = v.status;
       const name = v.name ?? 'your project';
       const counts = countsOf(v);
+      const project_id = v.project_id ?? v.project;
       return {
         run_id: v.run_id ?? v.id,
-        project_id: v.project_id ?? v.project,
+        project_id,
         status,
         counts,
-        tell: tellOf(status, name, counts),
+        tell: status === 'expired' ? await expiredTell(ctx, project_id) : tellOf(status, name, counts),
       };
     },
   },

@@ -171,7 +171,7 @@ test('status mapping: each run status gets its plain sentence', async () => {
     ['blocked', 'The build stopped before it finished. Do you want me to try again?'],
     ['needs_repair', 'The build stopped before it finished. Do you want me to try again?'],
     ['failed', 'The build stopped before it finished. Do you want me to try again?'],
-    ['expired', 'The approval window closed, so nothing was built. Do you want me to ask again?'],
+    ['expired', 'That card ran out, so nothing was built. Shall I put up a fresh one?'],
     ['declined', 'The build was declined, so nothing was built.'],
     ['awaiting_approval', 'Your story is ready. Press Approve on the card to build the graph for your project.'],
   ];
@@ -351,4 +351,39 @@ test('overview without living_stage_complete (unknown): not treated as unfinishe
   const out = await tool('build_graph').handler(ctx, { project_id: 'project_chat_lead_test_5_never_dies' });
   assert.deepEqual(ctx.calls.resume, []);
   assert.equal(out.status, 'awaiting_approval');
+});
+
+test('expired card, never built (no time points): the tell offers a fresh card, and yes starts it for the same project', async () => {
+  const overviews = { project_new: { time_points: 0 } };
+  const ctx = fakeCtx({ views: { run_e: { run_id: 'run_e', project: 'project_new', status: 'expired' } }, overviews });
+  const out = await tool('build_graph_status').handler(ctx, { run_id: 'run_e' });
+  assert.equal(out.status, 'expired');
+  assert.equal(out.tell, 'That card ran out, so nothing was built. Shall I put up a fresh one?');
+  const again = fakeCtx({ project: 'project_new', overviews });
+  const fresh = await tool('build_graph').handler(again, {});
+  assert.equal(fresh.status, 'awaiting_approval');
+  assert.deepEqual(again.calls.start, [{ project_id: 'project_new' }]);
+  assert.deepEqual(again.calls.resume, []);
+});
+
+test('expired card on a project cut off earlier (unfinished): the tell offers to pick it up, and yes resumes with no approval card', async () => {
+  const overviews = { project_830: { time_points: 830, living_stage_complete: false } };
+  const ctx = fakeCtx({ views: { run_u: { run_id: 'run_u', project: 'project_830', status: 'expired' } }, overviews });
+  const out = await tool('build_graph_status').handler(ctx, { run_id: 'run_u' });
+  assert.equal(out.tell, 'That card ran out before anything was built, and your story was cut off earlier. Shall I pick it up where it stopped?');
+  const again = fakeCtx({ project: 'project_830', overviews });
+  const r = await tool('build_graph').handler(again, {});
+  assert.deepEqual(again.calls.resume, ['project_830']);
+  assert.deepEqual(again.calls.start, []);
+  assert.equal(r.status, 'running');
+});
+
+test('expired card on a finished project: the tell offers no scene; only new pages get the add-scene answer', async () => {
+  const overviews = { project_done: { time_points: 830, living_stage_complete: true } };
+  const ctx = fakeCtx({ views: { run_d: { run_id: 'run_d', project: 'project_done', status: 'expired' } }, overviews });
+  const out = await tool('build_graph_status').handler(ctx, { run_id: 'run_d' });
+  assert.equal(out.tell, 'That card ran out, so nothing new was built. Your story is already built. What would you like to change?');
+  assert.doesNotMatch(out.tell, /scene/);
+  const pages = await tool('build_graph').handler(fakeCtx({ project: 'project_done', overviews }), { name: 'Julie', text: TREATMENT });
+  assert.equal(pages.status, 'has_graph');
 });
