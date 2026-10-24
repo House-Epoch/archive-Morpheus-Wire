@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { submitTimePointForm } from '../../service/sa/time_points.mjs';
-import { submitStateForm } from '../../service/sa/states.mjs';
+import { submitStateForm, statesAction } from '../../service/sa/states.mjs';
 import { openFlags } from '../../service/sa/flags.mjs';
 import { staleSet } from '../../service/sa/stale.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
@@ -83,9 +83,12 @@ test('boards: 6 consecutive workspace time points, split at a location change; s
 });
 
 test('required_media is scoped to the workspace and lists only what is missing, as Morpheus route slots', async () => {
-  const { store, project_id } = await julie();
+  const { store, project_id, user } = await julie();
   await createWorkspace(store, { project_id, name: 'Trailer', output: 'trailer', time_points: [tp(1), tp(2), tp(3)] });
   await submitStateForm(store, { project_id, entries: [{ of_node: 'character_julie', differences: 'wet hair', time_points: [tp(2)], confidence: 0.7 }] });
+  // a suggested state is not required until the person confirms it (CONFIRM STATES)
+  assert.ok(!(await requiredMedia(store, project_id, 'workspace_trailer')).some(i => i.node === 'state_character_julie_1'));
+  await statesAction(store, { project_id, user: user.id, action: 'confirm', states: ['state_character_julie_1'] });
   const items = await requiredMedia(store, project_id, 'workspace_trailer');
   const pairs = items.map(i => `${i.node}:${i.slot}`);
   assert.deepEqual(pairs, [
