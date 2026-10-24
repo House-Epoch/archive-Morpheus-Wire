@@ -7,6 +7,7 @@ import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
+  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
@@ -1028,4 +1029,146 @@ test('wiring: a location grouping answer parents reach the Round 1 writer; a par
   const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
   assert.equal(row.parent_links, undefined);   // the parent count rides on links.parent (places with a parent)
   assert.equal(row.links.parent, 0);
+});
+
+
+// ---- directive 64 / 65: location evidence (name parsing, neighbours, window widening), name cleanup in code, sub-places are children
+const evGraph = (names, extra = {}) => {
+  const tp = i => `tp${i}`;
+  const texts = extra.texts ?? Array.from({ length: 12 }, (_, i) => `line ${i} about nothing`);
+  const sc = {
+    time_points: texts.map((text, i) => ({ id: tp(i), text, order: i })),
+    nodes: Object.entries(names).map(([id, v]) => ({ id, kind: v.kind ?? 'locations', name: v.name, time_points: v.at, fields: v.fields ?? {} })),
+    parents: {}, semantic: [],
+  };
+  return indexGraph(sc);
+};
+
+test('name parsing: canonical key strips scene wording and time of day, possessive and slash parts are read', () => {
+  assert.equal(canonicalKey('INT. THE LAST LIGHT BAR - NIGHT'), 'the last light bar');
+  assert.equal(canonicalKey('the last light bar'), 'the last light bar');
+  assert.equal(canonicalKey('EXT./INT. Corner Booth - DAY'), 'corner booth');
+  assert.equal(canonicalKey("JULIE'S BATHROOM"), 'julie s bathroom');
+  assert.deepEqual(nameParts('THE LAST LIGHT / SIDE STAIRS'), ['THE LAST LIGHT', 'SIDE STAIRS']);
+  assert.deepEqual(nameParts("JULIE'S BATHROOM"), ["JULIE'S BATHROOM"]);
+  assert.deepEqual(nameMatches('THE LAST LIGHT', [{ id: 'bar', name: 'THE LAST LIGHT BAR' }, { id: 'x', name: 'THE LIGHTHOUSE' }]).map(m => [m.id, m.via]), [['bar', 'prefix']]);
+  assert.deepEqual(nameMatches("JULIE'S BATHROOM", [{ id: 'house', name: "Julie's House" }, { id: 'ev', name: "Evan's Apartment" }]).map(m => [m.id, m.via]), [['house', 'possessive']]);
+});
+
+test('name evidence: a slash name matches the existing places it names; a place without a slash has none; slash places are not containers', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    stairs: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp3'] },
+    walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
+    plain: { name: 'SIDE STAIRS', at: ['tp7'] },
+  });
+  assert.deepEqual(nameEvidenceOf(g, 'stairs').map(e => [e.part, e.id, e.via]), [['THE LAST LIGHT', 'bar', 'prefix'], ['SIDE STAIRS', 'plain', 'prefix']]);
+  assert.deepEqual(nameEvidenceOf(g, 'plain'), []);
+});
+
+test('neighbour context: locations and characters present at the moment and +/-2, the notes on those nodes, the node itself left out', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp2', 'tp3', 'tp4'], fields: { notes: 'Julie works here' } },
+    booth: { name: 'CORNER BOOTH', at: ['tp5'] },
+    julie: { name: 'JULIE', kind: 'characters', at: ['tp3', 'tp4', 'tp9'] },
+  });
+  const c = contextAt(g, [5], 'booth');
+  assert.deepEqual(c.moments.map(m => [m.time_point, m.offset]), [['tp3', -2], ['tp4', -1]]);
+  assert.ok(c.moments.some(m => m.locations.some(l => l.startsWith('THE LAST LIGHT BAR')) && m.characters.some(l => l.startsWith('JULIE'))));
+  assert.ok(!c.moments.some(m => m.locations.some(l => l.startsWith('CORNER BOOTH'))), 'the node itself is left out');
+  assert.ok(c.notes.some(n => n.node.startsWith('THE LAST LIGHT BAR') && n.note === 'Julie works here'));
+});
+
+test('window widening: the wide window is longer than the narrow one; no wide window when the narrow text names another place', () => {
+  const texts = Array.from({ length: 14 }, (_, i) => `word${i} ` + 'filler '.repeat(70).trim());
+  texts[6] = 'She sits at the counter. ' + texts[6];
+  const g = evGraph({ counter: { name: 'SECOND CHANCE RECORDS', at: ['tp6'] }, bar: { name: 'THE LAST LIGHT BAR', at: ['tp10'] } }, { texts });
+  const narrow = windowAt(g, 6, NARROW), wide = windowAt(g, 6, WIDE);
+  assert.ok(wide.length > narrow.length, 'wide has more moments');
+  assert.ok(narrow.map(t => t.id).includes('tp6') && wide.map(t => t.id).includes('tp6'));
+  assert.ok(namesAny('a room at THE LAST LIGHT BAR', ['THE LAST LIGHT BAR']));
+  assert.ok(!namesAny('nothing here', ['THE LAST LIGHT BAR']));
+  const named = locationEvidence(g, makeEvidence(g), x => x)('counter');
+  assert.equal(named.wide.time_point, 'tp6', 'no other place is named nearby: the wide window');
+  const texts2 = texts.slice();
+  texts2[6] = 'She goes back to THE LAST LIGHT BAR. ' + texts2[6];
+  const other = evGraph({ a: { name: 'THE LAST LIGHT BAR', at: ['tp6'] }, b: { name: 'BACK ROOM', at: ['tp6'] } }, { texts: texts2 });
+  const w = locationEvidence(other, makeEvidence(other), x => x)('b');
+  assert.equal(w.wide, undefined, 'the narrow window names another place: no wide window');
+  assert.ok(w.name_evidence && w.context && w.evidence);
+});
+
+test('pickIdx: at most three moments, spread over the place', () => {
+  assert.deepEqual(pickIdx({ idx: [1, 2] }), [1, 2]);
+  assert.equal(pickIdx({ idx: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }).length, 3);
+});
+
+test('name cleanup in code: one name family per canonical key (no model call); slash names are not families', () => {
+  const g = evGraph({
+    a: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    b: { name: 'INT. THE LAST LIGHT BAR - NIGHT', at: ['tp2'] },
+    c: { name: 'The Last Light Bar', at: ['tp3'] },
+    s: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp4'] },
+    d: { name: "JULIE'S HOUSE", at: ['tp5'] },
+  });
+  const { groups, drop } = nameFamilies(g);
+  assert.equal(groups.length, 1);
+  assert.deepEqual([...groups[0].members].sort(), ['a', 'b', 'c']);
+  assert.equal(groups[0].canonical, 'INT. THE LAST LIGHT BAR - NIGHT');   // the fullest name is the canonical one
+  assert.deepEqual([...drop].sort(), ['a', 'c']);
+  assert.ok(!drop.has('s') && !drop.has('d'));
+  const st = familyStats(g);
+  assert.equal(st.before.families, 1, 'a and c share the literal name; b does not before the cleanup');
+  assert.equal(st.before.members, 2);
+  assert.equal(st.after.families, 1);
+  assert.equal(st.after.members, 3);
+});
+
+test('same_as between a place and its part becomes part_of (parent candidate, evidence kept); other same_as stays', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    booth: { name: 'CORNER BOOTH', at: ['tp2'] },
+    apt: { name: 'JULIE APARTMENT', at: ['tp3'] },
+    apt2: { name: 'APARTMENT', at: ['tp4'] },
+  }, { texts: Array.from({ length: 6 }, (_, i) => `The corner booth is in the bar tp${i}`) });
+  const groups = [
+    { canonical: 'THE LAST LIGHT BAR', members: ['bar', 'booth'], evidence: 'the corner booth' },
+    { canonical: 'JULIE APARTMENT', members: ['apt', 'apt2'], evidence: 'the apartment' },
+  ];
+  const out = splitSubPlaces(g, groups, makeEvidence(g), x => x);
+  assert.equal(out.parents.length, 1);
+  assert.deepEqual([out.parents[0].node, out.parents[0].parent, out.parents[0].evidence, out.parents[0].time_point], ['booth', 'bar', 'the corner booth', 'tp2']);
+  assert.deepEqual(out.groups.map(gr => gr.members), [['apt', 'apt2']], 'the booth is out of its group; the apartment pair stays same_as');
+  assert.equal(isSubPlace(g, 'booth', 'bar'), true);
+  assert.equal(isSubPlace(g, 'apt', 'apt2'), false);
+});
+
+test('same_as to a slash part: the name evidence makes the sub-place a child of the place it names', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    st: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp3'] },
+    walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
+  });
+  const out = splitSubPlaces(g, [{ canonical: 'THE LAST LIGHT BAR', members: ['bar', 'st'], evidence: 'THE LAST LIGHT' }], makeEvidence(g), x => x);
+  assert.deepEqual(out.parents.map(p => [p.node, p.parent]), [['st', 'bar']]);
+  assert.deepEqual(out.groups, []);
+});
+
+test('one parent and the cycle guard hold with a name-evidence parent (directive 64 candidates)', () => {
+  const places = { bar: 'bar', stairs: 'stairs' };
+  const env = { ...pyramidEnv(places), nameEvidence: c => (c.node === 'stairs' && c.parent === 'bar' ? 'name "THE LAST LIGHT" names THE LAST LIGHT BAR (prefix)' : null) };
+  const plan = planPyramid([
+    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
+    { node: 'stairs', parent: 'stairs', evidence: '', time_point: 't1' },
+  ], env);
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['stairs', 'bar']]);
+  assert.match(String(plan.winners[0].cand.evidence), /names THE LAST LIGHT BAR/);
+  assert.match(plan.losers[0].reason, /one parent per place/);   // the second claim of the same place is a loser, kept as text
+  // a claim back from the bar closes a loop: refused as a cycle, the place keeps one parent
+  const loop = planPyramid([
+    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
+    { node: 'bar', parent: 'stairs', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], env);
+  assert.equal(loop.winners.length, 1);
+  assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
 });

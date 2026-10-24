@@ -619,14 +619,19 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 // directive 59: a location's parent is compared like an owner (the normalised parent text); disputed ones go to the one tie-break
 const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
-const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
-  round: 1, kind, nodes: g.byKind(kind),
-  rowSpec: chunk => {
-    const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
-    return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
-  },
-  itemKeys: kind === 'locations' ? ['parents'] : [],
-});
+// directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
+const kindRow = async (ctx, g, ev, kind) => {
+  const fam = kind === 'locations' ? nameFamilies(g) : { groups: [], drop: new Set() };
+  const row = await runChunkedRow(ctx, g, ev, {
+    round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id)),
+    rowSpec: chunk => {
+      const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
+      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
+    },
+    itemKeys: kind === 'locations' ? ['parents'] : [],
+  });
+  return { ...row, groups: [...fam.groups, ...row.groups] };
+};
 
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
@@ -900,7 +905,8 @@ export function nameEvidenceOf(g, id, canon = x => x) {
   const n = g.nodes.get(id);
   if (!n || !hasNameEvidenceForm(n.name)) return [];
   const self = canon(id);
-  const cands = uniq(g.byKind('locations').map(x => canon(x.id))).filter(c => c !== self && g.nodes.has(c)).map(c => ({ id: c, name: g.nodes.get(c).name }));
+  // a slash-named place is a part of another place, never the container of a name part
+  const cands = uniq(g.byKind('locations').map(x => canon(x.id))).filter(c => c !== self && g.nodes.has(c) && !String(g.nodes.get(c).name ?? '').includes('/')).map(c => ({ id: c, name: g.nodes.get(c).name }));
   return nameParts(n.name).flatMap(part => nameMatches(part, cands).map(m => ({ part, ...m })));
 }
 
@@ -952,6 +958,91 @@ export function locationEvidence(g, ev, canon = x => x) {
     }
     return { ...ev(id), name_evidence: nameEvidenceOf(g, id, canon), context: contextAt(g, picks, id), ...(wide ? { wide } : {}) };
   };
+}
+
+// ---------------------------------------------------------------- directive 65: name cleanup in code, sub-places are children
+const SCENE_PREFIX = /^(?:int\s*\.?\s*\/\s*ext\.?|ext\s*\.?\s*\/\s*int\.?|int\.?|ext\.?)\s+/i;
+const TIME_SUFFIX = /\s*[-–—]\s*(?:day|night|dusk|dawn|morning|afternoon|evening|continuous|cont'?d|later|sunrise|sunset|moments later|same time)\s*\.?$/i;
+/** The canonical key of a place name: case-folded, scene-heading prefix (INT. / EXT. / INT/EXT.) and time-of-day suffix (- NIGHT) removed, punctuation trimmed. */
+export function canonicalKey(name) {
+  let s = String(name ?? '').normalize('NFKC').replace(/[’‘]/g, "'").trim();
+  for (let k = 0; k < 3; k++) { const before = s; s = s.replace(SCENE_PREFIX, '').replace(TIME_SUFFIX, '').trim(); if (s === before) break; }
+  return normName(s.replace(/['"`()[\],;:!?]+/g, ' '));
+}
+/** The head word of a canonical key (its last word): 'side stairs' -> 'stairs'. */
+const headOf = name => canonicalKey(name).split(' ').at(-1) ?? '';
+/** Words that name a part of a bigger place: a booth is in the bar, the stairs are in the house. */
+export const SUB_PLACE_WORDS = new Set(['booth', 'booths', 'counter', 'kitchen', 'stairs', 'steps', 'sidewalk', 'sidewalks', 'doorway', 'door', 'window',
+  'aisle', 'stockroom', 'table', 'landing', 'bathroom', 'bedroom', 'attic', 'porch', 'corner', 'room', 'hallway', 'hall', 'garden', 'stoop', 'lobby',
+  'alley', 'patio', 'balcony', 'stool', 'stools', 'outside']);
+const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
+/**
+ * True when a is a part of b: b's name is named in a's slash or possessive name ('THE LAST LIGHT / SIDE STAIRS' inside THE LAST LIGHT BAR),
+ * or a is a part word (booth, kitchen, stairs, sidewalk) and b is not. Word overlap alone is never enough ('JULIE APARTMENT' and 'APARTMENT').
+ */
+export function isSubPlace(g, a, b, canon = x => x) {
+  const na = g.nodes.get(a), nb = g.nodes.get(b);
+  if (!na || !nb || a === b) return false;
+  if (nameEvidenceOf(g, a, canon).some(e => e.id === canon(b))) return true;
+  return isSubPlaceName(na.name) && !isSubPlaceName(nb.name) && canonicalKey(na.name) !== canonicalKey(nb.name);
+}
+
+/**
+ * Same key = one family, no model call: non-slash location names with the same canonical key (scene-heading and time-of-day wording
+ * removed) are one place. Returns the groups (same_as, canonical = the fullest name) and the members the model row leaves out.
+ */
+export function nameFamilies(g) {
+  const byKey = new Map();
+  for (const n of g.byKind('locations')) {
+    if (mentionClassOf(n.name) || String(n.name ?? '').includes('/')) continue;
+    const k = canonicalKey(n.name);
+    if (k) byKey.set(k, [...(byKey.get(k) ?? []), n.id]);
+  }
+  const groups = [], drop = new Set();
+  for (const [key, members] of byKey) {
+    if (members.length < 2) continue;
+    const canonical = longest(members.map(id => g.nodes.get(id).name));
+    groups.push({ canonical, members, evidence: `same place after name cleanup (key "${key}")` });
+    const keep = pickCanonical({ canonical, members }, g.nodes);
+    for (const id of members) if (id !== keep) drop.add(id);
+  }
+  return { groups, drop };
+}
+
+/** Before and after the name cleanup: the place name families (non-slash, non-mention locations) with more than one member. */
+export function familyStats(g) {
+  const locs = g.byKind('locations').filter(n => !mentionClassOf(n.name) && !String(n.name ?? '').includes('/'));
+  const count = keyOf => {
+    const m = new Map();
+    for (const n of locs) { const k = keyOf(n.name); if (k) m.set(k, [...(m.get(k) ?? []), n.name]); }
+    const dup = [...m.values()].filter(v => v.length > 1);
+    return { families: dup.length, members: dup.reduce((s, v) => s + v.length, 0), names: dup.map(v => uniq(v)) };
+  };
+  return { before: count(nameKey), after: count(canonicalKey) };
+}
+
+/**
+ * Same_as proposals between places whose names differ in key, where one is a part of the other (a sub-place): that member is written as
+ * part_of the bigger place instead (a parent candidate with the group's evidence), not merged. Returns the groups without those members
+ * and the parent candidates {node, parent, evidence, time_point}. Nothing is dropped: a group left with one member is gone, its text stays in the evidence.
+ */
+export function splitSubPlaces(g, groups, ev, canon = x => x) {
+  const parents = [], out = [];
+  for (const gr of groups) {
+    const members = gr.members.filter(id => g.nodes.has(id));
+    const keys = new Set(members.map(id => canonicalKey(g.nodes.get(id).name)));
+    if (members.length < 2 || keys.size < 2) { out.push(gr); continue; }
+    const subs = new Map();
+    for (const a of members) {
+      const big = members.find(b => b !== a && !subs.has(b) && isSubPlace(g, a, b, canon));
+      if (big) subs.set(a, big);
+    }
+    if (!subs.size) { out.push(gr); continue; }
+    for (const [sub, big] of subs) parents.push({ node: sub, parent: big, evidence: gr.evidence ?? '', time_point: ev(sub).first ?? '', via: 'same_as proposal' });
+    const rest = members.filter(id => !subs.has(id));
+    if (rest.length >= 2) out.push({ ...gr, members: rest });
+  }
+  return { groups: out, parents };
 }
 
 /**
@@ -1196,8 +1287,13 @@ async function runRound1(ctx) {
   ]);
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
-  // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions)];
+  // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
+  const sub = splitSubPlaces(g, locs.groups, ev, canonicalMap(g));
+  locs.groups = sub.groups;
+  out.name_families = familyStats(g);
+  out.sub_places = sub.parents.length;
+  // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
+  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents];
 
   let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
