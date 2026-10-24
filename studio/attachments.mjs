@@ -3,6 +3,7 @@
 export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
 const TEXT_CHARS = 200000;
+const PDF_PAGES = 200; // a 25 MB file can hold thousands of blank pages; the text cap alone never stops those
 
 const KINDS = {
   'image/png': 'image', 'image/jpeg': 'image', 'image/webp': 'image', 'image/gif': 'image',
@@ -32,16 +33,16 @@ export const attachmentRef = ({ id, name, type, size, kind }) => ({ id, name, ty
 export async function pdfText(bytes) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 });
-  const doc = await task.promise;
   try {
+    const doc = await task.promise;
     let out = '';
-    for (let n = 1; n <= doc.numPages && out.length < TEXT_CHARS; n++) {
+    for (let n = 1; n <= Math.min(doc.numPages, PDF_PAGES) && out.length < TEXT_CHARS; n++) {
       const content = await (await doc.getPage(n)).getTextContent();
       for (const item of content.items) out += (item.str || '') + (item.hasEOL ? '\n' : ' ');
       out += '\n';
     }
     return out.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
-  } finally { await task.destroy(); }
+  } finally { await task.destroy(); } // also runs when the load itself failed
 }
 
 /**
