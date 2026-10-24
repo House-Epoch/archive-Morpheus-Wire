@@ -322,7 +322,7 @@ export function fileStateStore(dir, project) {
   return {
     file,
     async load() { try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; } },
-    async save(state) { await mkdir(dir, { recursive: true }); const tmp = file + '.tmp'; await writeFile(tmp, JSON.stringify(state, null, 1)); await rename(tmp, file); },
+    async save(state) { await mkdir(dir, { recursive: true }); const tmp = file + '.tmp'; await writeFile(tmp, JSON.stringify(state, null, 1), 'utf8'); await rename(tmp, file); },
   };
 }
 

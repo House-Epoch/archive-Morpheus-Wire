@@ -5,8 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
-  indexGraph, canonicalMap, makeEvidence, pickCanonical,
+  indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
+  nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
+  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
 } from './binding.mjs';
+import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
 import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
 
@@ -56,6 +59,7 @@ function fakeSA({ tps, nodes, parents = {} }) {
             if (!n || e.expected_version !== n.version) { rejected.push({ ...e, reason: 'version' }); continue; }
             if (e.born_from) st.parents[e.node] = e.born_from;
             if (e.worn_by) n.fields.worn_by = e.worn_by;
+            if (e.parent !== undefined) n.fields.parent = e.parent;   // directive 59: a location's parent (one value)
             if (e.notes) n.fields.notes = [n.fields.notes, e.notes].filter(Boolean).join('\n');   // notes are appended on update (Story Atom)
             n.version++; written++; continue;
           }
@@ -288,7 +292,7 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   const model = r.records.filter(x => x.kind === 'model');
   assert.ok(model.every(m => m.stage.startsWith('binding_') && m.tokens !== null && m.attempts >= 1 && m.decision && typeof m.raw === 'string'));
   assert.ok(model.some(m => m.stage === 'binding_1_characters' && m.job === 'characters_a'));
-  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 9);   // Round 1: 4 kinds + 2 mention kinds + mark unresolved; Round 2: levels + semantic
+  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 10);   // Round 1: 4 kinds + 2 mention kinds + parents + mark unresolved; Round 2: levels + semantic
   assert.ok(r.records.some(x => x.kind === 'mvg' && x.ms_total >= 0));
   assert.ok(r.reports.some(x => x.type === 'mvg'));
   assert.equal(typeof out.mvg_ms, 'number');
@@ -811,4 +815,406 @@ test('binding_loop rows carry the table fields and no cost fields', async () => 
   assert.ok(!/cost|token|usd|price/i.test(JSON.stringify(Object.keys(row))));
   assert.equal(row.round, 1);
   assert.equal(row.character_nodes, 5);
+});
+
+// ---- directive 59: the pyramid of places (one parent per place, no cycles, evidence or top level, chains)
+const pyramidEnv = (places, existing = {}) => ({
+  placeOf: id => places[id] ?? null,
+  existingParent: place => existing[place] ?? null,
+  evidenceIn: c => (String(c.evidence).includes('bad') ? null : c.time_point),
+  resolve: (text, c) => (places[text] ? { id: text } : { name: text }),
+});
+
+test('pyramid: one parent per place (most votes, then evidence), a losing parent is a loser, nothing dropped', () => {
+  const places = { r: 'r', bar: 'bar', end: 'end' };
+  const cands = [
+    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },
+    { node: 'r', parent: 'bar', evidence: 'behind the register', time_point: 't1' },   // a second answer: two votes
+    { node: 'r', parent: 'end', evidence: 'behind the register and the far end', time_point: 't1' },
+  ];
+  const plan = planPyramid(cands, pyramidEnv(places));
+  assert.equal(plan.winners.length, 1);
+  assert.equal(plan.winners[0].parent.id, 'bar');
+  assert.equal(plan.winners[0].votes, 2);
+  assert.equal(plan.losers.length, 1);
+  assert.match(plan.losers[0].reason, /one parent per place/);
+  assert.equal(plan.losers[0].cand.parent, 'end');   // kept as text by the writer, not dropped
+});
+
+test('pyramid: a cycle is refused and kept as text; the place keeps no parent', () => {
+  const places = { bar: 'bar', end: 'end' };
+  const cands = [
+    { node: 'end', parent: 'bar', evidence: 'far end of the bar', time_point: 't2' },
+    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ];
+  const plan = planPyramid(cands, pyramidEnv(places));
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['end', 'bar']]);
+  assert.equal(plan.losers.length, 1);
+  assert.equal(plan.losers[0].reason, 'would create a cycle');
+  assert.equal(plan.losers[0].place, 'bar');
+});
+
+test('pyramid: no evidence (or evidence not in the text) stays top level, a self-parent is refused', () => {
+  const places = { bar: 'bar', k: 'k' };
+  const plan = planPyramid([
+    { node: 'k', parent: 'bar', evidence: '', time_point: 't4' },
+    { node: 'k', parent: 'bar', evidence: 'a bad quote', time_point: 't4' },
+    { node: 'bar', parent: 'bar', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], pyramidEnv(places));
+  assert.equal(plan.winners.length, 0);
+  assert.deepEqual(plan.losers.map(l => l.reason).sort(), ['a place cannot sit inside itself', 'evidence is not in the time point text', 'no evidence: stays top level']);
+});
+
+test('pyramid: a place that already has a parent keeps it (append-only); a new parent name is a new place', () => {
+  const places = { bar: 'bar', stairs: 'stairs' };
+  const plan = planPyramid([
+    { node: 'stairs', parent: 'Chicago', evidence: 'up the stairs', time_point: 't9' },
+    { node: 'bar', parent: 'Asbury Park', evidence: 'in Asbury Park', time_point: 't9' },
+  ], pyramidEnv(places, { stairs: 'bar' }));
+  assert.equal(plan.winners.length, 1);
+  assert.deepEqual(plan.winners[0].parent, { name: 'Asbury Park' });
+  assert.equal(plan.losers[0].place, 'stairs');
+  assert.equal(plan.losers[0].reason, 'the place already has a parent (kept)');
+});
+
+test('pyramid: a claim from a node merged into another place (same_as) is kept as text, never the other place\'s parent', () => {
+  const places = { x: 'bar', bar: 'bar', end: 'end' };   // x is merged into bar
+  const plan = planPyramid([
+    { node: 'x', parent: 'end', evidence: 'the shop front', time_point: 't1' },
+    { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], pyramidEnv(places));
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['bar', 'end']]);
+  assert.equal(plan.losers.length, 1);
+  assert.match(plan.losers[0].reason, /same place as another node/);
+  assert.equal(plan.losers[0].cand.node, 'x');
+});
+
+test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported as -1, never looped', () => {
+  const d = pyramidDepths(new Map([['reg', 'bar'], ['bar', 'town'], ['walk', 'Asbury']]));
+  assert.equal(d.get('reg'), 3);
+  assert.equal(d.get('bar'), 2);
+  assert.equal(d.get('walk'), 2);
+  assert.equal(d.get('town'), undefined);
+  assert.equal(pyramidDepths(new Map([['a', 'b'], ['b', 'a']])).get('a'), -1);
+});
+
+test('writer: one parent per place at fresh versions, cycle and no-evidence kept as text, a new named place created, chains of depth 2', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: [
+      'INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.',
+      'Evan stands behind the register and counts cash. Julie watches.',
+      'Julie walks to the far end of the bar. The crowd is loud.',
+      'EXT. ASBURY PARK BOARDWALK - DAY. They walk toward Asbury Park.',
+      'The kitchen door swings. The kitchen is hot.',
+    ],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'reg', kind: 'locations', name: 'the register', time_points: [t(1)] },
+      { id: 'end', kind: 'locations', name: 'the far end of the bar', time_points: [t(2)] },
+      { id: 'walk', kind: 'locations', name: 'the boardwalk', time_points: [t(3)] },
+      { id: 'kit', kind: 'locations', name: 'kitchen', time_points: [t(4)] },
+    ],
+  });
+  const records = [], ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async r => { records.push(r); }, report: () => {} };
+  const cands = [
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'THE LAST LIGHT BAR', evidence: 'behind the register', time_point: t(1) },
+    { node: 'reg', parent: 'the far end of the bar', evidence: 'behind the register', time_point: t(1) },
+    { node: 'end', parent: 'THE LAST LIGHT BAR', evidence: 'far end of the bar', time_point: t(2) },
+    { node: 'bar', parent: 'the far end of the bar', evidence: 'THE LAST LIGHT BAR', time_point: t(0) },   // cycle with end -> bar
+    { node: 'walk', parent: 'Asbury Park', evidence: 'toward Asbury Park', time_point: t(3) },           // a NEW place, named in the text
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: '', time_point: t(4) },                       // no evidence
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: 'the kitchen is above the bar', time_point: t(4) }, // not in the text
+    { node: 'kit', parent: 'Chicago', evidence: 'kitchen door swings', time_point: t(4) },                // not named in the text
+  ];
+  const stats = await writeLocationParents(ctx, cands);
+  const node = id => sa.st.nodes.get(id);
+  const asbury = [...sa.st.nodes.values()].find(n => n.name === 'Asbury Park');
+  assert.ok(asbury, 'the new place exists');
+  assert.equal(node('reg').fields.parent, 'bar');
+  assert.equal(node('end').fields.parent, 'bar');
+  assert.equal(node('walk').fields.parent, asbury.id);
+  assert.equal(node('bar').fields.parent, undefined, 'the cycle is refused');
+  assert.equal(node('kit').fields.parent, undefined, 'no evidence: top level');
+  assert.match(node('bar').fields.notes, /not kept \(would create a cycle\)/);
+  assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\)/);
+  assert.match(node('kit').fields.notes, /not kept \(no evidence/);
+  assert.match(node('kit').fields.notes, /not kept \(parent is not an existing place and is not named/);
+  const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id]]));
+  assert.ok([...depths.values()].every(d => d === 2));
+  assert.equal(stats.new_places, 1);
+  assert.equal(stats.winners, 3);
+  assert.equal(records.filter(r => r.kind === 'binding_write' && r.stage === 'binding_1_parents').length, 1);
+  assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
+});
+
+test('mention parents: the first answer of each asked location mention with a parent; nothing for unasked mentions', () => {
+  const row = {
+    mentions: [{ node: 'm1', time_point: 't1' }, { node: 'm2', time_point: 't2' }],
+    decisions: [
+      { mentions: [{ node: 'm1', time_point: 't1', parent: 'bar', parent_evidence: 'behind the bar' }, { node: 'm2', time_point: 't2', parent: null, parent_evidence: '' }] },
+      { mentions: [{ node: 'm1', time_point: 't1', parent: 'end', parent_evidence: 'x' }, { node: 'zz', time_point: 't1', parent: 'bar', parent_evidence: 'y' }] },
+      null,
+    ],
+  };
+  assert.deepEqual(mentionParentCands(row), [{ node: 'm1', parent: 'bar', evidence: 'behind the bar', time_point: 't1' }]);
+  assert.deepEqual(mentionParentCands({ mentions: [], decisions: [] }), []);
+  assert.deepEqual(mentionParentCands(undefined), []);
+});
+
+test('location answer forms carry PARENTS (grouping and tie-break); mention form carries parent only for locations', () => {
+  const tier1 = bindingTier1s(defs);
+  assert.match(tier1.binding_locations, /"parents"/);
+  assert.match(tier1.binding_tiebreak_locations, /"parents"/);
+  assert.doesNotMatch(tier1.binding_reconcile_locations, /"parents"/);
+  assert.match(tier1.binding_mentions_locations, /"parent_evidence"/);
+  assert.doesNotMatch(tier1.binding_mentions_characters, /"parent_evidence"/);
+  assert.doesNotMatch(tier1.binding_characters, /"parents"/);
+});
+
+test('writer: a quote may start one moment earlier (scene heading), an ellipsis needs each part verbatim in the window', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['Julie sits at the bar.', 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the', 'plates at a corner booth. Evan watches.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'booth', kind: 'locations', name: 'corner booth', time_points: [t(2)] },
+      { id: 'stool', kind: 'locations', name: 'stool', time_points: [t(0)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [
+    { node: 'booth', parent: 'THE LAST LIGHT BAR', evidence: 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the plates at a corner booth', time_point: t(2) },
+    { node: 'stool', parent: 'corner booth', evidence: 'Julie sits at the bar ... Evan watches', time_point: t(0) },   // 'Evan watches' is two moments on
+  ]);
+  assert.equal(sa.st.nodes.get('booth').fields.parent, 'bar');
+  assert.equal(sa.st.nodes.get('stool').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('stool').fields.notes, /not kept \(evidence is not in the time point text\)/);
+  assert.equal(stats.winners, 1);
+});
+
+test('writer: a quote whose window does not name the place stays text; one that names it (a word of its name) is accepted', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: ['INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.', 'Evan stands near the stairs and counts cash.'],
+    nodes: [
+      { id: 'bar', kind: 'locations', name: 'THE LAST LIGHT BAR', time_points: [t(0)] },
+      { id: 'side', kind: 'locations', name: 'the loading dock', time_points: [t(1)] },
+      { id: 'drawer', kind: 'locations', name: 'cash drawer', time_points: [t(1)] },
+    ],
+  });
+  const ctx = { client: sa.client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const stats = await writeLocationParents(ctx, [
+    { node: 'side', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
+    { node: 'drawer', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
+  ]);
+  assert.equal(sa.st.nodes.get('side').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('side').fields.notes, /the quote window does not name the place: kept as text/);
+  assert.equal(sa.st.nodes.get('drawer').fields.parent, 'bar');
+  assert.equal(stats.winners, 1);
+});
+
+test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
+  const sa = scenario();
+  const respond = x => (x.type === 'locations'
+    ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
+    : fullRespond(x));
+  const r = run(sa, fakeAsk(respond).ask);
+  const out = await r.go();
+  assert.equal(out.round1.parents.losers, 1);
+  assert.equal(out.round1.parents.winners, 0);
+  assert.equal(sa.st.nodes.get('l1').fields.parent, undefined);
+  assert.match(sa.st.nodes.get('l1').fields.notes, /parent \(Binding Round 1\) candidate: nowhere not kept \(parent is not an existing place and is not named/);
+  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
+  assert.equal(row.parent_links, undefined);   // the parent count rides on links.parent (places with a parent)
+  assert.equal(row.links.parent, 0);
+});
+
+
+// ---- directive 64 / 65: location evidence (name parsing, neighbours, window widening), name cleanup in code, sub-places are children
+const evGraph = (names, extra = {}) => {
+  const tp = i => `tp${i}`;
+  const texts = extra.texts ?? Array.from({ length: 12 }, (_, i) => `line ${i} about nothing`);
+  const sc = {
+    time_points: texts.map((text, i) => ({ id: tp(i), text, order: i })),
+    nodes: Object.entries(names).map(([id, v]) => ({ id, kind: v.kind ?? 'locations', name: v.name, time_points: v.at, fields: v.fields ?? {} })),
+    parents: {}, semantic: [],
+  };
+  return indexGraph(sc);
+};
+
+test('name parsing: canonical key strips scene wording and time of day, possessive and slash parts are read', () => {
+  assert.equal(canonicalKey('INT. THE LAST LIGHT BAR - NIGHT'), 'the last light bar');
+  assert.equal(canonicalKey('the last light bar'), 'the last light bar');
+  assert.equal(canonicalKey('EXT./INT. Corner Booth - DAY'), 'corner booth');
+  assert.equal(canonicalKey("JULIE'S BATHROOM"), 'julie s bathroom');
+  assert.deepEqual(nameParts('THE LAST LIGHT / SIDE STAIRS'), ['THE LAST LIGHT', 'SIDE STAIRS']);
+  assert.deepEqual(nameParts("JULIE'S BATHROOM"), ["JULIE'S BATHROOM"]);
+  assert.deepEqual(nameMatches('THE LAST LIGHT', [{ id: 'bar', name: 'THE LAST LIGHT BAR' }, { id: 'x', name: 'THE LIGHTHOUSE' }]).map(m => [m.id, m.via]), [['bar', 'prefix']]);
+  assert.deepEqual(nameMatches("JULIE'S BATHROOM", [{ id: 'house', name: "Julie's House" }, { id: 'ev', name: "Evan's Apartment" }]).map(m => [m.id, m.via]), [['house', 'possessive']]);
+});
+
+test('name evidence: a slash name matches the existing places it names; a place without a slash has none; slash places are not containers', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    stairs: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp3'] },
+    walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
+    plain: { name: 'SIDE STAIRS', at: ['tp7'] },
+  });
+  // only part A of a slash name gives candidates: the child part SIDE STAIRS does not look for a parent
+  assert.deepEqual(nameEvidenceOf(g, 'stairs').map(e => [e.part, e.id, e.via]), [['THE LAST LIGHT', 'bar', 'prefix']]);
+  assert.deepEqual(nameEvidenceOf(g, 'plain'), []);
+});
+
+test('neighbour context: locations and characters present at the moment and +/-2, the notes on those nodes, the node itself left out', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp2', 'tp3', 'tp4'], fields: { notes: 'Julie works here' } },
+    booth: { name: 'CORNER BOOTH', at: ['tp5'] },
+    julie: { name: 'JULIE', kind: 'characters', at: ['tp3', 'tp4', 'tp9'] },
+  });
+  const c = contextAt(g, [5], 'booth');
+  assert.deepEqual(c.present, ['tp3: bar THE LAST LIGHT BAR; julie JULIE', 'tp4: bar THE LAST LIGHT BAR; julie JULIE']);
+  assert.ok(!c.present.some(l => l.includes('booth')), 'the node itself is left out');
+  assert.deepEqual(c.notes, ['bar THE LAST LIGHT BAR: Julie works here']);
+});
+
+test('window widening: the wide window is longer than the narrow one; no wide window when the narrow text names another place', () => {
+  const texts = Array.from({ length: 14 }, (_, i) => `word${i} ` + 'filler '.repeat(70).trim());
+  texts[6] = 'She sits at the counter. ' + texts[6];
+  const g = evGraph({ counter: { name: 'SECOND CHANCE RECORDS', at: ['tp6'] }, bar: { name: 'THE LAST LIGHT BAR', at: ['tp10'] } }, { texts });
+  const narrow = windowAt(g, 6, NARROW), wide = windowAt(g, 6, WIDE);
+  assert.ok(wide.length > narrow.length, 'wide has more moments');
+  assert.ok(narrow.map(t => t.id).includes('tp6') && wide.map(t => t.id).includes('tp6'));
+  assert.ok(namesAny('a room at THE LAST LIGHT BAR', ['THE LAST LIGHT BAR']));
+  assert.ok(!namesAny('nothing here', ['THE LAST LIGHT BAR']));
+  const named = locationEvidence(g, makeEvidence(g), x => x)('counter');
+  assert.equal(named.wide.time_point, 'tp6', 'no other place is named nearby: the wide window');
+  const texts2 = texts.slice();
+  texts2[6] = 'She goes back to THE LAST LIGHT BAR. ' + texts2[6];
+  const other = evGraph({ a: { name: 'THE LAST LIGHT BAR', at: ['tp6'] }, b: { name: 'BACK ROOM', at: ['tp6'] } }, { texts: texts2 });
+  const w = locationEvidence(other, makeEvidence(other), x => x)('b');
+  assert.equal(w.wide, undefined, 'the narrow window names another place: no wide window');
+  assert.ok(w.name_evidence && w.context && w.evidence);
+});
+
+test('possessive places: the owner\'s place or the owner present (no other place) is the node chain; a possessive name is never a container', () => {
+  const texts = Array.from({ length: 12 }, (_, i) => `text ${i}`);
+  const g = evGraph({
+    house: { name: "Julie's House", at: ['tp8'] },
+    bath: { name: "JULIE'S BATHROOM", at: ['tp9'] },
+    bed: { name: "JULIE'S GARDEN BEDROOM", at: ['tp3'] },
+    julie: { name: 'JULIE', kind: 'characters', at: ['tp2', 'tp3'] },
+    other: { name: 'THE LAST LIGHT BAR', at: ['tp5'] },
+    pl: { name: "JULIE'S PORCH", at: ['tp5'] },
+    julie2: { name: 'MARA', kind: 'characters', at: ['tp5'] },
+  }, { texts });
+  // the owner's house is at tp8, one time point from the bathroom at tp9: place support
+  assert.match(chainFor(g, 'bath', 'house'), /JULIE'S BATHROOM" named at tp9; Julie's House \(house\) present at tp8/);
+  assert.deepEqual(nameEvidenceOf(g, 'bath').map(e => [e.id, e.via]), [['house', 'possessive']], 'the garden bedroom is not a container');
+  // the garden bedroom at tp3: no house near it, but Julie present at tp2-3 with no other place there: owner support
+  assert.match(chainFor(g, 'bed', 'house') ?? '', /present at tp2 with no other place there|present at tp3 with no other place there/);
+  assert.equal(chainFor(g, 'pl', 'other'), null, 'only the owner\'s places can back a possessive name');
+  const cands = possessiveCands(g);
+  assert.ok(cands.some(c => c.node === 'bath' && c.parent === 'house' && /named at tp9/.test(c.evidence)));
+});
+
+test('a possessive name with no owner-place or owner present near it has no chain', () => {
+  const g = evGraph({ house: { name: "Julie's House", at: ['tp8'] }, bath: { name: "JULIE'S BATHROOM", at: ['tp1'] } });
+  assert.equal(chainFor(g, 'bath', 'house'), null);
+});
+
+test('compact context: at most twelve lines, notes at most 120 characters and six of them', () => {
+  const nodes = { self: { name: 'SELF', at: ['tp10'] } };
+  for (let i = 0; i < 9; i++) nodes[`loc${i}`] = { name: `PLACE ${i}`, at: [`tp${i + 1}`, `tp${i + 2}`], fields: { notes: 'n'.repeat(300) } };
+  const g = evGraph(nodes, { texts: Array.from({ length: 14 }, (_, i) => `t${i}`) });
+  const c = contextAt(g, [5, 6, 7], 'self');
+  assert.ok(c.present.length <= 12);
+  assert.ok(c.notes.length <= 6);
+  for (const n of c.notes) assert.ok(n.split(': ').slice(1).join(': ').length <= 120, 'note trimmed');
+});
+
+test('slash names: only part A gives a parent candidate (EVAN\'S APARTMENT / LANDING is not a child of LANDING)', () => {
+  const g = evGraph({
+    landing: { name: 'landing', at: ['tp4'] },
+    apt: { name: "EVAN'S APARTMENT", at: ['tp1'] },
+    lp: { name: "EVAN'S APARTMENT / LANDING", at: ['tp4'] },
+  });
+  const ev = nameEvidenceOf(g, 'lp').map(e => e.part);
+  assert.ok(ev.every(p => p === "EVAN'S APARTMENT"), 'the child part is not a parent name');
+});
+
+test('pickIdx: at most three moments, spread over the place', () => {
+  assert.deepEqual(pickIdx({ idx: [1, 2] }), [1, 2]);
+  assert.equal(pickIdx({ idx: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }).length, 3);
+});
+
+test('name cleanup in code: one name family per canonical key (no model call); slash names are not families', () => {
+  const g = evGraph({
+    a: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    b: { name: 'INT. THE LAST LIGHT BAR - NIGHT', at: ['tp2'] },
+    c: { name: 'The Last Light Bar', at: ['tp3'] },
+    s: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp4'] },
+    d: { name: "JULIE'S HOUSE", at: ['tp5'] },
+  });
+  const { groups, drop } = nameFamilies(g);
+  assert.equal(groups.length, 1);
+  assert.deepEqual([...groups[0].members].sort(), ['a', 'b', 'c']);
+  assert.equal(groups[0].canonical, 'INT. THE LAST LIGHT BAR - NIGHT');   // the fullest name is the canonical one
+  assert.deepEqual([...drop].sort(), ['a', 'c']);
+  assert.ok(!drop.has('s') && !drop.has('d'));
+  const st = familyStats(g);
+  assert.equal(st.before.families, 1, 'a and c share the literal name; b does not before the cleanup');
+  assert.equal(st.before.members, 2);
+  assert.equal(st.after.families, 1);
+  assert.equal(st.after.members, 3);
+});
+
+test('same_as between a place and its part becomes part_of (parent candidate, evidence kept); other same_as stays', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    booth: { name: 'CORNER BOOTH', at: ['tp2'] },
+    apt: { name: 'JULIE APARTMENT', at: ['tp3'] },
+    apt2: { name: 'APARTMENT', at: ['tp4'] },
+  }, { texts: Array.from({ length: 6 }, (_, i) => `The corner booth is in the bar tp${i}`) });
+  const groups = [
+    { canonical: 'THE LAST LIGHT BAR', members: ['bar', 'booth'], evidence: 'the corner booth' },
+    { canonical: 'JULIE APARTMENT', members: ['apt', 'apt2'], evidence: 'the apartment' },
+  ];
+  const out = splitSubPlaces(g, groups, makeEvidence(g), x => x);
+  assert.equal(out.parents.length, 1);
+  assert.deepEqual([out.parents[0].node, out.parents[0].parent, out.parents[0].evidence, out.parents[0].time_point], ['booth', 'bar', 'the corner booth', 'tp2']);
+  assert.deepEqual(out.groups.map(gr => gr.members), [['apt', 'apt2']], 'the booth is out of its group; the apartment pair stays same_as');
+  assert.equal(isSubPlace(g, 'booth', 'bar'), true);
+  assert.equal(isSubPlace(g, 'apt', 'apt2'), false);
+});
+
+test('same_as to a slash part: the name evidence makes the sub-place a child of the place it names', () => {
+  const g = evGraph({
+    bar: { name: 'THE LAST LIGHT BAR', at: ['tp1'] },
+    st: { name: 'THE LAST LIGHT / SIDE STAIRS', at: ['tp3'] },
+    walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
+  });
+  const out = splitSubPlaces(g, [{ canonical: 'THE LAST LIGHT BAR', members: ['bar', 'st'], evidence: 'THE LAST LIGHT' }], makeEvidence(g), x => x);
+  assert.deepEqual(out.parents.map(p => [p.node, p.parent]), [['st', 'bar']]);
+  assert.deepEqual(out.groups, []);
+});
+
+test('one parent and the cycle guard hold with a name-evidence parent (directive 64 candidates)', () => {
+  const places = { bar: 'bar', stairs: 'stairs' };
+  const env = { ...pyramidEnv(places), nameEvidence: c => (c.node === 'stairs' && c.parent === 'bar' ? 'name "THE LAST LIGHT" names THE LAST LIGHT BAR (prefix)' : null) };
+  const plan = planPyramid([
+    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
+    { node: 'stairs', parent: 'stairs', evidence: '', time_point: 't1' },
+  ], env);
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['stairs', 'bar']]);
+  assert.match(String(plan.winners[0].cand.evidence), /names THE LAST LIGHT BAR/);
+  assert.match(plan.losers[0].reason, /one parent per place/);   // the second claim of the same place is a loser, kept as text
+  // a claim back from the bar closes a loop: refused as a cycle, the place keeps one parent
+  const loop = planPyramid([
+    { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
+    { node: 'bar', parent: 'stairs', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
+  ], env);
+  assert.equal(loop.winners.length, 1);
+  assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
 });

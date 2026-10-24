@@ -396,7 +396,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 
 // Graph Note (directive 55): one per project, grows the graph after the minimum viable graph. Default: GraphNoteMesh
 // (studio/skill/graph-note-mesh.mjs), a postman plus six parallel level specialists, medium effort, no cost rows (55g); state in
-// FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level, cost rows,
+// FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level,
 // state in FILE_DIR/graph-note/<project>.json). Same allowlist and project ownership as the pregraph; a restart resumes.
 const GRAPH_NOTE_MODE = env.GRAPH_NOTE_MODE === 'sequential' ? 'sequential' : 'mesh';
 const graphNotes = new Map();
@@ -441,7 +441,8 @@ app.get('/studio-api/graph-note/:project', route(async (req, res) => {
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
   const person = await personFor(req);
   const { kind, text, name } = req.body || {};
-  if (!(GRAPH_NOTE_MODE === 'mesh' ? ['note', 'source', 'correction'] : ['note', 'source']).includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (!['note', 'source', 'correction'].includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (kind === 'correction' && GRAPH_NOTE_MODE !== 'mesh') throw fail(400, 'unsupported_kind');   // the sequential loop takes only note and source
   if (text.length > PREGRAPH_MAX_CHARS) throw fail(413, 'source_too_long');
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   res.json(await graphNote(loop, { action: kind, text, name }));

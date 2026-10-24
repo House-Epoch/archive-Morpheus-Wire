@@ -178,8 +178,11 @@ test('a change at one level is delivered to a dependent level, which re-fires; t
   const r = t.mesh.receipt('inbox_1');
   assert.equal(r.status, 'applied');
   assert.deepEqual(r.ripples.map(x => [x.level, x.from_level, x.status]), [[5, 4, 'applied']]);
-  assert.ok(sa.node('Avenge her brother').description.startsWith('[inferred from: '));
-  assert.ok(ev(t, 'change_report').length >= 2);
+  // directive 65: a ripple's create is never written; the inferred goal is kept as text on the receipt
+  assert.equal(sa.node('Avenge her brother'), undefined); assert.equal(sa.g.nodes.length, 1);
+  assert.deepEqual(r.held.map(h => h.reason), ['create not written: a ripple adds no node']);
+  assert.match(r.receipt, /Held, not written .*Avenge her brother/);
+  assert.equal(ev(t, 'change_report').length, 1);   // only L4 changed anything: the L5 ripple wrote nothing (its create is held)
   assert.ok(allEmpty(t.mesh.status())); assert.equal(ev(t, 'settled').length, 1);
 });
 
@@ -278,15 +281,19 @@ test('an add or update of another level\'s node is not written by this specialis
 });
 
 test('ripple cap: per origin note per level at most rippleCap ripples, depth <= rippleDepth; capped ones are on the receipt', async () => {
+  // each level changes its own seeded node (a ripple may update, never create: directive 65)
+  const kinds = { 1: 'time', 2: 'setting', 3: 'events', 4: 'information', 5: 'goals', 6: 'sound' };
+  const sa = fakeSA({ nodes: Object.values(kinds).map(k => ({ kind: k, name: 'Seed ' + k, description: 'd', time_points: ['time_point_0001'] })) });
+  const own = Object.fromEntries(Object.entries(kinds).map(([L, k]) => [L, sa.g.nodes.find(x => x.kind === k).id]));
   let n = 0;
-  const t = make({ config: { ...CONFIG, rippleCap: 1, rippleDepth: 3 },
+  const t = make({ sa, config: { ...CONFIG, rippleCap: 1, rippleDepth: 3 },
     postman: body => {
       const i = body.items[0];
       if (i.type === 'note') return { deliveries: [{ item: i.item, level: 3, fragment: i.text, about: [], why: 'w' }], none: [] };
       // a greedy postman: every change goes to every other level
       return { deliveries: body.items.flatMap(x => [1, 2, 3, 4, 5, 6].filter(L => L !== x.from_level).map(L => ({ item: x.item, level: L, fragment: 'changed', about: [], why: 'w' }))), none: [] };
     },
-    level: (L, body) => ({ add: [{ kind: { 1: 'time', 2: 'setting', 3: 'events', 4: 'information', 5: 'goals', 6: 'sound' }[L], item: body.items[0].item, name: 'Node ' + (++n), description: 'd', time_points: ['time_point_0001'], born_from: [], inferred: false, based_on: [] }] }) });
+    level: (L, body) => ({ update: [{ node: own[L], item: body.items[0].item, add_description: 'Change ' + (++n) + '.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] }) });
   await t.mesh.inbox({ kind: 'note', text: 'Something happens.' });
   await t.mesh.idle();
   const ripples = ev(t, 'delivered').filter(e => e.type === 'ripple');
@@ -579,4 +586,176 @@ test('a source posted with time_points keeps them as pointers (add-source, direc
   assert.ok(item, 'the postman received the source item');
   assert.deepEqual(item.time_points, [{ id: 'time_point_0001', text: 'Text 1' }]);
   assert.equal(t.mesh.receipt(id).kind, 'source');
+});
+
+test('resume on its own: a loaded state with a queued note is pumped without start() (postman runs, receipt applied)', async () => {
+  const store = memStore();
+  store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 1, user_seq: 1, post_seq: 0, delivery_seq: 0,
+    postbox: [{ id: 'inbox_1', type: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', text: 'Mara is 40', origin_notes: ['inbox_1'], direct: true, depth: 0, bounces: 0, hops: 0 }],
+    receipts: { inbox_1: { id: 'inbox_1', kind: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' } } };
+  const t = make({ store, postman: body => ({ deliveries: body.items.map(i => ({ item: i.item, level: 1, fragment: i.text, about: [], why: 'l1' })), none: [] }), level: () => ({}) });
+  await t.mesh.idle();   // no start(): the load itself pumps the restored work
+  assert.ok(t.asks.some(a => a.who === 'postman'), 'the postman ran without start()');
+  assert.equal(t.mesh.status().started, true);
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('resume on its own: a loaded state with nothing pending is not pumped', async () => {
+  const store = memStore();
+  store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 0, user_seq: 0, post_seq: 0, delivery_seq: 0, postbox: [], receipts: {} };
+  const t = make({ store });
+  await t.mesh.idle();
+  assert.equal(t.asks.length, 0);
+  assert.equal(t.mesh.status().settled, true);
+});
+
+test('inbox_full: a full inbox throws code inbox_full with HTTP status 429; the refused note is not posted', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const t = make({ config: { ...CONFIG, inboxMax: 1 }, postman: async body => { await gate; return settle(body); } });
+  assert.equal(await t.mesh.inbox({ kind: 'note', text: 'one' }), 'inbox_1');
+  await assert.rejects(t.mesh.inbox({ kind: 'note', text: 'two' }), err => err.code === 'inbox_full' && err.status === 429 && err.message === 'inbox_full');
+  assert.equal(t.mesh.receipt('inbox_2'), null);
+  release();
+  await t.mesh.idle();
+  assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
+});
+
+test('receipt: deliveries applied with a ripple still running is applied_rippling, not applied; applied once the ripple is done', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  let release; const gate = new Promise(r => { release = r; });
+  let startedL5; const l5Started = new Promise(r => { startedL5 = r; });
+  const t = make({ sa,
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost', about: i.changed.map(c => c.id), why: 'goals depend on characters' }], none: [] };
+      return settle(body);
+    },
+    level: async L => {
+      if (L === 4) return { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] };
+      if (L === 5) { await gate; return {}; }
+      return {};
+    } });
+  t.mesh.report = e => { t.events.push(e); if (e.event === 'specialist_start' && e.level === 5) startedL5(); };
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await l5Started;
+  const mid = t.mesh.receipt('inbox_1');
+  assert.equal(mid.status, 'applied_rippling');
+  assert.equal(mid.applied_at, null);
+  assert.ok(mid.deliveries.every(d => d.status === 'applied'), 'the direct delivery is applied');
+  assert.deepEqual(mid.ripples.map(x => [x.level, x.status]), [[5, 'running']]);
+  assert.match(mid.receipt, /Ripples still in flight: L5 running/);
+  assert.equal(ev(t, 'receipt_applied').length, 0, 'no applied event while the ripple runs');
+  assert.ok(ev(t, 'receipt_rippling').length >= 1);
+  release();
+  await t.mesh.idle();
+  const done = t.mesh.receipt('inbox_1');
+  assert.equal(done.status, 'applied');
+  assert.deepEqual(done.ripples.map(x => [x.level, x.status]), [[5, 'applied']]);
+  assert.match(done.receipt, /Applied at /);
+  const l5start = t.events.indexOf(ev(t, 'specialist_start').find(e => e.level === 5));
+  assert.ok(t.events.indexOf(ev(t, 'receipt_applied')[0]) > l5start, 'applied only after the ripple ran');
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('receipt: a capped ripple counts as final, the receipt is applied', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa, config: { ...CONFIG, rippleCap: 0 },
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost', about: [mara], why: 'w' }], none: [] };
+      return settle(body);
+    },
+    level: async L => (L === 4 ? { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await t.mesh.idle();
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.ripples.map(x => [x.level, x.status]), [[5, 'capped']]);
+  assert.ok(!/still in flight/.test(r.receipt));
+});
+
+test('ripples do not invent (directive 65): a ripple create is never written, an inferred ripple write is held, a plain ripple update still lands', async () => {
+  const sa = fakeSA({ nodes: [
+    { kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] },
+    { kind: 'goals', name: 'Reach the fleet', description: 'Find the fleet.', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id, goal = sa.g.nodes[1].id;
+  const t = make({ sa,
+    postman: body => {
+      const i = body.items[0];
+      if (i.type === 'note') return { deliveries: [{ item: i.item, level: 4, fragment: 'Mara lost her brother', about: [mara], why: 'w' }], none: [] };
+      if (i.type === 'change_report' && i.from_level === 4) return { deliveries: [{ item: i.item, level: 5, fragment: 'Mara: brother lost', about: i.changed.map(c => c.id), why: 'dep' }], none: [] };
+      return settle(body);
+    },
+    level: (L, body) => {
+      if (L === 4) return { update: [{ node: mara, item: 'inbox_1', add_description: 'Lost her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] };
+      if (L === 5) {
+        const ripple = body.items[0].item;
+        return {
+          update: [
+            { node: goal, item: ripple, add_description: 'Now also avenges her brother.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] },
+            { node: mara, item: ripple, add_description: 'Secretly grieving.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: true, based_on: [mara] }],
+          add: [
+            { kind: 'goals', item: ripple, name: 'Avenge her brother', description: 'd', time_points: ['time_point_0001'], born_from: [mara], inferred: true, based_on: [mara] },
+            { kind: 'characters', item: ripple, name: 'Julie Mercer', description: 'Her cousin.', time_points: ['time_point_0001'], born_from: [], inferred: false, based_on: [] }] };
+      }
+      return {};
+    } });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara lost her brother.' });
+  await t.mesh.idle();
+  // the plain ripple update lands on the existing goal
+  assert.match(sa.node('Reach the fleet').description, /Now also avenges her brother\./);
+  // the inferred update on an existing node is held, not written and not forwarded to L4 as a correction
+  assert.equal(sa.node('Mara').description, 'A pilot. Lost her brother.');
+  // no create from the ripple is written, at any level (the L4 character is not created by the L5 ripple)
+  assert.equal(sa.node('Avenge her brother'), undefined); assert.equal(sa.node('Julie Mercer'), undefined);
+  assert.equal(sa.g.nodes.length, 2);
+  assert.equal(t.levelAsks(4).length, 1);
+  assert.equal(t.asks.filter(a => a.who === 'postman').flatMap(a => a.body.items).filter(i => i.type === 'correction').length, 0);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.equal(r.held.length, 3);
+  assert.equal(ev(t, 'ripple_held').length, 3);
+  for (const text of ['Secretly grieving.', 'Avenge her brother', 'Julie Mercer']) assert.match(r.receipt, new RegExp(text));
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('curly apostrophe and em dash round-trip byte-exact: postman -> inbox -> specialist -> node -> receipt (directive 65)', async () => {
+  const text = 'Rosa Vega is Julie’s cousin — she has been covering Julie’s shifts in secret.';
+  const sa = fakeSA();
+  const t = make({ sa,
+    postman: body => body.items[0].type !== 'note' ? settle(body) : { deliveries: [{ item: 'inbox_1', level: 4, fragment: text, about: [], why: 'the people' }], none: [] },
+    level: (L, body) => {
+      if (L === 4) {
+        assert.equal(body.items[0].fragment, text);
+        return { add: [{ kind: 'characters', item: 'inbox_1', name: 'Rosa Vega', description: text, time_points: ['time_point_0001'], born_from: [], inferred: false, based_on: ['inbox_1'] }],
+          receipts: [{ item: 'inbox_1', applied: 'Added Rosa Vega: ' + text }] };
+      }
+      return {};
+    } });
+  await t.mesh.inbox({ kind: 'note', text });
+  await t.mesh.idle();
+  assert.equal(t.levelAsks(4)[0].body.items[0].fragment, text);
+  assert.equal(sa.node('Rosa Vega').description, text);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.ok(r.receipt.includes(text));
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('the state file is UTF-8: a curly apostrophe and an em dash are written as UTF-8 bytes and read back unchanged', async () => {
+  const os = await import('node:os');
+  const { fileStateStore } = await import('./graph-note.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gn-utf8-'));
+  try {
+    const store = fileStateStore(dir, 'project_x');
+    const text = 'Julie’s shifts — in secret';
+    await store.save({ receipts: { inbox_1: { applied: text } } });
+    assert.ok(fs.readFileSync(store.file).includes(Buffer.from(text, 'utf8')));
+    assert.equal((await store.load()).receipts.inbox_1.applied, text);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

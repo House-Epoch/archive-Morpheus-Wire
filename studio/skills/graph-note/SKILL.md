@@ -3,67 +3,97 @@ name: graph-note
 description: Grows a project graph after the MVG with a postman and six parallel level specialists (L1-L6, medium effort); accepts notes, added sources and corrections, and returns a receipt for each.
 type: skill
 status: active
-tags: [studio, graph-note, story-atom, postman, level-specialists, directive-55]
-relatedTo: [pre-graph]
+tags: [studio, graph-note, story-atom, postman, level-specialists, directive-55, directive-57]
+relatedTo: [pre-graph, add-source]
 ---
 
 # graph-note
 
-## Purpose
-After the minimum viable graph (MVG) exists, the graph is grown level by level through the six levels (`LEVEL_NAMES`): L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression. User notes, added sources and corrections arrive at any time and each gets a receipt. A thin wrapper (`studio/skills/graph-note/index.mjs`) over `GraphNoteMesh` (`studio/skill/graph-note-mesh.mjs`, directive 55); it also works with the sequential `GraphNoteLoop` (`studio/skill/graph-note.mjs`), which has no `receipt()`.
+## What it does
+After the minimum viable graph (MVG) exists, the graph grows level by level through six levels (`LEVEL_NAMES`, `studio/skill/graph-note.mjs:14`): L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression. A postman sorts each incoming note and routes it to the right level. Each level has its own specialist that writes only its own kinds of node. Every note, source or correction gets a receipt that says where it landed and whether it was applied.
 
-## Design
-- Flow: postbox -> postman (`graph_note_postman`) -> six level inboxes -> specialists `graph_note_L1` .. `graph_note_L6`, running in parallel.
-- Postbox: user notes, sources and corrections, plus change reports and bounces from the specialists. The postman takes the whole postbox as one batch (after a short window), splits each item per level and delivers each fragment to every level it belongs to. If the postman names no level for an item (other than a change report), it is re-sent once, then delivered to every candidate level (`postman_fallback`).
-- One watcher per level: when a level inbox has items and its specialist is idle, the specialist takes all items as one batch; when it finishes and the inbox has items it fires again; empty inbox = idle.
-- Write ownership: only the specialist of a level writes nodes of that level's kinds. Links may point to any level. Content it cannot own (another level's node, nothing to attach to) is forwarded as a correction for the owning level (`converted`); after `hopsMax` forwards it is kept on the receipt as `unplaced` and never written by a non-owner.
-- Ripples: after writing, a specialist posts a `change_report` to the postman, which delivers ripples to the levels that depend on the change. A ripple obeys `rippleCap` (default 2) per origin note per level and `rippleDepth` (default 3); the full pass ripples once per level. A ripple over the limit is recorded on the receipt as `capped`.
-- Bounce: a specialist may bounce an item that does not belong to its level. The first bounce goes back to the postman (never back to the bouncing level when other levels exist); a second bounce becomes a correction for L4 information. Full-pass and ripple items are not bounced.
-- Latest note wins: `set_description` / `set_fields` replace a value on the node; the node holds only the current value and no "Earlier version" line is written. The replaced or losing value stays readable in Story Atom's node versions. Nothing is deleted or dropped.
-- Concurrency: model calls run in parallel; the Story Atom write phase of each batch is serialized by one write lock, so specialists never race on node versions.
-- No cost rows (directive 55g): operational events only, through `report()`.
-
-## Entry points
-- Function: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Descriptor: `GRAPH_NOTE`. `start`/`resume` run `loop.start()`; `status` awaits `loop.ready` then `loop.status()`; `note`/`source`/`correction` call `loop.inbox({kind, text, name?})` and return `{id}`; `receipt` requires `id` matching `/^inbox_\d+$/`, awaits `loop.ready`, and returns `loop.receipt(id)`. Errors: Error code `invalid_request` for bad input or a loop without `receipt()`; code `not_found` for an unknown receipt id.
-- Routes: `POST /studio-api/graph-note/:project/start`; `GET /studio-api/graph-note/:project`; `POST /studio-api/graph-note/:project/inbox` with `{kind: 'note'|'source'|'correction', text, name?}`; `GET /studio-api/graph-note/:project/receipt/:id`.
+## When to use it
+- Right after pre-graph reports `mvg` (the server starts it automatically; see Rules and How to run).
+- When the person sends a note, a pasted source or a correction for a project that already has an MVG.
+- To read the status of the mesh or the receipt of an earlier item.
+- No chat tool calls this skill yet (studio/tools.mjs has no graph-note entry); the Chat Lead wires it.
 
 ## Inputs
-`project_id`, `action` (start | resume | status | note | source | correction | receipt), `text` (required for note/source/correction), `name` (optional, for source), `id` (receipt id `inbox_N`, required for receipt). The inbox route also caps `text` at the pregraph character limit (413).
+- Entry descriptor `GRAPH_NOTE` (`studio/skills/graph-note/index.mjs:4`), `additionalProperties: false`:
+  - `project_id`: pattern `^project_[a-z0-9_]{1,160}$`. Required.
+  - `action`: one of `start`, `resume`, `status`, `note`, `source`, `correction`, `receipt`. Required.
+  - `text`: minLength 1. Required for `note`, `source` and `correction`.
+  - `name`: maxLength 200, optional, for a source (kept to 200 characters, `graph-note-mesh.mjs:206`).
+  - `id`: pattern `^inbox_\d+$`. Required for `receipt`.
+- Entry signature `graphNote(loop, { action, text, name, id })` (`index.mjs:30`). `loop` is a `GraphNoteMesh` (default) or a sequential `GraphNoteLoop`.
+- Source items: for a `source` with no time points, the postman calls `story_atom_add_source` (`graph-note-mesh.mjs:436-438`). The run is polled up to 60 times, 2 seconds apart (`graph-note.mjs:444`). If no new time points appear, the source is recorded as `source_failed` and its text is sent instead (`graph-note-mesh.mjs:437`).
 
 ## Outputs
-Status (mesh): `{ project, mode: 'mesh', started, running, settled, running_levels[], max_parallel, postman: {running, items[]}, postbox: [{id, type}], inboxes: {L1..L6: [{item, type, depth, delivery?}]}, completed[], failed[], receipts[], runs, last_error }`. `settled` is true when no task runs and no postbox or inbox has items. `failed` entries list their item ids.
+- **Graph changes.** Level specialists add, update and link nodes of their own level through Story Atom. Ripples (changes to other levels that follow from a write) only link or update existing nodes.
+- **`start`, `resume`, `status`** return the mesh status: `{ project, mode: 'mesh', started, running, settled, running_levels, max_parallel, postman: {running, items}, postbox, inboxes: {L1..L6}, completed, failed, receipts, runs, last_error }` (`GraphNoteMesh.status()`, `graph-note-mesh.mjs:216-228`).
+  - `running` means at least one task is in flight (`graph-note-mesh.mjs:220`).
+  - `settled` means no task in flight, an empty postbox and empty inboxes (`:220`, `_hasWork` at `:170`).
+- **`note`, `source`, `correction`** return `{ id }`, for example `inbox_3`. Ids are per project (`graph-note-mesh.mjs:205-211`).
+- **`receipt`** returns `{ id, kind, seq, at, status, deliveries, ripples, applied_at, receipt, held?, unplaced? }` (`GraphNoteMesh.receipt(id)`, `graph-note-mesh.mjs:214`).
+  - `status`: `queued` -> `routed` -> `applied_rippling` -> `applied` (final), or `failed` (final). The transitions are in `_checkReceipts` (`graph-note-mesh.mjs:350-368`).
+  - `deliveries[]`: `{ id: 'dl_N', level, fragment, status, applied, at, pointer, via? }`. Status values: `queued`, `running`, `applied`, `failed`, `bounced`.
+  - `ripples[]`: `{ id, level, from_level, fragment, status, applied, at, depth, pointer }`. Status values: `queued`, `running`, `applied`, `failed`, `capped`. A capped ripple has `id: null`.
+  - `pointer`: for a direct item `{ item, part, of, spans }`, where `spans[k]` is `[start, end]` of fragment line k in the item text, or null if not verbatim (`spansOf`, `graph-note-mesh.mjs:34-46`). For a ripple `{ item, from_level }`.
+  - `unplaced: [{from_level, level, text}]` is set when an item has been forwarded more than `hopsMax` times (`graph-note-mesh.mjs:599`).
+  - `held`: ripple content that was not written (see Rules).
 
-note / source / correction: `{ id }` like `inbox_3`.
+## How to run it
+One entry call: `graphNote(loop, { action, text, name, id })` in `studio/skills/graph-note/index.mjs`. Over HTTP (`studio/server.mjs`):
 
-Receipt: `{ id, kind, seq, at, status: queued|routed|applied|failed, deliveries: [{id, level, fragment, status, applied, at}], ripples: [{id, level, from_level, fragment, status, applied, at, depth}], applied_at, receipt }`. Delivery and ripple status values seen in code: queued, running, applied, failed, bounced, capped (ripples). `receipt` is a plain-text summary written when the status becomes applied or failed. A receipt may also carry `unplaced: [{from_level, level, text}]`.
+```
+POST /studio-api/graph-note/project_example/start
+POST /studio-api/graph-note/project_example/inbox   { "kind": "note", "text": "..." }
+GET  /studio-api/graph-note/project_example/receipt/inbox_3
+```
 
-## Events
-Reported through `report()` as `{ type: 'graph_note', event, ... }`:
-- `inbox_added {item, kind}`
-- `postman_start {items}`; `postman_done {items, deliveries}`; `postman_failed {items, error}`; `postman_fallback {item, levels}`; `source_failed {item, error}`
-- `delivered {item, level, depth, type}`; `capped {item, level, depth, origin_notes}`
-- `bounced {item, level, to}` with `to` = `postman` or `L4_information`
-- `converted {level, to_level, kind, origin_notes}`; `unplaced {level, to_level, origin_notes, text}`
-- `specialist_start {level, items, running_levels}`; `specialist_done {level, items, running_levels, added, updated, links}`; `specialist_failed {level, error}`
-- `change_report {level, changed, origin_notes}`; `change_settled {item, level}`
-- `receipt_applied {id, status}`; `settled {}`; `task_failed {task, error}`
+- `POST /studio-api/graph-note/:project/start` (`server.mjs:427`), `GET /studio-api/graph-note/:project` (`server.mjs:433`, status only, does not start), `POST /studio-api/graph-note/:project/inbox` (`server.mjs:439`), `GET /studio-api/graph-note/:project/receipt/:id` (`server.mjs:448`).
+- The status view is the status object plus the last 30 events in mesh mode (`server.mjs:426`).
+- `start` and `resume` are idempotent (`graph-note-mesh.mjs:174`).
 
-## Config knobs
-Defaults (`MESH_DEFAULTS`) can be overridden through `config`:
-- `postmanWindowMs` 1500 (batch window of the postman)
-- `rippleCap` 2 (ripples per origin note per level); `rippleDepth` 3
-- `effort` 'medium'; `config.graphNoteEffort` takes precedence (the server sets it from env `GRAPH_NOTE_EFFORT`)
-- `inboxMax` 50 (open receipts, queued or routed; `inbox_full` beyond)
-- `timePointsPerNode` 12, `timePointsMax` 80 (time points cited to a specialist)
-- `hopsMax` 3 (forwards before an item is kept as `unplaced`)
-- `graphNotePartSize` = `PART_SIZE` 120 (nodes per kind per full-pass part)
-- `GRAPH_NOTE_MODE=sequential` selects the old `GraphNoteLoop` (a server-side choice; the mesh code does not read it).
+## What runs inside
+- **Postbox and postman.** Notes, sources, corrections, change reports and bounces go into the postbox (`_post`, `graph-note-mesh.mjs:273-278`). The postman takes the whole postbox as one batch after a 1500 ms window (`postmanWindowMs`, `graph-note-mesh.mjs:18`, `:386-387`). Each item is split per level and each fragment goes to each level it belongs to (`_deliver`, `graph-note-mesh.mjs:307`).
+  - Model: `gpt-6-luna` (`config.repairModel` = env `PREGRAPH_REPAIR_MODEL`, default `gpt-6-luna`, `pregraph.mjs:27`; used by every mesh call through `graph-note.mjs:399`).
+  - Reasoning effort: `medium` (`MESH_DEFAULTS.effort`, `graph-note-mesh.mjs:18`; the server sets `graphNoteEffort` from env `GRAPH_NOTE_EFFORT`, default `medium`, `server.mjs:420`).
+  - Prompt: `graph_note_postman.md` with the level map (`graph-note-mesh.mjs:83`).
+  - An item with no delivery is re-sent once with `must_deliver` (`graph-note-mesh.mjs:467-474`). If it still has none, it goes to every candidate level (`_fallbackLevels`, `graph-note-mesh.mjs:380`).
+- **Six level specialists** `graph_note_L1` .. `graph_note_L6`, running in parallel (`_pump`, `graph-note-mesh.mjs:238-244`; `_runSpecialist`, `:543`).
+  - Model and effort as the postman. Prompt `graph_note_specialist.md` with `{{LEVEL}}` and `{{LEVEL_NAME}}` filled (`graph-note-mesh.mjs:86`).
+  - One call per item batch. A full pass is cut into parts of 120 nodes per kind (`PART_SIZE`, `graph-note.mjs:16`; `_fullBodies`, `graph-note-mesh.mjs:526`).
+  - Specialists write under one write lock (`_locked`, `graph-note-mesh.mjs:168`). Model calls run in parallel.
+- **Bounce and forward.** A specialist can bounce an item that is not its own (`graph-note-mesh.mjs:622-636`). The first bounce goes back to the postman. A second bounce becomes a correction for L4 information (`hint_level: 4`, `:632`). Content a level does not own is forwarded as a correction for the owning level (`_forward`, `graph-note-mesh.mjs:594`).
+- **Change reports and ripples.** After a write, a specialist posts a `change_report` (`graph-note-mesh.mjs:571`). The postman turns it into ripples for dependent levels (`_deliver`, `:308-324`).
+- **Receipts.** A receipt is `applied` only when every delivery is settled, nothing carrying its id is still pending, and every ripple is applied or capped. While a ripple is still in flight it is `applied_rippling`. A failed delivery or ripple makes it `failed` once the deliveries settle (`_checkReceipts`, `graph-note-mesh.mjs:350-368`). Receipts are applied after the ripples.
+- **Full pass.** `start()` queues one `full_pass` item in each of the six inboxes on the first run (`graph-note-mesh.mjs:180`).
+- **Retries on a model call** (`_askModel`, `graph-note.mjs:395-410`): one retry on a transport error. If reasoning uses the whole output budget with no answer, one more call at double `maxTokens`. A postman batch makes at most two asks (`graph-note.mjs:451-461`).
 
-## Persistence
-State is saved with `fileStateStore` at `FILE_DIR/graph-note/<project>.mesh.json`. After a restart a running level batch goes back to the front of its inbox and the postman batch back to the postbox; running deliveries return to queued. `start()` is idempotent: the first call queues a full pass into all six inboxes, later calls re-queue failed batches (once each).
+### Investigator (background repair watcher)
+Investigator section: supplied by the Repair Lead (storyatom-loop-investigator), merged at final merge.
 
-## Prompts
-`studio/skill/prompts/graph_note_postman.md`, `studio/skill/prompts/graph_note_specialist.md` (`{{LEVEL}}` and `{{LEVEL_NAME}}` filled per level). Legacy for sequential mode: `graph_note_level.md`, `graph_note_inbox.md`.
+## Rules it keeps
+- **Evidence only.** A specialist writes what the note and the time-point text support. Ripples never invent: a ripple may only link or update existing nodes. Its creates, and any write marked inferred, are held and never written (`graph-note-mesh.mjs:621-629`, `:664`). A held item is listed on the receipt as `held` (`:627`).
+- **One writer per level.** A specialist writes only nodes of its own level's kinds (`graph-note-mesh.mjs:639-646`). Other content is forwarded to its owner (`_forward`, `:594-608`).
+- **Latest note wins.** A replaced description or field value overwrites the node's value (`set_description` and `set_fields`, `graph-note-mesh.mjs:74-75`). `resolveReplacements` keeps the highest `seq` per field (`graph-note-mesh.mjs:108`). No "Earlier version" line is written (`graph-note-mesh.mjs:10`). Earlier values stay in Story Atom's node versions (directive 57). That is inferred: this code does not read node versions.
+- **Extras tagged `role: extra`.** This skill does not add extras. Pre-graph's `role: extra` markings on background characters are kept as they are.
+- **No invented nodes.** See the ripple rule above.
+- **Nothing dropped.** Every item gets a receipt. Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times are recorded as `unplaced` on the receipt (`graph-note-mesh.mjs:599`). Inbox capacity is `inboxMax` (50): above it a new item is refused with `inbox_full`, not dropped silently.
+- **One active mesh per project.** The route holds one mesh per project and rejects a different person's access (`graphNoteFor`, `server.mjs:402-405`).
+- **Autostart.** After pre-graph reports `mvg` in binding mode, the server starts the mesh unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337-338`).
 
-## How Chat Lead wires it
-A chat tool calls the routes above (or `graphNote()` with a loop from the server) for start/status, posts the person's remarks, pasted sources or corrections to the inbox as `note`/`source`/`correction`, keeps the returned `inbox_N` id, and reads the receipt to tell the person where the item landed and whether it was applied. It runs after pre-graph reports `mvg` (autostart is on by default).
+## Errors and what they mean
+- `invalid_request` (400): a bad action, a blank `text`, a bad `id`, or a missing loop. From `index.mjs:27`, `server.mjs:442`.
+- `unsupported_kind` (400): a `correction` sent to the sequential loop, which has no receipts. `index.mjs:44`, `server.mjs:443`.
+- `inbox_full` (429): open receipts (queued, routed or applied_rippling) reached `inboxMax` (50). `graph-note-mesh.mjs:203-204`. The route sends `error.status`, so the client gets HTTP 429 with `error: 'inbox_full'`.
+- `not_found` (404): an unknown receipt id. `index.mjs:39`, `server.mjs:453`.
+- `pregraph_not_allowed` (403): the person is not in `STUDIO_PREGRAPH_USERS` (`server.mjs:405`).
+- `source_too_long` (413): the project's time points times 25 words exceed `STUDIO_PREGRAPH_MAX_WORDS` (`server.mjs:410`), or the text is over `STUDIO_PREGRAPH_MAX_CHARS` (`server.mjs:444`).
+- Event `task_failed` (`graph-note-mesh.mjs:250`), `specialist_failed` and `postman_capped` (`:416`): a batch failed or was capped. A receipt that depends on it becomes `failed`.
+
+## Proof
+Execution proof: pending (Loop Lead chain proof)
+
+The proof for this skill is one multi-part note on the pre-graph result: routed, applied, receipt applied after ripples, settled, with the Investigator running alongside and closing its flags. The Loop Lead fills in the project name and numbers.
