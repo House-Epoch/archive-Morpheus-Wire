@@ -9,7 +9,7 @@ import { validateNode, loadGraph } from './validator.mjs';
 import { createNode, updateNodeMerged } from './nodes.mjs';
 import { raiseFlagOnce } from './flags.mjs';
 import { getProject, bornFromMayBePending } from './projects.mjs';
-import { NOTES_DESCRIPTION, asText, noteLine, mergeNotes, humanize } from './notes.mjs';
+import { NOTES_DESCRIPTION, asText, noteLine, mergeNotes, replaceNotesText, humanize } from './notes.mjs';
 
 const text = description => ({ type: 'text', description });
 const texts = description => ({ type: 'text[]', description });
@@ -56,7 +56,7 @@ const KIND_FIELDS = {
     type: text('What the relationship is, in plain words.'),
   },
 };
-const UPDATE_KEYS = ['node', 'expected_version'];
+const UPDATE_KEYS = ['node', 'expected_version', 'replace_notes'];   // replace_notes is a control key, never a note line
 
 export const fieldsOf = kind => ({ ...LEVEL_FIELDS, ...(KIND_FIELDS[kind] || {}) });
 
@@ -219,13 +219,18 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     const edges = parents ? validateNode({ id, kind, born_from: parents, time_points: [] }, graph, { pendingAllowed }).edges : [];
     const kindFields = Object.fromEntries(KIND_FIELD_NAMES(kind).filter(f => f in values).map(f => [f, values[f]]));
     const noteLines = [...(typeof values.notes === 'string' ? [values.notes] : []), ...lines];
+    // opt-in replace (change entries): replace_notes === true with a notes string makes that text the whole notes;
+    // any other replace_notes value falls back to the default merge
+    const replace = e0.replace_notes === true && typeof values.notes === 'string';
     let node, stale = [], rebased, created = !current;
     if (current) {
       const r = await updateNodeMerged(store, { project_id, id, written_by, expected_version: e0.expected_version,
         edges: parents ? edges : undefined,
         build: cur => {
-          const notes = mergeNotes(cur.fields?.notes, noteLines).text;
-          const patch = { time_points: values.time_points ?? cur.time_points ?? [], fields: { ...cur.fields, ...kindFields, ...(notes ? { notes } : {}) } };
+          const notes = replace ? replaceNotesText(values.notes, lines) : mergeNotes(cur.fields?.notes, noteLines).text;
+          const fields = { ...cur.fields, ...kindFields };
+          if (replace) delete fields.notes;
+          const patch = { time_points: values.time_points ?? cur.time_points ?? [], fields: { ...fields, ...(notes ? { notes } : {}) } };
           if (given) patch.name = given;
           for (const f of ['description', 'confidence']) if (f in values) patch[f] = values[f];
           return patch;

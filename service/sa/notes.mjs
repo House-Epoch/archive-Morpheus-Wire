@@ -23,6 +23,17 @@ export function mergeNotes(existing, newLines) {
   return { text: have.join('\n'), added };
 }
 
+/**
+ * Opt-in replace (change entries with replace_notes: true): the notes text becomes exactly `text`; an empty or blank text
+ * removes the notes. Lines that did not fit a field of the same entry are still appended, because nothing is refused.
+ */
+export function replaceNotesText(text, newLines) {
+  const head = String(text ?? ''), seen = new Set(linesOf(head)), extra = [];
+  for (const l of (newLines || []).flatMap(linesOf)) if (!seen.has(l)) { seen.add(l); extra.push(l); }
+  if (!extra.length) return head.trim() ? head : '';
+  return [head.replace(/\s+$/, ''), ...extra].filter(l => l !== '').join('\n');
+}
+
 // `character_evan_mercer` -> `evan mercer` (kind prefix dropped when given)
 export function humanize(id, prefix = null) {
   let s = String(id ?? '').trim();

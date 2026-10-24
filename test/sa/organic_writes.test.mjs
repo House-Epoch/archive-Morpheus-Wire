@@ -10,7 +10,8 @@ import { submitSemanticForm } from '../../service/sa/node-repair.mjs';
 import { submitTimePointForm } from '../../service/sa/time_points.mjs';
 import { submitStateForm } from '../../service/sa/states.mjs';
 import { submitFlagForm, openFlags } from '../../service/sa/flags.mjs';
-import { mergeNotes } from '../../service/sa/notes.mjs';
+import { mergeNotes, replaceNotesText } from '../../service/sa/notes.mjs';
+import { nodeVersions } from '../../service/sa/nodes.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
 
 const at = ['time_point_0001', 'time_point_0002'];
@@ -179,4 +180,58 @@ test('flag form: unknown kind, missing message, bad node, unanswerable answer an
   assert.match(byId(r.raised[2]).message, /closing a ghost/);
   const wrapped = await submitFlagForm(store, { project_id, entries: { kind: 'frame_review', message: 'one' } });
   assert.deepEqual([wrapped.raised.length, wrapped.rejected.length], [1, 0]);
+});
+
+test('replaceNotesText: exact text, appended unfit lines, blank text removes the notes', () => {
+  assert.equal(replaceNotesText('old\nlines', []), 'old\nlines');
+  assert.equal(replaceNotesText('kept', ['mood: tense', 'mood: tense']), 'kept\nmood: tense');
+  assert.equal(replaceNotesText('', ['mood: tense']), 'mood: tense');
+  assert.equal(replaceNotesText('  ', []), '');
+  assert.equal(replaceNotesText('', []), '');
+});
+
+test('change replace_notes: true replaces the notes text; the prior version keeps the old text; without it notes merge', async () => {
+  const { store, project_id, user } = await world();
+  const node = () => store.get('sa_nodes', { project_id, id: 'character_ren' });
+  const change = forms => changeGraph(store, { project_id, forms: { characters: forms } });
+  await change([{ node: 'character_ren', notes: 'likes rye\nlimps' }]);
+  const merged = await change([{ node: 'character_ren', notes: 'owes money' }]);   // default: merge, unchanged behavior
+  assert.deepEqual(merged.rejected, []);
+  assert.equal((await node()).fields.notes, 'likes rye\nlimps\nowes money');
+  const r = await change([{ node: 'character_ren', replace_notes: true, notes: 'owes nothing', mood: 'tense' }]);
+  assert.deepEqual(r.rejected, []);
+  assert.equal(r.written, 1);
+  const cur = await node();
+  assert.equal(cur.version, 4);
+  assert.equal(cur.fields.notes, 'owes nothing\nmood: tense');   // unfit field of the same entry is still kept, never refused
+  assert.ok(!cur.fields.notes.includes('replace_notes'));        // the control key is never a note line
+  const versions = await nodeVersions(store, project_id, 'character_ren');
+  assert.equal(versions.find(v => v.version === 3).data.fields.notes, 'likes rye\nlimps\nowes money');   // earlier version still readable
+  assert.equal(versions.find(v => v.version === 2).data.fields.notes, 'likes rye\nlimps');
+  const readBack = await callTool({ store }, user.id, 'story_atom_node', { project_id, node: 'character_ren' });
+  assert.equal(readBack.node.fields.notes, 'owes nothing\nmood: tense');
+});
+
+test('replace_notes: an odd value falls back to the merge; empty notes text removes the notes', async () => {
+  const { store, project_id } = await world();
+  const node = () => store.get('sa_nodes', { project_id, id: 'character_ivo' });
+  const change = forms => changeGraph(store, { project_id, forms: { characters: forms } });
+  await change([{ node: 'character_ivo', notes: 'a' }]);
+  const odd = await change([{ node: 'character_ivo', replace_notes: 'yes', notes: 'b' }]);
+  assert.deepEqual(odd.rejected, []);
+  assert.equal((await node()).fields.notes, 'a\nb');   // not replaced: merged
+  const cleared = await change([{ node: 'character_ivo', replace_notes: true, notes: '' }]);
+  assert.deepEqual(cleared.rejected, []);
+  assert.equal('notes' in (await node()).fields, false);
+  assert.equal((await nodeVersions(store, project_id, 'character_ivo')).find(v => v.version === 3).data.fields.notes, 'a\nb');
+});
+
+test('replace_notes on a state change replaces the state notes text the same way', async () => {
+  const { store, project_id } = await world();
+  const first = await submitStateForm(store, { project_id, entries: [{ of_node: 'character_ren', differences: 'wet', notes: 'soaked' }] });
+  const id = first.written[0].node;
+  const r = await submitStateForm(store, { project_id, entries: [{ node: id, of_node: 'character_ren', replace_notes: true, notes: 'dry now' }] });
+  assert.equal(r.written[0].version, 2);
+  assert.equal((await store.get('sa_nodes', { project_id, id })).fields.notes, 'dry now');
+  assert.equal((await nodeVersions(store, project_id, id)).find(v => v.version === 1).data.fields.notes, 'soaked');
 });
