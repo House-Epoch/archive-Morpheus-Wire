@@ -279,3 +279,11 @@
 .st-name-skel { display: block; width: 110px; max-width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(155, 170, 255, 0.12), rgba(155, 170, 255, 0.26), rgba(155, 170, 255, 0.12)); background-size: 200% 100%; animation: st-name-pulse 1.4s ease-in-out infinite; }
 @keyframes st-name-pulse { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .st-name-skel { animation: none; } }
+
+/* The Studio is not on this site: one plain notice, centred, with the way back. */
+.st-unavailable { margin: auto; max-width: 440px; padding: 24px; text-align: center; }
+.st-unavailable h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; }
+.st-unavailable p { margin: 0 0 18px; color: #aab3c5; line-height: 1.5; }
+.st-unavailable-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.st-unavailable-actions button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid rgba(155, 170, 255, 0.35); background: rgba(155, 170, 255, 0.12); color: #f4f6fa; cursor: pointer; }
+.st-unavailable-actions button.is-quiet { background: transparent; border-color: rgba(155, 170, 255, 0.2); color: #aab3c5; }

@@ -4,15 +4,23 @@ import './studio.css';
 import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
-import { studio, type StudioProject } from './api';
+import { isStudioUnavailable, studio, type StudioProject } from './api';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
  * to home) and shows the payer picker: who pays for generation and their balance.
+ * When this site has no Studio service, a plain notice replaces the page instead of a blank screen.
  */
-export function StudioPage({ token, project, onGo }: { token: string; project: string | null; onGo: (route: string) => void }) {
+export function StudioPage({ token, project, onGo, onSignOut }: { token: string; project: string | null; onGo: (route: string) => void; onSignOut?: () => void }) {
   const [name, setName] = useState('');
   const [nameState, setNameState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    // One probe decides whether the Studio exists here; the page's own calls then fail quietly as before.
+    let live = true;
+    studio(token, '/projects').catch(e => { if (live && isStudioUnavailable(e)) setUnavailable(true); });
+    return () => { live = false; };
+  }, [token]);
   useEffect(() => {
     setName(''); setNameState('loading');
     if (!project) return;
@@ -22,6 +30,20 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
       .catch(() => { if (live) setNameState('failed'); });
     return () => { live = false; };
   }, [token, project]);
+  if (unavailable) {
+    return (
+      <div className="st-page">
+        <main className="st-unavailable" role="status" data-testid="studio-unavailable">
+          <h1>The Studio is not available on this site yet.</h1>
+          <p>Your account is not affected. Go back to the homepage{onSignOut ? ' or sign out' : ''}.</p>
+          <div className="st-unavailable-actions">
+            <button type="button" onClick={() => onGo('')}>Back to the homepage</button>
+            {onSignOut ? <button type="button" className="is-quiet" onClick={onSignOut}>Sign out</button> : null}
+          </div>
+        </main>
+      </div>
+    );
+  }
   const back = project ? 'Projects' : 'Homepage';
   return (
     <div className={'st-page' + (project ? ' in-room' : '')}>
