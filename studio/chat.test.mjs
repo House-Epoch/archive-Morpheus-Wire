@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SYSTEM, buildModelHistory, loadSkillNotes, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
@@ -134,7 +135,7 @@ test('transcript: ordered segments keep the lead-in, the tools and the answer ap
 
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
-  assert.ok(s.length < 4000, 'length ' + s.length);
+  assert.ok(s.length < 4500, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
@@ -151,6 +152,18 @@ test('SYSTEM states the direct-call rule: the skill tool comes first, no read_sk
   assert.match(s, /New script: build_graph\./);
   assert.match(s, /read_skill only explains how things work\./);
   assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
+});
+
+test('SYSTEM and the notes state the status rule: say the tell line once, end the turn, no repeat status calls', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Status rule: after confirm, build_graph or graph_note note, say its "tell" line ONCE and END THE TURN\./);
+  assert.match(s, /Call status or receipt at most once per turn, only when asked how it is going/);
+  assert.match(s, /never again because the answer was "still running"/);
+  const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
+  assert.match(notes, /After confirm, say its "tell" line ONCE and end the turn\./);
+  assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
+  assert.match(notes, /receipt and status: at most once per turn, only when the person asks/);
+  assert.doesNotMatch(notes, /status until it reports done/);
 });
 
 test('story skill notes: read in name order from the folder; a missing folder adds nothing; SYSTEM appends them', async () => {
