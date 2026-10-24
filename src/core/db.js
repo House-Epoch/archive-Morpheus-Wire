@@ -1,6 +1,5 @@
 import {chatPreviewRows} from './chat-preview.js';
 import {isBoardLink} from './board-policy.js';
-import {chatPreviewRows} from './chat-preview.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
