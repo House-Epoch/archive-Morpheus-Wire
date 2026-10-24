@@ -1,0 +1,83 @@
+// Chat tools for the pre-graph skill (studio/skills/pre-graph). The person never approves here: a run waits for their Approve press.
+import { ATTACHED, PID_NOTE, attachedSource, needProject, obj } from '../tool-helpers.mjs';
+
+const RUN = { type: 'string', minLength: 1, maxLength: 80 };
+
+/** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
+const TELL = {
+  awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
+  running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
+  done: name => `The graph for ${name} is ready.`,
+  stopped: () => 'The build stopped before it finished. Do you want me to try again?',
+  blocked: () => 'The build stopped before it finished. Do you want me to try again?',
+  needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
+  stage1_done: () => 'The build stopped before it finished. Do you want me to try again?',
+  failed: () => 'The build stopped before it finished. Do you want me to try again?',
+  expired: () => 'The approval window closed, so nothing was built. Do you want me to ask again?',
+  declined: () => 'The build was declined, so nothing was built.',
+};
+
+/** Counts the status carries, shown only when present: scenes from the run's time points, characters and places when reported. */
+function countsOf(view) {
+  const c = view.counts ?? {};
+  const counts = {};
+  const scenes = c.scenes ?? view.result?.time_points;
+  if (Number.isFinite(scenes)) counts.scenes = scenes;
+  if (Number.isFinite(c.characters)) counts.characters = c.characters;
+  if (Number.isFinite(c.places)) counts.places = c.places;
+  return counts;
+}
+
+function tellOf(status, name, counts) {
+  const say = TELL[status] ?? TELL.running;
+  if (status !== 'done' || !Object.keys(counts).length) return say(name);
+  const parts = [];
+  if (counts.scenes !== undefined) parts.push(`${counts.scenes} scenes`);
+  if (counts.characters !== undefined) parts.push(`${counts.characters} characters`);
+  if (counts.places !== undefined) parts.push(`${counts.places} places`);
+  return `${say(name)} It has ${parts.join(', ')}.`;
+}
+
+export const TOOLS = [
+  {
+    name: 'build_graph',
+    description: 'Start building the graph (scenes, characters, places) for a script. Call it when the person pastes or attaches a script for a new project, or asks to build or start the graph of a project that has no graph yet. Do not call it for a new scene added to a built graph, or for a note or correction about one. Use attached: true for the script the person attached in this chat. Use name and text together for a pasted script. Use project_id for an existing project. The build waits for the person to press Approve on the card; you cannot approve it. Then tell the person the "tell" text.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID_NOTE }),
+    async handler(ctx, a) {
+      let args;
+      if (a.attached) {
+        const source = await attachedSource(ctx);
+        args = { name: a.name || source.name, text: source.text };
+      } else if (a.text !== undefined || a.name !== undefined) {
+        if (!a.name || !a.text) throw new Error('name_and_text_required');
+        args = { name: a.name, text: a.text };
+      } else args = { project_id: needProject(ctx, a) };
+      const r = await ctx.startPregraph(args);
+      const name = args.name ?? 'this project';
+      return {
+        run_id: r.run_id,
+        project_id: r.project_id,
+        status: 'awaiting_approval',
+        tell: TELL.awaiting_approval(name),
+      };
+    },
+  },
+  {
+    name: 'build_graph_status',
+    description: 'Check how a build_graph run is going, by run_id. Call it when the person asks about the build, or after they pressed Approve. Tell the person the "tell" text when it changes; do not narrate steps.',
+    params: obj({ run_id: RUN }, ['run_id']),
+    async handler(ctx, a) {
+      const v = await ctx.pregraphView(a.run_id);
+      const status = v.status;
+      const name = v.name ?? 'your project';
+      const counts = countsOf(v);
+      return {
+        run_id: v.run_id ?? v.id,
+        project_id: v.project_id ?? v.project,
+        status,
+        counts,
+        tell: tellOf(status, name, counts),
+      };
+    },
+  },
+];
