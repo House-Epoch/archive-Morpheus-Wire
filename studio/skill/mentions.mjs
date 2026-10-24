@@ -113,12 +113,13 @@ function presentIn(g, kind, tps) {
  */
 export async function mentionRow(ctx, g, kind) {
   const st = mentionState(g, kind);
-  const chunks = chunkOf(st.mentions, MENTION_CHUNK);
+  const mentions = st.mentions.filter(m => !ctx.scope || ctx.scope.has(m.time_point));   // Add Source: only the scope's mentions
+  const chunks = chunkOf(mentions, MENTION_CHUNK);
   const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {
     round: 1, kind, job: `${kind}_mentions${i + 1}`, variant: 'mentions',
     body: { mentions: chunk.map(m => { const tps = windowTps(g, m.time_point); return { node: m.node, name: nameOf(g, m.node), time_point: m.time_point, window: windowFor(g, m.time_point), present: presentIn(g, kind, tps) }; }) },
   })));
-  return { mentions: st.mentions, decisions, calls: chunks.length };
+  return { mentions, decisions, calls: chunks.length };
 }
 
 /**
@@ -209,7 +210,9 @@ export async function markUnresolved(ctx) {
   const lines = new Map();
   let marked = 0;
   for (const kind of ['characters', 'locations']) {
-    for (const [id, left] of mentionState(g, kind).open) {
+    for (const [id, open] of mentionState(g, kind).open) {
+      const left = ctx.scope ? open.filter(t => ctx.scope.has(t)) : open;   // Add Source: an extra is marked only at a scope time point
+      if (!left.length) continue;
       const n = g.nodes.get(id), have = String(n.fields?.notes ?? n.notes ?? '');
       const list = [`unresolved: true (time points: ${left.join(', ')})`];
       if (kind === 'characters') list.push(`role: extra (background character at ${left.join(', ')}; the text does not show who this is)`);

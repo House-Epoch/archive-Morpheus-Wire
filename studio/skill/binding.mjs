@@ -17,6 +17,12 @@ export const WRITE_CHUNK = 150;     // semantic entries per story_atom_change
 export const TOD_CHUNK = 200;       // time point writes per story_atom_change
 export const EVIDENCE_WORDS = 150;  // word budget of one node's evidence (about 200 tokens)
 export const READINGS = ['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night'];
+// Add Source (directive 62): with ctx.scope (a Set of time point ids) Binding works on those time points only. The rest of the
+// graph stays as read-only context (candidates, rosters, identities); groups, readings, stretches and mentions outside it are not written.
+const inScope = (ctx, id) => !ctx.scope || ctx.scope.has(id);
+const scopedTps = (ctx, g) => g.tps.filter(t => inScope(ctx, t.id));
+const touchesScope = (ctx, g, id) => !ctx.scope || (g.nodes.get(id)?.time_points ?? []).some(t => ctx.scope.has(t));
+const scopedGroups = (ctx, g, groups) => ctx.scope ? groups.filter(gr => gr.members.some(m => touchesScope(ctx, g, m))) : groups;
 const ATTEMPTS = 3;
 const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'continuous', 'v', 'o', 's', 'cont', 'd']);
 const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
@@ -611,13 +617,14 @@ const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
   const nodes = g.byKind('time_of_day');
-  if (!g.tps.length) return { readings: new Map(), groups: [], stats: {} };
+  const tps = scopedTps(ctx, g);
+  if (!tps.length) return { readings: new Map(), groups: [], stats: {} };
   const citing = new Map();
   for (const n of nodes) for (const t of n.time_points) if (!citing.has(t)) citing.set(t, n.name);
   const current = t => t.time_of_day ?? t.fields?.time_of_day ?? citing.get(t.id);
   const tpView = t => ({ id: t.id, text: t.text, ...(current(t) ? { time_of_day: current(t) } : {}) });
-  const body = { time_points: g.tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
-  const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = g.tps.map(t => t.id);
+  const body = { time_points: tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
+  const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = tps.map(t => t.id);
   const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(d =>
     d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
   if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true } };
@@ -831,6 +838,7 @@ async function runRound1(ctx) {
     guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   ]);
   if (ctx.signal?.aborted) return out;
+  for (const row of [chars, locs, props, tod]) row.groups = scopedGroups(ctx, g, row.groups);
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
 
   let t = newTally('binding_1_characters');
@@ -846,7 +854,7 @@ async function runRound1(ctx) {
   }
 
   t = newTally('binding_1_time_of_day');
-  const entries = [...tod.readings].map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
+  const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
   await guard(ctx, 'write time_point', async () => {
     for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
   });
@@ -932,15 +940,17 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
   if (!nodes.length) return { facts, stats };
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  const spans = stretches(g.tps.length, STRETCH, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)));
+  const spans = stretches(g.tps.length, STRETCH, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)))
+    .filter(([s, e]) => !ctx.scope || g.tps.slice(s, e + 1).some(t => ctx.scope.has(t.id)));
   const results = await Promise.all(spans.map(async ([s, e], k) => {
-    const inside = nodes.filter(n => n.idx.some(i => i >= s && i <= e));
+    // Add Source: a fact is written only at a time point in the scope; a node with none there in this stretch is not asked about
+    const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e && inScope(ctx, t); });
+    const inside = nodes.filter(n => n.idx.some(i => i >= s && i <= e) && atOf(n).length > 0);
     const source = g.tps.slice(s, e + 1).map(t => ({ id: t.id, text: t.text }));
     const roster = rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
     const rosterSet = new Set(roster.map(r => r.node));
     const owners = ownerResolver(g, canon, entities, rosterSet);
     const sig = cfg.sig(owners);
-    const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e; });
     const res = await resolveDoubled(ctx, {
       round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
@@ -1021,7 +1031,7 @@ const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 
 
 /** Wardrobe: chunked like round 1, doubled; worn_by (level) per node, groups (same_as) after. */
 async function wardrobeRow(ctx, g, ev, canon) {
-  const nodes = g.byKind('wardrobe');
+  const nodes = g.byKind('wardrobe').filter(n => touchesScope(ctx, g, n.id));
   const entities = canonicalEntities(g, canon, ['characters']);
   const stats = { unresolved: 0, noted: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   const rosterOf = chunk => {

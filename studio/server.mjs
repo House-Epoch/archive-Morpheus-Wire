@@ -22,6 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { graphNote } from './skills/graph-note/index.mjs';
+import { addSource } from './skills/add-source/index.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
@@ -450,6 +451,50 @@ app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) =>
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   try { res.json(await graphNote(loop, { action: 'receipt', id: req.params.id })); }
   catch (e) { if (e?.code === 'not_found') throw fail(404, 'not_found'); if (e?.code === 'invalid_request') throw fail(400, 'invalid_request'); throw e; }
+}));
+
+// Add Source (directive 62): new source on an existing project. The pre-graph runs on the new time points only, then the result
+// goes to the project's Graph Note inbox as a source. Same allowlist, caps and ownership as the pregraph; one run per person
+// (shared with the pregraph); answers at once and runs in the background, GET shows its state.
+const addSources = new Map();
+const addSourceActive = new Set();
+app.post('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.params.project);
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  const { text, name } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) throw fail(400, 'text_required');
+  if (text.length > PREGRAPH_MAX_CHARS || text.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+  if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  addSourceActive.add(person.id);
+  try {
+    const opened = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
+    if (!opened.project_id) throw fail(404, 'not_found');
+    const loop = await graphNoteFor(person, project);
+    await loop.ready;
+    // Binding and the Graph Note specialists never run together (directive 55b): a running mesh blocks the add.
+    if (loop.status().running) throw fail(409, 'graph_note_running');
+    const id = 'as_' + randomUUID();
+    const state = { id, user: person.id, project, name: typeof name === 'string' ? name.slice(0, 200) : null, status: 'running', requested: new Date().toISOString(), events: [], result: null };
+    addSources.set(project, state);
+    const stop = new AbortController();
+    const live = livePerson(person);
+    const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
+    const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
+    addSource({ client, project, text, name: state.name ?? undefined, loop, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
+      .then(r => { state.result = r; state.status = r.done ? 'done' : r.status; })
+      .catch(e => { state.status = 'failed'; state.result = { error: e.code ?? e.message }; })
+      .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });
+    res.json({ id, project, status: state.status });
+  } catch (error) { addSourceActive.delete(person.id); throw error; }
+}));
+app.get('/studio-api/add-source/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = addSources.get(projectParam(req.params.project));
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  res.json({ ...state, events: state.events.slice(-30) });
 }));
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project

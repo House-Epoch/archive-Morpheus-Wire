@@ -495,7 +495,7 @@ export const stage1TimePoints = stage1Windows;
  * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
  * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, replicateToken, config: given }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -642,7 +642,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();
     report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}) });
     await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
     // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.

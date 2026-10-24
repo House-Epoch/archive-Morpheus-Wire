@@ -200,7 +200,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     const s = this.state;
     if (Object.values(s.receipts).filter(r => r.status === 'queued' || r.status === 'routed').length >= this.opt('inboxMax')) throw new Error('inbox_full');
     const id = 'inbox_' + (++s.user_seq), seq = ++s.seq, at = now();
-    s.postbox.push({ id, type: kind, seq, at, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), origin_notes: [id], direct: true, depth: 0, bounces: 0, hops: 0 });
+    s.postbox.push({ id, type: kind, seq, at, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), ...(arr(item.time_points).length ? { time_points: arr(item.time_points).map(String) } : {}), origin_notes: [id], direct: true, depth: 0, bounces: 0, hops: 0 });
     s.receipts[id] = { id, kind, seq, at, status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' };
     await this._save();
     this._emit('inbox_added', { item: id, kind });
