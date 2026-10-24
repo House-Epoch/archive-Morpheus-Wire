@@ -2,18 +2,22 @@ import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
 import { checkImage } from '../execution/provider-output.js';
+import { boardInternal, isBoardLink, isInternalMedia } from '../board-policy.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
 
 // A ready media item. Only clean copies are delivered or previewed to the person (12 rule 18); tagged copies feed generation.
+// The composed director board and its working sheets are never delivered or previewed (board_internal).
 export async function readyMedia(ctx, project_id, media_id) {
   const media = await gate(ctx, 'media_capability', { project_id, media_id });
+  if (isInternalMedia(media)) throw boardInternal();
   if (media.status !== 'ready') throw Object.assign(Error('media_not_ready'), { status: 409 });
   if (media.variant !== 'clean') throw Object.assign(Error('not_found'), { status: 404 });
   return media;
 }
-async function signed(ctx, list) {
+async function signed(ctx, all) {
+  const list = all.filter(a => !isInternalMedia(a));
   const ready = list.filter(a => a.status === 'ready');
   const previews = {};
   let previewUnavailable = false;
@@ -122,6 +126,7 @@ export const mediaTools = [
       'The newest link for the same output becomes current; earlier ones stay as version history. References and the style reference also get a tagged copy for generation. ' +
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
+      if (p.role === 'board') throw boardInternal();
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key, label: p.label });
       return {
         data: { project_id: p.project_id, media_id: p.media_id, role: p.role, links: data.links, tagged: data.tagged, held: data.held },
@@ -134,9 +139,12 @@ export const mediaTools = [
     name: 'list_node_media', title: 'Node media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'links', readOnly: true, widget: true,
     description: 'The media on one Story Atom node: each link\'s role, slot, workspace, time point and whether it is current or stale; history true adds earlier versions.',
     run: async (ctx, p) => {
+      // The board is never listed: asked for directly it is refused; otherwise its links and media are left out.
+      if (p.role === 'board') throw boardInternal();
       const data = await gate(ctx, 'node_links', p);
-      const { media, previews } = await signed(ctx, data.media);
-      return { data: { ...data, media }, meta: { 'mw/previews': previews, previews }, summary: plural(data.links.length, 'media link') + ' on ' + p.node + '.' };
+      const links = data.links.filter(l => !isBoardLink(l));
+      const { media, previews } = await signed(ctx, data.media.filter(m => links.some(l => l.media_id === m.media_id)));
+      return { data: { ...data, links, media }, meta: { 'mw/previews': previews, previews }, summary: plural(links.length, 'media link') + ' on ' + p.node + '.' };
     },
   },
   {
@@ -149,6 +157,7 @@ export const mediaTools = [
     batch: ['link_node_media ×N'],
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
+      if (p.links.some(l => l.role === 'board')) throw boardInternal();
       const results = [];
       for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i, label: l.label }));
       return { data: { project_id: p.project_id, links: results.flatMap(r => r.links), held: results.some(r => r.held) }, summary: 'Updated ' + plural(p.links.length, 'media link') + '.',
