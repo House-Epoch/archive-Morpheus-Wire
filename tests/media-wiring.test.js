@@ -55,11 +55,11 @@ const rejectsWith = (promise, code) => assert.rejects(promise, err => err.messag
 // ---------------------------------------------------------------- item 1: the server builds the prompt
 test('item 1: a caller prompt on a preset route is refused (preset_route_prompt) and nothing is stored', async () => {
   const h = harness({ sa: { style_line: 'Noir.' } });
-  for (const route of ['cast_turnaround', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'sublocation', 'storyboard']) {
+  for (const route of ['cast_turnaround', 'identity_variant', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard']) {
     await assert.rejects(prepareProviderJob(h.ctx, prep(route, { prompt: 'A caller prompt.' })), err => err.message === 'preset_route_prompt' && err.details.route === route, route);
   }
   assert.equal(h.prepared.length, 0);
-  assert.deepEqual([...PRESET_ROUTES].sort(), ['cast_turnaround', 'location_draft', 'location_final', 'location_icon', 'prop_base', 'prop_grid', 'storyboard', 'sublocation']);
+  assert.deepEqual([...PRESET_ROUTES].sort(), ['cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation']);
 });
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {
@@ -232,22 +232,27 @@ test('item 6: identity variant input is the parent\'s current base sheet; no par
     { slot: 'cast_turnaround_front', role: 'reference', media_id: media('d'), is_stale: false },
     { slot: 'cast_turnaround', role: 'reference', media_id: sheet, is_stale: false },
     { slot: 'cast_turnaround', role: 'reference', media_id: media('e'), is_stale: true }] };
-  const prompt = 'Edit image 1. Same person, aged to seventy.';
-  const h = harness({ links });
-  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { prompt })), err => err.message === 'parent_node_required');
-  await prepareProviderJob(h.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie', node: 'character_julie_age' }));
+  // The variant is a preset route (fB): the graph fields are given and no caller prompt (preset_route_prompt otherwise).
+  const graph = { name: 'Julie Writer', appearance: 'Short dark hair.', age: 'seventy', wardrobe: 'Grey cardigan.' };
+  const sa = { style_line: 'Noir, muted palette.' };
+  const h = harness({ links, sa });
+  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph })), err => err.message === 'parent_node_required');
+  await prepareProviderJob(h.ctx, prep('identity_variant', { graph, parent_node: 'character_julie', node: 'character_julie_age' }));
   assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: sheet, node: 'character_julie' }]);
   assert.equal(h.spec().arguments.params.model, 'nano_banana_2_1');
 
-  const noSheet = harness({ links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('e'), is_stale: true }] } });
+  const noSheet = harness({ links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('e'), is_stale: true }] }, sa });
   // No current sheet for the parent yet: the variant is stored as waiting (never submitted), its parent named.
-  const waiting = await prepareProviderJob(noSheet.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie' }));
+  const waiting = await prepareProviderJob(noSheet.ctx, prep('identity_variant', { graph, parent_node: 'character_julie' }));
   assert.equal(waiting.data.state, 'waiting_parent');
   assert.deepEqual(noSheet.spec().waiting_parent.missing, [{ step: 'identity', node: 'character_julie', slot: 'cast_turnaround' }]);
   assert.equal(noSheet.spec().inputs, undefined, 'no input until the sheet is stored');
 
-  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie', inputs: [{ role: 'image_references', media_id: media('f') }] })),
+  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, parent_node: 'character_julie', inputs: [{ role: 'image_references', media_id: media('f') }] })),
     err => err.message === 'identity_variant_input_fixed');
+  // A caller prompt on the variant is refused before anything is read or stored.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, prompt: 'Edit image 1. Aged.', parent_node: 'character_julie' })),
+    err => err.message === 'preset_route_prompt');
 });
 
 // ---------------------------------------------------------------- input order helper

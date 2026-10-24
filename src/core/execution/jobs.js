@@ -7,7 +7,7 @@ import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
-import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill } from '../prompts/route-prompts.js';
 import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
@@ -116,6 +116,8 @@ async function presetFields(ctx, p, style) {
   for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
   // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
   if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
+  // Prop slice (Story Atom): name and look for the prop routes when the caller left them out (fB).
+  Object.assign(fields, propSliceFill(fields));
   const missing = missingPresetFields(p.route, fields);
   if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
   return { fields, answer };

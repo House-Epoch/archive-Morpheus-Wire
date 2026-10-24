@@ -136,11 +136,12 @@ test('cast_state: a confirmed state takes its OWN identity sheet (state.of_node)
   assert.equal(h.spec().arguments.params.prompt, 'Edit image 1. Change only: rain-soaked coat.');
 });
 
-test('prop_mode: a confirmed prop state takes its prop base', async () => {
+test('prop_mode: a prop state is refused (prop_state_via_grid) even when confirmed; it is a cell of the prop_grid', async () => {
   const h = harness({ states: { state_locket_open: { node: 'state_locket_open', of_node: 'prop_locket', confirmed: true, dropped: false } },
     links: { prop_locket: [link('prop_base', BASE)] } });
-  await prepareProviderJob(h.ctx, prep('prop_mode', { node: 'state_locket_open', prompt: 'Edit image 1. The lid is open.' }));
-  assert.deepEqual(h.spec().inputs, [image(BASE, 'prop_locket')]);
+  await assert.rejects(prepareProviderJob(h.ctx, prep('prop_mode', { node: 'state_locket_open', prompt: 'Edit image 1. The lid is open.' })),
+    err => err.message === 'prop_state_via_grid' && err.status === 400);
+  assert.equal(h.byKey.size, 0);
 });
 
 test('a state that is not confirmed, dropped or unknown to Story Atom is refused (state_not_confirmed) and nothing is stored', async () => {

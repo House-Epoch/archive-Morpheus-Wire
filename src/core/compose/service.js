@@ -195,8 +195,10 @@ export async function dissectAfterIngest(ctx, job, file) {
     const boardFrames = [];
     for (const [i, f] of frames.entries()) {
       const tp = tps[i];
-      const id = await storeDerived(ctx, project_id, { bytes: f.original, filename: 'frame_' + (i + 1) + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: i + 1, time_point: tp.time_point } });
-      await link(id, { node: tp.time_point, role: 'frame', slot: 'storyboard_frame', time_point: tp.time_point, association_meta: { cell: i + 1, board_node: a.node ?? null, grid_media_id: file.media_id } },
+      // A frame whose checks failed (blank, wrong ratio) keeps its problems in its details and its link, so the review shows them (fC).
+      const problems = f.problems ?? [];
+      const id = await storeDerived(ctx, project_id, { bytes: f.original, filename: 'frame_' + (i + 1) + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: i + 1, time_point: tp.time_point, problems } });
+      await link(id, { node: tp.time_point, role: 'frame', slot: 'storyboard_frame', time_point: tp.time_point, association_meta: { cell: i + 1, board_node: a.node ?? null, grid_media_id: file.media_id, problems } },
         'dissect-' + job.job_id + '-frame-' + (i + 1));
       out.media.push({ time_point: tp.time_point, media_id: id });
       boardFrames.push({ ...tp, media_id: id });

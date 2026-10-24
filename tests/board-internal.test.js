@@ -129,6 +129,16 @@ test('Story Atom is never handed the board, but it is handed the frames', async 
   assert.ok(!handed.some(isBoardLink), 'no board link goes to Story Atom');
 });
 
+// fC: a frame whose checks failed keeps its problems on its link (and in its details), so the review can show them.
+test('a storyboard frame that fails its checks keeps its problems on its frame link; a blank grid gives blank frames', async t => {
+  const { s, out, tps } = await storedBoard(t);
+  assert.deepEqual(out.media.map(m => m.time_point), tps.map(tp => tp.time_point));
+  for (const tp of tps) {
+    const frame = (await media(s.db, 'node_links', { project_id: PROJECT, node: tp.time_point, role: 'frame' })).links[0];
+    assert.deepEqual(frame.association_meta.problems, ['blank'], tp.time_point);
+  }
+});
+
 test('a storyboard is priced as its frames: count and price per frame, never as a board', () => {
   const six = ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004', 'time_point_0005', 'time_point_0006'];
   const item = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six });

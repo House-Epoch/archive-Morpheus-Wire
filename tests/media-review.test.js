@@ -27,7 +27,7 @@ const FRAMES = Object.fromEntries(TP.map((tp, i) => [tp, [{ media_id: 'media_fra
 
 // A fake of the repository calls the review uses: the wave gateway (the wave, its requests and the review store), the
 // execution reads and the node links. The review store's SQL is a proposal (_media/runs/g5-review.md); this fake stands in for it.
-function fakeCtx({ state = 'approved', items = [], jobs = [], links = FRAMES, graph = { style_ref: 'media_style_0001' }, error = null } = {}) {
+function fakeCtx({ state = 'approved', items = [], jobs = [], links = FRAMES, graph = { style_ref: 'media_style_0001', story_confirmed: true }, error = null } = {}) {
   const calls = [];
   const waves = new Map();
   const reviews = new Map();
@@ -192,7 +192,7 @@ test('the gate is for clips only; other routes do not read the board state', asy
 // ---------------------------------------------------------------- style reference gate (row 2.0)
 
 test('the style gate: a confirmed style reference from Story Atom passes; none, or a story that cannot answer, is style_not_confirmed', async () => {
-  const ok = fakeCtx({ graph: { style_ref: 'media_style_0001' } });
+  const ok = fakeCtx({ graph: { style_ref: 'media_style_0001', story_confirmed: true } });
   await assertStyleConfirmed(ok.ctx, PROJECT, WS);
   assert.deepEqual(ok.calls.find(c => c.graph).graph, { project_id: PROJECT, workspace_id: WS, node: null });
   await reject(assertStyleConfirmed(fakeCtx({ graph: { style_ref: null } }).ctx, PROJECT, WS), 'style_not_confirmed');
@@ -236,7 +236,7 @@ test('estimate and request for references are refused without a style reference;
   assert.equal(sa.state.calls.some(c => c.path === '/internal/required_media'), false, 'refused before anything is counted or priced');
   const cover = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'cover' });
   assert.equal(cover.isError, undefined, cover.content?.[0]?.text);
-  sa.state.graph = { style_ref: 'media_style_0001' };
+  sa.state.graph = { style_ref: 'media_style_0001', story_confirmed: true };
   const again = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' });
   assert.equal(again.isError, undefined, again.content?.[0]?.text);
 });

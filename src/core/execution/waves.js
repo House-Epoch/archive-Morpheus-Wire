@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EXTEND_TAIL_SECONDS, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { reuseFor } from '../compose/reference-sheets.js';
 
 // Generation waves of ONE workspace (docs/samo 01 §3: required_media = estimate_wave / request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
@@ -84,19 +85,22 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
-      if (route.wave === wave) items.push(priceSlot(workspace_id, r));
+      if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }
+  // fC: a state served by a twin's media is not an item (no job, no price).
+  const reuse = reuseStates(items);
   // Kind scope: an item with no kind (a stale item Story Atom did not kind) is outside any kind scope.
-  const scoped = kinds.length ? items.filter(i => kinds.includes(i.kind)) : items;
+  const scoped = kinds.length ? reuse.items.filter(i => kinds.includes(i.kind)) : reuse.items;
   // One item per output: the same node and slot asked twice is priced once.
   const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
-  return { items: unique, unrouted, ...(wave === 'rebuild' ? { stale } : {}) };
+  return { items: unique, unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
 // MEDIA_LOCKED §2 (row 2.0): make-references only after the story and the style are confirmed. The style reference is the
-// one Story Atom holds for the project (graph_fields.style_ref). Without it no references wave is estimated, requested or redone.
+// one Story Atom holds for the project (graph_fields.style_ref), and the story is confirmed when graph_fields.story_confirmed
+// is true. Without either no references wave is estimated, requested or redone.
 // A Story Atom that is down stops the call as it does everywhere; one that cannot answer the question refuses the wave.
 export async function assertStyleConfirmed(ctx, project_id, workspace_id) {
   let answer;
@@ -106,6 +110,21 @@ export async function assertStyleConfirmed(ctx, project_id, workspace_id) {
     throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_unreadable' });
   }
   if (!answer?.style_ref) throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_not_confirmed' });
+  if (answer.story_confirmed !== true) throw coded('story_not_confirmed', 409, { workspace_id, reason: 'story_not_confirmed' });
+}
+
+// fC (state reuse): the states of one identity (items carrying of_node) are grouped and each group goes through reuseFor. A state
+// whose differences match a twin that has media is served by that media: it needs no new image, so it leaves the wave and is not
+// priced. Returns { items: the rest, reused: [{ node, source }] }. Items without of_node pass through unchanged.
+export function reuseStates(items) {
+  const groups = new Map();
+  for (const it of items) if (it.of_node) groups.set(it.of_node, [...(groups.get(it.of_node) || []), it]);
+  const served = new Map();
+  for (const group of groups.values()) {
+    const states = group.map(it => ({ node: it.node, differences: it.differences ?? null, images: it.has_media ? { image: true } : {} }));
+    for (const { node, source } of reuseFor(states)) if (source !== null) served.set(node, source);
+  }
+  return { items: items.filter(it => !(it.of_node && served.has(it.node))), reused: [...served].map(([node, source]) => ({ node, source })) };
 }
 
 export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: UNIT, price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });
