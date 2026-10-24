@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
 import { countTokens } from '../windows.mjs';
 import { loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, fieldSchema, ENUM_BUDGET, renderShape, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, kindFieldNames } from './schema.mjs';
+  prepareWrite, sendDeferredNotes, deferredForms, kindFieldNames } from './schema.mjs';
 
 export const LEVEL_NAMES = { 1: 'Root Atoms', 2: 'Story Foundations', 3: 'World and Events', 4: 'Entities and Narratives', 5: 'Narrative Development', 6: 'Expression' };
 export const RELATIONS = ['done_by', 'involves', 'held_by', 'positioned_at', 'spoken_by'];
@@ -192,9 +192,9 @@ export function toForms(decision, graph, { kinds, dag, relations } = {}) {
       continue;
     }
     const { keep, extra } = fitFields(dag, kind, a.fields);
-    const odd = arr(a.born_from).filter(x => typeof x !== 'string').map(x => 'born_from: ' + JSON.stringify(x));
-    const entry = { name, description: inferredPrefix(a) + str(a.description), time_points: arr(a.time_points), born_from: arr(a.born_from).filter(x => typeof x === 'string') };
-    const notes = joinNotes(extra, odd);
+    // a non-string parent is written as its text: it resolves to a node, or lands as a notes line when it does not
+    const entry = { name, description: inferredPrefix(a) + str(a.description), time_points: arr(a.time_points), born_from: arr(a.born_from).map(x => typeof x === 'string' ? x : JSON.stringify(x)) };
+    const notes = joinNotes(extra);
     if (notes) entry.notes = notes;
     if (a.inferred === true) entry.confidence = 0.5;
     else if (typeof a.confidence === 'number' && a.confidence >= 0 && a.confidence <= 1) entry.confidence = a.confidence;
@@ -221,8 +221,8 @@ export function toForms(decision, graph, { kinds, dag, relations } = {}) {
  * Append-only update entry for a node as read ({id, version, description, fields, born_from}): the description gets the new
  * line appended, born_from is unioned, fields are filled where empty and list fields unioned. Whatever does not fit goes as text
  * to the node's notes (an unknown field, a value for a field that already holds another, a parent that is not a node, a
- * differently named persona). A differently named persona gets no link: both nodes get a notes line (identityNote); the line for
- * the other node is returned in counts.deferred as {node, line}. null when nothing changes.
+ * differently named persona). No identity gate in code (directive 69): a model link between personas is written as the model gave it.
+ * null when nothing changes.
  */
 export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf = null, counts = null } = {}) {
   const entry = { node: existing.id, expected_version: existing.version };
@@ -237,16 +237,12 @@ export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf
   }
   const have = arr(existing.born_from);
   const more = [];
-  for (const x of arr(update.add_born_from)) {
-    if (typeof x !== 'string') { lines.push('born_from: ' + JSON.stringify(x)); continue; }
+  for (const raw of arr(update.add_born_from)) {
+    const x = typeof raw === 'string' ? raw : JSON.stringify(raw);   // a non-string parent is written as its text (resolves, or lands as a notes line)
     if (x === existing.id) continue;   // itself: nothing to say
     const p = nameOf?.(x);
     if (valid && !valid.has(x)) { lines.push('born_from: ' + x); continue; }
-    if (existing.kind === 'characters' && p?.kind === 'characters' && !have.includes(x) && identityConflict(existing.name, p.name)) {
-      if (counts) { counts.identity = (counts.identity ?? 0) + 1; (counts.deferred ||= []).push({ node: p.id ?? x, line: identityNote('Graph Note', existing.name, existing.id) }); }
-      lines.push(identityNote('Graph Note', p.name, p.id ?? x));
-      continue;
-    }
+    // no identity gate here (directive 69): whether two differently named personas are one identity is a prompt rule, the model's link is written
     more.push(x);
   }
   const union = uniq([...have, ...more]);
@@ -258,7 +254,7 @@ export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf
       const u = uniq([...base, ...v]);
       if (u.length > base.length) { entry[k] = u; changed = true; }
     } else if (isEmpty(ev)) { entry[k] = v; changed = true; }
-    else if (JSON.stringify(ev) !== JSON.stringify(v)) lines.push(k.replace(/_/g, ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));   // the field holds another value: kept as text
+    else if (JSON.stringify(ev) !== JSON.stringify(v)) { entry[k] = v; changed = true; lines.push(k.replace(/_/g, ' ') + ' (replaced, previous value): ' + (typeof ev === 'string' ? ev : JSON.stringify(ev))); }   // latest wins: the new value is written, the old one stays as text
   }
   if (lines.length) { entry.notes = lines.join('\n'); changed = true; if (counts) counts.notes = (counts.notes ?? 0) + lines.length; }
   return changed ? entry : null;
@@ -415,26 +411,33 @@ export class GraphNoteBase {
   }
   _levelOf(defs, n) { return n.level ?? defs.kinds?.[n.kind]?.level; }
 
+  /**
+   * Writes raw links, one per source node per round, at most 8 rounds. Nothing is dropped: a link that does not fit a relation, or
+   * is left over after the last round, becomes a notes line on its source node; a link with no node at either end is recorded in
+   * stats.unattached and returned, so the caller can keep it (the mesh forwards it to L4). Returns the links with no node at either end.
+   */
   async _writeLinks(links, stats, ctx = this._ctx) {
     let rest = links;
-    const lines = [];
+    const lines = [], unattachedLinks = [];
     for (let round = 0; rest.length && round < 8; round++) {
       const graph = await this._graph();
       const { entries, notes, unattached } = linkEntries(rest, graph, (await this._dag()).rules);
-      if (round === 0) { lines.push(...notes); if (unattached.length) (stats.unattached ||= []).push(...unattached.map(item => ({ type: 'link', item }))); }
+      if (round === 0) { lines.push(...notes); unattachedLinks.push(...unattached); if (unattached.length) (stats.unattached ||= []).push(...unattached.map(item => ({ type: 'link', item }))); }
       const now = [], later = [], seen = new Set();
       for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
-      if (!now.length) break;
+      if (!now.length) { rest = []; break; }
       const w = await this._change({ semantic_relation: now }, graph, ctx);
       stats.links += w.written; stats.rejected += w.rejected;
       rest = later.map(e => ({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, position: e.position }));
     }
+    for (const l of rest) lines.push({ node: l.node, line: `${l.relation}: ${str(l.target)}` });   // more links from one source than the 8 rounds allow: text on that node
     if (lines.length) {   // links that do not fit a relation: text on the source node, after the links (a level update moves the node's version)
       const graph = await this._graph();
       const forms = deferredForms(graph, lines);
       stats.notes_written = (stats.notes_written ?? 0) + lines.length;
       if (Object.keys(forms).length) { const w = await this._change(forms, graph, ctx); stats.rejected += w.rejected; }
     }
+    return unattachedLinks;
   }
 
   async _addSource(it) {
@@ -721,11 +724,17 @@ export class GraphNoteLoop extends GraphNoteBase {
       const levels = new Set();
       for (const it of items) {
         const row = arr(decision.items).find(r => r?.inbox === it.id);
-        it.levels = uniq(arr(row?.levels).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 6)).sort((a, b) => a - b);
+        const lv = arr(row?.levels), badLevels = lv.filter(n => !(Number.isInteger(Number(n)) && Number(n) >= 1 && Number(n) <= 6));
+        const badAbout = arr(row?.about).filter(x => typeof x !== 'string');
+        it.levels = uniq(lv.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 6)).sort((a, b) => a - b);
         it.about = arr(row?.about).filter(x => typeof x === 'string');
-        it.why = str(row?.why).slice(0, 300);
+        // values that are not levels or ids are kept as text in why, never silently dropped
+        const notUnderstood = [...badLevels, ...badAbout].map(x => JSON.stringify(x));
+        it.why = str(row?.why).slice(0, 300) + (notUnderstood.length ? ' (not understood, kept as text: ' + notUnderstood.join(', ') + ')' : '');
       }
-      await this._applyPlacements(arr(decision.placements).filter(p => tpSet.has(p?.time_point)));
+      const placements = arr(decision.placements);
+      for (const p of placements) if (!tpSet.has(p?.time_point)) (stats.unattached ||= []).push({ type: 'placement', item: p });   // no new time point to place on: recorded
+      await this._applyPlacements(placements.filter(p => tpSet.has(p?.time_point)));
       for (const it of items) { it.status = 'triaged'; it.triaged_at = new Date().toISOString(); it.pending_levels = [...it.levels]; for (const l of it.levels) levels.add(l); }
       this._requeue([...levels].sort((a, b) => a - b), ids);
       for (const it of items) if (!it.pending_levels.length) { it.status = 'applied'; it.applied_at = new Date().toISOString(); }
@@ -773,17 +782,19 @@ export class GraphNoteLoop extends GraphNoteBase {
     const idOf = (kind, name) => ix.byKindName.get(kind + '|' + norm(name))?.id;
     const ok = id => typeof id === 'string' && ix.byId.has(id);
     const tpEntries = [], dialogue = [], action = [], pendingLinks = [];
+    // a reference is an id, or else a name of a node of the given kind (any kind when kind is null); null when no node has it
+    const refK = (x, kind) => ok(x) ? x : (kind ? ix.byKindName.get(kind + '|' + norm(x))?.id : ix.byName.get(norm(x))?.id) ?? null;
     for (const p of placements) {
       const tp = p.time_point;
       const news = kind => arr(p.new_nodes).filter(n => n?.kind === kind).map(n => idOf(kind, str(n.name))).filter(Boolean);
-      const cast = uniq([...arr(p.characters).filter(ok), ...news('characters')]);
-      const locs = uniq([...arr(p.locations).filter(ok), ...news('locations')]);
-      const props = uniq([...arr(p.props).filter(ok), ...news('props')]);
+      const cast = uniq([...arr(p.characters).map(x => refK(x, 'characters')).filter(Boolean), ...news('characters')]);
+      const locs = uniq([...arr(p.locations).map(x => refK(x, 'locations')).filter(Boolean), ...news('locations')]);
+      const props = uniq([...arr(p.props).map(x => refK(x, 'props')).filter(Boolean), ...news('props')]);
       const e = { time_point: tp };
-      // what does not fit the time point form (an id that is no node, a second location, an unknown time of day) is text in notes
+      // what does not resolve to a node (a second location, an unknown time of day) is text in notes
       const lines = [
-        ...arr(p.characters).filter(x => !ok(x)).map(x => 'cast: ' + String(x)), ...arr(p.locations).filter(x => !ok(x)).map(x => 'location: ' + String(x)),
-        ...arr(p.props).filter(x => !ok(x)).map(x => 'props: ' + String(x)), ...locs.slice(1).map(x => 'location: ' + (ix.byId.get(x)?.name ?? x)),
+        ...arr(p.characters).filter(x => !refK(x, 'characters')).map(x => 'cast: ' + String(x)), ...arr(p.locations).filter(x => !refK(x, 'locations')).map(x => 'location: ' + String(x)),
+        ...arr(p.props).filter(x => !refK(x, 'props')).map(x => 'props: ' + String(x)), ...locs.slice(1).map(x => 'location: ' + (ix.byId.get(x)?.name ?? x)),
         ...(p.time_of_day && !TIMES_OF_DAY.includes(p.time_of_day) ? ['time_of_day: ' + String(p.time_of_day)] : []),
       ];
       if (cast.length) e.cast = cast;
@@ -794,14 +805,14 @@ export class GraphNoteLoop extends GraphNoteBase {
       if (Object.keys(e).length > 1) tpEntries.push(e);
       for (const d of arr(p.dialogue)) {
         const text = str(d?.text).trim(); if (!text) continue;   // no words: nothing to write
-        const name = text.slice(0, 120), speaker = ok(d.speaker) ? d.speaker : null;
+        const name = text.slice(0, 120), speaker = refK(d.speaker, 'characters');
         dialogue.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: speaker ? [speaker] : [], ...(d.speaker && !speaker ? { notes: 'spoken_by: ' + String(d.speaker) } : {}) });
         if (speaker) pendingLinks.push({ kind: 'dialogue', name, tp, relation: 'spoken_by', target: speaker, position: d.off_screen === true ? 'off_screen' : undefined });
       }
       for (const a of arr(p.action)) {
         const text = str(a?.text).trim(); if (!text) continue;   // no words: nothing to write
-        const name = text.slice(0, 120), doers = arr(a.done_by).filter(ok), unknown = arr(a.done_by).filter(x => !ok(x));
-        action.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: uniq([...doers.filter(id => ix.byId.get(id).kind === 'characters'), ...locs.slice(0, 1)]),
+        const name = text.slice(0, 120), doers = arr(a.done_by).map(x => refK(x, null)).filter(Boolean), unknown = arr(a.done_by).filter(x => !refK(x, null));
+        action.push({ name, description: inferredPrefix(p) + text, time_points: [tp], born_from: uniq([...doers, ...locs.slice(0, 1)]),
           ...(unknown.length ? { notes: unknown.map(x => 'done_by: ' + String(x)).join('\n') } : {}) });
         for (const who of doers) pendingLinks.push({ kind: 'action', name, tp, relation: 'done_by', target: who });
       }
@@ -809,10 +820,16 @@ export class GraphNoteLoop extends GraphNoteBase {
     await this._change({ ...(dialogue.length ? { dialogue } : {}), ...(action.length ? { action } : {}) }, graph);
     if (tpEntries.length) await this._change({ time_point: tpEntries });
     graph = await this._graph(); ix = indexOf(graph);
-    const raw = pendingLinks.map(l => {
+    const raw = [], recorded = this._ctx?.stats ?? {}, orphans = [];
+    for (const l of pendingLinks) {
       const src = graph.nodes.find(n => n.kind === l.kind && norm(n.name) === norm(l.name) && arr(n.time_points).includes(l.tp));
-      return src ? { node: src.id, relation: l.relation, target: l.target, time_points: [l.tp], position: l.position } : null;
-    }).filter(Boolean);
-    await this._writeLinks(raw, { links: 0, rejected: 0, skipped: 0, updated: 0, notes_written: 0 });
+      if (src) raw.push({ node: src.id, relation: l.relation, target: l.target, time_points: [l.tp], position: l.position });
+      // the node it hangs on is not in the graph: the link is written as a note on its target (never silent); no target node = recorded
+      else if (ok(l.target)) orphans.push({ node: l.target, line: `${l.relation}: ${l.name} (its ${l.kind} node is not in the graph)` });
+      else (recorded.unattached ||= []).push({ type: 'link', item: l });
+    }
+    if (orphans.length) { const g = await this._graph(); const forms = deferredForms(g, orphans); if (Object.keys(forms).length) await this._change(forms, g); }
+    const left = await this._writeLinks(raw, { links: 0, rejected: 0, skipped: 0, updated: 0, notes_written: 0 });
+    for (const item of left) (recorded.unattached ||= []).push({ type: 'link', item });
   }
 }
