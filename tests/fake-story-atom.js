@@ -16,7 +16,9 @@ const canonical = v => Array.isArray(v) ? '[' + v.map(x => canonical(x === undef
 export const hashPayload = ({ press_id, ...body }) => createHash('sha256').update(canonical(body)).digest('hex');
 export const SERVICE_TOKEN = 'test-service-token-0123456789abcdef0123456789';
 export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
-  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), links: [], flags: [], frames: [], calls: [] };
+  // graph: the graph fields Story Atom answers with (style_ref confirmed by default; set style_ref null to refuse references).
+  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), links: [], flags: [], frames: [], calls: [],
+    graph: { style_ref: 'media_style_0001' } };
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
@@ -41,6 +43,7 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   const key = req => req.get('x-user-id') + ':' + req.body.project_id + ':' + req.body.workspace_id;
   app.post('/internal/required_media', (req, res) => res.json({ items: state.required.get(key(req)) || [] }));
   app.post('/internal/stale_set', (req, res) => res.json({ items: state.stale.get(key(req)) || [] }));
+  app.post('/internal/graph_fields', (_req, res) => res.json(state.graph));
   app.post('/internal/link_media', (req, res) => { state.links.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
   app.post('/internal/raise_flag', (req, res) => { state.flags.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true, flag_id: 'flag_' + state.flags.length }); });
   app.post('/internal/frame_flag', (req, res) => { state.frames.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
