@@ -20,7 +20,7 @@ When a character, place or prop needs a detail before its picture can be made (a
 ## Inputs
 Chat tool `fill_fields` (`studio/chat-tools/fill-fields.mjs`). The project is the open project unless the call says otherwise.
 - `action`: `check`, `explore`, `write` or `receipt`.
-- `node`: the character, place or prop, by name or id. Required for `check` and `write`.
+- `node`: the character, place or prop, by name or id. A name matches one node exactly (a leading a, an or the and a possessive are ignored), or else one node whose name contains it as whole words. Required for `check` and `write`.
 - `options`: for `explore`, 1 to 4 entries of `{ label, prompt }`, one per option.
 - `fields`: for `write`, the chosen details only, as `{ field: text }`. Blank values are ignored; a call with nothing to write is refused.
 - `note_id`: for `receipt`, the id returned by `write`.
@@ -33,13 +33,10 @@ Field set per type (the Morpheus Wire dry-run names; `FIELDS` in `fill-fields.mj
 ## Outputs
 - `check` returns `{ node_name, type, missing, present, found, steps, tell }`. A field is present when its text is set. Age counts as present when the appearance text states one, in digits or words ("in her 30s", "34 years old", "early thirties", "in his fifties"). Outfit counts as present when the appearance or description names a clothing item (coat, jacket, tee, trousers and so on), or a linked wardrobe node exists. `found` holds the age and outfit the story already states, so the chat can name them when the person asks to change them. The lighting and inside/outside cues are read from the location text the same way.
 - `explore` returns `{ explore: [{ id, label }], tell }` when images are made. The card builds the image address from the id; the chat never writes links, addresses or ids. When they are not (limit, unavailable or failed), it returns `{ tell, options }`: the options in words, no image card.
-- `write` returns `{ accepted, note_id, tell }`. It writes one correction note (`kind: correction`) in story language, built from the chosen fields:
-  - age is written as the character's age ("Julie's age is mid-30s."), and when the story states a different age it is named ("(replacing early thirties)"); an age equal to the story's own is not written;
-  - wardrobe is written as what the character now wears ("Julie now wears a faded green raincoat."), with the outfit it replaces named when the story states one;
-  - marks is written as what the character has, with a or an in front of a singular value ("Julie has a small scar over her left eyebrow.");
-  - lighting and inside/outside go into the place text ("The light is warm lamplight.", "Kitchen is set inside.");
-  - material and details go into the prop text ("Satchel is made of worn leather.").
-  The note starts with "Correction from the person, this replaces what the story says:". Values are compared after normalising ("early 30s" equals "early thirties"; case, apostrophes and articles ignored). A value the story already holds is not written; when every chosen value is already there, write sends nothing and says "That is already in the story." Otherwise the sentence names what it replaces: "Lena Voss now wears a dark green driver's coat worn open (replacing black driver's coat)." The note uses names, not pronouns. Graph Note decides where each sentence lands in the graph. The write remembers what it sent, keyed by the note id, for the receipt.
+- `write` returns `{ accepted, note_id, tell }`, or `{ accepted: false, already: true, tell: "That is already in the story." }` when every chosen value is already there (then nothing is sent). It writes one correction note (`kind: correction`). The note starts with "Correction from the person, this replaces what the story says:" and carries the node's full new text, not a list of extra sentences:
+  - a character: `<Name>'s appearance is now: "<full appearance text>".` The outfit replaces the clothing clause the story states, or is added as "wearing <outfit>"; the age replaces the stated age, or is added as "aged <age>"; a mark the text does not name is added as its own sentence ("<Name> has a small scar.");
+  - a place or prop: `<Name>'s description is now: "<full description>".` Lighting, inside or outside, material and details are folded into it.
+  Values are compared after normalising ("early 30s" equals "early thirties"; case, apostrophes and articles ignored); an equal value is not written. Graph Note decides where each sentence lands in the graph. The write remembers what it sent, keyed by the note id, for the receipt.
 - `receipt` returns `{ note_id, status, landed, not_landed, tell }`. Only when `status` is `applied` does it re-read the node and check each chosen value: its key words must appear in the story, and the value it replaces must be gone. The tell is built only from those lists ("Saved: thin scar on her chin. Not in the story yet: age early 30s and the outfit (dark green driver's coat worn open). Want me to send those again?"). `failed` says the note did not land and asks whether to send it again; anything else says it is still working. If the write is not in memory (the process restarted), the receipt says so and claims nothing.
 
 ## How to run it
