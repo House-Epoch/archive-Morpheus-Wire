@@ -802,7 +802,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
         tally.flagged += countOf(reply); tally.jobs++; tally.time_points += take.length;
         await record({ kind: 'stage1_submit', project, job: job.job, batch: ids.length, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
           offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ms: saveMs, ...(recovered ? { recovered: true } : {}) });
-        report({ type: 'stage1_batch_saved', time_points: ids, saved, of: total, save_ms: saveMs, ...tally });
+        report({ type: 'stage1_batch_saved', ...tally, time_points: ids, saved, of: total, save_ms: saveMs });
         const n = recovered ? moved : reply?.structuredContent?.next;
         if (n?.job && n.forms) job = n;   // fresh known_nodes for the next batch, or the job after Stage 1
         else if (saved >= total) job = await next();

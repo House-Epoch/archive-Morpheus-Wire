@@ -347,6 +347,7 @@ test('Time Graph batch save: whatever is ready goes as one batch while the next 
   const patches = h.events.filter(e => e.type === 'stage1_batch_saved');
   assert.equal(patches.length, h.submits.length, 'one patch event per saved batch');
   assert.equal(patches.at(-1).saved, 6);
+  assert.deepEqual(patches.flatMap(e => e.time_points).sort(), h.tps.map(t => t.time_point), 'each patch names its own time points');
   assert.ok(h.events.some(e => e.type === 'stage1_retry'));
   assert.ok(h.rows.filter(x => x.kind === 'stage1_submit').every(x => x.batch >= 1));
 });
