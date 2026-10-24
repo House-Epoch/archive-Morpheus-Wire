@@ -69,7 +69,8 @@ function stepOfKey(key: string): number | 'stop' | null {
  * ignored. A failure event marks the step it is on red until a later event moves the run past it: red when the last failure
  * came after the first event of the furthest step. A run that ended in a failed status is red on its step too, even with no
  * failure event. Before the first event nothing is started; the first event starts Learning (the card shows Starting until
- * then). Done only on the done event (or a done status), when every step is done. `seen` (the server's keys) is used when given.
+ * then). A stage-1-only end (stage1_done) reads Learning done, unless a failure came after Learning began: then Learning is red.
+ * Done only on the done event (or a done status), when every step is done. `seen` (the server's keys) is used when given.
  */
 export function tickerOf(events: readonly unknown[], status: string, seen?: readonly SeenKey[]): Ticker {
   const keys = seen ?? seenOf(events);
@@ -94,7 +95,7 @@ export function tickerOf(events: readonly unknown[], status: string, seen?: read
   const steps = LABELS.map((label, i): TickerStep => {
     let state: TickerState;
     if (done) state = 'done';
-    else if (firstPartDone && i === 0) state = 'done';
+    else if (firstPartDone && i === 0) state = stopped && current === 0 ? 'failed' : 'done';
     else if (!started) state = 'upcoming';
     else if (stopped && i === current) state = 'failed';
     else if (i < current) state = 'done';
