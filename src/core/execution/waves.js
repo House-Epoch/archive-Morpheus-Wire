@@ -129,6 +129,24 @@ export function reuseStates(items) {
 
 export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: UNIT, price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });
 
+// The prepare request of one wave item, read from the item the wave stored (its priced record, from Story Atom's required_media).
+// Route, node, parent, time point, tool and the priced params are the item's own, so the route is the item's route, never the
+// slot the caller might name. The caller names only the wave and the item key. A prompt-written route still takes its prompt
+// from the caller, and the provider is named by the caller; nothing here submits a job.
+export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
+  const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id });
+  const item = wave.items.find(i => i.key === item_key);
+  if (!item) throw coded('WAVE_ITEM_UNKNOWN', 404, { item_key, wave_id });
+  return {
+    project_id, workspace_id: wave.workspace_id, wave_id, item_key,
+    route: routeName(item), tool: item.tool, node: item.node,
+    ...(item.parent ? { parent_node: item.parent } : {}),
+    ...(item.time_point ? { time_point: item.time_point } : {}),
+    ...(item.output_key ? { output_key: item.output_key } : {}),
+    arguments: { params: { ...(item.params ?? {}) } },
+  };
+}
+
 export const selected = (items, { include = [], exclude = [] } = {}) => {
   const hit = (key, pats) => pats.some(p => key === p || (p.endsWith(':') || p.endsWith('*') ? key.startsWith(p.replace(/\*$/, '')) : false));
   return items.filter(it => (!include.length || hit(it.key, include)) && !hit(it.key, exclude));

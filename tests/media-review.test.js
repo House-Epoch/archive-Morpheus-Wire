@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { users, PROJECT } from './helpers.js';
-import { assertStyleConfirmed, priceSlot } from '../src/core/execution/waves.js';
+import { assertStyleConfirmed, priceSlot, waveItemRequest } from '../src/core/execution/waves.js';
 import { approveStoryboard, assertStoryboardApproved, redoWaveOf, reviewResults, reviewRows, submitReview } from '../src/core/execution/review.js';
 import { toolByName } from '../src/core/tools/index.js';
 
@@ -89,6 +89,33 @@ test('a storyboard that did not finish is one row with no preview; the board is 
   const board = { ...BOARD_JOB, state: 'provider_failed', outputs: [], error_code: 'provider_failure' };
   const rows = await reviewRows(fakeCtx({ items: [BOARD], jobs: [board] }).ctx, PROJECT, { workspace_id: WS, jobs: [{ job_id: board.job_id }] });
   assert.deepEqual(rows.map(r => [r.item, r.role, r.preview, r.checks]), [['job_board', 'storyboard', null, 'failed']]);
+});
+
+test('a frame whose check found problems is failed, its problems are its flags, and it cannot be kept', async () => {
+  const links = { ...FRAMES, [TP[0]]: [{ media_id: 'media_frame_1', role: 'frame', is_stale: false, association_meta: { board_node: 'board_0001', problems: ['blank'] } }] };
+  const { ctx, wave_id } = fakeCtx({ items: ITEMS, jobs: ALL, links });
+  const r = await reviewResults(ctx, { project_id: PROJECT, wave_id });
+  const f1 = r.rows.find(x => x.item === F1);
+  assert.deepEqual([f1.checks, f1.flags], ['failed', ['blank']]);
+  assert.deepEqual([r.rows.find(x => x.item === F2).checks, r.rows.find(x => x.item === F2).flags], ['passed', []]);
+  assert.equal(r.total.flagged, 2, 'the failed location and the failed frame');
+  const decisions = [{ item: 'job_cast', decision: 'keep' }, { item: 'job_loc', decision: 'redo' }, { item: F1, decision: 'keep' }, { item: F2, decision: 'keep' }];
+  await reject(submitReview(ctx, { project_id: PROJECT, wave_id, decisions }), 'not_keepable');
+});
+
+test('a wave item is prepared from its own record: the item route is used, not the slot the caller would name', async () => {
+  const PARENT_ITEM = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' });
+  const VARIANT = priceSlot(WS, { node: 'character_julie_older', slot: 'cast_turnaround', route: 'identity_variant', parent: 'character_julie', kind: 'cast' });
+  const { ctx, wave_id } = fakeCtx({ items: [PARENT_ITEM, VARIANT] });
+  const req = await waveItemRequest(ctx, { project_id: PROJECT, wave_id, item_key: VARIANT.key });
+  assert.equal(req.route, 'identity_variant', 'the stored route, not the slot cast_turnaround');
+  assert.equal(req.node, 'character_julie_older');
+  assert.equal(req.parent_node, 'character_julie');
+  assert.equal(req.tool, VARIANT.tool);
+  assert.equal(req.wave_id, wave_id);
+  assert.equal(req.item_key, VARIANT.key);
+  assert.deepEqual(req.arguments, { params: VARIANT.params }, 'the priced params of the item, nothing added by the caller');
+  await assert.rejects(waveItemRequest(ctx, { project_id: PROJECT, wave_id, item_key: 'nobody:cast_turnaround' }), err => err.message === 'WAVE_ITEM_UNKNOWN' && err.status === 404);
 });
 
 test('a wave with jobs still running has nothing to review yet', async () => {

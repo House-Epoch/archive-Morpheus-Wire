@@ -58,7 +58,9 @@ export async function reviewRows(ctx, project_id, wave) {
     if (route === 'storyboard' && job.state === 'ingested') {
       for (const time_point of time_points) {
         const frame = await frameOf(ctx, project_id, time_point, node);
-        rows.push({ ...base, item: node + ':' + time_point, role: 'frame', time_point, checks: frame ? 'passed' : 'missing',
+        // The problems the frame's check found (compose/service.js writes them on the link): a failed frame is flagged and cannot be kept.
+        const problems = frame?.association_meta?.problems ?? [];
+        rows.push({ ...base, item: node + ':' + time_point, role: 'frame', time_point, checks: !frame ? 'missing' : problems.length ? 'failed' : 'passed', flags: problems,
           preview: frame ? { media_id: frame.media_id } : null, redo: { node, route: FRAME_ROUTE, time_point } });
       }
     } else if (route === 'storyboard') {
