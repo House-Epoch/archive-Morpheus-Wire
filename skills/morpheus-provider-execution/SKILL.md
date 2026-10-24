@@ -56,8 +56,8 @@ MCP catalog ids.
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=2:3 |
 | `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
-| `frame_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `frame_regenerate` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
+| `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
 | `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
@@ -68,6 +68,9 @@ Notes that change what you tell the person:
 - Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet) and a prop's state grid.
   Every later image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
   is its fallback). Never make a second image of an existing subject from text alone.
+- A location's step 1 draft (`location_draft`) is the other text-only image: Nano Banana 2.1 with no image inputs, 16:9.
+  Steps 2 (icon) and 3 (final) are edits.
+- `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
 - A storyboard is one 21:9 generation of six frames (3024×1296), dissected by code; comic pages are GPT Image 2.5 flare
   high at 2:3, fewer panels allowed.
 - A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one

@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
+import { priceSlot, waveItems, KINDS } from '../src/core/execution/waves.js';
+import { castSidebarLayout, BOARD } from '../src/core/compose/director-board.js';
+import { waveTools } from '../src/core/tools/waves.js';
+
+const WS = 'workspace_0001';
+
+// Rectangles overlap when they share area (touching edges are fine).
+const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test('location step 1 is a text-only Nano Banana draft with the GPT fallback; steps 2 and 3 stay edits', () => {
+  const draft = ROUTES.location_draft;
+  assert.equal(draft.model, NANO);
+  assert.equal(draft.fallback, GPT);
+  assert.deepEqual(draft.fallback_args, { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' });
+  assert.equal(draft.media_role, undefined, 'text only: no image inputs');
+  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9' });
+  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
+
+  assert.equal(ROUTES.location_icon.model, NANO);
+  assert.equal(ROUTES.location_icon.fallback, GPT);
+  assert.equal(ROUTES.location_final.model, NANO);
+  assert.equal(ROUTES.location_final.fallback, GPT);
+});
+
+test('source sizes per Figma: landscape views 2048x1152, icon and prop 2048x2048, cast turnaround kept 16:9', () => {
+  assert.equal(ROUTES.cast_turnaround.size, '2048x1152');
+  assert.equal(ROUTES.location_draft.size, '2048x1152');
+  assert.equal(ROUTES.location_final.size, '2048x1152');
+  assert.equal(ROUTES.location_state.size, '2048x1152');
+  assert.equal(ROUTES.sublocation.size, '2048x1152');
+  assert.equal(ROUTES.location_icon.size, '2048x2048');
+  assert.equal(ROUTES.prop_grid.size, '2048x2048');
+  assert.equal(ROUTES.prop_mode.size, '2048x2048');
+  // The size is route metadata: the provider arguments stay the aspect ratio only.
+  assert.equal(providerArguments('prop_grid').arguments.params.size, undefined);
+  assert.equal(ROUTES.prop_grid.args.aspect_ratio, '1:1');
+});
+
+test('time-point frame routes take the workspace aspect; storyboard keeps its 21:9 template', () => {
+  for (const name of ['frame_edit', 'frame_regenerate']) {
+    const r = ROUTES[name];
+    assert.equal(r.aspect, 'workspace', name);
+    assert.equal(r.args.aspect_ratio, undefined, name);
+    assert.equal(r.fallback_args.aspect_ratio, undefined, name);
+    assert.equal(r.wave, null, name);
+    assert.equal(r.model, NANO, name);
+    assert.deepEqual(providerArguments(name).arguments.params, { model: NANO });
+    assert.equal(priceSlot(WS, { node: 'time_point_0001', slot: name, time_point: 'time_point_0001' }).credits, 1.5, name);
+  }
+  assert.equal(ROUTES.storyboard.aspect, undefined);
+  assert.equal(ROUTES.storyboard.args.aspect_ratio, '21:9');
+  assert.equal(ROUTES.cover_edit.aspect, undefined);
+});
+
+test('one cast fills OPTION 2 exactly: A B C across, D eyes full width, E profiles full width, in 1479 × 1274', () => {
+  const layout = castSidebarLayout(1);
+  assert.deepEqual(layout.map(p => p.piece), ['front', 'back', 'icon', 'eyes', 'strip_1', 'strip_2', 'strip_3']);
+  const byPiece = Object.fromEntries(layout.map(p => [p.piece, p]));
+  assert.deepEqual([byPiece.front.width, byPiece.front.height], [391, 696]);
+  assert.deepEqual([byPiece.icon.width, byPiece.icon.height], [695, 695]);
+  assert.deepEqual([byPiece.eyes.x, byPiece.eyes.width], [0, 1479]);
+  assert.equal(byPiece.strip_3.x + byPiece.strip_3.width, 1478);
+  for (const p of layout) assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= BOARD.cast.w && p.y + p.height <= BOARD.cast.h, p.piece);
+});
+
+test('2 to 6 cast are full sheets in a 2 × 3 grid of 738 × 415', () => {
+  const sheets = n => castSidebarLayout(n);
+  for (let n = 2; n <= 6; n++) {
+    const layout = sheets(n);
+    assert.equal(layout.length, n);
+    assert.ok(layout.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'n=' + n);
+  }
+  // Cells fill left → right, top → bottom; six cast fill the whole 2 × 3 grid.
+  const six = sheets(6);
+  assert.deepEqual(six.map(p => [p.x, p.y]), [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]]);
+  assert.deepEqual(sheets(2).map(p => [p.x, p.y]), [[0, 11], [741, 11]]);
+  // The old stacked and column layouts are gone.
+  assert.ok(!sheets(3).some(p => p.piece !== 'sheet'));
+});
+
+test('7 to 9 cast show front and back at 234 × 416; 10 to 18 cast show front only', () => {
+  for (const n of [7, 8, 9]) {
+    const layout = castSidebarLayout(n);
+    assert.equal(layout.length, 2 * n, 'n=' + n);
+    assert.ok(layout.every(p => p.width === 234 && p.height === 416 && ['front', 'back'].includes(p.piece)), 'n=' + n);
+  }
+  for (const n of [10, 14, 18]) {
+    const layout = castSidebarLayout(n);
+    assert.equal(layout.length, n, 'n=' + n);
+    assert.ok(layout.every(p => p.piece === 'front' && p.width === 234 && p.height === 416), 'n=' + n);
+  }
+  // Over the 18 slot limit, the board keeps 18 (composeDirectorBoard drops the rest).
+  assert.equal(castSidebarLayout(20).length, 18);
+});
+
+test('every tier stays inside the cast area and no two pieces overlap', () => {
+  for (let n = 1; n <= 18; n++) {
+    const layout = castSidebarLayout(n);
+    for (const p of layout) {
+      assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= BOARD.cast.w && p.y + p.height <= BOARD.cast.h, 'n=' + n + ' ' + p.piece);
+    }
+    for (let i = 0; i < layout.length; i++) for (let j = i + 1; j < layout.length; j++) {
+      assert.equal(overlaps(layout[i], layout[j]), false, 'n=' + n + ' ' + layout[i].piece + ' vs ' + layout[j].piece);
+    }
+  }
+});
+
+test('make-references scope by kind: only the named kinds are priced', async () => {
+  const required = [
+    { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' },
+    { node: 'location_bar', slot: 'location_draft', kind: 'location' },
+    { node: 'prop_locket', slot: 'prop_grid', kind: 'prop' },
+    { node: 'state_julie_tired', slot: 'cast_state', kind: 'state', time_point: 'time_point_0002' },
+  ];
+  const ctx = { owner: 'user_nik', storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
+  const keys = async kinds => (await waveItems(ctx, 'project_0001', WS, 'references', kinds ? { kinds } : {})).items.map(i => i.node).sort();
+
+  assert.deepEqual(await keys(), ['character_julie', 'location_bar', 'prop_locket', 'state_julie_tired']);
+  assert.deepEqual(await keys([]), ['character_julie', 'location_bar', 'prop_locket', 'state_julie_tired']);
+  assert.deepEqual(await keys(['cast']), ['character_julie']);
+  assert.deepEqual(await keys(['cast', 'prop']), ['character_julie', 'prop_locket']);
+  assert.deepEqual(await keys(['identity']), []);
+  assert.deepEqual(await keys(['state']), ['state_julie_tired']);
+  assert.deepEqual((await waveItems(ctx, 'project_0001', WS, 'output', { kinds: ['cast'] })).items, []);
+});
+
+test('make-references refuses an unknown kind', async () => {
+  const ctx = { owner: 'user_nik', storyAtom: { requiredMedia: async () => [], staleSet: async () => [] }, repo: {} };
+  await assert.rejects(waveItems(ctx, 'project_0001', WS, 'references', { kinds: ['cast', 'vehicle'] }), err => {
+    assert.equal(err.status, 409);
+    assert.deepEqual(err.details.missing, ['vehicle']);
+    return true;
+  });
+  assert.deepEqual(KINDS, ['cast', 'location', 'prop', 'identity', 'state']);
+});
+
+test('the wave tools take kinds: optional, the five kinds only; default is all kinds', () => {
+  const base = { project_id: 'project_0001', workspace_id: 'workspace_0001', wave: 'references' };
+  const estimate = waveTools.find(t => t.name === 'estimate_wave');
+  assert.deepEqual(estimate.input.parse(base).kinds, []);
+  assert.deepEqual(estimate.input.parse({ ...base, kinds: ['cast', 'prop'] }).kinds, ['cast', 'prop']);
+  assert.throws(() => estimate.input.parse({ ...base, kinds: ['vehicle'] }));
+  const request = waveTools.find(t => t.name === 'request_wave_approval');
+  assert.deepEqual(request.input.parse({ ...base, kinds: ['state'], idempotency_key: 'idem-000001' }).kinds, ['state']);
+});

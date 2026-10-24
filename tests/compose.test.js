@@ -157,15 +157,15 @@ test('director board sidebar tiers: exact pixel spec, inside the 1479×1274 cast
   const overlap = parts => parts.some((a, i) => parts.some((b, j) => j > i && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
   const one = castSidebarLayout(1);
   assert.deepEqual(one.map(p => [p.piece, p.width, p.height]), [['front', 391, 696], ['back', 391, 696], ['icon', 695, 695], ['eyes', 1479, 386], ['strip_1', 490, 190], ['strip_2', 490, 190], ['strip_3', 490, 190]]);
-  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.width, p.height]), [['sheet', 1132, 637], ['sheet', 1132, 637]]);
-  for (const [n, w] of [[3, 491], [4, 367], [5, 293]]) {
+  // 2–6 cast: full sheets in a 2 × 3 grid of 738 × 415, filled left → right, top → bottom.
+  const GRID = [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]];
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.width, p.height]), [['sheet', 738, 415], ['sheet', 738, 415]]);
+  for (const n of [2, 3, 4, 5, 6]) {
     const parts = castSidebarLayout(n);
     assert.equal(new Set(parts.map(p => p.cast)).size, n);
-    assert.ok(parts.filter(p => p.piece === 'icon').every(p => p.width === w));
-    const ys = parts.map(p => p.y), bottom = Math.max(...parts.map(p => p.y + p.height));
-    assert.ok(Math.abs(Math.min(...ys) - (1274 - bottom)) <= 1, 'centered vertically');
+    assert.ok(parts.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'tier ' + n);
+    assert.deepEqual(parts.map(p => [p.x, p.y]), GRID.slice(0, n), 'grid tier ' + n);
   }
-  assert.deepEqual(castSidebarLayout(6).map(p => [p.width, p.height]), Array(6).fill([738, 415]));
   const nine = castSidebarLayout(9);
   assert.equal(nine.length, 18); assert.ok(nine.every(p => p.width === 234 && p.height === 416));
   assert.deepEqual(nine.slice(0, 2).map(p => [p.cast, p.piece]), [[0, 'front'], [0, 'back']]);

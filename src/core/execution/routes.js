@@ -11,36 +11,46 @@ export const VIDEO_RESOLUTION = '480p';
 export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
 
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
-const text = (ratio, extra = {}) => ({ ...IMAGE, model: SEEDREAM, args: { aspect_ratio: ratio }, fallback: null, ...extra });
+// ratio 'workspace' = the person's chosen shape for the workspace: no aspect_ratio is written here, prepare fills it in.
+const aspectArgs = ratio => (ratio === 'workspace' ? {} : { aspect_ratio: ratio });
+const text = (ratio, extra = {}) => ({ ...IMAGE, model: SEEDREAM, args: aspectArgs(ratio), fallback: null, ...extra });
 // Nik 2026-10-18: Nano Banana 2.1 for every edit / multi-ingredient image, even at 1.5 vs GPT medium.
-const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: { aspect_ratio: ratio }, fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: ratio }, ...extra });
+const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: aspectArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', ...aspectArgs(ratio) },
+  ...(ratio === 'workspace' ? { aspect: 'workspace' } : {}), ...extra });
+// Source sizes (Figma 413:2401): cast/location views 16:9 2048×1152, icon and prop 1:1 2048×2048. Recorded as `size` on the
+// route; the provider tool takes aspect_ratio, not a pixel size, so `size` is not sent with the job.
+const LANDSCAPE = '2048x1152', SQUARE = '2048x2048';
 const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true };
 
 // wave: which generation wave counts the slot. max_jobs: jobs one approved item may run (the image's one automatic retry
 // after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
-  prop_grid: text('1:1', { wave: 'references', max_jobs: 2 }),
+  prop_grid: text('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
   cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
   person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),
   wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
   condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  prop_mode: edit('1:1', { wave: 'references', max_jobs: 2 }),
-  location_draft: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  location_icon: edit('1:1', { wave: 'references', max_jobs: 2 }),
-  location_final: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  location_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  prop_mode: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
+  // Step 1 of a location: dollhouse top-down draft, text only, on Nano Banana (GENERATE header, audit row H5: all three
+  // location steps stay on nano_banana_2_1). No media inputs, so no media_role. Steps 2 and 3 are edits.
+  location_draft: { tool: 'generate_image', model: NANO, args: { aspect_ratio: '16:9' }, fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' },
+    wave: 'references', size: LANDSCAPE, max_jobs: 2 },
+  location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
+  location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
+  location_state: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   place_landmark: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  sublocation: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  sublocation: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
   cover_edit: edit('2:3', { wave: 'cover', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
   storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '21:9' }, max_jobs: 2 }),
-  // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave.
-  frame_edit: edit('16:9', { wave: null, max_jobs: 1 }),
-  frame_regenerate: edit('16:9', { wave: null, max_jobs: 1 }),
+  // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
+  // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 21:9 template.
+  frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
+  frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
   comic_page: { ...IMAGE, wave: 'output', model: GPT, args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' }, max_jobs: 2 },
   clip: { tool: 'generate_video', media_role: 'image_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
