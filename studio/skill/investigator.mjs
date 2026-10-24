@@ -4,31 +4,39 @@
 //      node Story Atom flags (story_atom_flags, best effort). The list grows only when a NEW flag appears; a node is queued once.
 //      The watcher polls the graph on an interval and on every mesh change (notify()), and idles when the list is empty.
 //   2. CALLS: one model call per flag, all in parallel (concurrency cap), fully async. Each call gets the evidence chain (61d):
-//      (a) the widened source window (mentions.mjs WIDE) around every time point of the flag, (b) the related nodes on the same and
-//      the neighbouring time points, with their notes and earlier versions, (c) the user's notes that mention the flag's name.
+//      (a) the widened source window around every time point of the flag (mentions.mjs widenedWindow: at least 200 tokens more on
+//      each side of the mention window), (b) the related characters and locations (relatedFor): the ones on the same and the
+//      neighbouring time points, the ones whose name (or identity member's name) is in the widened text, and for a location flag
+//      the location of its time points and their part_of chain upward; capped, nearest first, (c) their notes and earlier versions,
+//      (d) the user's notes that mention the flag's name.
 //   3. ONE PASS (61e): the answer closes the flag. attach (a verbatim quote backs it) -> a correction with the link and the evidence
-//      chain; open -> a correction that keeps the node as it is and marks it "investigated: true". No retries, no re-queue.
+//      chain; open -> a correction that keeps the node as it is, with the steps looked at and the reason. The flag is closed by
+//      the mark "investigated: true" on the node (written by the owning level). No retries, no re-queue.
 //      A failed call closes the flag too (closed == in) with no correction, so the node stays open and is reported as an error.
 //   4. WRITES: never direct. Every result goes into the mesh postbox as a correction whose hint_level is the owning level of the
 //      flagged node, so that level's specialist writes it (one writer per level). Only the corrections reach the graph.
 //   5. PURE BACKGROUND (61c): no chat lines, no UI, no progress, no report() events. The internal log is JSONL only:
-//      <dir>/<project>.jsonl (flag in, call start, call end, result, closed).
+//      <dir>/<project>.jsonl (flag in, call start, call end with the inputs counted and the parsed answer, correction, closed).
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { answerOf } from '../pregraph.mjs';
 import { schemaBlock, loadDefs, loadPrompt, tier1Text, tieredCall, S } from './schema.mjs';
-import { readGraph } from './binding.mjs';
-import { mentionClass, windowFor, WIDE } from './mentions.mjs';
+import { readGraph, canonicalMap } from './binding.mjs';
+import { mentionClass, widenedWindow } from './mentions.mjs';
 
 export const INV_DEFAULTS = { pollMs: 3000, concurrency: 8, effort: 'medium', relatedMax: 40, versionsMax: 4, logMax: 500 };
 export const INVESTIGATOR_RELATIONS = ['refers_to', 'part_of', 'absorb'];
+/** The kinds a flag can be attached to (directive 61d: characters and locations present in the scene). */
+export const CAST_KINDS = new Set(['characters', 'locations']);
 const UNRESOLVED = 'unresolved: true', INVESTIGATED = 'investigated: true';
+const ANCESTOR_DEPTH = 4;
 
 const arr = v => Array.isArray(v) ? v : [];
 const str = v => typeof v === 'string' ? v : '';
 const uniq = list => [...new Set(list)];
 const now = () => new Date().toISOString();
 const norm = s => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const notesOf = n => String(n?.fields?.notes ?? n?.notes ?? '');
 /** A node the investigator must look at: an open unresolved line and no "investigated" line. */
 export const isOpenFlag = n => notesOf(n).includes(UNRESOLVED) && !notesOf(n).includes(INVESTIGATED);
@@ -41,8 +49,8 @@ export function investigatorFormat() {
     target_id: S.str('id of ONE related node the flag is attached to; empty when open'),
     evidence_chain: S.arr(S.obj({
       time_point: S.str('time point id'), quote: S.str('verbatim words from that time point window'), step: S.str('one line: what this step shows'),
-    }), 'the chain followed: mention -> scene -> who or where is present -> what the notes say'),
-    reason: S.str('one or two lines'),
+    }), 'the chain followed: mention -> scene -> who or where is present -> what the notes say; on open, the steps looked at'),
+    reason: S.str('one or two lines; always given, on attach and on open'),
   }, 'one investigator decision');
 }
 
@@ -53,6 +61,60 @@ export function investigatorTier1(defs) {
 
 /** True when the quote is verbatim (whitespace and case aside) in one of the texts. */
 export const quoteIn = (quote, texts) => { const q = norm(quote); return q.length >= 3 && texts.some(t => norm(t).includes(q)); };
+
+/**
+ * The related candidates of one flag (directive 61d, lead decision):
+ *   time    a character/location on the flag's time points or their neighbours (+-1);
+ *   name    a character/location whose name, or the name of a node of its identity group (same_as / born_from), appears verbatim
+ *           in the widened windows;
+ *   scene   for a location flag: the locations on each of its own time points;
+ *   part_of for a location flag: the part_of chain upward from those locations (depth ANCESTOR_DEPTH).
+ * Nearest first (the time-point distance to the flag), capped at max. Returns [{node, why, dist}].
+ */
+export function relatedFor(g, node, windows, { max = INV_DEFAULTS.relatedMax } = {}) {
+  const own = arr(node.time_points);
+  const ownIdx = own.map(t => g.tpIdx.get(t)).filter(x => x !== undefined);
+  const near = new Set();
+  for (const i of ownIdx) for (const d of [-1, 0, 1]) { const t = g.tps[i + d]; if (t) near.add(t.id); }
+  const distOf = tpIds => Math.min(Infinity, ...tpIds.map(t => { const i = g.tpIdx.get(t); return i === undefined || !ownIdx.length ? Infinity : Math.min(...ownIdx.map(o => Math.abs(i - o))); }));
+  const found = new Map();
+  const add = (n, why, dist) => {
+    if (!n || n.id === node.id || mentionClass(n.name) || !CAST_KINDS.has(n.kind)) return;
+    const e = found.get(n.id) ?? { node: n, why: new Set(), dist: Infinity };
+    e.why.add(why); e.dist = Math.min(e.dist, dist); found.set(n.id, e);
+  };
+  const cast = [...g.nodes.values()].filter(n => CAST_KINDS.has(n.kind) && !mentionClass(n.name));
+  // (time) on the flag's time points or their neighbours
+  for (const n of cast) if (n.time_points.some(t => near.has(t))) add(n, 'time', distOf(n.time_points.filter(t => near.has(t))));
+  // (name) names of the identity group, found verbatim in the windows (a window time point gives the distance)
+  const canon = canonicalMap(g);
+  const groups = new Map();
+  for (const n of g.nodes.values()) { const c = canon(n.id); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(n.name); }
+  const winTps = uniq(windows.flatMap(w => w.time_points));
+  const tpText = new Map(g.tps.map(t => [t.id, norm(t.text)]));
+  for (const n of cast) {
+    const names = uniq([n.name, ...(groups.get(canon(n.id)) ?? [])].map(norm)).filter(x => x.length >= 3);
+    for (const name of names) {
+      const re = new RegExp('(^|[^\\p{L}])' + escapeRe(name) + '([^\\p{L}]|$)', 'u');
+      const hits = winTps.filter(t => re.test(tpText.get(t) ?? ''));
+      if (hits.length) { add(n, 'name', distOf(hits)); break; }
+    }
+  }
+  // (scene, part_of) for a location flag
+  if (node.kind === 'locations') {
+    const frontier = [];
+    for (const n of cast) if (n.kind === 'locations' && n.time_points.some(t => own.includes(t))) { add(n, 'scene', distOf(n.time_points.filter(t => own.includes(t)))); frontier.push({ n, dist: 0 }); }
+    const parentsOf = id => uniq([...g.semantic.filter(s => s.node === id && s.relation === 'part_of').map(s => s.target), ...arr(g.parents?.[id]), g.nodes.get(id)?.fields?.parent].filter(p => typeof p === 'string' && g.nodes.get(p)?.kind === 'locations'));
+    let level = frontier;
+    for (let depth = 0; depth < ANCESTOR_DEPTH && level.length; depth++) {
+      const next = [];
+      for (const { n, dist } of level) for (const p of parentsOf(n.id)) { const pn = g.nodes.get(p); add(pn, 'part_of', dist); if (pn && !next.some(x => x.n.id === p)) next.push({ n: pn, dist }); }
+      level = next;
+    }
+  }
+  return [...found.values()].sort((a, b) => a.dist - b.dist || b.why.size - a.why.size || a.node.id.localeCompare(b.node.id))
+    .slice(0, max).map(e => ({ node: e.node, why: [...e.why], dist: e.dist }));
+}
 
 export class Investigator {
   /**
@@ -127,7 +189,8 @@ export class Investigator {
     return {
       project: this.project, running: this.running, settled, queued: this.queue.length, in_flight: this.tasks.size,
       counts: { ...this.counts, open_flags: [...this.flags.values()].filter(f => f.status !== 'closed').length },
-      flags: [...this.flags.values()].map(f => ({ id: f.id, name: f.name, kind: f.kind, status: f.status, decision: f.decision ?? null, target: f.target ?? null, relation: f.relation ?? null, error: f.error ?? null })),
+      flags: [...this.flags.values()].map(f => ({ id: f.id, name: f.name, kind: f.kind, status: f.status, decision: f.decision ?? null, target: f.target ?? null,
+        relation: f.relation ?? null, error: f.error ?? null, reason: f.reason ?? null, chain: f.steps ?? [], inputs: f.inputs ?? null })),
       timeline: this.timeline.slice(-60),
     };
   }
@@ -189,8 +252,13 @@ export class Investigator {
       format: investigatorFormat(), model: this.config.repairModel, effort: this.cfg.effort, maxTokens: this.config.repairMaxTokens, signal: this.signal, config: this.config });
     if (!out) throw new Error('model call failed');
     const answer = answerOf(out.text);
-    this._log({ type: 'call_end', id: f.id, tokens: { input: out.input ?? null, output: out.output ?? null } });
     const verdict = this._verdict(answer, body);
+    f.inputs = { windows: body.windows.length, window_chars: body.windows.reduce((n, w) => n + w.window.length, 0),
+      window_tokens: body.windows.map(w => ({ time_point: w.time_point, base: w.tokens.base, left: w.tokens.left, right: w.tokens.right })),
+      related: body.related.length, related_ids: body.related.slice(0, 30).map(r => ({ id: r.id, why: r.why })), versions: Object.keys(body.versions).length,
+      user_notes: body.user_notes.length };
+    this._log({ type: 'call_end', id: f.id, tokens: { input: out.input ?? null, output: out.output ?? null }, inputs: f.inputs,
+      answer: { decision: answer?.decision ?? null, relation: answer?.relation ?? null, target_id: answer?.target_id ?? null, evidence_chain: arr(answer?.evidence_chain), reason: answer?.reason ?? null } });
     await this._post(f, verdict, g);
     this._close(f, verdict, answer);
   }
@@ -198,26 +266,22 @@ export class Investigator {
   async _dag() { return (this.defs ??= await loadDefs()); }
   _levelOfKind(kind) { return this.defs?.kinds?.[kind]?.level ?? null; }
 
-  /** The evidence chain (61d): widened windows, related nodes on the same and neighbouring time points, versions, user notes. */
+  /** The evidence (61d): widened windows, related characters and locations, versions, user notes. */
   async _evidence(g, f) {
     const node = g.nodes.get(f.id);
     const own = arr(node.time_points);
-    const windows = own.map(tp => ({ time_point: tp, window: windowFor(g, tp, WIDE) }));
-    const near = new Set();
-    for (const tp of own) { const i = g.tpIdx.get(tp); for (const d of [-1, 0, 1]) { const t = g.tps[i + d]; if (t) near.add(t.id); } }
-    const related = [...g.nodes.values()]
-      .filter(n => n.id !== node.id && !mentionClass(n.name) && n.time_points.some(t => near.has(t)))
-      .map(n => ({ n, shared: n.time_points.filter(t => own.includes(t)).length }))
-      .sort((a, b) => b.shared - a.shared || a.n.id.localeCompare(b.n.id)).slice(0, this.cfg.relatedMax).map(x => x.n);
-    const links = g.semantic.filter(s => s.node === node.id || related.some(r => r.id === s.node)).slice(0, 200)
+    const windows = own.map(tp => { const w = widenedWindow(g, tp); return w && { time_point: tp, ...w }; }).filter(Boolean);
+    const related = relatedFor(g, node, windows, { max: this.cfg.relatedMax });
+    const relatedIds = new Set(related.map(r => r.node.id));
+    const links = g.semantic.filter(s => s.node === node.id || relatedIds.has(s.node)).slice(0, 200)
       .map(s => ({ node: s.node, relation: s.relation, target: s.target }));
-    const versions = await this._versions([node, ...related.slice(0, this.cfg.versionsMax)]);
+    const versions = await this._versions([node, ...related.slice(0, this.cfg.versionsMax).map(r => r.node)]);
     const userNotes = this._userNotes(node.name);
     return {
       flag: { id: node.id, kind: node.kind, name: node.name, description: str(node.description).slice(0, 600), notes: notesOf(node).slice(0, 400), time_points: own },
-      windows: windows.map(w => ({ time_point: w.time_point, window: w.window })),
-      related: related.map(n => ({ id: n.id, kind: n.kind, name: n.name, description: str(n.description).slice(0, 300), notes: notesOf(n).slice(0, 300),
-        time_points: n.time_points.filter(t => near.has(t)) })),
+      windows: windows.map(w => ({ time_point: w.time_point, window: w.text, time_points: w.time_points, tokens: { base: w.base_tokens, left: w.left_tokens, right: w.right_tokens } })),
+      related: related.map(({ node: n, why }) => ({ id: n.id, kind: n.kind, name: n.name, description: str(n.description).slice(0, 300), notes: notesOf(n).slice(0, 300),
+        time_points: n.time_points.filter(t => windows.some(w => w.time_points.includes(t)) || own.includes(t)), why })),
       links, versions, user_notes: userNotes,
     };
   }
@@ -244,22 +308,25 @@ export class Investigator {
     return out.slice(0, 10);
   }
 
-  /** attach only when the answer names one related node and at least one quote is verbatim in the window; anything else is open. */
+  /**
+   * attach only when the answer names one related node and at least one quote is verbatim in the windows; anything else is open.
+   * steps: every step the model gave, with verified = its quote is verbatim in the windows (kept for the log and the results).
+   */
   _verdict(answer, body) {
     const a = answer && typeof answer === 'object' ? answer : {};
     const related = new Map(body.related.map(r => [r.id, r]));
     const texts = body.windows.map(w => w.window);
-    const chain = arr(a.evidence_chain).filter(s => s && typeof s.quote === 'string' && s.quote.trim());
-    const backed = chain.filter(s => quoteIn(s.quote, texts));
+    const steps = arr(a.evidence_chain).filter(s => s && typeof s.quote === 'string').map(s => ({ time_point: str(s.time_point), quote: s.quote, step: str(s.step), verified: quoteIn(s.quote, texts) }));
+    const backed = steps.filter(s => s.verified && s.quote.trim());
     const target = str(a.target_id);
+    const reason = str(a.reason).slice(0, 300);
     if (a.decision === 'attach' && INVESTIGATOR_RELATIONS.includes(a.relation) && related.has(target) && backed.length) {
-      return { decision: 'attach', relation: a.relation, target, target_name: related.get(target).name, chain: backed, reason: str(a.reason).slice(0, 300) };
+      return { decision: 'attach', relation: a.relation, target, target_name: related.get(target).name, chain: backed, steps, reason };
     }
-    return { decision: 'open', reason: str(a.reason).slice(0, 300), rejected: a.decision === 'attach' ? 'attach without a valid target or verbatim evidence' : null,
-      chain: backed };
+    return { decision: 'open', reason, rejected: a.decision === 'attach' ? 'attach without a valid target or verbatim evidence' : null, chain: backed, steps };
   }
 
-  /** The correction into the mesh postbox: the owning level's specialist writes the link, and the investigated line. */
+  /** The correction into the mesh postbox: the owning level's specialist writes the link, and the mark closes the flag. */
   async _post(f, v, g) {
     if (!this.mesh) return;
     const trail = v.chain.map(s => `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
@@ -271,12 +338,12 @@ export class Investigator {
     this._log({ type: 'correction', id: f.id, decision: v.decision, to_level: level });
   }
 
-  _close(f, v, answer) {
+  _close(f, v) {
     f.status = 'closed'; f.closed_at = now();
     f.decision = v.decision; f.relation = v.relation ?? null; f.target = v.target ?? null;
-    f.chain = v.chain.map(s => ({ time_point: s.time_point, quote: s.quote })); f.reason = v.reason ?? str(answer?.reason).slice(0, 300);
+    f.steps = v.steps; f.reason = v.reason;
     this.counts.closed++; this.counts[v.decision]++;
-    this._log({ type: 'closed', id: f.id, name: f.name, decision: v.decision, relation: f.relation, target: f.target, chain: f.chain, rejected: v.rejected ?? null });
+    this._log({ type: 'closed', id: f.id, name: f.name, decision: v.decision, relation: f.relation, target: f.target, steps: v.steps, reason: v.reason, rejected: v.rejected ?? null });
   }
   _fail(f, e) {
     // one pass: the flag closes on an error too (no retry); the node is left as it was and reported as an error

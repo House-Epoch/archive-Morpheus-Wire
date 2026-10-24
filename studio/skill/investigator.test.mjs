@@ -10,7 +10,9 @@ if (!process.env.STAGE2_SA_ROOT) {
   const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
   if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
 }
-const { Investigator, investigatorFormat, isOpenFlag, quoteIn } = await import('./investigator.mjs');
+const { Investigator, investigatorFormat, isOpenFlag, quoteIn, relatedFor } = await import('./investigator.mjs');
+const { indexGraph } = await import('./binding.mjs');
+const { widenedWindow } = await import('./mentions.mjs');
 const { GraphNoteMesh } = await import('./graph-note-mesh.mjs');
 const { loadDefs } = await import('./schema.mjs');
 const defs = await loadDefs();
@@ -247,4 +249,82 @@ test('state survives a restart: a closed flag is not queued again, a queued one 
   await again.start(); await again.idle(); again.stop();
   assert.equal(again.counts.calls, 1, 'the one call was made once, before the restart');
   assert.equal(again.counts.in, 1);
+});
+
+// ---------------------------------------------------------------- run 3 (correction 1): candidates, widths, logged inputs and answer
+/** A long source (12 time points of about 120 words) and a graph around it: a scene with a table, an apartment and a far character. */
+const LONG = Array.from({ length: 12 }, (_, i) => ({ id: 'time_point_' + String(i + 1).padStart(4, '0'), order: i + 1,
+  text: `Paragraph ${i + 1}. ` + Array.from({ length: 22 }, (__, k) => `word${i}x${k} filler text here`).join(' ') }));
+LONG[8].text += ' Marta sat by the window of the apartment.';
+const place = (id, name, tps, extra = {}) => ({ id, kind: 'locations', name, description: '', fields: { ...(extra.fields ?? {}) }, time_points: tps, version: 1 });
+const who = (id, name, tps) => ({ id, kind: 'characters', name, description: '', fields: {}, time_points: tps, version: 1 });
+function longGraph(extraNodes = [], semantic = []) {
+  const nodes = [
+    place('location_scene', 'THE KITCHEN', ['time_point_0007', 'time_point_0008', 'time_point_0009']),
+    place('location_building', 'THE BUILDING', []),
+    place('location_apartment', 'THE APARTMENT', ['time_point_0002']),
+    who('character_marta', 'MARTA', ['time_point_0009']),
+    who('character_far', 'DORIS', ['time_point_0001']),
+    ...extraNodes,
+  ];
+  const parents = {};
+  return indexGraph({ time_points: LONG, nodes, parents, semantic: [...semantic] });
+}
+
+test('widened windows are at least 200 tokens wider than the mention window on each side (measured, not assumed)', () => {
+  const g = longGraph();
+  const w = widenedWindow(g, 'time_point_0007');
+  assert.ok(w.left_tokens >= 200, 'left side widened by at least 200 tokens (got ' + w.left_tokens + ')');
+  assert.ok(w.right_tokens >= 200, 'right side widened by at least 200 tokens (got ' + w.right_tokens + ')');
+  assert.ok(w.time_points.includes('time_point_0007') && w.chars > 0);
+});
+
+test('related: time neighbours, a name found in the widened text, and the scene location for a location flag', () => {
+  // "Marta" is named in tp 9 (not on the flag tp 7 or its neighbours 6-8): a name match must still bring her in
+  const g = longGraph([
+    place('location_table', 'a table', ['time_point_0008']),
+  ], [{ node: 'location_table', relation: 'part_of', target: 'location_scene', time_points: ['time_point_0008'] }]);
+  const node = g.nodes.get('location_table');
+  const windows = node.time_points.map(tp => ({ time_point: tp, ...widenedWindow(g, tp) }));
+  const rel = relatedFor(g, node, windows);
+  const ids = rel.map(r => r.node.id);
+  assert.ok(ids.includes('location_scene'), 'the scene location is a candidate (time and part_of)');
+  assert.ok(rel.find(r => r.node.id === 'location_scene').why.includes('scene') || rel.find(r => r.node.id === 'location_scene').why.includes('time'));
+  assert.ok(ids.includes('character_marta'), 'Marta is named in the widened text, so she is a candidate');
+  assert.ok(rel.find(r => r.node.id === 'character_marta').why.includes('name'));
+  assert.ok(!ids.includes('location_table'), 'the flag itself is never a candidate');
+});
+
+test('related: a location flag gets its part_of chain upward, and the list is capped nearest first', () => {
+  const g = longGraph([
+    place('location_table', 'a table', ['time_point_0008']),
+  ], [
+    { node: 'location_table', relation: 'part_of', target: 'location_scene', time_points: ['time_point_0008'] },
+    { node: 'location_scene', relation: 'part_of', target: 'location_building', time_points: ['time_point_0008'] },
+  ]);
+  const node = g.nodes.get('location_table');
+  const windows = node.time_points.map(tp => ({ time_point: tp, ...widenedWindow(g, tp) }));
+  const rel = relatedFor(g, node, windows);
+  const chain = rel.filter(r => r.why.includes('part_of')).map(r => r.node.id);
+  assert.ok(chain.includes('location_building'), 'the building is reached up the part_of chain');
+  const capped = relatedFor(g, node, windows, { max: 2 });
+  assert.equal(capped.length, 2, 'capped');
+  assert.ok(capped.every((r, i, a) => i === 0 || a[i - 1].dist <= r.dist), 'nearest first');
+});
+
+test('the call_end log row carries the counts of windows, related and versions, the window widths and the parsed answer', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-log3-'));
+  const sa = fakeSA({ nodes: NODES.filter(n => ['character_rosa', 'character_the_man'].includes(n.id)) });
+  const t = makeAsk();
+  const inv = new Investigator({ project: 'project_x', client: sa, ask: t.ask, config: CONFIG, dir, defs });
+  await inv.start(); await inv.idle(); inv.stop();
+  const rows = fs.readFileSync(path.join(dir, 'project_x.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const end = rows.find(r => r.type === 'call_end' && r.id === 'character_the_man');
+  assert.ok(end, 'a call_end row exists');
+  assert.ok(end.inputs.windows >= 1 && Array.isArray(end.inputs.window_tokens));
+  assert.ok(Array.isArray(end.inputs.related_ids), 'related ids logged');
+  assert.equal(typeof end.inputs.window_chars, 'number');
+  assert.equal(end.answer.decision, 'attach', 'the full parsed answer is logged');
+  assert.equal(end.answer.target_id, 'character_rosa');
+  inv.stop();
 });
