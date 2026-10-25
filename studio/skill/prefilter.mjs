@@ -15,6 +15,13 @@ export const RARE_DF = 4;         // a word in at most this many names is rare e
 export const NEARBY_NEAR = 2;     // time points on each side that count as the same moment for nearby places
 export const NEAR_CAP = 25;       // nearby places per part (places only: the possible containers of a part)
 export const BLOCK_KINDS = new Set(['locations', 'props']);
+// Per kind, from the deterministic sweep on test five's rolled-back Time Graph (prefilter-report.mjs SWEEP=1, 2026-10-25): the full-grounding
+// setting with the smallest biggest call. Places: 5 parts, biggest call 86 lines (125 today), 18/18 groups, 31/31 links, 64/64 parents.
+// Props: 32 parts, biggest call 45 lines (478 today), 38/38 groups, 56/56 links.
+export const KIND_DEFAULTS = {
+  locations: { max: 30, refCap: 20, rareDf: 2, nearCap: 10, near: 1 },
+  props: { max: 15, refCap: 30, rareDf: 4, nearCap: 0 },
+};
 
 // words that never carry identity (scene-heading wording, articles, owner words)
 const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'int', 'ext', 'i', 'e', 'day', 'night', 'continuous', 'later', 'morning', 'evening',

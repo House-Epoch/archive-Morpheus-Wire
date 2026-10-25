@@ -15,7 +15,7 @@ import { mentionClass as mentionClassOf } from './mentions.mjs';
 import { bestName, bestMember, shortFormGroups } from './names.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
-import { planPools, joinGroups, partNote, BLOCK_KINDS, NEAR_CAP } from './prefilter.mjs';
+import { planPools, joinGroups, partNote, BLOCK_KINDS, KIND_DEFAULTS } from './prefilter.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -763,7 +763,10 @@ const kindRow = async (ctx, g, ev, kind) => {
   const ordered = kind === 'locations' ? smallestFirst(listed) : listed;
   // EXP-001: places and props split into parallel parts with candidate pools (off unless config.bindingBlocks / BINDING_BLOCKS=1)
   const plan = ctx.config?.bindingBlocks === true && BLOCK_KINDS.has(kind)
-    ? planPools(g, ordered, { max: ctx.config?.bindingBlockMax, ...(kind === 'locations' ? { isAnchor: n => mentionClassOf(n.name) === null, nearCap: NEAR_CAP } : {}) })
+    ? planPools(g, ordered, {
+      ...KIND_DEFAULTS[kind], ...(ctx.config?.bindingBlockMax ? { max: ctx.config.bindingBlockMax } : {}),
+      ...(kind === 'locations' ? { isAnchor: n => mentionClassOf(n.name) === null } : {}),
+    })
     : null;
   const row = await runChunkedRow(ctx, g, ev, {
     round: 1, kind, nodes: ordered, parts: plan?.parts ?? null,
