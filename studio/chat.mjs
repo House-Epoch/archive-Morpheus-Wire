@@ -756,6 +756,8 @@ const QUESTION_WORDS = new Set(['Shall', 'Should', 'How', 'Does', 'Do', 'Would',
 const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g)].map(m => m[0]).filter(w => !NOT_NAMES.has(w) && !QUESTION_WORDS.has(w));
 // The person's own messages that name the form (N58, B16): a making word counts once the person has said it, stored or not.
 const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
+// N74 (ruling 1): a substantive answer is not a question, not a deferral and not a yes, and has more than two words.
+const substantiveAnswer = a => { const t = String(a ?? '').trim(); return !t.includes('?') && t.split(/\s+/).length > 2 && !isYes(t) && !isDeferral(t); };
 /**
  * Every topic the chat has settled (N58), in one place, read from the settled pairs and the held notes. A topic is answered when the person
  * gave it (a message that names the form, a character's look, a place, the opening, the overall look), when a yes or deferral accepted a
@@ -767,24 +769,34 @@ export function answeredTopics(entries = [], held = [], script = '') {
   const notes = held ?? [];
   const keysOf = n => Object.keys(n?.fields ?? {});
   const said = (entries ?? []).filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
+  // N74 (ruling 1): a substantive answer to a question with a topic answers that topic, from the chat alone (no held note or script match needed).
+  // A forward question counts too: its yes still starts the step, but a real answer to it is that topic's answer. The overall look is not
+  // answered by a direct answer alone (the cn66 OVERREACH-3b fixture asks a tone question again after a tone answer); it is answered by the
+  // deferral chain below, where the person accepts a proposal for it.
+  const direct = pairs.filter(p => !p.proposed && substantiveAnswer(p.answer)).flatMap(p => questionTopics(p.topic, notes).filter(k => k !== 'look'));
+  // N74 (ruling 1): a yes to a proposal that a deferral asked for answers the question the deferral passed on ("Your call" -> "I'd go with X" -> yes).
+  // The topic is read from the whole reply that asked (its options and lead), since "Which of those fits?" names no topic by itself.
+  const passed = pairs.flatMap((p, i) => (p.proposed && i > 0 && isDeferral(pairs[i - 1].answer) ? topicKeys(pairs[i - 1].question).filter(k => k === 'look') : []));
+  const answering = [...direct, ...passed];
+  const answeredNames = answering.filter(k => k.startsWith('look:')).map(k => k.slice(5));
   const cast = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name));
-  const looks = new Set(cast.filter(n => keysOf(n).some(k => LOOK_KEY_RE.test(k)) || describes(n.name, entries) || pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic))).map(n => n.name));
+  const looks = new Set([...cast.filter(n => keysOf(n).some(k => LOOK_KEY_RE.test(k)) || describes(n.name, entries) || pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic))).map(n => n.name), ...answeredNames]);
   const lookless = cast.filter(n => !looks.has(n.name));
   // N68 (OVERREACH-3a-chat): the cast is answered when every held character has a look and the script's cast cues add no character without one.
   const lookedNames = new Set([...looks].map(n => n.toLowerCase()));
   const unlookedCue = castCues(script).some(c => !lookedNames.has(c.toLowerCase()));
   return {
     // N59 (O4): only a statement answers the form; a question that names it ("could it be a comic?") does not.
-    form: said.some(t => MAKING_WORD_RE.test(t) && !t.includes('?')),
+    form: said.some(t => MAKING_WORD_RE.test(t) && !t.includes('?')) || answering.includes('form'),
     // N59 (B20): the change gate is answered once the chat has asked it (it is never asked twice).
     change: (entries ?? []).some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)),
     // N66 (B16): a held place with a look is a place already answered; a place answer that describes it is that place's look.
-    place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k)) || (isPlaceName(n?.name) && keysOf(n).some(k => LOOK_KEY_RE.test(k)))) || pairs.some(p => pairKeys(p).includes('place')),
-    opening: pairs.some(p => pairKeys(p).includes('opening')),
-    look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))),
+    place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k)) || (isPlaceName(n?.name) && keysOf(n).some(k => LOOK_KEY_RE.test(k)))) || pairs.some(p => pairKeys(p).includes('place')) || answering.includes('place'),
+    opening: pairs.some(p => pairKeys(p).includes('opening')) || answering.includes('opening'),
+    look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))) || answering.includes('look') || answeredNames.length > 0,
     // N68 (OVERREACH-3b): the overall look (a question about the tone, mood, feel, style) is answered only by a held note that is not a character
     // (a style or place note with a look) or by a settled look pair; a character's look never answers it.
-    overall: notes.some(n => !isCastNote(n) && keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))),
+    overall: notes.some(n => !isCastNote(n) && keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))) || answering.includes('look'),
     looks,
     lookless,
     cast: cast.length > 0 && lookless.length === 0 && !unlookedCue,
@@ -833,6 +845,9 @@ const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a
 export function isAnsweredQuestion(question, entries = [], held = [], script = '') {
   // N73 (ruling 1): an age question about a character whose age the script or a held note states is answered.
   if (ageSettled(question, '', held, script)) return true;
+  // N74 (ruling 1): an age the person answered in the chat ("How old is Julie?" -> "She is seventeen") settles that character's age.
+  const named = questionNames(question);
+  if (AGE_Q_RE.test(String(question ?? '')) && named.length && settledPairs(entries).some(p => !p.proposed && AGE_Q_RE.test(p.topic) && substantiveAnswer(p.answer) && questionNames(p.topic).some(n => named.includes(n)))) return true;
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
   // N72 (B1): "How does <Name> look?" for a script cue name that no held note or look pair carries is open, though its topic (the overall look) is answered.
@@ -1389,7 +1404,9 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // N65: once every gap is answered, the first open production step leads (the opening question never leads a set form).
   const production = MAKING.includes(making) && placed && looked && lookless.length === 0 && acceptedSteps(entries).includes('storyboard') ? concrete[0] : null;
   if (production) return production;
-  return ladder.find(fresh) ?? turned ?? concrete.find(q => questionKey(q) !== last && !(prior && sameTopic(q, prior, held))) ?? concrete[0];
+  // N74 (ruling 2): a replacement is unanswered against this history; the production steps are the last resort, and only an open one is picked.
+  const open = q => !isAnsweredQuestion(q, entries, held);
+  return ladder.find(fresh) ?? turned ?? concrete.find(q => questionKey(q) !== last && !(prior && sameTopic(q, prior, held)) && open(q)) ?? concrete.find(open) ?? concrete[0];
 }
 /** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
 const endingOf = (entries = []) => {
@@ -1541,7 +1558,9 @@ export function dropFragments(text) {
   const out = src.replace(/[^.!?\n]+[.!?]*[ \t]*/g, s => {
     const t = s.trim();
     if (!t || t.includes('?') || LIST_ITEM_RE.test(s) || PROPOSAL_LINE_RE.test(t)) return s;
-    const fragment = FRAGMENT_END_RE.test(t) && !COMPLETE_IS_RE.test(t) && !AS_IS_RE.test(t);
+    // N74 (B1): a line with an open bold span ("**The L", a title cut short) is a broken sentence, so it is dropped whole, never kept split.
+    const openBold = (t.match(/\*\*/g) ?? []).length % 2 === 1;
+    const fragment = openBold || (FRAGMENT_END_RE.test(t) && !COMPLETE_IS_RE.test(t) && !AS_IS_RE.test(t));
     return fragment ? (s.startsWith(' ') ? ' ' : '') : s;
   });
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
