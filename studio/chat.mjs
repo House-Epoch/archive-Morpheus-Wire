@@ -785,7 +785,11 @@ export function answeredTopics(entries = [], held = []) {
     // N64 (A5, A8): the cover is answered by a yes to a cover proposal (a settled pair about the cover).
     cover: pairs.some(p => pairKeys(p).includes('cover')),
     // N64 (A5): a character whose age was approved ("Shall we go with thirty-something?" + yes): its name, for the cover questions about it.
-    ageNames: [...new Set(pairs.filter(p => !forwardStep(p.topic) && AGE_RE.test(p.topic) && (p.proposed || isYes(p.answer))).flatMap(p => questionNames(p.question).slice(0, 1)))],
+    // N67 (A5): an age proposal that names no one is about the held cast notes still missing an age (the names a cover question would use).
+    ageNames: [...new Set(pairs.filter(p => !forwardStep(p.topic) && AGE_RE.test(p.topic) && (p.proposed || isYes(p.answer))).flatMap(p => {
+      const named = questionNames(p.question).slice(0, 1);
+      return named.length ? named : cast.filter(n => !keysOf(n).includes('age')).map(n => n.name);
+    }))],
   };
 }
 /**
@@ -841,6 +845,8 @@ const prevAsk = (entries = []) => {
 };
 // N59 (B11, STALL-B19): the opening moment is "the opening at <first held place>" (or "the opening scene" with no place held); the change
 // gate's option is keeping the story as it is.
+// A question that asks for a character ("Who should we picture first?", "Which character should we picture next?"), N67 (B14, nd-28).
+const CHARACTER_Q_RE = /\b(who|character|characters)\b/i;
 /** The first option of the open topic a question asks (N58, B21): the first held place or cast name, or the first making option; null when none. */
 const optionFor = (question, held = [], script = '') => {
   // N64: "Which moment comes next, <name> or <another>?" proposes its own first name, not the opening.
@@ -853,7 +859,7 @@ const optionFor = (question, held = [], script = '') => {
   if (topics.includes('change')) return 'keeping the story as it is';
   if (topics.includes('form')) return `a ${MAKING[0]}`;
   // N66 (B14): a character question names a held character, else a character of the script's cues; never a place.
-  if (/\bwho\b/i.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? castCues(script)[0] ?? null;
+  if (CHARACTER_Q_RE.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? castCues(script)[0] ?? null;
   return null;
 };
 // N60: a deferral always names an option. The source order: (a) a held name for the open topic (optionFor), (b) the script's first scene
@@ -889,10 +895,13 @@ const AGE_RE = new RegExp(`\\d|\\b(${AGE_WORDS}|teens|twenties|thirties|forties|
 const AGE_Q_RE = /\b(how old|age)\b/i;
 const openerWordsOf = said => new Set(String(said?.[0] ?? '').toLowerCase().match(/[\p{L}']+/gu) ?? []);
 const backedBy = (word, script, held) => new RegExp(`\\b${word.replace(/[^\p{L}]/gu, '')}\\b`, 'iu').test(String(script ?? '')) || (held ?? []).some(n => String(n?.name ?? '').toLowerCase() === word.toLowerCase());
+// N67 (CN66 B16): an option never names the look once the look is answered ("the style and the lighthouse" is two things already chosen).
+const namesAnswered = (option, answered) => Boolean(answered?.look) && /\b(style|look|looks|tone|palette)\b/i.test(String(option ?? ''));
 // `character` (N66, B14): a character question's option is never a place name.
-const usableOption = (option, { said = [], script = '', held = [], character = false } = {}) => {
+const usableOption = (option, { said = [], script = '', held = [], character = false, answered = null } = {}) => {
   if (!option || FILLER_OPTION_RE.test(option)) return null;
   if (character && isPlaceName(option)) return null;
+  if (namesAnswered(option, answered)) return null;
   const words = option.toLowerCase().match(/[\p{L}']+/gu) ?? [];
   const opener = openerWordsOf(said);
   return words.some(w => opener.has(w) && !backedBy(w, script, held)) ? null : option;
@@ -907,11 +916,11 @@ const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
   return /\b(?:at|aged?)\s+(\d{1,3})\b/i.exec(String(reply ?? ''))?.[1] ?? 'thirty-something';
 };
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
-export const deferralOption = (question, { held = [], reply = '', script = '', said = [] } = {}) => {
+export const deferralOption = (question, { held = [], reply = '', script = '', said = [], answered = null } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
-  const character = /\bwho\b/i.test(String(question ?? ''));
+  const character = CHARACTER_Q_RE.test(String(question ?? ''));
   const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
-  return candidates.find(o => usableOption(o, { said, script, held, character })) ?? null;
+  return candidates.find(o => usableOption(o, { said, script, held, character, answered })) ?? null;
 };
 /**
  * The proposal of a deferral reply, fixed to an option that answers the open question (N63, A4, A10): a proposal whose option is a filler word,
@@ -924,11 +933,12 @@ export function optionRepair(text, question, ctx = {}) {
   if (!proposal || !question) return src;
   const current = proposalSubject(proposal);
   const isAge = AGE_Q_RE.test(question);
-  const character = /\bwho\b/i.test(question);
+  const character = CHARACTER_Q_RE.test(question);
   const bad = o => !usableOption(o, { ...ctx, character }) || (isAge && !AGE_RE.test(o));
   if (!current || !bad(current)) return src;
   const option = deferralOption(question, ctx);
-  const badWord = new RegExp(`\\b${current.replace(/[^\p{L}\d]/gu, '')}\\b`, 'iu');
+  // N67: the subject's words, joined by spaces (a multi-word option such as "the cliff path" is found in the reply as written).
+  const badWord = new RegExp(`\\b${current.split(/\s+/).map(w => w.replace(/[^\p{L}\d]/gu, '')).filter(Boolean).join('\\s+')}\\b`, 'iu');
   return src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
     if (!current || !badWord.test(s)) return s;
     const tail = (s.match(/[ \t]*$/) ?? [''])[0];
@@ -1070,9 +1080,11 @@ const STYLE_NAME_RE = /\b(style|look|looks|palette|tone|genre|mood)\b/i;
 // The steps a forward step waits for: the storyboard needs the cast looks and the places first.
 const FORWARD_NEEDS = { storyboard: ['cast_looks', 'world'] };
 // A place by its name (N66, B14): a held place is often held with a look only ("Lighthouse", look: ...), and a hold's look is an appearance field, so the
-// fields alone cannot tell a place from a character. A name with one of these words is a place, never a character.
+// fields alone cannot tell a place from a character. A place name ends on its place word ("Lighthouse", "Cliff Road", "Old Kitchen"). A person's
+// name may hold one ("Harbour Jim", "Old Kitchen Mary") and ends on the person's own name, so it is a character (N67, CN66 over-reach 3a).
 const PLACE_NAME_RE = /\b(lighthouse|road|kitchen|house|gallery|stairs|harbou?r|beach|cliff|village|town|room)\b/i;
-export const isPlaceName = name => PLACE_NAME_RE.test(String(name ?? ''));
+const PLACE_END_RE = /\b(lighthouse|road|kitchen|house|gallery|stairs|harbou?r|beach|cliff|village|town|room)$/i;
+export const isPlaceName = name => PLACE_END_RE.test(String(name ?? '').trim());
 // A character note: it carries a cast field and no place or prop field (a place, prop or style note never counts), and its name is a person's (N66).
 const isCastNote = n => !isPlaceName(n?.name) && Object.keys(n?.fields ?? {}).some(k => CAST_KEY_RE.test(k)) && !Object.keys(n?.fields ?? {}).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
 // The character names in a script's cues (N66, B14): an uppercase line before a line of dialogue ("JULIE" then "I'm late."), not a scene heading
@@ -1804,8 +1816,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
   const repeatFreeQuestion = async () => {
     if (cardShown) return CARD_QUESTION;
-    const q = await fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });
-    return q === CHANGE_QUESTION && !MAKING.includes(state.making) ? GENERIC_QUESTIONS.find(g => !assistantText(entries).includes(g)) ?? q : q;
+    const held = await heldOf();
+    const q = await fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });
+    // N67 (B10): the generic stand-in is never a question the person already answered (its topic is settled), nor one the chat asked.
+    return q === CHANGE_QUESTION && !MAKING.includes(state.making) ? GENERIC_QUESTIONS.find(g => !assistantText(entries).includes(g) && !isAnsweredQuestion(g, entries, held)) ?? q : q;
   };
   // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
   // The making question waits for the form to be unanswered (N58, B14).
@@ -1856,7 +1870,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const deferredQ = !notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(entries.slice(0, Math.max(0, entries.indexOf(userEntry)))) : '';
     if (deferredQ) {
       const said = entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
-      const fixed = optionRepair(out, deferredQ, { held: await heldOf(), reply: out, script: await scriptText(), said });
+      const heldNow = await heldOf();
+      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, script: await scriptText(), said, answered: answeredTopics(entries, heldNow) });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
@@ -1865,6 +1880,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N66 (B16): a pinning or matching sentence is dropped, and a "which one is it" question is the next gap question (never asked of the person).
     const talkFree = dropSentences(out, s => PIN_TALK_RE.test(s) && !s.includes('?'));
     if (talkFree !== out) { fixes.push('pin_talk'); out = talkFree; }
+    // N67 (CN66 over-reach 3c): "That description is the lighthouse itself" names a held place only; with no such place held, the reply says what the
+    // description is and asks which place it is, as the normal place gap question.
+    const unheldClaim = s => {
+      const m = /\bis the ([a-z' ]+?) itself\b/i.exec(s);
+      const word = m?.[1]?.toLowerCase() ?? '';
+      return Boolean(m) && PLACE_NAME_RE.test(word) && !listHeld.some(n => n?.name && (n.name.toLowerCase().includes(word) || word.includes(n.name.toLowerCase())));
+    };
+    if (sentenceParts(out).some(unheldClaim)) {
+      out = replaceLastQuestion(out.replace(/[^.!?\n]*\bis the [a-z' ]+? itself[.!?]?/gi, s => (unheldClaim(s) ? 'That is a description of a place. No place is held for it yet.' : s)), PLACE_QUESTION);
+      fixes.push('unheld_place_claim');
+    }
     if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
     const once = oneLast(out);
     if (once !== out) { fixes.push('one_question'); out = once; }
