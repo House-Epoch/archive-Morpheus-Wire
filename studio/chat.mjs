@@ -344,8 +344,24 @@ export function withStepLines(reply, steps) {
   const lines = NOTICE_STEPS.filter(s => steps.includes(s) && !STEP_STATED[s].test(said)).map(s => NOTICE_LEAD[s]);
   return lines.length ? [...lines, said.trim()].filter(Boolean).join(' ') : said;
 }
-/** The last sentence of a model reply that asks (ends with "?"), or '' (N33). A line break ends a sentence too (N49): a question under a bullet list is its own line. */
-const lastQuestion = text => String(text ?? '').split(/\n+/).flatMap(line => line.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/)).filter(s => s.endsWith('?')).pop() ?? '';
+const LIST_LINE = /^(?:[-*]|\d+[.)])\s/;
+const BOLD_LABEL = /^\*\*[^*]+\*\*:?$/;
+const SENTENCE_END = /[.!?:](?:["'”’)\]])?$/;
+/** The lines of a reply. A line break ends a line only after a list line, a bold-only label or sentence punctuation; a wrapped line joins the next with a space (N50). A blank line always ends one. */
+const sentenceLines = text => {
+  const out = [];
+  let prev = '';
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line) { prev = ''; continue; }
+    const breaks = !prev || LIST_LINE.test(prev) || BOLD_LABEL.test(prev) || SENTENCE_END.test(prev);
+    if (breaks) out.push(line); else out[out.length - 1] += ' ' + line;
+    prev = line;
+  }
+  return out;
+};
+/** The last sentence of a model reply that asks (ends with "?"), or '' (N33). A question under a bullet list or a bold label is its own line (N49, N50). */
+const lastQuestion = text => sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).filter(s => s.endsWith('?')).pop() ?? '';
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
 export function sameReply(a, b) {
