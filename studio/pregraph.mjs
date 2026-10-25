@@ -42,6 +42,9 @@ export const CONFIG = {
   bindingPropsByName: env.BINDING_PROPS_BY_NAME === '1',
   // Nik 2026-10-25: no props call at all; props keep the Time Graph's nodes and nearby links. Off by default.
   bindingSkipProps: env.BINDING_SKIP_PROPS === '1',
+  // EXP-008: the whole-list call carries the code's per-node evidence; tool rounds capped. Off by default (rounds 8 as before).
+  bindingListEvidence: env.BINDING_LIST_EVIDENCE === '1',
+  bindingToolRounds: env.BINDING_TOOL_ROUNDS ? num(env.BINDING_TOOL_ROUNDS, 8) : undefined,
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

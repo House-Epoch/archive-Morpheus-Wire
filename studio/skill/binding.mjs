@@ -547,7 +547,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, format = snap.format(callType);
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
-    ? contextBlock(context) + fullListBlock(tools, listNodes) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+    ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(config, kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
     : contextBlock(context) + JSON.stringify(body);
   // the tie-break input is kept so it can be shown afterwards (names only: Nik, pronouns vs names)
   if (variant === 'tiebreak') try { await record?.({ kind: 'binding_tiebreak_input', project, call_type: callType, job, body: JSON.stringify(body).slice(0, 20000) }); } catch { /* recording never blocks */ }
@@ -563,7 +563,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     try {
       if (tools) {
         const loop = await toolLoop(ask, {
-          callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, g: tools, maxRounds: 8,
+          callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, g: tools, maxRounds: toolRoundsOf(config, kind),
           onTool: ({ name, args }) => { if (name === 'read_slices' && readSlices.length < SLICE_LOG_CAP) readSlices.push(args); },
         });
         toolRounds += loop.rounds;
@@ -597,6 +597,19 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   });
   return decision;
 }
+
+/**
+ * EXP-008 (config.bindingListEvidence / BINDING_LIST_EVIDENCE=1): the whole-list call also carries the evidence the code already builds for
+ * every node (rowSpec's body.nodes: locationEvidence for places), which the tool mode used to drop; the model reads source only for what
+ * that evidence does not settle. Off: the list alone, exactly as before.
+ */
+function listEvidence(config, kind, body) {
+  if (config?.bindingListEvidence !== true || kind !== 'locations' || !Array.isArray(body?.nodes) || !body.nodes.length) return '';   // places only (Nik: places are the problem)
+  return '\n\nEVIDENCE (loaded by the code, one entry per listed node: the verbatim source around its moments, its name evidence, the places and characters present, and a wider window where no other place is named). Decide from this evidence; call read_slices only for a node it does not settle.\n'
+    + JSON.stringify(body.nodes);
+}
+/** EXP-008: rounds of the whole-list tool loop (config.bindingToolRounds / BINDING_TOOL_ROUNDS, default 8 as before; 1 = one call, no tools). */
+const toolRoundsOf = (config, kind) => (kind === 'locations' ? Math.max(1, Math.floor(Number(config?.bindingToolRounds ?? 8)) || 8) : 8);
 
 async function guard(ctx, label, fn, fallback) {
   try { return await fn(); } catch (error) {
