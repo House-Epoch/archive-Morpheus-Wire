@@ -35,6 +35,9 @@ const sourceProps = {
   text: s('Complete plain source text. If no supported host upload interface or uploaded-file object is available, extract the full document before submitting text. Preserve wording, order and paragraphs; never summarize or truncate.'),
 };
 const READ = { readOnlyHint: true, destructiveHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false };
+// WRITE tools that must NOT run inside store.transaction(project_id): graph_build calls the Studio op over HTTP (up to 10 s),
+// and the op calls back into Story Atom for the same project. The project's owner check still runs inside the tool.
+export const NO_PROJECT_TRANSACTION = new Set(['story_atom_graph_build']);
 
 
 // Success results for the four graph-loop tools. Tool errors use isError instead.

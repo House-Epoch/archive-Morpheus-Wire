@@ -6,7 +6,7 @@
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
-import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
+import { TOOLS, callTool, SKILL, REINFORCEMENT, NO_PROJECT_TRANSACTION } from './sa/tools.mjs';
 import { handleInternal, serviceTokenMatches, USER_HEADER } from './sa/internal.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
@@ -98,7 +98,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         // Only an owner's write runs as a transaction (loading the project's copy); anyone else goes straight to run(), which rejects them as before.
-        const txable = !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
+        // graph_build makes a network call, so it runs outside the project transaction (its owner check is inside the tool).
+        const txable = !!store.transaction && WRITE_TOOLS.has(name) && !NO_PROJECT_TRANSACTION.has(name) && typeof args.project_id === 'string';
         const owner = txable && !!store.ownerOf && (await store.ownerOf(args.project_id)) === who.user_id;
         const out = owner ? await store.transaction(args.project_id, run) : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();

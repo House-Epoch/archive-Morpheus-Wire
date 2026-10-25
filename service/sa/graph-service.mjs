@@ -6,6 +6,7 @@ const TIMEOUT_MS = 10000;
 const POLL = 'poll again in 15 s';
 const DONE = 'done: read story_atom_graph';
 const RESUMABLE = 'resumable: call story_atom_graph_build with run_id';
+const ENDED = ['blocked', 'stopped', 'failed', 'expired', 'needs_repair'];   // op statuses that finish a run without success
 const fail = code => { throw new Error(code); };
 
 // The op's status words are stored as they are, except 'running'. sa_runs rows with status 'running' are read by the
@@ -66,13 +67,17 @@ export async function graphBuild(store, user, a, { client, text }) {
   return { run_id: out.run_id, project_id: out.project_id ?? a.project_id ?? null, status: out.status ?? 'running', poll: 'story_atom_graph_status' };
 }
 
+// the next line for a run that ended without success and cannot resume: say so, so the host stops polling it
+const endedNext = view => `ended: ${view.status}${view.blocked_reason ? ` (${view.blocked_reason})` : ''}; call story_atom_graph_build without run_id for a new run`;
+
 // story_atom_graph_status: the op's view of the run, plus what the host does next.
 export async function graphStatus(store, user, { run_id }, { client }) {
   const prev = await store.get('sa_runs', { id: run_id });
   if (!ownsRun(prev, user)) fail('NO_SUCH_RUN');
   const view = await client('GET', `/studio-internal/pregraph/${encodeURIComponent(run_id)}?user_id=${encodeURIComponent(user)}`);
   const done = view.done === true || view.status === 'done';
-  const next = done ? DONE : view.resumable === true ? RESUMABLE : POLL;
+  const ended = !done && view.resumable !== true && ENDED.includes(view.status);
+  const next = done ? DONE : view.resumable === true ? RESUMABLE : ended ? endedNext(view) : POLL;
   await saveRun(store, user, { run_id, project_id: view.project_id ?? prev?.project_id, status: view.status, op: { ...view } });
   return { ...view, run_id, next };
 }

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createApp } from '../../service/app.mjs';
-import { findOrCreateUser } from '../../service/sa/projects.mjs';
+import { findOrCreateUser, createProject } from '../../service/sa/projects.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
 import { listRuns } from '../../service/sa/runs.mjs';
 import { startStoryAtom, listen, SERVICE_TOKEN } from '../helpers/sa_server.mjs';
@@ -186,4 +186,78 @@ test('tools/list serves story_atom_graph_build and story_atom_graph_status with 
     assert.equal(status.inputSchema.additionalProperties, false);
     assert.match(status.description, /done: read story_atom_graph/);
   } finally { await sa.close(); }
+});
+
+test('story_atom_graph_status: a run that ended without success and cannot resume says so, and stores that status', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const ended = [
+    { status: 'blocked', blocked_reason: 'budget_cap', resumable: false },
+    { status: 'stopped', resumable: false },
+    { status: 'failed', resumable: false },
+    { status: 'expired', resumable: false },
+    { status: 'needs_repair', resumable: false },
+  ];
+  const op = fakeOp(ended.map(v => ({ body: { run_id: RUN, project_id: PROJECT, done: false, ...v } })));
+  const graph = { deps: { graph: op.graph } };
+  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
+
+  const blocked = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
+  assert.equal(blocked.next, 'ended: blocked (budget_cap); call story_atom_graph_build without run_id for a new run');
+  assert.equal((await store.get('sa_runs', { id: RUN })).status, 'blocked');
+
+  for (const v of ended.slice(1)) {
+    const r = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
+    assert.equal(r.next, `ended: ${v.status}; call story_atom_graph_build without run_id for a new run`, v.status);
+    assert.equal((await store.get('sa_runs', { id: RUN })).status, v.status);
+  }
+  assert.equal(op.calls.length, ended.length);
+});
+
+test('story_atom_graph_status: a blocked run that can resume still says resumable, and an interrupted run still says poll', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const op = fakeOp([
+    { body: { run_id: RUN, project_id: PROJECT, status: 'blocked', blocked_reason: 'network', done: false, resumable: true } },
+    { body: { run_id: RUN, project_id: PROJECT, status: 'interrupted', done: false, resumable: false } },
+  ]);
+  const graph = { deps: { graph: op.graph } };
+  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
+  assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN })).next, 'resumable: call story_atom_graph_build with run_id');
+  assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN })).next, 'poll again in 15 s');
+});
+
+test('story_atom_graph_build with a project_id runs outside the project transaction, and still refuses a project the caller does not own', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const harry = await findOrCreateUser(store, { name: 'Harry Potter' });
+  const p = await createProject(store, { owner_id: tony.id, name: 'Stark Tower' });
+  // the memory store has no project transactions: wrap one that records each project and the depth open during the op call
+  const txs = [];
+  let open = 0;
+  store.ownerOf = async id => (await store.get('sa_projects', { id }))?.owner_id ?? null;
+  store.transaction = async (project_id, fn) => { txs.push(project_id); open++; try { return await fn(); } finally { open--; } };
+  const op = fakeOp([{ body: { run_id: RUN, project_id: p.id, status: 'running' } }]);
+  const during = [];
+  const fetchImpl = async (url, init) => { during.push(open); return op.graph.fetchImpl(url, init); };
+  const app = await listen(createApp({ store, env: { SERVICE_TOKEN }, deps: { graph: { url: OP, serviceToken: SERVICE_TOKEN, fetchImpl } } }));
+  try {
+    const asTony = { authorization: 'Bearer ' + SERVICE_TOKEN, 'x-user-id': tony.id };
+    const built = await svcCall(app.url, asTony, 'story_atom_graph_build', { project_id: p.id, text: 'Tony Stark asks for a graph.' });
+    assert.equal(built.status, 200);
+    assert.equal(built.body.result.isError, undefined);
+    assert.equal(op.calls.length, 1, 'the op was called once');
+    assert.deepEqual(during, [0], 'the op HTTP call ran with no project transaction open');
+    assert.deepEqual(txs, [], 'graph_build opened no project transaction');
+    assert.equal(op.calls[0].body.project_id, p.id);
+
+    // control: another owned write on the same project still runs in a transaction, so the wrapper is really counting
+    await svcCall(app.url, asTony, 'story_atom_projects', { action: 'open', project_id: p.id });
+    assert.deepEqual(txs, [p.id], 'an ordinary owned write still uses the project transaction');
+
+    const refused = await svcCall(app.url, { authorization: 'Bearer ' + SERVICE_TOKEN, 'x-user-id': harry.id }, 'story_atom_graph_build', { project_id: p.id, text: 'Harry Potter tries.' });
+    assert.match(JSON.stringify(refused.body), /NO_SUCH_PROJECT/, 'a project the caller does not own is refused');
+    assert.equal(op.calls.length, 1, 'the refused call never reached the op');
+    assert.deepEqual(txs, [p.id], 'and it opened no transaction');
+  } finally { await app.close(); }
 });
