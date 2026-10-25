@@ -71,7 +71,8 @@ test('N61 nd-24 B1: the build reply with build_graph ends with one question', as
 // nd-24 Part B, turn 5: the look kept with cover (failed in the run) and the person's deferral.
 test('N61 nd-24 B5: the deferral reply with cover (failed) ends with one question', async () => {
   const { events, visible } = await turnShape({ text: 'Your call - suggest one and I\'ll confirm.', said: 'I\'ll keep the lighthouse look, then pick who we picture first.', calls: COVER });
-  assert.ok(visible.startsWith('I\'ll keep the lighthouse look'), visible);
+  // N78 (ruling 2): a future-save promise with no save that landed ("I'll keep X, then ...") is a claim, so the sentence is dropped.
+  assert.ok(!/I'll keep the lighthouse look/.test(visible), visible);
   assertOneQuestionLast(visible, events);
 });
 

@@ -231,6 +231,11 @@ export function localSaid(text, ctx = {}) {
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
 /** The sentence that replaces the stale Approve line when the build is already running (no model call). */
 export const BUILDING_NOW = 'Your story is being built now.';
+// N78 (ruling 3): once the build is under way (its run started or is running, see buildStarted), a line that says the story is on a card and ready
+// to build, or that nothing is saved until the person acts, is stale. Such a sentence is dropped (the Approve line is replaced, as before).
+export const STALE_BUILD_RE = /\bon a card\b|\bready to build\b|\buntil you (?:do|press|approve|pick|say)\b[^.!?\n]*\bnothing is saved\b/i;
+/** True when a sentence of a reply is a stale build line (the Approve line or a card-ready line). */
+export const isStaleBuildLine = s => APPROVE_TELL_RE.test(s) || STALE_BUILD_RE.test(s);
 // While a build runs (N51b), a question that asks to make, start, approve or build the story is not asked, and a sentence that offers to start is dropped.
 export const BUILD_ASK_RE = /\b(shall|should|want me to|do you want me to|would you like me to|can i|may i|ready to|approve)\b[^.!?\n]*\b(make|start|build|approve|begin)\b|\b(make|start|build|approve)\s+(it|this|that|the story|the build)\b[^.!?\n]*\?/i;
 export const BUILD_OFFER_RE = /\b(i can|i could|i['’]ll|i will|i['’]m ready to|say the word and i['’]ll)\s+(start|make|build|begin|approve)\b/i;
@@ -1253,6 +1258,14 @@ function productionState(entries = [], scenes = []) {
   }
   return { done };
 }
+// N78 (ruling 1): the name a step gives when no scene is known but the place is answered: the place the description matches (a held or script
+// name, or the cue word "the lighthouse"), else "the place you described". The place answer is the person's substantive answer to the place topic.
+const placeStepName = (entries = [], held = [], script = '') => {
+  const described = settledPairs(entries ?? []).find(p => !p.proposed && substantiveAnswer(p.answer) && questionTopics(p.topic, held).includes('place'))?.answer ?? '';
+  const named = matchPlace(described, held, script);
+  if (!named) return 'the place you described';
+  return PLACE_CUES.some(([, word]) => word === named) ? `the ${named}` : named;
+};
 /**
  * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
  * scene's question is its start question (the first), a moment question naming the next scene, else the picture question. `name` is what a
@@ -1261,9 +1274,13 @@ function productionState(entries = [], scenes = []) {
 export function productionSteps({ making = null, held = [], entries = [], script = '' } = {}) {
   if (!MAKING.includes(making)) return [];
   const unit = UNIT_OF[making];
-  const scenes = productionScenes(held, script);
-  // N69 (L30-A9, B13): a step question names its scene. With no scene known (no held place, no script scene heading), the question is the places gap.
-  if (!scenes.length) return [{ name: null, question: PLACE_QUESTION }];
+  let scenes = productionScenes(held, script);
+  // N69 (L30-A9, B13): a step question names its scene. With no scene known (no held place, no script scene heading), the question is the places gap
+  // until a place is answered; then the step names that place (N78, ruling 1), never the place question again.
+  if (!scenes.length) {
+    if (!answeredTopics(entries, held, script).place) return [{ name: null, question: PLACE_QUESTION }];
+    scenes = [placeStepName(entries, held, script)];
+  }
   const { done } = productionState(entries, scenes);
   const stepOf = (s, i) => {
     if (i === 0) return { name: s, question: `Shall we ${STEP_VERB[making]} the first ${unit} with ${s}?` };
@@ -1498,9 +1515,13 @@ const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
 // N71 (L31-A9): "I am saving X", "I'm saving X", "I will save X now" are save claims whatever else the sentence says ("I will not ask again, and
 // I am saving ..." is still one), so they are dropped with no landed write.
 const SAVING_CLAIM_RE = /\bI(?:['’]m| am) saving\b|\bI (?:will|['’]ll) save\b[^.!?\n]*\bnow\b/i;
+// N78 (ruling 2): a future-save promise ("I'll keep X until ...", "I'll save X and Y, then ...", "I'll lock X in") is a save claim too: with no save
+// write landed this turn it is dropped. "Keep asking" and the like are not saves.
+const FUTURE_SAVE_RE = /\bI(?:['’]ll| will) (?:keep|save|lock)\b(?! (?:asking|going|chatting|talking|checking|working|building|pushing|at it)\b)[^.!?\n]*(?:\buntil\b|\bthen\b|\bin\s*[.!?]?\s*$)/i;
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
   return dropSentences(text, s => (SAVING_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
+    || (!wrote && !s.includes('?') && !NEGATED_RE.test(s) && FUTURE_SAVE_RE.test(s))
     || (!wrote && !s.includes('?') && STAYS_CLAIM_RE.test(s))
     || (!NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld))));
 }
@@ -1733,7 +1754,8 @@ export async function runChatTurn(options) {
 // or review step while the form, the places or the cast is open.
 export const INVARIANT_LOOPS = 4;
 const DECLINE_RE = /^(no|nope|not really|no,? thanks|not that one)\b[.!]?$/i;
-const BULLET_TAIL_RE = /(\n[ \t]*[-*•][^\n]*)+\s*$/;
+// N78: a bold line ("**Julie** still needs ...") is not a bullet: a "*" that opens a bold span is not the bullet mark.
+const BULLET_TAIL_RE = /(\n[ \t]*(?:[-•]|\*(?!\*))[^\n]*)+\s*$/;
 // The reply without its trailing option bullets (N66: a question's own options stay under it), and its last sentence.
 const coreOf = text => String(text ?? '').replace(BULLET_TAIL_RE, '').trimEnd();
 const endSentence = text => sentenceParts(text).filter(p => p.trim()).at(-1)?.trim() ?? '';
@@ -1992,8 +2014,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // A final reply that still says press Approve after the person pressed it: the run is read again now, and the line is replaced once, with no model call.
   const fixStale = async r => {
     const reply = r.text ?? '';
-    if (!questionGuard || !APPROVE_TELL_RE.test(reply) || signal?.aborted || !(await buildRunning(ctx, project))) return;
-    const fixed = reply.replace(/[^.!?\n]*\bpress (approve|continue building)\b[^.!?\n]*[.!?]?/gi, line => (line.startsWith(' ') ? ' ' : '') + BUILDING_NOW);
+    if (!questionGuard || !isStaleBuildLine(reply) || signal?.aborted || !(await buildStarted())) return;
+    // The Approve line becomes the building line; a card-ready or nothing-saved line (N78) is dropped, a question is kept.
+    const fixed = dropSentences(reply.replace(/[^.!?\n]*\bpress (approve|continue building)\b[^.!?\n]*[.!?]?/gi, line => (line.startsWith(' ') ? ' ' : '') + BUILDING_NOW), s => STALE_BUILD_RE.test(s) && !s.includes('?'));
     await safeRecord({ kind: 'stale_approve_fix' });
     send('replace', { from: reply, text: fixed });
     r.text = fixed;
@@ -2059,6 +2082,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const run = String([...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
     return run !== '' && noticeSaid(entries, run + ':started') && !noticeSaid(entries, run + ':complete');
   };
+  // N78 (ruling 3): the build is under way (its run started or is running: buildingNow). A stale build line (STALE_BUILD_RE, the Approve line)
+  // is then not said. A build_graph write alone does not start it: the same write puts up the card that waits for Approve.
+  const buildStarted = () => buildingNow();
   // While a build runs (N51b), a question that asks to make, start, approve or build the story is replaced by the next gap question, and a
   // sentence that offers to start is dropped. Returns the text, or null when the reply has no such sentence or no build runs.
   const buildAskFix = async text => {
@@ -2324,7 +2350,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
         fixes.push('pick_start');
-      } else if (!notice && isDeferral(personText) && deferName) {
+      } else if (!notice && isDeferral(personText) && deferName && !AGE_Q_RE.test(prevQ)) {
+        // N78: a deferral to an age question keeps its age proposal (N73), not a scene the step plan names.
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
         fixes.push('production_proposal');
@@ -2656,7 +2683,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const promiseNow = !toolUsed && !guarded && PROMISE_RE.test(reply);
     const checkNow = correctionOpen && !checkGuarded;
     const failNow = lastFailed && !failGuarded && (PROMISE_RE.test(reply) || CLAIM_RE.test(reply));
-    const staleNow = !calls.length && !staleGuarded && APPROVE_TELL_RE.test(reply) && await buildRunning(ctx, project);
+    const staleNow = !calls.length && !staleGuarded && isStaleBuildLine(reply) && await buildStarted();
     // A text-only reply that a guard retry follows is superseded by the retry: it is withdrawn from the page, so the person never
     // sees two replies in one message (N20). The retry's reply is the one fixed, stored and shown.
     const retry = !calls.length && (promiseNow || checkNow || failNow || staleNow);
