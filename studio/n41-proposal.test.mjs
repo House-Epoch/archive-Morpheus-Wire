@@ -80,6 +80,8 @@ test('N41 unanswered call: a failed result (ok false) is still "failed"; a skipp
     { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'graph_find', arguments: '{}' } }, { id: 'c2', type: 'function', function: { name: 'graph_note', arguments: '{}' } }], at: 'x' },
     { role: 'tool', tool_call_id: 'c1', name: 'graph_find', ok: false, content: '<tool_output>\nnope\n</tool_output>', at: 'x' },
     { role: 'tool', tool_call_id: 'c2', name: 'graph_note', ok: false, skipped: true, content: '<tool_output>\nNot run\n</tool_output>', at: 'x' },
+    // N44: the reply text is stored after the results; a message with only chips is never shown.
+    { role: 'assistant', content: 'The diner is not on record yet.', at: 'x' },
   ];
   const msg = transcript(entries).at(-1);
   assert.equal(msg.tools.find(t => t.id === 'c1').state, 'failed');

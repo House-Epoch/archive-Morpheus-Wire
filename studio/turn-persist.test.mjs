@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SLOW_LEAD, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { SLOW_LEAD, TIMEOUT_LEAD, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { turnLog } from './turn-log.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -79,8 +79,10 @@ test('a turn aborted before its first model call makes no model call and keeps t
   assert.equal(r.status, 'interrupted');
   assert.equal(calls, 0);
   const entries = await store.readChat('u-turn', P);
-  assert.deepEqual(entries.map(e => e.role), ['user']);
-  assert.equal(buildModelHistory(entries).length, 1);
+  // N44: an aborted turn with no text stores the stand-in reply (the lead and a question), never an empty message.
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant']);
+  assert.ok(entries[1].content.startsWith(TIMEOUT_LEAD), entries[1].content);
+  assert.equal(buildModelHistory(entries).length, 2);
 });
 
 test('an empty interrupted marker is left out of the model history', () => {

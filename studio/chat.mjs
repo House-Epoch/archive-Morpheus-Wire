@@ -1020,8 +1020,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       }
     }
   };
-  // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
-  const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
+  // How the turn ended: interrupted (the signal aborted, e.g. the Studio is draining), failed, or completed. An interrupted turn with no reply
+  // text stored for the person's message stores the stand-in reply (the lead and one question), so a reply is never stored empty (N44).
+  const finish = async () => {
+    if (signal?.aborted && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
+      await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD);
+    }
+    return { turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' };
+  };
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
   // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
   // the card question when a card is shown this turn. A reply with no text at all gets that question alone (nothing to rewrite).
@@ -1211,7 +1217,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       if (signal?.aborted) {
         log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });
-        await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+        if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
         return finish();
       }
       // A failed call (N43) is never silent: the step line and the gap question are still stored below, and the turn is failed.
@@ -1254,7 +1260,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
-      if (signal?.aborted || call.timedOut() || partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+      if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
       if (signal?.aborted) break;
       if (call.timedOut()) { timeUp = true; break; }
       // A provider error after its retries (N43) is a failed call, never silent: streamed text was kept above, marked interrupted; with none,
@@ -1379,7 +1385,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
       if (signal?.aborted) {
-        await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+        if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
         return finish();
       }
       // Past the deadline (the status is not changed): the stand-in reply, as for a notice's lead (N36).
@@ -1438,7 +1444,18 @@ export function transcript(entries, { runStatus } = {}) {
       }
     }
   }
-  return out;
+  // An assistant message with no text is never shown (N44): a reply cut before any text, or a stored row from before the stand-in reply, has only tool chips.
+  return out.filter(m => m.role !== 'assistant' || m.content.trim() !== '');
+}
+
+/** The SSE writes of one turn. A response that closed takes no more writes (a write to it fails); the turn itself does not stop on the close (N44). */
+export function streamWriter(res, signal) {
+  let closed = false;
+  res.on('close', () => { closed = true; });
+  return {
+    send: (event, data) => { if (!closed && !signal?.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\\n'); },
+    end: () => { if (!closed && !signal?.aborted) res.end(); },
+  };
 }
 
 /** callModel for xAI's chat completions: streams text through onText and returns { text, calls, usage }. */

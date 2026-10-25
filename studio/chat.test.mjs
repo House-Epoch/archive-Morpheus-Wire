@@ -62,11 +62,13 @@ test('runChatTurn: abort stops the loop without error and keeps entries', async 
   assert.equal(r.aborted, true);
   assert.equal(modelCalls, 1);
   const entries = await store.readChat('u1', P);
-  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant', 'tool']);
+  // N44: the aborted turn stores the stand-in reply after its results, so no assistant message is left with only chips.
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.ok(entries.at(-1).content.trim() !== '');
   // the dangling second call is repaired for the next model call
   const hist = buildModelHistory(entries);
   assert.equal(hist.filter(m => m.role === 'tool').length, 2);
-  assert.match(hist.at(-1).content, /Not run/);
+  assert.match(hist.filter(m => m.role === 'tool').at(-1).content, /Not run/);
 });
 
 test('runChatTurn: maxTurns bounds the loop, then one no-tools call writes the reply', async () => {

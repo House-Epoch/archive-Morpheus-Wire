@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { admitTurn, noticeOf, runChatTurn, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
@@ -715,16 +715,16 @@ app.post('/studio-api/chat', route(async (req, res) => {
     text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();
-    // The page leaving ends the turn: no more model or tool calls for a reply nobody will read.
-    res.on('close', () => { if (!res.writableEnded) stop.abort(); });
-    const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
+    // The page leaving does not end the turn (N44): the reply is stored, and the page reads it from the chat when it comes back (N38).
+    // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
+    const { send, end } = streamWriter(res, stop.signal);
     await runChatTurn({
       person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, arrivedAt, takeFolded: () => gate.takeFolded(key),
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
-    if (!stop.signal.aborted) res.end();
+    end();
   } finally { chatBusy.delete(key); gate.finish(key); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
