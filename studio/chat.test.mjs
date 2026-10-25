@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -1462,4 +1462,85 @@ test('accepted steps: a yes to a step that is not ready names the step that come
   assert.equal(entries.find(e => e.role === 'user' && e.content === 'Yes, go ahead.').accepted, undefined, 'a step that did not start is not accepted');
   // The look gap comes before the forward steps in the ladder, so the reply asks the look and not the storyboard.
   assert.equal(entries.at(-1).content, 'Let me check the cast.\n\n' + LOOK_QUESTION, 'the storyboard is not offered');
+});
+
+// N28 words: a line before a tool call reached the person unguarded (the word guard ran on the final reply only).
+test('N28 words: "I\'ll write it in, then ask the next gap." before a tool call is fixed before it is shown or stored', async () => {
+  const store = createMemoryStore();
+  const sent = [];
+  const replies = [
+    { text: 'I\'ll write it in, then ask the next gap.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: 'Which look fits Julie?', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => (String(messages[0].content).startsWith('Rewrite the reply') ? { text: '', calls: [], usage: {} } : replies.shift());
+  await runChatTurn({ person, project: P, text: 'Julie is tall.', store, ctx: mkCtx(store), callModel, send: (e, d) => sent.push([e, d]), model: 'm', questionGuard: true });
+  const line = (await store.readChat('u1', P)).find(e => e.role === 'assistant' && e.tool_calls);
+  assert.equal(line.content, 'I\'ll note it, then ask the next question.');
+  assert.ok(!WORDS_RE.test(line.content), line.content);
+  assert.ok(sent.some(([e, d]) => e === 'replace' && d.text === line.content), 'the page swaps the streamed line');
+});
+
+// N28 said: "You said / chose / confirmed ..." is backed only by an answer or a held note in this chat.
+test('N28 said: a "you said" sentence with no answer on record is unbacked; a backed one is not', () => {
+  const quote = 'You said yes to Aunt Mary before.';
+  assert.equal(unsaidClaim(quote), true, 'no answer in the chat');
+  // The only yes on record answered a different question (NC-10 B16).
+  assert.equal(unsaidClaim(quote, { pairs: [{ question: 'How old does she look?', answer: 'Yes' }] }), true);
+  assert.equal(unsaidClaim(quote, { pairs: [{ question: 'Does that match Aunt Mary?', answer: 'Yes' }] }), false, 'the question named her');
+  assert.equal(unsaidClaim(quote, { held: [{ name: 'Aunt Mary', fields: { appearance: 'grey hair' }, text: '' }] }), false, 'a held note with her name');
+  assert.equal(unsaidClaim('You chose the comic.', { pairs: [] }), true);
+  assert.equal(unsaidClaim('You chose the comic.', { pairs: [{ question: 'What are we making: a comic, a storyboard or a video?', answer: 'comic' }] }), false);
+  // Not a said-claim: no verb, a negation, or no name or topic word.
+  assert.equal(unsaidClaim('Aunt Mary is in her sixties.'), false);
+  assert.equal(unsaidClaim('You didn\'t say yes to Aunt Mary.'), false);
+  assert.equal(unsaidClaim('You said it was fine.'), false);
+});
+test('N28 said local fix: the unbacked sentence is left out, the others stay', () => {
+  assert.equal(localSaid('Aunt Mary is tall. You said yes to Aunt Mary before. Which look fits her?'), 'Aunt Mary is tall. Which look fits her?');
+});
+test('N28 said: in a reply, the unbacked sentence is left out; with the answer on record it stays', async () => {
+  const reply = 'You said yes to Aunt Mary before. Which look fits her?';
+  for (const backed of [false, true]) {
+    const store = createMemoryStore();
+    if (backed) await store.appendChat('u1', P, [
+      { role: 'assistant', content: 'Does that match Aunt Mary?', at: '2026-10-24T10:00:00.000Z' },
+      { role: 'user', content: 'Yes', at: '2026-10-24T10:00:01.000Z' },
+    ]);
+    const replies = [{ text: reply, calls: [], usage: {} }];
+    const callModel = async ({ messages }) => (String(messages[0].content).startsWith('Rewrite the reply') ? { text: '', calls: [], usage: {} } : replies.shift());
+    await runChatTurn({ person, project: P, text: 'Hello.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
+    const last = (await store.readChat('u1', P)).at(-1);
+    assert.equal(last.content, backed ? reply : 'Which look fits her?', `backed ${backed}`);
+  }
+});
+
+// N28 making: a making stored in this turn is the choice for the rest of the turn and the next turn: no form question follows.
+test('N28 making: a storyboard stored this turn means no form question in the same reply or in the next turn', async () => {
+  const store = createMemoryStore();
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 834, living_stage_complete: true }) : ok({ projects: [{ project_id: P, name: 'Julie Opening' }] })),
+    activeBuild: async () => null,
+  };
+  const seen = [];
+  const replies = [
+    { text: '', calls: [toolCall('m1', 'projects', { action: 'making', project_id: P, making: 'storyboard' })], usage: {} },
+    { text: 'A storyboard is recorded.', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => {
+    if (String(messages[0].content).startsWith('Rewrite the reply')) return { text: '', calls: [], usage: {} };
+    seen.push(messages);
+    return replies.shift() ?? { text: 'Noted.', calls: [], usage: {} };
+  };
+  await runChatTurn({ person, project: P, text: 'Storyboard.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const ASK = 'first ask what we are making';
+  assert.ok(String(seen[0][0].content).includes(ASK), 'before the making is stored, the NOW line asks the form');
+  assert.ok(seen.slice(1).every(m => !String(m[0].content).includes(ASK)), 'after it is stored, the NOW line does not');
+  const stored = await store.readChat('u1', P);
+  assert.equal(stored.at(-1).role, 'assistant');
+  assert.ok(!stored.at(-1).content.includes(MAKING_QUESTION), stored.at(-1).content);
+  assert.ok(!stored.some(e => e.role === 'assistant' && e.content.includes('What are we making')), 'no form question in the turn');
+  await runChatTurn({ person, project: P, text: 'Ok.', store, ctx, callModel, model: 'm', questionGuard: true });
+  assert.ok(!String(seen.at(-1)[0].content).includes(ASK), 'the next turn reads the stored making');
+  assert.ok((await store.readChat('u1', P)).every(e => !String(e.content ?? '').includes('What are we making')), 'no form question later');
 });

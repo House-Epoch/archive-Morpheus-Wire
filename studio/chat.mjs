@@ -60,6 +60,7 @@ const FIX_LINES = {
   consistent: 'Say as saved only what the tool results show as saved, and say the rest is not saved yet; no name is both not saved and noted.',
   claim: 'Say a look, age or other detail is in, saved, locked or set, and say we are making a form, only when a tool result this turn shows it; otherwise say it is noted for the story and not saved yet.',
   invented: 'Do not state a choice or a time the person did not say; ask the person to confirm one proposed default instead, and do not say it is set or noted.',
+  said: 'Do not say the person said, chose or confirmed something unless an answer or a held note in this chat shows it; leave that sentence out.',
 };
 const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
 // Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
@@ -119,6 +120,23 @@ export function localClaims(text, ctx = {}) {
   return String(text ?? '')
     .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
     .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
+}
+// A sentence that says the person said, chose or confirmed something (N28). It is backed only when one answer or held note in this chat
+// has every name and topic word of the sentence; a sentence with no name or topic word is not checked.
+const SAID_RE = /\byou(?:['’]ve| have)? (said|chose|chosen|confirmed|told)\b/i;
+const SAID_TOPIC_RE = /\b(look|looks|age|style|outfit|hair|cast|place|comic|storyboard|video|tone)\b/gi;
+/** True when a sentence of the text says the person said, chose or confirmed something that no answer or held note in the chat backs ({ held, pairs }). */
+export function unsaidClaim(text, { held = [], pairs = [] } = {}) {
+  const record = [...pairs.map(p => `${p.question ?? ''} ${p.answer ?? ''}`), ...held.map(n => `${n?.name ?? ''} ${Object.values(n?.fields ?? {}).join(' ')} ${n?.text ?? ''}`)].map(t => t.toLowerCase());
+  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => {
+    if (!SAID_RE.test(s) || NEGATED_RE.test(s)) return false;
+    const topics = [...capNames(s)].filter(w => w !== 'You').map(w => w.toLowerCase()).concat([...s.matchAll(SAID_TOPIC_RE)].map(m => m[0].toLowerCase()));
+    return topics.length > 0 && !record.some(t => topics.every(w => t.includes(w)));
+  });
+}
+/** The unbacked "you said" sentences, left out locally (no model call). */
+export function localSaid(text, ctx = {}) {
+  return String(text ?? '').replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (unsaidClaim(s, ctx) ? (s.startsWith(' ') ? ' ' : '') : s));
 }
 /** A reply that tells the person to press Approve (or Continue building) on the card. */
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
@@ -420,7 +438,18 @@ async function nowState(ctx, project, store, user) {
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
-  return { line: phaseOf({ project, timePoints, build, unfinished, finished, making }), finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
+  const facts = { project, timePoints, build, unfinished, finished };
+  return { line: phaseOf({ ...facts, making }), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
+}
+
+/** The state after a making was stored in this turn: the NOW line and the fallback read the new choice (N28). */
+export function withMaking(state, making) {
+  return { ...state, making, line: phaseOf({ ...state.facts, making }) };
+}
+/** The making a successful projects call stored for this project (action making), or null. */
+function madeHere(name, args, project) {
+  if (name !== 'projects') return null;
+  try { const a = JSON.parse(args || '{}'); return a?.action === 'making' && (!a.project_id || a.project_id === project) ? a.making ?? null : null; } catch { return null; }
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -462,7 +491,7 @@ function settledPairs(entries = []) {
     if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
     else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
       const topic = asked.split(/(?<=[.!?])\s+/).pop();
-      if (topic.endsWith('?')) pairs.push({ topic, answer: String(e.display ?? e.content ?? '').trim() });
+      if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer: String(e.display ?? e.content ?? '').trim() });
       asked = null;
     }
   }
@@ -651,8 +680,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
-  const state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop
-  const now = state.line;
+  let state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop; a making stored in the turn updates it
+  let now = state.line;
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
@@ -737,22 +766,27 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const reply = r.text ?? '';
     if (!questionGuard || signal?.aborted) return;
     const cctx = await claimCtx(reply);
-    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx) };
+    // "You said / chose / confirmed ..." is backed only by an answer or a held note in this chat (N28).
+    let held = [];
+    try { held = await store.readHeld(user, project); } catch { held = []; }
+    const saidCtx = { held, pairs: settledPairs(entries) };
+    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx), said: unsaidClaim(reply, saidCtx) };
     if (!Object.values(flags).some(Boolean)) return;
     let text = reply, rewritten = null;
     if (reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
       const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
-      rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim) ? '\n\nTool results this turn:\n' + facts : ''), reply);
+      rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim || flags.said) ? '\n\nTool results this turn:\n' + facts : ''), reply);
       if (rewritten) text = rewritten;
     }
     // A rewrite is kept only when it still passes the one-question rule (when that was flagged); otherwise the reply's own text is fixed locally.
     const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
     if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
     else text = reply;
-    text = localClaims(localWords(text), cctx);
+    text = localSaid(localClaims(localWords(text), cctx), saidCtx);
     if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
     if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
     if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
+    if (flags.said) await safeRecord({ kind: 'said_guard', ok: Boolean(rewritten) });
     if (flags.consistent) await safeRecord({ kind: 'consistency_guard', ok: Boolean(rewritten) });
     if (flags.question) await safeRecord({ kind: 'question_guard', ok: fixedQuestion, ...(fixedQuestion ? {} : { fallback: true }) });
     if (text === reply) return;
@@ -815,6 +849,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
     // Only the turn's final message asks. A message that also calls tools is shown before the turn ends, so its "?" becomes a statement now.
+    // The words guard runs here too (N28): a line before a tool call is shown and stored before the final reply, so it is fixed now.
+    if (questionGuard && calls.length && WORDS_RE.test(r.text ?? '')) {
+      const fixed = localWords(r.text);
+      send('replace', { from: r.text, text: fixed });
+      r.text = fixed;
+      await safeRecord({ kind: 'words_guard', ok: true, intermediate: true });
+    }
     if (questionGuard && calls.length && String(r.text ?? '').includes('?')) {
       const plain = r.text.replace(/\?/g, '.');
       send('replace', { from: r.text, text: plain });
@@ -902,6 +943,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       const { row, clean, data } = toolRow(c, res);
+      // A making stored in this turn is the choice from here on: the NOW line and the fallback question read it (N28).
+      const made = res.ok ? madeHere(c.name, c.args, project) : null;
+      if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
       send('tool_result', { id: c.id, ok: res.ok, text: clean.slice(0, 4000), structured: data });
       await persist(row);
       await safeRecord({ kind: 'tool', service: 'studio', tool: c.name, ms: Date.now() - toolStarted });
