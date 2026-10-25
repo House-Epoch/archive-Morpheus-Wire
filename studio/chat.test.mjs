@@ -1267,8 +1267,10 @@ test('N17 opener (B1 text): a stale-Approve reply with three questions, followed
   ];
   const callModel = async () => { if (script.length === 2) running = true; return script.shift(); };
   await runChatTurn({ person, project: P, text: 'here is my script', store, ctx, callModel, model: 'm', questionGuard: true });
+  // The stale-Approve reply is withdrawn when the guard retries (N20): the store holds the retry's reply only.
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
-  assert.equal(stored[1].content, 'Your story is ready. ' + BUILDING_NOW + ' Which tone should the pictures carry. Which of those is closest. Which of those should the pictures follow?');
+  assert.equal(stored.length, 2, JSON.stringify(stored));
+  assert.equal(stored[1].content, 'Your story is ready. Which look fits Julie?');
   assert.ok(oneQuestion(stored[1].content));
   assert.ok(!APPROVE_TELL_RE.test(stored[1].content));
 });

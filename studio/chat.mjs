@@ -66,6 +66,22 @@ const WORD_MAP = [[/\bi['’]?ll write (it|that|this|those|them) (down|in)( now)
 const TOOL_TALK_RE = /[^.!?\n]*\b(status check|last write|last check|ran out of time)\b[^.!?\n]*[.!?]?[ \t]*/gi;
 const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
 export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? '').replace(TOOL_TALK_RE, ''));
+/**
+ * The last-line safety for a reply: a sentence of 25 characters or more that repeats is kept at its first occurrence only (N20).
+ * Returns the text unchanged when nothing repeats.
+ */
+export function dedupeSentences(text) {
+  const src = String(text ?? '');
+  const seen = new Set();
+  const out = src.replace(/[ \t]*[^.!?\n]+[.!?]?/g, s => {
+    const key = s.trim().toLowerCase();
+    if (key.length < 25) return s;
+    if (seen.has(key)) return '';
+    seen.add(key);
+    return s;
+  });
+  return out === src ? src : out.replace(/\n{3,}/g, '\n\n').trim();
+}
 export function localQuestion(text, question = NEXT_QUESTION) {
   const t = String(text ?? '').trimEnd();
   if (!t.trim()) return question;
@@ -600,6 +616,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const fixReply = async r => {
     await fixStale(r);
+    // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
+    const deduped = dedupeSentences(r.text ?? '');
+    if (deduped !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: deduped }); r.text = deduped; }
     const reply = r.text ?? '';
     if (!questionGuard || signal?.aborted) return;
     const cctx = await claimCtx(reply);
@@ -627,17 +646,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     else send('text', { delta: text });
     r.text = text;
   };
-  // A reply that a guard retry follows is stored and shown too: its own words, claims and extra "?" marks are fixed here, with no model call.
-  const localOnly = async r => {
-    await fixStale(r);
-    const reply = r.text ?? '';
-    if (!questionGuard || signal?.aborted || !reply.trim()) return;
-    const text = localClaims(localWords(reply), await claimCtx(reply)).replace(/\?(?=[\s\S]*\?)/g, '.');
-    if (text === reply) return;
-    send('replace', { from: reply, text });
-    r.text = text;
-  };
-
   // The stored row of a tool result: the body shortened, defanged and wrapped; the structured data kept when small.
   const toolRow = (c, res) => {
     const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
@@ -684,12 +692,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const checkNow = correctionOpen && !checkGuarded;
     const failNow = lastFailed && !failGuarded && (PROMISE_RE.test(reply) || CLAIM_RE.test(reply));
     const staleNow = !calls.length && !staleGuarded && APPROVE_TELL_RE.test(reply) && await buildRunning(ctx, project);
-    const last = !calls.length && !(promiseNow || checkNow || failNow || staleNow);
+    // A text-only reply that a guard retry follows is superseded by the retry: it is withdrawn from the page, so the person never
+    // sees two replies in one message (N20). The retry's reply is the one fixed, stored and shown.
+    const retry = !calls.length && (promiseNow || checkNow || failNow || staleNow);
+    const last = !calls.length && !retry;
     // An empty final message is not fixed here: the turn's last call below writes the reply from the tool results, then fixes it.
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
-    else if (questionGuard && !calls.length) await localOnly(r);
-    lastText = r.text || '';
-    await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
+    if (retry && reply.trim()) send('replace', { from: reply, text: '' });
+    lastText = retry ? '' : (r.text || '');
+    // The page withdrew a superseded reply, so the store does not keep it either: a reload shows what the person saw.
+    if (!retry) await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {
       // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
       if (promiseNow) {
