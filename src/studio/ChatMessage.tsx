@@ -16,7 +16,7 @@ export function Countdown({ at }: { at: number }) {
   return <p className="st-retry-line" aria-hidden="true">Trying again in {n} {n === 1 ? 'second' : 'seconds'}…</p>;
 }
 
-export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
+export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' | 'skipped' };
 export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 
 const LABELS: Record<string, [string, string]> = {
@@ -40,7 +40,8 @@ const FAILED: Record<string, string> = {
 };
 const chipText = (t: ToolChip) => {
   const [running, done] = LABELS[t.name] ?? ['Working on it', 'Done'];
-  return t.state === 'running' ? running + '…' : t.state === 'ok' ? done : FAILED[t.name] ?? "Couldn't finish that";
+  // A call that never ran (round cap, budget, deadline) is "Not run", not a failure (N41).
+  return t.state === 'running' ? running + '…' : t.state === 'ok' ? done : t.state === 'skipped' ? 'Not run' : FAILED[t.name] ?? "Couldn't finish that";
 };
 
 /** One small status pill for a card or a tool: tone sets the colour, the label says the state in plain words. */
@@ -95,7 +96,7 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
     <div className="st-tools">
       {groups.map(g => (
         <span key={g.text} className={'st-tool is-' + g.state} title="">
-          <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : ''}</i>
+          <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : g.state === 'skipped' ? '–' : ''}</i>
           {g.text}
         </span>
       ))}
