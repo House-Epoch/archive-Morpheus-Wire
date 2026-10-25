@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPROVE_TELL_RE, CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, CONSISTENT_FIX, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, WORDS_FIX, contradicts, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -919,7 +919,7 @@ test('stale Approve: a reply that says press Approve while the build runs gets o
 test('N11 wording: no invented choices, no repeats, the making question waits for a finished graph, plain words', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Never say "Noted", "it is" or "set" for a choice the person has not stated\./);
-  assert.match(s, /Never re-ask what the person already answered in this chat: take the next gap\./);
+  assert.match(s, /What the person said here wins over the script and your proposals: never re-ask it, never write or propose a contradicting look or age\./);
   assert.match(s, /Say "press Approve" only when the NOW line says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
   assert.match(s, /notes waiting/);
@@ -940,4 +940,137 @@ test('N11 caps: SYSTEM under 6500 at every NOW state with every skill, tool JSON
     const len = SYSTEM(P, Object.keys(SKILLS), '', { now }).length;
     assert.ok(len < 6500, len + ' at ' + now);
   }
+});
+
+// N13: internal words, a turn's second "?", and the person's words over the script.
+// The turn-7 reply of runs/nd-4A.md: an intermediate message (it calls a tool) asked one question, the final message asked another.
+test('N13 question guard: a question in a message that also calls tools becomes a statement; the turn ends with one question', async () => {
+  const store = createMemoryStore();
+  const sent = [], recorded = [];
+  const intermediate = 'Grainy 90s film, cold blue, a quiet mystery with dread underneath. That\'s in.\n\n**Evan** next. I need his look, age, outfit, and any marks.\n- A man in his thirties, worn and ordinary\n- Younger, early twenties\n- Older, past forty\n\nWhich, or describe him?';
+  const final = 'The grainy 90s film look and the quiet mystery tone are saved. I\'ll finish noting the rest next.\n\n**Evan** is still open. I need his look, age, outfit, and any marks.\n- A man in his thirties, worn and ordinary\n- Younger, early twenties\n- Older, past forty\n\nWhich of those fits him, or how do you see him?';
+  const script = [{ text: intermediate, calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} }, { text: final, calls: [], usage: {} }];
+  await runChatTurn({ person, project: P, text: 'Grainy 90s film, cold blue, a quiet mystery with dread underneath.', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
+  const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
+  assert.equal(stored[0].content, intermediate.replace(/\?/g, '.'));
+  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: intermediate, text: intermediate.replace(/\?/g, '.') }]);
+  const all = stored.map(e => e.content).join('\n');
+  assert.equal((all.match(/\?/g) || []).length, 1, all);
+  assert.ok(oneQuestion(stored.at(-1).content));
+  assert.deepEqual(recorded.filter(r => r.kind === 'question_guard').map(r => r.intermediate ?? false), [true]);
+});
+
+for (const [quote, fixed] of [
+  ['The graph is ready, so I\'ll write that style in now.', 'The story is ready, so I\'ll write that style in now.'],
+  ['Next gap is how the story opens.', 'Next, how the story opens.'],
+  ['A note on my side did not save yet. I\'ll finish noting the rest next.', 'A note did not save yet. I\'ll finish that next.'],
+]) {
+  test(`N13 words guard: "${quote}" is rewritten once in story words; the one question stays`, async () => {
+    const store = createMemoryStore();
+    const sent = [], seen = [];
+    const reply = quote + '\n\nWhat tone fits it?';
+    const script = [{ text: reply, calls: [], usage: {} }, { text: fixed + '\n\nWhat tone fits it?', calls: [], usage: {} }];
+    const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
+    await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
+    assert.equal(seen.length, 2, 'one rewrite call, no question call');
+    assert.deepEqual(seen[1].messages[0], { role: 'system', content: WORDS_FIX });
+    assert.equal(seen[1].tools, undefined);
+    assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed + '\n\nWhat tone fits it?' }]);
+    assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed + '\n\nWhat tone fits it?');
+  });
+}
+
+test('N13 words guard: a failed rewrite keeps the reply as it was; a clean reply costs no extra call', async () => {
+  const store = createMemoryStore();
+  const reply = 'The graph is ready, so I\'ll write that style in now.\n\nWhat tone fits it?';
+  const script = [{ text: reply, calls: [], usage: {} }, new Error('down')];
+  let n = 0;
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; const s = script.shift(); if (s instanceof Error) throw s; return s; }, model: 'm', questionGuard: true });
+  assert.equal(n, 2);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, reply);
+  n = 0;
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; return { text: 'Story is ready.\n\nWhat tone fits it?', calls: [], usage: {} }; }, model: 'm', questionGuard: true });
+  assert.equal(n, 1);
+});
+
+// N15: the run flips to running after the turn's tool result; the final reply, written after the press, still asks for Approve.
+test('N15 stale Approve: a run that flips to running mid-turn gets its Approve line replaced in the final reply, never shown or kept', async () => {
+  const store = createMemoryStore();
+  const sent = [], seen = [];
+  let running = false;
+  const ctx = { ...mkCtx(store), activeBuild: async () => ({ project: P, status: running ? 'running' : 'awaiting_approval' }) };
+  const stale = 'Your story is ready. Press Approve on the card to build it. Which look fits Julie?';
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: stale, calls: [], usage: {} },
+    { text: stale, calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); if (seen.length === 2) running = true; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'go', store, ctx, callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
+  const want = `Your story is ready. ${BUILDING_NOW} Which look fits Julie?`;
+  assert.equal(seen.length, 3, 'one stale-Approve guard call, then the fix');
+  assert.deepEqual(sent.filter(([e]) => e === 'replace').at(-1), ['replace', { from: stale, text: want }]);
+  const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
+  assert.equal(stored, want);
+  assert.ok(!/press approve/i.test(stored));
+});
+
+test('N15 contradiction: "did not land" and "are noted" for the same names gets one rewrite from the tool results', async () => {
+  assert.equal(contradicts('Julie and Aunt Mary didn\'t land yet. I\'ll send their looks again.\n\nJulie and Aunt Mary are noted.'), true);
+  assert.equal(contradicts('Julie didn\'t land yet. Aunt Mary is noted.'), false, 'different names');
+  assert.equal(contradicts('The look is saved. Julie didn\'t land yet.'), false, 'no shared name');
+  assert.equal(contradicts('Julie is noted. Which look fits her?'), false, 'no failure claim');
+  const store = createMemoryStore();
+  const seen = [], sent = [];
+  const reply = 'The story is ready. Julie and Aunt Mary didn\'t land yet. I\'ll send their looks again.\n\nJulie and Aunt Mary are noted.\n\nWhich look fits Julie?';
+  const fixed = 'Julie and Aunt Mary are not saved yet. I\'ll send their looks again.\n\nWhich look fits Julie?';
+  const script = [{ text: reply, calls: [], usage: {} }, { text: fixed, calls: [], usage: {} }];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
+  assert.equal(seen.length, 2, 'one rewrite call, no question call');
+  assert.ok(seen[1][0].content.startsWith(CONSISTENT_FIX));
+  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed }]);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed);
+});
+
+test('answeredNote: held notes and the answers to a question, capped, empty when none', () => {
+  assert.equal(answeredNote([], []), '');
+  const held = [{ id: 'held_1', name: 'Julie', fields: { appearance: 'seventeen, thin, wet ponytail' }, text: '', at: 'x' }];
+  const entries = [
+    { role: 'assistant', content: 'Which tone fits? Cold or warm?' },
+    { role: 'user', content: 'Cold, with dread.' },
+    { role: 'assistant', content: 'Who is Aunt Mary to Julie?' },
+    { role: 'user', content: 'Her aunt.', notice: false },
+  ];
+  const note = answeredNote(held, entries);
+  assert.match(note, /^Already answered in this chat - do not ask again:/);
+  assert.match(note, /Julie: appearance: seventeen, thin, wet ponytail/);
+  assert.match(note, /Who is Aunt Mary to Julie\?" -> Answered: "Her aunt\."/);
+  assert.match(note, /Cold or warm\?/);
+  assert.ok(note.indexOf('Aunt Mary') < note.indexOf('Cold or warm'), 'newest answer first');
+  const big = Array.from({ length: 40 }, (_, i) => ({ role: 'assistant', content: `Q${i}?` }));
+  big.forEach((e, i) => big.push({ role: 'user', content: `answer ${i} ${'x'.repeat(150)}` }));
+  assert.ok(answeredNote(held, big).length <= 600);
+});
+
+test('runChatTurn: held notes are presented as settled before each model call, never persisted, absent when none', async () => {
+  const store = createMemoryStore();
+  await store.appendChat('u1', P, [{ role: 'assistant', content: 'What is Julie like?' }]);
+  await store.writeHeld('u1', P, [{ id: 'held_1', name: 'Julie', fields: { appearance: 'seventeen, thin' }, text: '', at: 'x' }]);
+  const seen = [];
+  const script = [
+    { text: 'Noted.', calls: [], usage: {} },
+  ];
+  await runChatTurn({ person, project: P, text: 'Julie is seventeen.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm' });
+  const settled = seen[0].filter(m => m.role === 'system' && m.content.startsWith('Already answered in this chat - do not ask again:'));
+  assert.equal(settled.length, 1);
+  assert.match(settled[0].content, /Julie: appearance: seventeen, thin/);
+  const entries = await store.readChat('u1', P);
+  assert.ok(entries.every(e => !String(e.content ?? '').includes('Already answered in this chat')));
+
+  // A project with no held notes and no answered question: no extra message at all.
+  const other = 'project_other';
+  const seen2 = [];
+  await runChatTurn({ person, project: other, text: 'Hello.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen2.push(messages); return { text: 'Hi.', calls: [], usage: {} }; }, model: 'm' });
+  assert.ok(seen2[0].every(m => !String(m.content).includes('Already answered in this chat')), 'no held notes and no answered question: no message');
 });
