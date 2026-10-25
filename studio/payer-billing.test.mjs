@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createImages } from './images.mjs';
+import { createImages, jobRouteFrom, makeJobPress } from './images.mjs';
 import { higgsfieldAccount, higgsfieldClient, payerRoute } from './higgsfield.mjs';
 import { createWaveApprovals } from './waves.mjs';
 
@@ -11,7 +11,8 @@ const KEY = 'id:secret-studio-key';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const JOB = 'job_' + 'b2'.repeat(16);
 const MEDIA = 'media_' + 'c3'.repeat(16);
-const ROUTE = { route: 'studio_image', tool: 'generate_image' };
+const ROUTE = { route: 'image_free', tool: 'generate_image' };
+const CARD_HASH = 'a7'.repeat(32);
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
 /** Stub fetch for the business-key flare, its status and the image download; records every call. */
@@ -39,8 +40,8 @@ function stubMw({ prepareError = null, executeError = null, end = 'ingested' } =
   const coded = code => ({ isError: true, structuredContent: { code }, content: [{ type: 'text', text: code }] });
   const mw = async (person, name, args) => {
     calls.push({ person, name, args });
-    if (name === 'prepare_provider_job') return prepareError ? coded(prepareError) : ok({ job_id: JOB, version: 4, state: 'prepared' });
-    if (name === 'execute_provider_job') return executeError ? coded(executeError) : ok({ job_id: JOB, version: 5, state: 'response_received' });
+    if (name === 'prepare_provider_job') return prepareError ? coded(prepareError) : ok({ job_id: JOB, version: 4, state: 'prepared', manifest_hash: CARD_HASH, estimate_credits: 0.5 });
+    if (name === 'execute_provider_job') return executeError ? coded(executeError) : ok({ job_id: JOB, version: 6, state: 'response_received' });
     if (name === 'collect_provider_job') return ok(end === 'ingested' ? { job_id: JOB, version: 6, state: 'ingested', media: [{ media_id: MEDIA }] } : { job_id: JOB, state: end });
     if (name === 'read_provider_job') return ok({ job_id: JOB, state: end });
     if (name === 'cancel_provider_job') return ok({ job_id: JOB, state: 'cancelled' });
@@ -68,12 +69,28 @@ const noSleep = async () => {};
  * usable: whether the chosen account can serve this person (the business key set for the wallet; the person connected for
  * Higgsfield). The business-key client runs on the same fetch stub, so any call it makes shows up in stub.calls.
  */
-async function imagesWith({ dir, stub, wallet, payer, usable = true, mwStub = stubMw(), jobRoute = ROUTE }) {
+async function imagesWith({ dir, stub, wallet, payer, usable = true, mwStub = stubMw(), jobRoute = ROUTE, pressStub = null, press = undefined }) {
   const higgsfield = higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl });
   const state = { payer, usable, seen: [] };
   const payerOf = async (user, person) => { state.seen.push({ user, person }); return { payer: state.payer, usable: state.usable }; };
-  const images = createImages({ dir, wallet, higgsfield, mw: mwStub.mw, jobRoute, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
-  return { images, state, mw: mwStub };
+  const pressed = pressStub || stubPress({ mw: mwStub });
+  const images = createImages({ dir, wallet, higgsfield, mw: mwStub.mw, jobRoute, press: press === undefined ? pressed.press : press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
+  return { images, state, mw: mwStub, press: pressed };
+}
+
+/**
+ * The person's one-job Approve press (Morpheus Wire /internal/job_approve), as the Studio calls it. Records each press with
+ * its owner, card and the Morpheus execute count at that moment (so a test can prove execute ran only after the press).
+ *   refuse: a coded refusal (the press did not approve the card). version: the approved version execute must use.
+ */
+function stubPress({ refuse = null, version = 5, mw = null } = {}) {
+  const calls = [];
+  const press = async args => {
+    calls.push({ ...args, executedBefore: mw ? mw.count('execute_provider_job') : 0 });
+    if (refuse) throw Object.assign(new Error('press_refused'), { code: refuse });
+    return { version };
+  };
+  return { press, calls };
 }
 
 async function codeOf(promise) {
@@ -110,7 +127,7 @@ test('wallet picked: the image holds and settles the Morpheus Wallet, submitted 
 test('higgsfield picked: the card freezes a job at request; nothing executes until the person approves, then the result is stored as the image', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-h-'));
   const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
-  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
+  const { images, press } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(v.payer, 'higgsfield');
   assert.equal(v.status, 'awaiting_approval');
@@ -121,11 +138,13 @@ test('higgsfield picked: the card freezes a job at request; nothing executes unt
   assert.equal(mw.calls[0].args.provider, 'higgsfield');
   assert.equal(mw.count('execute_provider_job'), 0, 'nothing executes before the Approve press');
   // the person's Approve press: execute once, then collect, then the stored result's delivery link
-  const running = await images.approve('u1', v.image_id, { person: 'P' });
+  const running = await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   assert.equal(running.status, 'running');
   await images.jobOf(v.image_id);
   assert.deepEqual(mw.names(), ['prepare_provider_job', 'execute_provider_job', 'collect_provider_job', 'get_media_delivery']);
-  assert.equal(mw.calls[1].args.expected_version, 4);
+  assert.equal(mw.calls[1].args.expected_version, 5, 'execute runs at the version the press approved');
+  assert.equal(press.calls.length, 1);
+  assert.equal(press.calls[0].executedBefore, 0, 'the press comes before execute');
   assert.ok(mw.calls.every(c => c.person === 'P'), 'every Morpheus call is made as this person');
   // the business key: no flare submit, and no request anywhere carries the Studio key
   assert.equal(stub.submits().length, 0, 'the business-key flare endpoint is never called');
@@ -174,7 +193,7 @@ test('higgsfield picked but not usable at the press: approve refuses with payer_
   const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await ready.images.request('u1', base, { person: 'P' });
   ready.state.usable = false; // the person's Higgsfield connection is gone before the press
-  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'P' })), { code: 'payer_not_connected', status: 409 });
+  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH })), { code: 'payer_not_connected', status: 409 });
   assert.equal(mw.count('execute_provider_job'), 0);
   assert.equal(stub.submits().length, 0);
   assert.equal(wallet.calls.hold.length, 0);
@@ -187,7 +206,7 @@ test('higgsfield picked and the connection is lost before dispatch: failed with 
   const mw = stubMw({ executeError: 'provider_not_connected' });
   const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
-  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   await images.jobOf(v.image_id);
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'failed');
@@ -202,7 +221,7 @@ test('higgsfield picked: a job that was never approved is refused by Morpheus Wi
   const mw = stubMw({ executeError: 'APPROVAL_REQUIRED' });
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
-  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   await images.jobOf(v.image_id);
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'failed');
@@ -215,7 +234,7 @@ test('higgsfield picked: a provider failure on the job surfaces as a failed imag
   const mw = stubMw({ end: 'provider_failed' });
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
-  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   await images.jobOf(v.image_id);
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'failed');
@@ -229,7 +248,7 @@ test('higgsfield picked: a job that needs reconciliation is unconfirmed and is n
   const mw = stubMw({ end: 'needs_reconciliation' });
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
-  await images.approve('u1', v.image_id, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   await images.jobOf(v.image_id);
   assert.equal((await images.get('u1', v.image_id)).status, 'unconfirmed');
   assert.equal(mw.count('execute_provider_job'), 1);
@@ -283,6 +302,119 @@ test('higgsfieldAccount: the balance goes to Morpheus for this person and nowher
 test('higgsfieldAccount: a balance without a number is an error, never a guess', async () => {
   const account = higgsfieldAccount({ call: async () => ({ credits: 'lots' }) });
   await assert.rejects(account.balance('P'), { message: 'balance_unavailable', status: 502 });
+});
+
+// ---- Higgsfield press: the card owner presses the card as shown; execute runs only after the press
+
+test('higgsfield card: frozen on the free image route, showing Morpheus Wire\'s estimate and the manifest hash the press must carry', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hc-'));
+  const mw = stubMw();
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  const v = await images.request('u1', base, { person: 'P' });
+  assert.equal(mw.calls[0].args.route, 'image_free');
+  assert.deepEqual(mw.calls[0].args.arguments, { params: { aspect_ratio: '1:1', resolution: '1k', quality: 'medium' } });
+  assert.equal(v.estimate_credits, 0.5);
+  assert.equal(v.manifest_hash, CARD_HASH);
+  assert.equal((await images.get('u1', v.image_id)).manifest_hash, CARD_HASH);
+  assert.ok(!JSON.stringify(v).includes(JOB), 'the Morpheus job id is not on the card');
+});
+
+test('wallet card: no manifest hash and no press involved', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-wc-'));
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'wallet' });
+  const v = await images.request('u1', base);
+  assert.equal(v.manifest_hash, null);
+  assert.equal(v.estimate_credits, 0.5);
+});
+
+test('higgsfield press: only the card owner presses it, with the hash shown; a different or missing hash is refused and nothing runs', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-po-'));
+  const mw = stubMw();
+  const { images, press } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  const v = await images.request('u1', base, { person: { id: 'u1' } });
+  // another signed-in person cannot press this card: the same answer as a card that does not exist
+  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: { id: 'u2' }, manifest_hash: CARD_HASH })), { code: 'not_found', status: 404 });
+  // a different hash is a different card
+  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: { id: 'u1' }, manifest_hash: 'b8'.repeat(32) })), { code: 'card_changed', status: 409 });
+  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: { id: 'u1' } })), { code: 'card_changed', status: 409 });
+  assert.equal(press.calls.length, 0);
+  assert.equal(mw.count('execute_provider_job'), 0);
+  assert.equal((await images.get('u1', v.image_id)).status, 'awaiting_approval');
+  // the owner, with the shown hash: pressed once, for this card, as this owner
+  await images.approve('u1', v.image_id, { person: { id: 'u1' }, manifest_hash: CARD_HASH });
+  await images.jobOf(v.image_id);
+  assert.equal(press.calls.length, 1);
+  assert.deepEqual({ owner: press.calls[0].owner, project_id: press.calls[0].project_id, job_id: press.calls[0].job_id, manifest_hash: press.calls[0].manifest_hash, expected_version: press.calls[0].expected_version },
+    { owner: 'u1', project_id: 'project_one', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 });
+  assert.equal(mw.count('execute_provider_job'), 1);
+});
+
+test('higgsfield press refused: the card fails with nothing executed, submitted or charged', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pr-'));
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw, pressStub: stubPress({ refuse: 'REVISION_CONFLICT', mw }) });
+  const v = await images.request('u1', base, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
+  await images.jobOf(v.image_id);
+  const done = await images.get('u1', v.image_id);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error, /not approved/);
+  assert.equal(mw.count('execute_provider_job'), 0);
+  assert.equal(stub.submits().length, 0);
+  assert.equal(wallet.calls.hold.length, 0);
+});
+
+test('higgsfield with no press configured: refused with higgsfield_press_unset before any card or Morpheus call', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pu-'));
+  const stub = stubFetch(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw, press: null });
+  assert.deepEqual(await codeOf(images.request('u1', base, { person: 'P' })), { code: 'higgsfield_press_unset', status: 503 });
+  assert.equal(mw.calls.length, 0);
+  assert.equal(stub.calls.length, 0);
+});
+
+test('higgsfield: quality high at 1k is never offered (refused before any card); high at 2k and medium at 1k still are', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hi-'));
+  const stub = stubFetch(), mw = stubMw();
+  const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  assert.deepEqual(await codeOf(images.request('u1', { ...base, quality: 'high', resolution: '1k' }, { person: 'P' })), { code: 'price_not_in_table', status: 409 });
+  assert.equal(mw.calls.length, 0);
+  assert.equal(stub.calls.length, 0);
+  assert.equal((await images.request('u1', { ...base, quality: 'high', resolution: '2k' }, { person: 'P' })).status, 'awaiting_approval');
+  assert.equal((await images.request('u1', { ...base, quality: 'medium', resolution: '1k' }, { person: 'P' })).status, 'awaiting_approval');
+  assert.equal(mw.count('prepare_provider_job'), 2);
+});
+
+test('the press call: POST to Morpheus Wire\'s /internal/job_approve with the service token and the owner, no Studio key; returns the approved version', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push({ url: String(url), init }); return json({ data: { state: 'approved', version: 5 } }); };
+  const press = makeJobPress({ origin: 'https://mw.example/', serviceToken: 'svc-token-value', fetchImpl });
+  assert.deepEqual(await press({ owner: 'u1', project_id: 'project_one', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 }), { version: 5 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://mw.example/internal/job_approve');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer svc-token-value');
+  assert.equal(calls[0].init.headers['X-User-Id'], 'u1');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { project_id: 'project_one', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 });
+  assert.ok(!JSON.stringify(calls[0]).includes(KEY), 'the Studio business key is never sent');
+});
+
+test('the press call: a refusal carries only a plain code; an answer that is not an approved version is never a press', async () => {
+  const refused = makeJobPress({ origin: 'https://mw.example', serviceToken: 'svc-token-value', fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'REVISION_CONFLICT', message: 'svc-token-value' } }), { status: 409, headers: { 'content-type': 'application/json' } }) });
+  await assert.rejects(refused({ owner: 'u1', project_id: 'p', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 }), error => {
+    assert.equal(error.code, 'REVISION_CONFLICT');
+    assert.ok(!JSON.stringify(error).includes('svc-token-value') && !error.message.includes('svc-token-value'), 'the token and the message body are never carried');
+    return true;
+  });
+  const junk = makeJobPress({ origin: 'https://mw.example', serviceToken: 'svc-token-value', fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'x y<script>' } }), { status: 400, headers: { 'content-type': 'application/json' } }) });
+  await assert.rejects(junk({ owner: 'u1', project_id: 'p', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 }), { code: null });
+  const prepared = makeJobPress({ origin: 'https://mw.example', serviceToken: 'svc-token-value', fetchImpl: async () => json({ data: { state: 'prepared', version: 4 } }) });
+  await assert.rejects(prepared({ owner: 'u1', project_id: 'p', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 }), { message: 'press_unconfirmed' });
+});
+
+test('the Higgsfield card route defaults to image_free; STUDIO_HF_IMAGE_ROUTE and STUDIO_HF_IMAGE_TOOL override it', () => {
+  assert.deepEqual(jobRouteFrom({}), { route: 'image_free', tool: 'generate_image' });
+  assert.deepEqual(jobRouteFrom({ STUDIO_HF_IMAGE_ROUTE: 'comic_page', STUDIO_HF_IMAGE_TOOL: 'edit_image' }), { route: 'comic_page', tool: 'edit_image' });
 });
 
 // ---- waves: the payer gate runs before any press

@@ -71,6 +71,8 @@ const jobFailure = error => {
   if (code === 'APPROVAL_REQUIRED') return MSG.notApproved;
   return MSG.jobRefused;
 };
+/** A press that did not approve the card: nothing was submitted, so the card fails with nothing charged. */
+const pressFailure = error => (jobCode(error) === 'payer_not_connected' ? MSG.notConnected : MSG.notApproved);
 
 /** Data of a Morpheus Wire tool result; an error result throws with .code (the coded reason Morpheus gave). */
 export function dataOfResult(result) {
@@ -90,8 +92,39 @@ const deliveryUrl = result => {
   return typeof direct === 'string' && direct.startsWith('https://') ? direct : null;
 };
 
+/** The free-form image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default image_free). */
+export function jobRouteFrom(env = {}) {
+  return { route: env.STUDIO_HF_IMAGE_ROUTE || 'image_free', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
+}
+
+/** A coded refusal from Morpheus Wire's press route, only when it is a plain code (never a token or a message body). */
+const pressCode = body => {
+  const code = body?.error?.code ?? body?.error ?? body?.code;
+  return typeof code === 'string' && /^[A-Za-z_]{1,40}$/.test(code) ? code : null;
+};
+
+/**
+ * The person's one-job Approve press on Morpheus Wire: POST {origin}/internal/job_approve with the Studio's service token
+ * (server env, never logged or returned) and the card owner as X-User-Id. Resolves { version }, the version execute uses.
+ * Morpheus Wire approves only the card's frozen job at the hash shown; a repeat of the same press answers the same result.
+ */
+export function makeJobPress({ origin, serviceToken, fetchImpl = fetch }) {
+  return async ({ owner, project_id, job_id, manifest_hash, expected_version }) => {
+    const r = await fetchImpl(String(origin).replace(/\/+$/, '') + '/internal/job_approve', {
+      method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { Authorization: 'Bearer ' + serviceToken, 'X-User-Id': owner, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id, job_id, manifest_hash, expected_version }),
+    });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error('press_refused'), { code: pressCode(body) });
+    const data = body?.data;
+    if (data?.state !== 'approved' || !Number.isInteger(data?.version)) throw Object.assign(new Error('press_unconfirmed'), { code: null });
+    return { version: data.version };
+  };
+}
+
 export function createImages({
-  dir, wallet, higgsfield, mw = null, jobRoute = null, resolveRefs = async () => [], record = async () => {}, upload = null,
+  dir, wallet, higgsfield, mw = null, jobRoute = null, press = null, resolveRefs = async () => [], record = async () => {}, upload = null,
   payerOf = async () => ({ payer: 'wallet', usable: true }), // -> { payer, usable } for this user (and person, when given)
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
@@ -130,7 +163,10 @@ export function createImages({
   const view = r => ({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
-    estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
+    // The Higgsfield card shows Morpheus Wire's estimate for its frozen job, and the manifest hash the person's press must carry.
+    estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
+    manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
+    credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
     media_id: r.media_id || null, media_error: r.media_error || null,
   });
@@ -194,14 +230,18 @@ export function createImages({
     }
   }
 
-  // Higgsfield payer: the frozen job (prepared at request time) is executed by the person's Approve press, then polled to ingest.
-  // Nothing here runs before approve(); a claimed job is never resubmitted (execute refuses it, and an unknown outcome stays
-  // unconfirmed). The business key is never used on this path.
+  // Higgsfield payer: the frozen job (prepared at request time) is approved by the person's Approve press on Morpheus Wire, then
+  // executed at the approved version, then polled to ingest. Nothing here runs before approve(); execute never runs without a
+  // press, and a claimed job is never resubmitted (execute refuses it, and an unknown outcome stays unconfirmed). The business
+  // key is never used on this path.
   async function runJob(rec) {
     const person = people.get(rec.id);
+    let pressed;
+    try { pressed = await press({ owner: rec.user, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
+    catch (error) { return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
     const ref = { project_id: rec.project_id, job_id: rec.job_id };
     let job;
-    try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: rec.job_version }); }
+    try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: pressed.version }); }
     catch (error) { return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
     await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: 'morpheus:execute_provider_job', image_id: rec.id, job_id: rec.job_id, quality: rec.quality, resolution: rec.resolution });
     const deadline = Date.now() + timeoutMs;
@@ -318,7 +358,10 @@ export function createImages({
       if (payer === 'higgsfield') {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
+        // Quality high at 1k has no price row on Morpheus Wire, so the Higgsfield payer never offers it (refused before any card).
+        if (quality === 'high' && resolution === '1k') throw fail(409, 'price_not_in_table');
         if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
+        if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');
         let job;
         try {
@@ -332,8 +375,11 @@ export function createImages({
           if (jobCode(error) === 'provider_not_connected') throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
           throw Object.assign(fail(502, 'higgsfield_job_unavailable'), { code: jobCode(error) });
         }
-        if (typeof job?.job_id !== 'string' || !Number.isInteger(job?.version)) throw fail(502, 'higgsfield_job_unavailable');
-        Object.assign(rec, { job_id: job.job_id, job_version: job.version, job_state: job.state });
+        if (typeof job?.job_id !== 'string' || !Number.isInteger(job?.version) || typeof job?.manifest_hash !== 'string') throw fail(502, 'higgsfield_job_unavailable');
+        Object.assign(rec, {
+          job_id: job.job_id, job_version: job.version, job_state: job.state, manifest_hash: job.manifest_hash,
+          job_estimate: typeof job.estimate_credits === 'number' ? job.estimate_credits : null,
+        });
       }
       cache.set(user + '/' + id, rec);
       await persist(rec);
@@ -354,14 +400,18 @@ export function createImages({
       await persist(rec);
       return view(rec);
     },
-    async approve(user, id, { person } = {}) {
+    async approve(user, id, { person, manifest_hash } = {}) {
       const rec = await load(user, id);
+      // Only the card's owner presses it: the session person must be the person the card belongs to.
+      if (person && typeof person === 'object' && person.id !== rec.user) throw fail(404, 'not_found');
       // The payer is read before the status check below, which then runs synchronously with the status change.
       const { payer, usable } = await payerOf(user, person);
       const route = payerRoute(payer, { usable });
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
       // The card the person approved named one payer; a changed choice needs a new card, not this approval.
       if ((rec.payer || 'wallet') !== route.payer) throw fail(409, 'payer_changed');
+      // The press approves the manifest the person was shown; a different or missing hash is a different card.
+      if (route.payer === 'higgsfield' && manifest_hash !== rec.manifest_hash) throw fail(409, 'card_changed');
       rec.status = 'running'; // synchronous with the check above: a second approve cannot slip in
       people.set(id, person);
       try {

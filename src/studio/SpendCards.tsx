@@ -107,7 +107,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
 type ImageView = {
   image_id: string; status: 'awaiting_approval' | 'running' | 'done' | 'failed' | 'unconfirmed' | 'declined';
   prompt: string; aspect_ratio?: string; resolution?: string; quality?: string; estimate_credits?: number | null;
-  payer?: PayerId; credits_spent: number | null; error: string | null; has_file: boolean;
+  payer?: PayerId; manifest_hash?: string | null; credits_spent: number | null; error: string | null; has_file: boolean;
 };
 
 /** One image the agent proposed: approve it, wait while it is made, then see it. */
@@ -149,7 +149,9 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   const approve = () => {
     if (sent.current) return;
     sent.current = true; setBusy(true); setMessage('');
-    studio<ImageView>(token, path + '/approve', { method: 'POST' })
+    // A Higgsfield card's press carries the manifest hash the person was shown; the server refuses any other.
+    const body = view?.manifest_hash ? JSON.stringify({ manifest_hash: view.manifest_hash }) : undefined;
+    studio<ImageView>(token, path + '/approve', { method: 'POST', body })
       .then(v => { setView(v); refreshWallet(); })
       .catch(e => {
         setMessage(e instanceof Error && e.message === 'insufficient_credits' ? 'Not enough credits.' : 'That did not go through. Check again before trying anything else.');

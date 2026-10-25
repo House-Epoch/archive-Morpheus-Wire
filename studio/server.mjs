@@ -33,7 +33,7 @@ import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
 import { createPrefs, higgsfieldAccount, higgsfieldClient, PAYERS, payerRoute, providerBalance } from './higgsfield.mjs';
-import { createImages, sendImageFile } from './images.mjs';
+import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
@@ -925,7 +925,9 @@ const images = createImages({
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
   // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
-  jobRoute: { route: env.STUDIO_HF_IMAGE_ROUTE || null, tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' },
+  jobRoute: jobRouteFrom(env),
+  // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
+  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
   payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
@@ -933,7 +935,7 @@ app.get('/studio-api/images/:id', route(async (req, res) => {
 }));
 app.post('/studio-api/images/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
-  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
+  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person), manifest_hash: req.body?.manifest_hash }));
 }));
 app.post('/studio-api/images/:id/decline', route(async (req, res) => {
   const person = await personFor(req);
