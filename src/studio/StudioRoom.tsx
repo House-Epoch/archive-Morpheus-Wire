@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+// The live site's CSP has no 'unsafe-eval'; PixiJS needs this shim to draw the graph under it.
+import 'pixi.js/unsafe-eval';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
 import './room.css';
