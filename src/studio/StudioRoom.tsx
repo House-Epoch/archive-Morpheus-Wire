@@ -13,6 +13,7 @@ import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
+import { reconcileReplies } from './chat-reconcile';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
@@ -410,6 +411,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const [scrolled, setScrolled] = useState(false);
   const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
+  // The busy flag as the callbacks see it right away (state updates land on the next render). A reconcile never touches an open reply.
+  const busyNow = useRef(false);
+  const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
+  // Bumped on each project switch, so a late server read never lands in another project's chat.
+  const epoch = useRef(0);
   // Build notices wait here while a person turn runs; one is sent at a time. Each run and step is queued once per page.
   const [notices, setNotices] = useState<(Notice & { project: string })[]>([]);
   const noticed = useRef(new Set<string>());
@@ -438,7 +444,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   }, []);
   useEffect(() => {
     let live = true;
-    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
+    epoch.current++;
+    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
     uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
@@ -561,8 +568,24 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     t.abort(); turn.current = null;
     setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content.trim() ? all.slice(0, -1)
       : all.map((m, i) => i === all.length - 1 ? { ...m, tools: m.tools.map(x => x.state === 'running' ? { ...x, state: 'failed' as const } : x) } : m));
-    setBusy(false);
+    setTurnBusy(false);
   };
+  // Takes the server's stored chat and shows any reply the page is missing (N38). Skipped while a turn runs, and for a read that
+  // answers after the project changed. Each stored reply is shown once: reconcileReplies matches by text, never by position.
+  const reconcile = () => {
+    if (busyNow.current || loading) return;
+    const e = epoch.current;
+    studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
+      .then(r => { if (e === epoch.current) setMessages(all => busyNow.current ? all : reconcileReplies(all, r.messages ?? [])); })
+      .catch(() => undefined);
+  };
+  const reconcileNow = useRef(reconcile);
+  reconcileNow.current = reconcile;
+  // Safety net: while the page is idle it checks the stored chat every 10 s, so a reply that never reached the page is shown.
+  useEffect(() => {
+    const t = setInterval(() => reconcileNow.current(), 10000);
+    return () => clearInterval(t);
+  }, []);
   // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
   const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
     const shown = text || (source ? 'Here is my script.' : '');
@@ -570,7 +593,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const history = notice ? prior : [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
     stick.current = true;
-    setBusy(true); setError('');
+    setTurnBusy(true); setError('');
     if (!notice) { setDraft(''); setAttached(null); if (box.current) box.current.style.height = ''; }
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
@@ -591,8 +614,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') { gone = true; fail(); }
-      // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes.
-      else if (event === 'folded') setMessages(all => all.slice(0, -1));
+      // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes (only if it is still there).
+      else if (event === 'folded') setMessages(all => { const last = all[all.length - 1]; return last && last.role === 'assistant' && !last.content && !last.tools.length ? all.slice(0, -1) : all; });
     }, stop.signal)
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
@@ -601,7 +624,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
-      .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
+      // The turn is over, however it ended: the page takes the stored chat now, and once more after a moment in case the server saved
+      // its reply after the stream closed (an aborted or folded turn).
+      .finally(() => {
+        if (!stop.signal.aborted) setTurnBusy(false);
+        if (turn.current === stop) turn.current = null;
+        reconcileNow.current();
+        window.setTimeout(() => reconcileNow.current(), 2000);
+      });
   };
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
   // A notice for a project that is no longer open is dropped: it belongs to that project's chat, not this one.
