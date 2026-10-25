@@ -744,6 +744,8 @@ const TOPIC_KEYS = [
   ['opening', /\bopening\b|\bmoments?\b|\bscenes?\b|\bfirst (shot|page)\b/i],
   ['form', /\bmaking\b|\bcomic\b|\bstoryboard\b|\bvideo\b/i],
   ['change', /\bwant to change\b|\bchange before we go on\b/i],
+  // N64 (A5, A8): the cover is a topic; a yes to a cover proposal answers it, and questions about the cover are then not asked again.
+  ['cover', /\bcover\b/i],
 ];
 const topicKeys = text => TOPIC_KEYS.filter(([, re]) => re.test(String(text ?? ''))).map(([key]) => key);
 // The topic keys a pair answers (N39, N59): a forward question (the storyboard, the cast, the places) answers its own step only. A yes to it
@@ -779,6 +781,10 @@ export function answeredTopics(entries = [], held = []) {
     looks,
     lookless,
     cast: cast.length > 0 && lookless.length === 0,
+    // N64 (A5, A8): the cover is answered by a yes to a cover proposal (a settled pair about the cover).
+    cover: pairs.some(p => pairKeys(p).includes('cover')),
+    // N64 (A5): a character whose age was approved ("Shall we go with thirty-something?" + yes): its name, for the cover questions about it.
+    ageNames: [...new Set(pairs.filter(p => !forwardStep(p.topic) && AGE_RE.test(p.topic) && (p.proposed || isYes(p.answer))).flatMap(p => questionNames(p.question).slice(0, 1)))],
   };
 }
 /**
@@ -811,7 +817,8 @@ export function isAnsweredQuestion(question, entries = [], held = []) {
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
   const a = answeredTopics(entries, held);
-  return keys.every(k => answeredKey(k, a));
+  // N64 (A5, A8): a cover question is answered by a yes to the cover, or by an approved age of the character it names.
+  return keys.every(k => (k === 'cover' ? a.cover || a.ageNames.some(n => String(question).includes(n)) : answeredKey(k, a)));
 }
 /** True when two questions ask about the same open topic (N58, B2, B10): the same non-empty topic set, so the repeat is caught by topic, not text. */
 export const sameTopic = (a, b, held = []) => {
@@ -835,6 +842,9 @@ const prevAsk = (entries = []) => {
 // gate's option is keeping the story as it is.
 /** The first option of the open topic a question asks (N58, B21): the first held place or cast name, or the first making option; null when none. */
 const optionFor = (question, held = []) => {
+  // N64: "Which moment comes next, <name> or <another>?" proposes its own first name, not the opening.
+  const moment = /^Which moment comes next, ([^?]+?) or /.exec(String(question ?? ''))?.[1];
+  if (moment) return moment;
   const topics = questionTopics(question, held);
   const place = (held ?? []).find(n => n?.name && Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k)))?.name ?? null;
   if (topics.includes('place')) return place;
@@ -922,6 +932,34 @@ export function optionRepair(text, question, ctx = {}) {
     return s;
   }).replace(/[ \t]+(\n|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+// N64 (CN63 B13): an age a reply proposes for a held character is the held age, the script's age when none is held. optionRepair reads only a
+// deferral's proposal; this runs on every reply, so "I'd start with Julie: late twenties" becomes the held "seventeen".
+const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS_WORDS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/** An age as the words a reply uses ("17" -> "seventeen", "35" -> "thirty-five"); anything else is kept as written. */
+export const ageWord = v => {
+  const n = Number(v);
+  if (!/^\d{1,2}$/.test(String(v).trim())) return String(v);
+  if (n < 20) return NUM_WORDS[n];
+  return n % 10 ? `${TENS_WORDS[Math.floor(n / 10)]}-${NUM_WORDS[n % 10]}` : TENS_WORDS[Math.floor(n / 10)];
+};
+const AGE_PHRASE_RE = new RegExp(`\\b((?:(?:early|late|mid)[- ])?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)|(?:${AGE_WORDS})(?:-(?:one|two|three|four|five|six|seven|eight|nine|something))?)\\b`, 'i');
+export function heldAgeFix(text, held = [], script = '') {
+  const src = String(text ?? '');
+  const heldAges = (held ?? []).filter(n => n?.name && isCastNote(n) && n.fields?.age).map(n => [n.name, String(n.fields.age)]);
+  return src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
+    // The held age of a name the sentence says; else the script's age for a capitalised name it says (Julie, seventeen).
+    const names = [...new Set(s.match(/\b[A-Z][a-z]+\b/g) ?? [])].filter(w => !NOT_NAMES.has(w));
+    const hit = heldAges.find(([name]) => nameRe(name).test(s)) ?? names.map(n => [n, ageFromScript(n, script)]).find(([name, age]) => age && nameRe(name).test(s));
+    const age = hit?.[1];
+    const phrase = age ? AGE_PHRASE_RE.exec(s)?.[1] : null;
+    if (!phrase || phrase.toLowerCase() === ageWord(age).toLowerCase()) return s;
+    return s.replace(phrase, ageWord(age));
+  });
+}
+// The age a script gives a name ("Julie, seventeen, cycles up...") (N63), or null.
+const ageFromScript = (name, script = '') => new RegExp(`\\b${name}\\b[^.\\n]{0,40}?\\b(${AGE_WORDS}|\\d{1,3})\\b`, 'i').exec(String(script ?? ''))?.[1]?.toLowerCase() ?? null;
 
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
@@ -1058,6 +1096,34 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
   });
   return { phases, looked, placed, lookless };
 }
+// N64 (item 1): once every gap is answered, the question is the next CONCRETE production step for the chosen form. Its names come from the
+// held places and the script's scene headings. The unit is the form's frame, page or shot; the start question opens the first one.
+const STEP_UNIT = { storyboard: 'frame', comic: 'page', video: 'shot' };
+const STEP_VERB = { storyboard: 'start', comic: 'lay out', video: 'start' };
+const STEP_START_RE = /^shall we (start|lay out) the first (frame|page|shot) with\b/i;
+const sceneNames = (script = '') => {
+  const out = [];
+  for (const line of String(script ?? '').split('\n')) {
+    const m = SCENE_RE.exec(line.trim());
+    if (m && (m[1] || m[2].includes(' '))) out.push(m[2].toLowerCase().replace(/\b\w/g, c => c.toUpperCase()));
+  }
+  return [...new Set(out)];
+};
+/**
+ * The concrete steps for the form, in the order they are asked: the start question (its opening place or scene) and one moment question per
+ * next name ("Which moment comes next, <name> or <another>?"). The start question leads until the person said yes to it, then the moments do.
+ * With no form yet, the making question is the only step.
+ */
+export function stepQuestions({ making = null, held = [], entries = [], script = '' } = {}) {
+  if (!MAKING.includes(making)) return [MAKING_QUESTION];
+  const heldPlaces = (held ?? []).filter(n => n?.name && Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))).map(n => n.name);
+  const names = [...new Set([...heldPlaces, ...sceneNames(script)])];
+  const start = names[0] ? `Shall we ${STEP_VERB[making]} the first ${STEP_UNIT[making]} with ${names[0]}?` : `Shall we ${STEP_VERB[making]} the first ${STEP_UNIT[making]}?`;
+  const next = names.slice(1);
+  const moments = next.map((n, i) => `Which moment comes next, ${n} or ${next[i + 1] ?? 'another'}?`);
+  const started = settledPairs(entries).some(p => STEP_START_RE.test(p.topic));
+  return started ? [...moments, start] : [start, ...moments];
+}
 // Every fallback question with a fixed wording (the "How does <name> look?" ones are built from the held notes).
 const FIXED_FALLBACKS = [MAKING_QUESTION, LOOK_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, OPENING_QUESTION, ...GENERIC_QUESTIONS];
 // The text of every reply the assistant wrote in this chat: a fallback question found there was already asked (N35).
@@ -1065,8 +1131,10 @@ const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 
 // `after` is the forward step the person said yes to (excluded from the forward questions); `started` is that step when it started now (its inner question leads).
 // `complete` is true once the build's Complete step is seen (N58, B14): the making question is asked only after it.
 // `avoidSameTopic` (N58, B10) is set by the repeat guard: the pick is then never on the topic the previous reply asked.
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false } = {}) {
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
+  // N64 (item 1): the concrete steps for the form (never a generic gate); the last of them is the fallback when every other pick is used up.
+  const concrete = stepQuestions({ making, held, entries, script });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
   // asked while open and not accepted, and the storyboard only once it is ready: the first such phase, never the step the person just
   // said yes to (after); none left: the opening question.
@@ -1087,14 +1155,18 @@ export function fallbackQuestion({ finished = false, making = null, building = f
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
     !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
     forward,
-    GENERIC_QUESTIONS,
+    // With no form yet, the form gap keeps its own generic ladder (N35, B14); the concrete steps follow once the form is set.
+    MAKING.includes(making) ? concrete : GENERIC_QUESTIONS,
   ].flat().filter(Boolean);
   // A question the assistant already wrote anywhere in this chat is never appended again (N35). The reply after one that ended with a
   // question never ends with that question too (N43): once the ladder is used up, the rotation moves on from it (cast looks, places,
   // storyboard, then the change question), so two replies in a row never end the same way.
   const asked = assistantText(entries);
   const last = endingOf(entries);
-  const rotation = [CAST_FORWARD, WORLD_FORWARD, FORWARD_QUESTION[making] ?? FORWARD_QUESTION.storyboard, CHANGE_QUESTION];
+  // N64 (item 6): the change question is in the rotation only while no form is set, and never right after a deferral; the storyboard item is the start step.
+  const startQ = concrete.find(q => STEP_START_RE.test(q));
+  const changeOpen = !deferred && !MAKING.includes(making) && !asked.includes(CHANGE_QUESTION);
+  const rotation = [CAST_FORWARD, WORLD_FORWARD, MAKING.includes(making) ? startQ : FORWARD_QUESTION.storyboard, ...(changeOpen ? [CHANGE_QUESTION] : [])];
   // A forward question of a step already accepted, or the step just answered (after), is never the rotation's pick (N45): the rotation
   // skips it, from the question after the last one. With the rotation used up, the generic questions, then the change question.
   const accepted = acceptedSteps(entries);
@@ -1105,9 +1177,9 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // N58: a pick is never answered already. The repeat guard (avoidSameTopic) also keeps a pick off the topic the previous reply asked (B2, B10).
   const prior = avoidSameTopic ? prevAsk(entries) : '';
   const fresh = q => !asked.includes(q) && questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held));
-  // N59 (B20): the change gate is asked once; with every other question used up, the last resort is the open "what next" question.
-  const lastResort = asked.includes(CHANGE_QUESTION) ? NEXT_QUESTION : CHANGE_QUESTION;
-  return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? lastResort;
+  if (!MAKING.includes(making)) return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? (deferred || asked.includes(CHANGE_QUESTION) ? MAKING_QUESTION : CHANGE_QUESTION);
+  // N64 (item 1): with every other pick used up, the concrete step question is the answer (repeated only when no other step is left).
+  return ladder.find(fresh) ?? turned ?? concrete.find(q => questionKey(q) !== last && !(prior && sameTopic(q, prior, held))) ?? concrete[0];
 }
 /** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
 const endingOf = (entries = []) => {
@@ -1190,7 +1262,8 @@ export function dropStartClaims(text, worked = false) {
 // when no write succeeded in the turn; "noted for when the story is ready" is kept only when a cover hold succeeded (N39). A negated
 // sentence ("not saved yet") is never dropped here: it is the true half.
 // N63 (B5, B9): "stays with the story", "is with the story", "I'm saving that", "I'll save that now", "goes into the story", "is kept".
-const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
+// N64 (B11, B16): "is only noted", "is noted only", and "I'll save those, then ..." are save claims too: dropped unless a write landed.
+const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) only noted\b|\b(?:is|are) noted only\b|\bI(?:['’]ll| will) save (?:those|that|these|them|it)\b[^.!?\n]*\b(?:then|and)\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
 const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
@@ -1490,7 +1563,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N62: a "?" inside quoted story dialogue is not the turn's question, so the turn then gets one.
     const asks = unquoted(visible.trim());
     if (/\?["'”’*_)\s]*$/.test(asks) || asks.includes('?')) return;
-    const question = (await nextQuestion()) || NEXT_QUESTION;
+    // N64 (item 1): the next question is always a concrete step (nextQuestion never gives the generic NEXT_QUESTION).
+    const question = await nextQuestion();
     send('text', { delta: (visible.trim() ? '\n\n' : '') + question });
     await persist({ role: 'assistant', content: question, at: new Date().toISOString() });
     log({ event: 'reply_guard', turn_id: turnId, path: 'end', fixes: ['end_question'] });
@@ -1549,9 +1623,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const heldOf = async () => { try { return await store.readHeld(user, project); } catch { return []; } };
   // The attached script's text (N60): a deferral reads its place names from it.
   const scriptText = async () => { try { return (await store.getSource(user, project))?.text ?? ''; } catch { return ''; } };
-  const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow() });
+  const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
-  const repeatFreeQuestion = async () => (cardShown ? CARD_QUESTION : fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true }));
+  const repeatFreeQuestion = async () => (cardShown ? CARD_QUESTION : fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred }));
   // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
   // The making question waits for the form to be unanswered (N58, B14).
   const makingDue = () => notice?.step === 'complete' && !MAKING.includes(state.making) && !answeredTopics(entries).form;
@@ -1602,6 +1676,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const fixed = optionRepair(out, deferredQ, { held: await heldOf(), reply: out, script: await scriptText(), said });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
+    // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
+    const aged = heldAgeFix(out, await heldOf(), await scriptText());
+    if (aged !== out) { fixes.push('held_age'); out = aged; }
     const once = oneLast(out);
     if (once !== out) { fixes.push('one_question'); out = once; }
     const rows = entries.slice(entries.indexOf(userEntry));
@@ -1678,7 +1755,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N60 (e1): a yes that started cast looks or the places stores that step's inner question, whatever the reply asked. A reply that asks
     // another step's forward question is left to the forward order below (N47 A12: the places gap comes first). The storyboard keeps its own
     // rule: its forward question is the one replaced.
-    const innerNow = startStep ? innerQuestion(startStep, heldNotes) : null;
+    // N64: a yes that starts the places asks the place question only while the places are open (an answered place is not asked again).
+    const innerNow = startStep && !(startStep === 'world' && answered.place) ? innerQuestion(startStep, heldNotes) : null;
     const ownForward = Boolean(startStep) && forwardTexts(startStep).some(q => questionKey(q) === lastQ());
     // A tool-call message with no text is not a reply, so nothing is forced onto it.
     const forcedInner = Boolean(innerNow) && out.trim() !== '' && (startStep === 'cast_looks' || startStep === 'world') && (ownForward || !forwardStep(out));
@@ -1708,11 +1786,22 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // open topic as the previous reply's last question (compared by topic, not only by text).
     // A yes that started a step (N59, O5): its inner question follows the forward question on the same topic, so it is not a repeat.
     // N63 (B12, B15): a generic change gate ("What would you like to change or add next?") is replaced by the next named gap, never by a generic one.
-    // CHANGE_QUESTION is not replaced here (it may appear once, right after Verifying).
+    // N64 (item 6, CN63 B20): the change question is a generic gate once the person has answered it (a deferral, or the question was already
+    // asked), and once the form is set (item 1): the concrete step replaces it. Right after Verifying, before a form, it may still appear once.
     const gate = lastQuestion(out);
-    if (gate && GENERIC_GATE_RE.test(gate) && gate !== CHANGE_QUESTION) {
+    const changeAgain = gate === CHANGE_QUESTION && (MAKING.includes(state.making) || entries.some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)));
+    if (gate && (GENERIC_GATE_RE.test(gate) || (gate === CHANGE_QUESTION && (deferred || changeAgain)))) {
       const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION);
       if (gap) { out = replaceLastQuestion(out, gap); fixes.push('generic_gate'); }
+    }
+    // N64 (item 1): once the form is set, the open opening question is replaced by the concrete step: the start question, then the moments. The
+    // storyboard's forward question keeps its wording (the N45 yes-to-step contract reads it), and a step that started on this yes keeps its inner
+    // question (N45); the step is the first one this chat has not asked.
+    const formAsk = lastQuestion(out);
+    if (MAKING.includes(state.making) && formAsk === OPENING_QUESTION && startStep !== 'storyboard') {
+      const steps = stepQuestions({ making: state.making, held: heldNotes, entries, script: await scriptText() });
+      out = replaceLastQuestion(out, steps.find(q => !assistantText(entries).includes(q)) ?? steps[0]);
+      fixes.push('concrete_step');
     }
     const lastAsk = lastQuestion(out);
     if (lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
