@@ -695,8 +695,8 @@ app.post('/studio-api/chat', route(async (req, res) => {
   const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
   text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
   const key = person.id + ':' + project;
-  // A build step that finishes while a person turn runs is folded into that turn: no reply of its own, and the page drops its placeholder.
-  if (notice && gate.running(key) && !gate.running(key).notice) {
+  // A build step that finishes while a turn runs (a person turn or another notice turn) is folded into it: its plain line starts that turn's reply, so the step gets no reply of its own, and the page drops its placeholder (N25).
+  if (notice && gate.running(key)) {
     gate.fold(key, notice.step);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write('event: folded\ndata: {}\n\n');

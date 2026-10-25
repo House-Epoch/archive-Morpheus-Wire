@@ -206,6 +206,25 @@ export function turnGate() {
 }
 /** The step facts folded into a person turn, as the lines the model reads before its next call (drained by the caller). */
 export const foldedLines = steps => steps.map(s => `${NOTICE_FACT[s] ?? 'A build step just finished'} - mention it in one short line.`);
+// A reply that already says a step is not given that step's plain line again (a simple check on the step's words).
+const STEP_STATED = { started: /\b(started|being (made|built)|is being built)\b/i, learning: /\b(learning|first step)\b/i, relating: /\b(relating|second step)\b/i, verifying: /\b(verifying|third step)\b/i, complete: /\b(complete|completed|finished|is ready)\b/i };
+/** The reply with the plain line of each folded step in front, in step order (N25). A step the reply already states gets no line. */
+export function withStepLines(reply, steps) {
+  const said = String(reply ?? '');
+  const lines = NOTICE_STEPS.filter(s => steps.includes(s) && !STEP_STATED[s].test(said)).map(s => NOTICE_LEAD[s]);
+  return lines.length ? [...lines, said.trim()].filter(Boolean).join(' ') : said;
+}
+const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+/** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
+export function sameReply(a, b) {
+  const x = sentencesOf(a), y = sentencesOf(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(' ') === y.join(' ')) return true;
+  const inY = new Set(y);
+  return x.filter(s => inY.has(s)).length / Math.max(x.length, y.length) >= 0.85;
+}
+/** A final reply this close to the previous stored reply, stored less than this long before, is withdrawn (N25). */
+export const REPEAT_WINDOW_MS = 90000;
 
 /** A notice from the request body: { run, step }, the run id checked by shape. The key is what the chat remembers (one answer per run and step). */
 export function noticeOf(raw) {
@@ -609,6 +628,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
   // Per turn: a stale Approve is corrected once.
   let staleGuarded = false;
+  // Per turn: the build steps folded into it (N25), and whether its final reply was withdrawn as a repeat (no later call then).
+  const carried = [];
+  let withdrawn = false;
   let lastText = '', failed = false, turn = 0;
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
   let partial = '';
@@ -621,7 +643,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const answered = answeredNote(heldNotes, entries);
     const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
-    const steps = foldedLines(takeFolded()).map(content => ({ role: 'system', content }));
+    const taken = takeFolded();
+    carried.push(...taken);
+    const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
     return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
   };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
@@ -702,6 +726,26 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     else send('text', { delta: text });
     r.text = text;
   };
+  // The steps folded into this turn (read now too, for a step that came in after the last call) start the final reply (N25).
+  const stepLead = async r => {
+    carried.push(...takeFolded());
+    const text = withStepLines(r.text, carried);
+    if (text === (r.text ?? '')) return;
+    if ((r.text ?? '').trim()) send('replace', { from: r.text, text }); else send('text', { delta: text });
+    r.text = text;
+  };
+  // A final reply that repeats the previous stored reply (stored less than REPEAT_WINDOW_MS ago) is withdrawn from the page and the store (N25).
+  // Its place: "Got it." and the gap question for a person message that is still unanswered; nothing for a notice. Returns true when withdrawn.
+  const repeatGuard = async r => {
+    const reply = r.text ?? '';
+    const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
+    if (!reply.trim() || !prev || !(Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS) || !sameReply(reply, prev.content)) return false;
+    const ack = !notice && String(text ?? '').trim() ? withStepLines(`${TIMEOUT_LEAD} ${await questionFor()}`, carried) : '';
+    send('replace', { from: reply, text: ack });
+    await safeRecord({ kind: 'repeat_guard', ack: Boolean(ack) });
+    r.text = ack;
+    return true;
+  };
   // The stored row of a tool result: the body shortened, defanged and wrapped; the structured data kept when small.
   const toolRow = (c, res) => {
     const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
@@ -754,10 +798,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const last = !calls.length && !retry;
     // An empty final message is not fixed here: the turn's last call below writes the reply from the tool results, then fixes it.
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
+    // The final reply starts with the folded steps' lines, and a repeat of the previous reply is withdrawn (N25).
+    let repeated = false;
+    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); }
+    if (repeated) withdrawn = true;
     if (retry && reply.trim()) send('replace', { from: reply, text: '' });
     lastText = retry ? '' : (r.text || '');
     // The page withdrew a superseded reply, so the store does not keep it either: a reload shows what the person saw.
-    if (!retry) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
+    if (!retry && (!repeated || r.text)) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {
       // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
       if (promiseNow) {
@@ -825,7 +873,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
   }
   // A turn never ends empty: when the loop ran out of turns or time, or the last model message had no text, one more call with no tools writes the reply.
-  if (!failed && !signal?.aborted && (timeUp || turn >= maxTurns || !lastText.trim())) {
+  if (!failed && !signal?.aborted && !withdrawn && (timeUp || turn >= maxTurns || !lastText.trim())) {
     const started = Date.now();
     let r;
     const call = timed(DEADLINE_MS);
@@ -837,7 +885,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         // and the gap question (a Complete notice asks what we are making). The person's answer is kept for the next person turn as not saved, unless a write in this turn already saved it.
         const lead = notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD;
         const question = notice?.step === 'complete' && !cardShown ? MAKING_QUESTION : await questionFor();
-        const reply = localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question);
+        const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFolded()));
         const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
         if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
         await persist({ role: 'assistant', content: reply, ...forwardField(reply), ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
@@ -851,7 +899,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     await fixReply(r);
-    await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), at: new Date().toISOString() });
+    await stepLead(r);
+    const repeated = await repeatGuard(r);
+    if (!repeated || r.text) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), at: new Date().toISOString() });
   }
   return finish();
 }
