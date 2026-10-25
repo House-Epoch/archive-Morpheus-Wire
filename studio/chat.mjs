@@ -19,10 +19,10 @@ export function loadSkillNotes(dir) {
 /** Bump when the system prompt changes meaning; recorded with every model call in the cost log. */
 export const PROMPT_VERSION = 'chat-8';
 
-/** One person turn: its reply is stored this many ms after the message. */
-export const DEADLINE_MS = 45000;
-/** A person turn's tool work stops taking new calls after this many ms (from the message) or this many rounds with tools; the reply is then written with no tools. */
-export const TOOL_BUDGET_MS = 20000;
+/** One person turn: its reply is stored this many ms after the person's message arrived (a wait behind a notice turn counts, N36). */
+export const DEADLINE_MS = 40000;
+/** A person turn's tool work stops taking new calls after this many ms (from the arrival of the message) or this many rounds with tools; the reply is then written with no tools. */
+export const TOOL_BUDGET_MS = 18000;
 export const TOOL_ROUNDS = 3;
 /** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
 export const TOOL_WAIT_MS = 30000;
@@ -196,8 +196,8 @@ const NOTICE_LINES = {
 const NOTICE_FACT = { started: 'The build has started', learning: 'The Learning step just finished', relating: 'The Relating step just finished', verifying: 'The Verifying step just finished', complete: 'The build is complete' };
 /** How long a person message waits for a running notice turn before it gets chat_busy as before. */
 export const NOTICE_WAIT_MS = 60000;
-/** A build notice's whole turn ends by this time (N33): one model call, no tools; past it the step line and the fallback question are the reply. */
-export const NOTICE_MS = 15000;
+/** A build notice's whole turn ends by this time (N33, N36): one model call, no tools; past it the step line and the fallback question are the reply. */
+export const NOTICE_MS = 10000;
 /**
  * One turn at a time per person and project. A build notice that comes while a person turn runs is folded into that turn: its fact is
  * read on the turn's next model call, so the step gets no reply of its own. A person message that comes while a notice turn runs waits
@@ -778,9 +778,10 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, turnId, log, takeFolded = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFolded = () => [] }) {
   const user = person.id;
-  const turnStart = clock();
+  // Every deadline counts from the person's message arrival (N36), so a wait behind a notice turn is part of the budget; a notice has no wait.
+  const turnStart = arrivedAt ?? clock();
   const elapsed = () => clock() - turnStart;
   const outOfTime = () => elapsed() >= toolBudgetMs;
   // A model call's signal: the person's abort, and a timer that ends the call at endsBy ms from the message (timedOut() tells the timer from the abort).

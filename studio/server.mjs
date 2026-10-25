@@ -688,6 +688,8 @@ app.post('/studio-api/chat', route(async (req, res) => {
   const key = person.id + ':' + project;
   // The admission runs here, before any await, so a request in the same tick as another sees its claim (N31). A build step that
   // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
+  // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
+  const arrivedAt = Date.now();
   let admission = admitTurn({ gate, busy: chatBusy, key, notice });
   if (admission.state === 'wait') {
     await gate.waitForNotice(key, NOTICE_WAIT_MS);
@@ -717,7 +719,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, takeFolded: () => gate.takeFolded(key),
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, arrivedAt, takeFolded: () => gate.takeFolded(key),
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

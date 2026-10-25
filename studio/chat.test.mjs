@@ -121,20 +121,20 @@ async function budgetRun({ modelMs, toolMs, perRound = 1 }) {
   return { store, calls, finals, r };
 }
 
-test('turn budget: a model that always calls tools stops after 3 rounds, and the reply comes within 45 s with one question', async () => {
+test('turn budget: a model that always calls tools stops after 3 rounds, and the reply comes within 40 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 1000 });
   assert.equal(calls.length, 3, 'three rounds with tools');
   assert.equal(finals.length, 1, 'one no-tools call writes the reply');
-  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  assert.ok(finals[0] <= 40000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
   assert.equal(last.role, 'assistant');
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('turn budget: past 20 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
+test('turn budget: past 18 s of the turn, no new round starts; the reply comes within 40 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 10000 });
-  assert.equal(calls.length, 2, 'two rounds start before 20 s');
-  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  assert.equal(calls.length, 2, 'two rounds start before 18 s');
+  assert.ok(finals[0] <= 40000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
   assert.ok(oneQuestion(last.content), last.content);
 });
@@ -143,16 +143,16 @@ test('turn budget: a call that starts after the time is up is not run; its resul
   const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 9000, perRound: 3 });
   const entries = await store.readChat('u1', P);
   const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
-  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 20 s budget)');
+  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 18 s budget)');
   assert.equal(finals.length, 1);
   assert.equal(r.turns, 2, 'one round with tools, then the no-tools reply');
   const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
   assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
 });
 
-// The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs.
+// The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs (5 s by default: the first two rounds end at 20 s, so a rewrite still has its 12 s from the 40 s deadline).
 // noTools holds every call with no tools (the final reply, then any rewrite); a rewrite gets rewriteText.
-async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 10000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
+async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 5000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
   const store = createMemoryStore();
   const clock = { t: 0 };
   const base = mkCtx(store);
@@ -168,9 +168,9 @@ async function slowRun({ finalText, rewriteText = 'The story is noted. Which par
   return { store, clock, noTools, r };
 }
 
-test('deadline: a model that takes 10 s a call and calls a tool every round stores the reply by 45 s, with one question and no internal word', async () => {
+test('deadline: a model that takes 10 s a call and calls a tool every round stores the reply by 40 s, with one question and no internal word', async () => {
   const { store, clock, noTools } = await slowRun({ finalText: 'The graph is up. Which part should I do next? Or which look?' });
-  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
   assert.equal(noTools.length, 2, 'the final reply, then one rewrite');
   const last = (await store.readChat('u1', P)).at(-1);
   assert.equal(last.role, 'assistant');
@@ -184,14 +184,14 @@ test('deadline: every final-reply guard flagged at once gets one rewrite call, a
   const { store, clock, noTools } = await slowRun({ finalText: flagged, rewriteText: rewritten });
   assert.equal(noTools.length, 2, 'one final reply and exactly one rewrite call');
   for (const line of [/plain story words/, /exactly one specific question/, /Say as saved only/, /a choice or a time/]) assert.match(noTools[1].system, line);
-  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
   assert.equal((await store.readChat('u1', P)).at(-1).content, rewritten);
 });
 
 test('deadline: with less than 12 s left, the fixes are local and no rewrite call is made', async () => {
   const { store, clock, noTools } = await slowRun({ finalText: 'The graph is ready. Which part? Which look?', finalMs: 14000 });
   assert.equal(noTools.length, 1, 'no rewrite call');
-  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
   assert.equal((await store.readChat('u1', P)).at(-1).content, 'The story is ready. Which part. Which look?');
 });
 

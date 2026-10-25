@@ -1,5 +1,5 @@
-// N33: a build notice's turn is light and fast. One model call, no tools, ends by NOTICE_MS (15 s); its reply is the step's plain line
-// and one question. A person message queued behind it starts by about 15 s, not after a 20 s model call.
+// N33: a build notice's turn is light and fast. One model call, no tools, ends by NOTICE_MS (10 s); its reply is the step's plain line
+// and one question. A person message queued behind it starts by about 10 s, not after a 20 s model call.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAKING_QUESTION, NOTICE_MS, NOTICE_WAIT_MS, PLACE_QUESTION, noticeOf, oneQuestion, runChatTurn, turnGate } from './chat.mjs';
@@ -24,7 +24,7 @@ const slow = (ms, text = 'Which look fits Julie?') => async ({ signal }) => new 
 });
 const toolEntries = async store => (await store.readChat('u1', P)).filter(e => e.role === 'tool' || e.tool_calls);
 
-test('a notice turn with a 20 s model: not done before 15 s, done at 15 s with the step line and the gap question, no tool call', async () => {
+test('a notice turn with a 20 s model: not done before 10 s, done at 10 s with the step line and the gap question, no tool call', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     const store = createMemoryStore();
@@ -36,7 +36,7 @@ test('a notice turn with a 20 s model: not done before 15 s, done at 15 s with t
     await flush();
     mock.timers.tick(NOTICE_MS - 1);
     await flush();
-    assert.equal(done, false, 'the notice turn is not over before 15 s');
+    assert.equal(done, false, 'the notice turn is not over before 10 s');
     mock.timers.tick(1);
     await run;
     assert.equal(seen.length, 1, 'one model call');
@@ -67,7 +67,7 @@ test('a notice turn that answers in time but asks nothing: the gap question foll
   assert.equal(last.content, `Your story is complete. ${MAKING_QUESTION}`);
 });
 
-test('a person message queued behind a 20 s notice turn starts by 15 s', async () => {
+test('a person message queued behind a 20 s notice turn starts by 10 s', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     const store = createMemoryStore();
