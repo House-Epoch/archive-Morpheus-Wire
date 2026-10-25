@@ -99,8 +99,12 @@ export function placeMerges(nodes, { isVague = () => false, isPart = () => false
     const w = x.key.split(' ');
     const longer = [...keys].filter(k => k !== x.key).map(k => k.split(' ')).filter(o => o.length > w.length
       && (w.every((t, i) => o[i] === t) || w.every((t, i) => o[o.length - w.length + i] === t)));
-    if (longer.length !== 1) continue;   // none, or two possible places: the agents decide
-    const target = targets.find(y => y.key === longer[0].join(' '));
+    // two or more candidates that are one chain ('last light' inside 'last light bar') are one place: take the longest of the chain
+    const chain = longer.length > 1 && longer.every(o => longer.every(p => o === p || (o.length < p.length ? p.join(' ').startsWith(o.join(' ')) || p.join(' ').endsWith(o.join(' '))
+      : o.join(' ').startsWith(p.join(' ')) || o.join(' ').endsWith(p.join(' ')))));
+    if (longer.length !== 1 && !chain) continue;   // none, or two different possible places: the agents decide
+    const pick = longer.length === 1 ? longer[0] : [...longer].sort((a, b) => b.length - a.length)[0];
+    const target = targets.find(y => y.key === pick.join(' '));
     if (!target || target.n.id === x.n.id) continue;
     groups.push({ target: target.n.id, members: [target.n.id, x.n.id], rule: 'P3 fragment', why: [`'${x.n.name}' is part of the only place named '${target.n.name}'`] });
   }

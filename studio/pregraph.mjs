@@ -40,6 +40,8 @@ export const CONFIG = {
   // EXP-005: places by a names-only tree + per-bundle evidence checks; props merged by name in code (no props call). Off by default.
   bindingLocationTree: env.BINDING_LOCATION_TREE === '1',
   bindingPropsByName: env.BINDING_PROPS_BY_NAME === '1',
+  // Nik 2026-10-25: no props call at all; props keep the Time Graph's nodes and nearby links. Off by default.
+  bindingSkipProps: env.BINDING_SKIP_PROPS === '1',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

@@ -737,6 +737,8 @@ const kindRow = async (ctx, g, ev, kind) => {
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
   // EXP-005 (Nik 2026-10-25): props are merged by name in code, no model call; places go through the name-only tree + per-bundle check
+  // Nik 2026-10-25 03:12: "props can stay exactly where props are ... we don't even have to waste a call or an agent to even reconcile"
+  if (kind === 'props' && ctx.config?.bindingSkipProps === true) return { groups: [], personas: [], items: {}, raw: {}, stats: { skipped: true } };
   if (kind === 'props' && ctx.config?.bindingPropsByName === true) {
     const groups = propNameGroups(g);
     return { groups, personas: [], items: {}, raw: {}, stats: { by_name: true, groups: groups.length, merged: groups.reduce((s, gr) => s + gr.members.length - 1, 0) } };
