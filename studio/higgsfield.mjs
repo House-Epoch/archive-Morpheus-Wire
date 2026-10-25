@@ -1,6 +1,9 @@
-// Higgsfield client. Exactly two provider paths are ever called:
-//   POST {base}/marketing-studio/image/flare   (submitFlare)
-//   GET  {base}/requests/{request_id}/status   (status, request_id validated as a uuid)
+// Higgsfield clients. Two different accounts, never mixed:
+//   higgsfieldClient  the Morpheus business key (HIGGSFIELD_API_KEY), used only for the wallet payer. Exactly two calls:
+//     POST {base}/marketing-studio/image/flare   (submitFlare)
+//     GET  {base}/requests/{request_id}/status   (status, request_id validated as a uuid)
+//   higgsfieldAccount the person's OWN Higgsfield account, through Morpheus Wire (which holds their OAuth grant). Used
+//     for the Higgsfield payer. The business key is never used on this path.
 // The key is 'id:secret' and is only ever sent in the Authorization header; it is never logged or put in errors.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -51,18 +54,60 @@ export function higgsfieldClient({ key, fetchImpl = fetch, base = 'https://api.h
   };
 }
 
+/**
+ * The person's own Higgsfield account, read through Morpheus Wire. Morpheus holds the person's sealed OAuth grant and makes
+ * the call with it; the Studio sends the person's cloud session and never sees the token or the business key.
+ *   balance(person)                    -> { credits }        the account's live credits (GET /providers/higgsfield/balance)
+ * Images do NOT go through a bare route here: they run as Morpheus Wire provider jobs (prepare, the person's Approve,
+ * execute, collect) from images.mjs, so every paid request has a job and an approval. The image routes are 501 on Morpheus Wire.
+ * call(person, method, path, { body, idempotencyKey }) is supplied by the server and throws with .status on failure
+ * (a person without a Higgsfield connection is 409 payer_not_connected, and never reaches the provider).
+ */
+export function higgsfieldAccount({ call }) {
+  return {
+    async balance(person) {
+      const data = await call(person, 'GET', '/higgsfield/balance');
+      if (typeof data?.credits !== 'number' || !Number.isFinite(data.credits)) throw Object.assign(new Error('balance_unavailable'), { status: 502 });
+      return { credits: data.credits };
+    },
+  };
+}
+
 /** Who pays for generation: the Morpheus wallet or the person's own connected provider. */
 export const PAYERS = ['wallet', 'higgsfield', 'runway'];
 
 /**
- * Live credit balance for a provider the person connects. No balance endpoint is documented for Higgsfield (checked in
- * this repo and the public API docs) and none for Runway, so nothing is fetched and the balance is reported unavailable
- * rather than guessed. HIGGSFIELD_API_KEY is only checked for presence here; its value is never read out or returned.
+ * The balance a person sees for one provider, { credits, reason? }. Higgsfield's credits are read through Morpheus Wire with
+ * the person's own grant, so they are returned only when the person is connected. Anything else is null with a reason.
+ * Runway has no balance endpoint, so its credits are never guessed.
  */
-export async function providerBalance(provider, { key } = {}) {
-  if (provider !== 'higgsfield' && provider !== 'runway') throw bad('invalid_provider');
-  if (provider === 'higgsfield' && !key) return { credits: null, reason: 'not_configured' };
-  return { credits: null, reason: 'balance_not_available' };
+export async function providerBalance(provider, { connected = false, available = true, account = null, person = null } = {}) {
+  if (provider === 'runway') return { credits: null, reason: 'balance_not_available' };
+  if (provider !== 'higgsfield') throw bad('invalid_provider');
+  if (!available) return { credits: null, reason: 'providers_unavailable' };
+  if (!connected) return { credits: null, reason: 'not_connected' };
+  return { credits: (await account.balance(person)).credits };
+}
+
+/**
+ * Who a generation is billed to, from the person's saved payer choice. Fails closed: a choice that cannot be served is
+ * refused with a coded error and never moved to the wallet.
+ *   'wallet'     -> { payer, wallet: true }   Morpheus Wallet hold and settle, as before.
+ *   'higgsfield' -> { payer, wallet: false }  the person's own Higgsfield account, through Morpheus Wire; no wallet debit.
+ *   'runway'     -> refused: no Studio generation path for Runway yet.
+ * usable: whether the chosen account can serve this person now. The caller works it out: for 'wallet' the business key is
+ * present; for 'higgsfield' the person has connected Higgsfield through Morpheus Wire (the business key plays no part).
+ */
+export function payerRoute(payer, { usable = true } = {}) {
+  const refuse = (status, message) => Object.assign(new Error(message), { status });
+  if (payer === 'runway') throw refuse(501, 'runway_not_supported_yet');
+  if (payer === 'higgsfield') {
+    if (!usable) throw refuse(409, 'payer_not_connected');
+    return { payer, wallet: false };
+  }
+  if (payer !== 'wallet') throw refuse(400, 'invalid_payer');
+  if (!usable) throw refuse(503, 'images_unavailable');
+  return { payer, wallet: true };
 }
 
 /**

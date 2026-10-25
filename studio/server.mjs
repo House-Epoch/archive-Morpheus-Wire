@@ -35,8 +35,8 @@ import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createMoney } from './money.mjs';
 import { createRest, studioBackend, studioClient } from './db/client.mjs';
-import { higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
-import { createImages, sendImageFile } from './images.mjs';
+import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
@@ -621,7 +621,7 @@ function chatCtx(person, project) {
       }
     },
     idempotencyKey: () => 'studio_' + randomUUID(),
-    requestImage: args => images.request(person.id, args),
+    requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
   };
@@ -806,6 +806,24 @@ async function providersCall(person, method, pathname) {
   if (!r.ok) throw fail(502, 'providers_unavailable');
   return data;
 }
+// The person's own Higgsfield account, called by Morpheus Wire with their grant (higgsfieldAccount in studio/higgsfield.mjs).
+// Not connected -> 409 payer_not_connected, which never reaches Higgsfield. Morpheus failures -> 502 providers_unavailable,
+// retryable for 5xx, 408 and 429 so an image submit can retry with its idempotency key.
+async function higgsfieldAccountCall(person, method, pathname, { body = null, idempotencyKey = null } = {}) {
+  const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
+    method, signal: AbortSignal.timeout(60000),
+    headers: {
+      Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE,
+      ...(body ? { 'Content-Type': 'application/json' } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 404 && data?.error === 'provider_not_connected') throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
+  if (!r.ok) throw Object.assign(fail(502, 'providers_unavailable'), { retryable: r.status >= 500 || r.status === 408 || r.status === 429 });
+  return data;
+}
+const higgsfieldAccountClient = higgsfieldAccount({ call: higgsfieldAccountCall });
 const higgsfieldStatus = async person => {
   const [list, pref] = await Promise.all([providersCall(person, 'GET', '/connections'), prefs.get(person.id)]);
   const hf = (list.providers || []).find(p => p.id === 'higgsfield');
@@ -863,16 +881,29 @@ app.post('/studio-api/providers/payer', route(async (req, res) => {
   if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
   res.json(await prefs.set(person.id, { payer }));
 }));
-// Credits for one provider, { credits, reason? }: null with a reason until the provider documents a balance endpoint.
+// Credits for one provider, { credits, reason? }. Higgsfield's live credits come through Morpheus Wire with the person's own
+// grant; null with a reason when they are not connected or Morpheus is unavailable. Runway has no balance endpoint.
 app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
-  await personFor(req);
+  const person = await personFor(req);
   if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
-  res.json(await providerBalance(req.params.id, { key: env.HIGGSFIELD_API_KEY }));
+  const status = req.params.id === 'higgsfield' ? await higgsfieldStatusSafe(person) : null;
+  res.json(await providerBalance(req.params.id, {
+    connected: Boolean(status?.connected), available: status ? status.available : true, account: higgsfieldAccountClient, person,
+  }));
 }));
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
 // only from the person's own click on the chat card. The chat model has no path to these routes.
-const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
+// A wave is priced and billed by Morpheus Wire on the person's own connections, so a saved Higgsfield choice must still be
+// connected here, and a Runway choice has no wave path to bill. The chosen payer is sent to Morpheus with the wave (waves.mjs);
+// the wallet choice is passed through unchanged (see the wave DECISION).
+const wavePayer = async person => {
+  const { payer } = await prefs.get(person.id);
+  if (payer === 'runway') throw fail(501, 'runway_not_supported_yet');
+  if (payer === 'higgsfield' && !(await higgsfieldStatus(person)).connected) throw fail(409, 'payer_not_connected');
+  return payer;
+};
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)), payerCheck: wavePayer });
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
@@ -884,29 +915,44 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   res.json(out);
 }));
 
-// Chat images (studio/images.mjs): GPT Image 2.5 Flare on the Studio's Higgsfield key, held and settled in the wallet.
-// The chat only creates a pending request; hold and submit happen on the person's Approve press.
+// Chat images (studio/images.mjs): GPT Image 2.5 Flare. The saved payer decides the billing and the account: the wallet is
+// held and settled on the Studio's business key, or the person's own Higgsfield account is charged through Morpheus Wire with
+// no wallet debit and no business key. The chat only creates a pending
+// request; the payer is read again, and any hold made, on the person's Approve press.
 const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async media_id => {
   const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
   const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
   if (!url) throw fail(502, 'reference_unavailable');
   return url;
 }));
+// The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
+// connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
+const imagePayer = async (user, person) => {
+  const { payer } = await prefs.get(user);
+  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
+  return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
+};
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
+  mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
+  jobRoute: jobRouteFrom(env),
+  // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
+  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
   res.json(await images.get((await personFor(req)).id, req.params.id));
 }));
 app.post('/studio-api/images/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
-  if (!env.HIGGSFIELD_API_KEY) throw fail(503, 'images_unavailable');
-  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
+  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person), manifest_hash: req.body?.manifest_hash }));
 }));
 app.post('/studio-api/images/:id/decline', route(async (req, res) => {
-  res.json(await images.decline((await personFor(req)).id, req.params.id));
+  const person = await personFor(req);
+  res.json(await images.decline(person.id, req.params.id, { person: livePerson(person) }));
 }));
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
