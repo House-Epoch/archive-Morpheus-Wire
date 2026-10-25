@@ -608,10 +608,10 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
-      const d = data as { delta?: string; from?: string; id?: string; name?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
+      const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
       else if (event === 'replace') update(m => replaceText(m, d.from ?? '', d.text ?? ''));
-      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
+      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running', args: d.args }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.skipped ? 'skipped' : d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') { gone = true; fail(); }
       // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes (only if it is still there).

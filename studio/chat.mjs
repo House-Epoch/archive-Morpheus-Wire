@@ -772,6 +772,19 @@ const CAST_KEY_RE = /^(role|age|gender|look|looks|appearance|outfit|hair|eyes|bu
 const STYLE_NAME_RE = /\b(style|look|looks|palette|tone|genre|mood)\b/i;
 // The steps a forward step waits for: the storyboard needs the cast looks and the places first.
 const FORWARD_NEEDS = { storyboard: ['cast_looks', 'world'] };
+// A character note: it carries a cast field and no place or prop field (a place, prop or style note never counts).
+const isCastNote = n => Object.keys(n?.fields ?? {}).some(k => CAST_KEY_RE.test(k)) && !Object.keys(n?.fields ?? {}).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
+// The first question inside a forward step (N45): a yes to its forward question starts the step, so this is the next question asked.
+// Cast looks name the top two cast notes when two are known; places and the storyboard open on their gap questions.
+const innerQuestion = (step, held = []) => {
+  if (step === 'cast_looks') {
+    const names = (held ?? []).filter(n => n?.name && isCastNote(n)).map(n => n.name).slice(0, 2);
+    return names.length === 2 ? `Who should we picture first, ${names[0]} or ${names[1]}?` : 'Who should we picture first?';
+  }
+  if (step === 'world') return PLACE_QUESTION;
+  if (step === 'storyboard') return OPENING_QUESTION;
+  return null;
+};
 /**
  * The forward phases of a finished project, in order (cast looks, places, storyboard worded for the making), and what the gaps are.
  * A phase is open while its gap is unanswered; it is accepted once the person said yes to it (acceptedSteps). `missing` lists the
@@ -786,8 +799,7 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
   const placed = notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || asked(/\bplace\b/i);
   // A character: a named held note with cast fields (a place, prop or style note never counts); its look is settled by a look field,
   // a description in a person message (any question), or an answer to a question about how it looks.
-  const isCast = n => keysOf(n).some(k => CAST_KEY_RE.test(k)) && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
-  const lookless = notes.filter(n => n?.name && isCast(n) && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
+  const lookless = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
     && !describes(n.name, entries) && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
   const accepted = acceptedSteps(entries);
   const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
@@ -805,7 +817,8 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
 const FIXED_FALLBACKS = [MAKING_QUESTION, LOOK_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, OPENING_QUESTION, ...GENERIC_QUESTIONS];
 // The text of every reply the assistant wrote in this chat: a fallback question found there was already asked (N35).
 const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 'assistant').map(e => String(e.content ?? '')).join('\n');
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null } = {}) {
+// `after` is the forward step the person said yes to (excluded from the forward questions); `started` is that step when it started now (its inner question leads).
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
   // asked while open and not accepted, and the storyboard only once it is ready: the first such phase, never the step the person just
@@ -814,8 +827,13 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const phase = forwardMode ? phases.find(p => p.step !== after && p.open && !p.accepted && p.ready) : null;
   // An opening question (the opening moment, or the storyboard that starts on it) is not offered once the opening was answered, a yes to a proposal included (N39).
   const openingDone = settledPairs(entries).some(p => pairKeys(p).includes('opening'));
-  const forward = (phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION]).filter(q => !(openingDone && topicKeys(q).includes('opening')));
+  const drop = q => openingDone && topicKeys(q).includes('opening');
+  const forward = (phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION]).filter(q => !drop(q));
+  // A step that started on this yes is asked from its first question inside it (N45), before any other gap. A yes to a step that was not
+  // ready did not start, so its inner question does not lead (the missing step is named instead).
+  const inner = started ? innerQuestion(started, held) : null;
   const ladder = [
+    inner && !drop(inner) ? inner : null,
     finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
@@ -829,8 +847,14 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const asked = assistantText(entries);
   const last = endingOf(entries);
   const rotation = [CAST_FORWARD, WORLD_FORWARD, FORWARD_QUESTION[making] ?? FORWARD_QUESTION.storyboard, CHANGE_QUESTION];
+  // A forward question of a step already accepted, or the step just answered (after), is never the rotation's pick (N45): the rotation
+  // skips it, from the question after the last one. With the rotation used up, the generic questions, then the change question.
+  const accepted = acceptedSteps(entries);
+  const blocked = q => { const s = forwardStep(q); return Boolean(s) && (s === after || accepted.includes(s)); };
   const at = rotation.findIndex(q => questionKey(q) === last);
-  return ladder.find(q => !asked.includes(q) && questionKey(q) !== last) ?? rotation[(at + 1) % rotation.length];
+  const n = rotation.length;
+  const turned = Array.from({ length: n }, (_, k) => rotation[(at + 1 + k + n) % n]).find(q => questionKey(q) !== last && !blocked(q));
+  return ladder.find(q => !asked.includes(q) && questionKey(q) !== last) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last) ?? CHANGE_QUESTION;
 }
 /** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
 const endingOf = (entries = []) => {
@@ -1074,7 +1098,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (cardShown) return CARD_QUESTION;
     let held = [];
     try { held = await store.readHeld(user, project); } catch { held = []; }
-    return fallbackQuestion({ ...state, held, entries, after: yesStep });
+    return fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep });
+  };
+  // The store-time guard (N45): a final reply whose last question is the previous reply's last question (normalised) asks the next question
+  // instead. The check is on the text the reply is stored with, so no path can store the same question twice in a row.
+  const repeatQuestionFix = async r => {
+    const last = endingOf(entries);
+    const asked = questionKey(lastQuestion(r.text ?? ''));
+    if (!last || !asked || asked !== last) return;
+    const kept = replaceLastQuestion(r.text ?? '', await questionFor());
+    await safeRecord({ kind: 'repeat_question_fix', ok: true });
+    send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
   };
   // The reply a person turn stores when the model gives none (the deadline passed, or a provider error after its retries, N43): what
   // streamed (its question marks made statements), or the lead; then the gap question. The person's answer is kept for the next person
@@ -1301,7 +1335,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
     // The final reply starts with the folded steps' lines, and a repeat of the previous reply is withdrawn (N25).
     let repeated = false;
-    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); }
+    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); if (!repeated) await repeatQuestionFix(r); }
     if (repeated) withdrawn = true;
     if (retry && reply.trim()) send('replace', { from: reply, text: '' });
     lastText = retry ? '' : (r.text || '');
@@ -1403,6 +1437,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     await fixReply(r);
     await stepLead(r);
     const repeated = await repeatGuard(r);
+    if (!repeated) await repeatQuestionFix(r);
     if (!repeated || r.text) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), at: new Date().toISOString() });
   }
   return finish();
@@ -1425,7 +1460,7 @@ export function transcript(entries, { runStatus } = {}) {
       if (e.content) { current.content += (current.content ? '\n\n' : '') + e.content; current.segments.push({ text: e.content }); }
       for (const c of e.tool_calls || []) {
         // A call with no stored result never ran: skipped, not failed (N41). Its result row (when one lands) sets the state.
-        current.tools.push({ id: c.id, name: c.function?.name, state: 'skipped', text: 'Not run', structured: null });
+        current.tools.push({ id: c.id, name: c.function?.name, state: 'skipped', text: 'Not run', structured: null, args: c.function?.arguments });
         const last = current.segments[current.segments.length - 1];
         if (last && last.tools) last.tools.push(c.id); else current.segments.push({ tools: [c.id] });
       }

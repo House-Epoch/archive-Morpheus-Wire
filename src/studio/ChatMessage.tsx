@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AssistantText, UserText } from './ChatText';
 import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
+import { chipLabel, isActionTool, LABELS } from './chat-labels';
 import './chat.css';
 
 /** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
@@ -19,30 +20,6 @@ export function Countdown({ at }: { at: number }) {
 export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' | 'skipped' };
 export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 
-const LABELS: Record<string, [string, string]> = {
-  projects: ['Checking your projects', 'Checked your projects'],
-  add_source: ['Working on your scene', 'Worked on your scene'],
-  graph_note: ['Working on your note', 'Noted'],
-  graph_find: ['Looking through your story', 'Read your story'],
-  graph_node: ['Looking through your story', 'Read part of your story'],
-  graph_window: ['Looking through your story', 'Read part of your story'],
-  graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Getting ready', 'Ready to approve'],
-  build_graph_status: ['Checking the build', 'Checked the build'],
-  workspace: ['Checking what you have made', 'Checked what you have made'],
-  media: ['Checking your images and video', 'Checked your images and video'],
-  wave: ['Working out the cost', 'Worked out the cost'],
-  generate_image: ['Getting your image ready', 'Image ready to approve'],
-};
-const FAILED: Record<string, string> = {
-  add_source: "Couldn't work on your scene", graph_note: "Couldn't work on your note", build_graph: "Couldn't prepare your story graph",
-  wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
-};
-const chipText = (t: ToolChip) => {
-  const [running, done] = LABELS[t.name] ?? ['Working on it', 'Done'];
-  // A call that never ran (round cap, budget, deadline) is "Not run", not a failure (N41).
-  return t.state === 'running' ? running + '…' : t.state === 'ok' ? done : t.state === 'skipped' ? 'Not run' : FAILED[t.name] ?? "Couldn't finish that";
-};
 
 /** One small status pill for a card or a tool: tone sets the colour, the label says the state in plain words. */
 export function StateBadge({ tone, label }: { tone: 'amber' | 'cyan' | 'mint' | 'red' | 'muted'; label: string }) {
@@ -73,20 +50,19 @@ export function addTool(m: Message, tool: ToolChip): Message {
   return { ...m, tools: [...m.tools, tool], segments };
 }
 
-const name_is_action = (n: string) => n in FAILED;
 /** Tools whose result is shown as a card are never shown as chips. */
 const hasCardResult = (t: ToolChip) => {
   const st = t.structured;
   if (!st || typeof st !== 'object') return false;
   return (t.name === 'generate_image' && typeof st.image_id === 'string') || (!!st.approve && typeof st.approve === 'object') || (t.name === 'build_graph' && st.status === 'awaiting_approval');
 };
-const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.state !== 'failed' || name_is_action(t.name) : t.state === 'running');
+const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.state !== 'failed' || isActionTool(t.name) : t.state === 'running');
 
 function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 'failed' | 'rest' }) {
   const shown = ids.map(id => tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && (only === 'failed' ? t.state === 'failed' : only === 'rest' ? t.state !== 'failed' : true));
   const groups: { text: string; state: ToolChip['state'] }[] = [];
   for (const t of shown) {
-    const text = chipText(t);
+    const text = chipLabel(t);
     const g = groups.find(x => x.text === text);
     if (!g) groups.push({ text, state: t.state });
     else if (t.state === 'running') g.state = 'running';
@@ -161,8 +137,8 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
   const counted = toolIds.map(id => m.tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && t.state !== 'failed');
   const firstFold = segments.findIndex((s, i) => !!s.tools || isLead(s, i));
   const fold = finished && firstFold >= 0;
-  const action = [...counted].reverse().find(t => name_is_action(t.name));
-  const summary = action ? chipText(action) : 'Read your story';
+  const action = [...counted].reverse().find(t => isActionTool(t.name));
+  const summary = action ? chipLabel(action) : 'Read your story';
   const answerText = plain(segments.filter((s, i) => typeof s.text === 'string' && !isLead(s, i)).map(s => s.text).join('\n\n'));
   const answer = (s: ChatSegment, i: number) => (
     <div key={i} className={'st-answer' + (lastText > 0 && segments.slice(0, i).some(x => typeof x.text === 'string' && x.text.trim()) ? ' is-after-lead' : '')}><AssistantText text={s.text ?? ''} projectId={projectId} projectName={projectName} /></div>

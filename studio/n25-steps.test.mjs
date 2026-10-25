@@ -96,7 +96,12 @@ test('a repeat stored more than 90 s ago is not withdrawn', async () => {
   await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: old }]);
   const ctx = mkCtx(store);
   await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
-  assert.deepEqual(await assistantTexts(store), [prev, prev]);
+  // N45: the repeat is not withdrawn (it is older than the window), but its last question is the same as the previous reply's, so the store
+  // guard stores the next question in its place.
+  const [first, second] = await assistantTexts(store);
+  assert.equal(first, prev);
+  assert.ok(second.startsWith('Got it. '), second);
+  assert.doesNotMatch(second, /Which place should we picture first\?$/, second);
 });
 
 test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn is answered by that turn, one reply in all', async () => {
