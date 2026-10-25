@@ -762,7 +762,7 @@ const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
  * proposal for it (a settled pair), or when a held note holds it. `looks` holds the names of the characters whose look is answered, `lookless`
  * the cast notes whose look is not, and `cast` is true once the main cast all have a look (B11).
  */
-export function answeredTopics(entries = [], held = []) {
+export function answeredTopics(entries = [], held = [], script = '') {
   const pairs = settledPairs(entries);
   const notes = held ?? [];
   const keysOf = n => Object.keys(n?.fields ?? {});
@@ -770,6 +770,9 @@ export function answeredTopics(entries = [], held = []) {
   const cast = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name));
   const looks = new Set(cast.filter(n => keysOf(n).some(k => LOOK_KEY_RE.test(k)) || describes(n.name, entries) || pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic))).map(n => n.name));
   const lookless = cast.filter(n => !looks.has(n.name));
+  // N68 (OVERREACH-3a-chat): the cast is answered when every held character has a look and the script's cast cues add no character without one.
+  const lookedNames = new Set([...looks].map(n => n.toLowerCase()));
+  const unlookedCue = castCues(script).some(c => !lookedNames.has(c.toLowerCase()));
   return {
     // N59 (O4): only a statement answers the form; a question that names it ("could it be a comic?") does not.
     form: said.some(t => MAKING_WORD_RE.test(t) && !t.includes('?')),
@@ -779,9 +782,12 @@ export function answeredTopics(entries = [], held = []) {
     place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k)) || (isPlaceName(n?.name) && keysOf(n).some(k => LOOK_KEY_RE.test(k)))) || pairs.some(p => pairKeys(p).includes('place')),
     opening: pairs.some(p => pairKeys(p).includes('opening')),
     look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))),
+    // N68 (OVERREACH-3b): the overall look (a question about the tone, mood, feel, style) is answered only by a held note that is not a character
+    // (a style or place note with a look) or by a settled look pair; a character's look never answers it.
+    overall: notes.some(n => !isCastNote(n) && keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))),
     looks,
     lookless,
-    cast: cast.length > 0 && lookless.length === 0,
+    cast: cast.length > 0 && lookless.length === 0 && !unlookedCue,
     // N64 (A5, A8): the cover is answered by a yes to a cover proposal (a settled pair about the cover).
     cover: pairs.some(p => pairKeys(p).includes('cover')),
     // N64 (A5): a character whose age was approved ("Shall we go with thirty-something?" + yes): its name, for the cover questions about it.
@@ -792,6 +798,8 @@ export function answeredTopics(entries = [], held = []) {
     }))],
   };
 }
+// N68: a question about the whole story's look (its tone, mood, feel, style, palette, genre), never a question about one person.
+const STYLE_QUESTION_RE = /\b(tone|mood|feel|style|palette|genre|story)\b/i;
 /**
  * The answered-state keys a question asks about (N58): 'form', 'place', 'opening', 'look' (the overall look), 'look:<name>' (a held character's
  * look) and, for the forward questions, 'cast' (the cast looks) or 'place' (the places). A storyboard question is not a topic here.
@@ -802,6 +810,10 @@ export function questionTopics(question, held = []) {
   const step = forwardStep(q);
   if (step === 'cast_looks') return ['cast'];
   if (step === 'world') return ['place'];
+  // N68 (OVERREACH-3a-chat): "Which character should we picture next?" is the cast question, whatever its wording.
+  if (/\bwhich characters?\b|\bwho should we picture\b/i.test(q)) return ['cast'];
+  // N68: a look question about a person ("Which look fits her?") is a character's look, so it is the cast looks, not the overall look.
+  if (/\blook\b/i.test(q) && /\b(her|him|his|hers|she|he)\b/i.test(q) && !STYLE_QUESTION_RE.test(q)) return ['cast'];
   if (step) return [];
   const out = [];
   for (const k of topicKeys(q)) {
@@ -813,15 +825,15 @@ export function questionTopics(question, held = []) {
   }
   return [...new Set(out)];
 }
-const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a.looks.has(k.slice(5)) : k === 'look' ? a.look : Boolean(a[k]));
+const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a.looks.has(k.slice(5)) : k === 'look' ? a.overall : Boolean(a[k]));
 /**
  * True when every topic a question asks about is answered (N58, via answeredTopics): a question with no topic is never answered by this rule.
  * Every question check and question picker reads this one rule (questionFor, the repeat guard, the making question, the forward order).
  */
-export function isAnsweredQuestion(question, entries = [], held = []) {
+export function isAnsweredQuestion(question, entries = [], held = [], script = '') {
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
-  const a = answeredTopics(entries, held);
+  const a = answeredTopics(entries, held, script);
   // N64 (A5, A8): a cover question is answered by a yes to the cover, or by an approved age of the character it names.
   return keys.every(k => (k === 'cover' ? a.cover || a.ageNames.some(n => String(question).includes(n)) : answeredKey(k, a)));
 }
@@ -1924,7 +1936,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     // N58 (B16, B14, B20): a making question is not asked once the person named the form, and a "still needs" sentence about an answered topic
     // is dropped. A reply left with no question after a drop gets the next gap question.
-    const answered = answeredTopics(entries, heldNotes);
+    const answered = answeredTopics(entries, heldNotes, await scriptText());
     // N59 (B14): a notice turn asks the making question only once Complete is seen (the same rule as the person's turn, read from the notices).
     const beforeComplete = Boolean(notice) && !completeSeenNow() && !MAKING.includes(state.making);
     const askedForm = (!notice && answered.form) || beforeComplete ? dropSentences(out, s => s.includes('?') && MAKING_ASK_RE.test(s)) : out;
@@ -2167,7 +2179,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A final question about a topic the person already answered (N39; a yes to a proposal counts) is replaced by the next gap question. No model call.
     // A verbatim repeat of the previous reply is the repeat guard's case (N25), as above.
     const asking = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
-    if (asking && !verbatim && !isConfirm(asking[0]) && isAnsweredQuestion(asking[0], entries, await heldOf())) {
+    if (asking && !verbatim && !isConfirm(asking[0]) && isAnsweredQuestion(asking[0], entries, await heldOf(), await scriptText())) {
       const kept = [(r.text ?? '').slice(0, asking.index).trim(), await questionFor()].filter(Boolean).join('\n\n');
       await safeRecord({ kind: 'answered_repeat_fix', ok: true });
       send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
