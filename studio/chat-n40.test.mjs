@@ -25,7 +25,7 @@ test('N40 folded Learning: a person turn that folded the learning step stores a 
   const key = 'u1:' + P;
   gate.start(key, false);
   gate.fold(key, 'learning');
-  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx: mkCtx(store), callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx: mkCtx(store), callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistantTexts(store);
   assert.ok(stored.startsWith('The first step is done.'), stored);

@@ -44,7 +44,7 @@ test('fold Relating + Verifying into one person turn whose model text ignores th
   gate.start(key, false);
   gate.fold(key, 'verifying');
   gate.fold(key, 'relating');
-  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistantTexts(store);
   assert.ok(stored.startsWith('The second step is done. The third step is done. '), stored);
@@ -59,7 +59,7 @@ test('a folded step the model already says is not given its line again', async (
   gate.start(key, false);
   gate.fold(key, 'relating');
   gate.fold(key, 'verifying');
-  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('The relating step is done. Which look fits Julie?'), model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('The relating step is done. Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistantTexts(store);
   assert.equal(stored, 'The third step is done. The relating step is done. Which look fits Julie?');
@@ -115,7 +115,7 @@ test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn 
     gate.fold(key, 'relating');
     return { text: 'Your story is being built. Which look fits Julie?', calls: [], usage: {} };
   };
-  await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:learning', step: 'learning' }, store, ctx, callModel, model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:learning', step: 'learning' }, store, ctx, callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const texts = await assistantTexts(store);
   assert.equal(texts.length, 1, 'exactly one reply for both steps');

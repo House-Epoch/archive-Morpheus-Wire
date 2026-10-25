@@ -719,7 +719,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
     const { send, end } = streamWriter(res, stop.signal);
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, arrivedAt, takeFolded: () => gate.takeFolded(key),
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

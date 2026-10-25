@@ -117,7 +117,7 @@ test('notice + person within 1 s: one assistant reply, and the step fact is in t
     seen.push(messages);
     return { text: 'Got it. Learning is done, and your story is taking shape. Which look fits Julie?', calls: [], usage: {} };
   };
-  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const lines = seen[0].filter(m => m.role === 'system').map(m => m.content).join('\n');
   assert.match(lines, /The Learning step just finished - mention it in one short line\./);
@@ -139,7 +139,7 @@ test('a notice that folds in during a person turn with a tool call is read on th
     async () => ({ text: 'Your story is ready for a look. Which look fits Julie?', calls: [], usage: {} }),
   ];
   const callModel = async ({ messages }) => { seen.push(messages); return (await script.shift())(); };
-  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFolded: () => gate.takeFolded(key) });
+  await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   assert.doesNotMatch(JSON.stringify(seen[0]), /Verifying step just finished/);
   assert.match(JSON.stringify(seen[1]), /The Verifying step just finished - mention it in one short line\./);

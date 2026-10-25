@@ -290,7 +290,12 @@ export const NOTICE_MS = 10000;
  */
 export function turnGate() {
   const running = new Map(); // key -> { notice, done, release }
-  const folded = new Map(); // key -> Set of step names (at most one per step, so a repeated notice adds nothing)
+  const folded = new Map(); // key -> Map step name -> notice key ('run:step', or null) (at most one per step, so a repeated notice adds nothing)
+  const takeFoldedNotices = key => {
+    const taken = [...(folded.get(key) ?? [])].map(([step, noticeKey]) => ({ step, noticeKey }));
+    folded.delete(key);
+    return taken;
+  };
   return {
     running: key => running.get(key) ?? null,
     start(key, notice) {
@@ -303,12 +308,10 @@ export function turnGate() {
       running.delete(key);
       turn?.release();
     },
-    fold(key, step) { folded.set(key, (folded.get(key) ?? new Set()).add(step)); },
-    takeFolded(key) {
-      const steps = [...(folded.get(key) ?? [])];
-      folded.delete(key);
-      return steps;
-    },
+    fold(key, step, noticeKey = null) { folded.set(key, (folded.get(key) ?? new Map()).set(step, noticeKey)); },
+    // The folded steps with their notice keys (N53): the turn that says a step stores its key, so a later notice for it is skipped.
+    takeFoldedNotices,
+    takeFolded: key => takeFoldedNotices(key).map(n => n.step),
     waitForNotice(key, ms) {
       const turn = running.get(key);
       if (!turn?.notice) return Promise.resolve();
@@ -328,7 +331,7 @@ export function turnGate() {
  */
 export function admitTurn({ gate, busy, key, notice, waited = false }) {
   const turn = gate.running(key);
-  if (notice && turn) { gate.fold(key, notice.step); return { state: 'fold' }; }
+  if (notice && turn) { gate.fold(key, notice.step, notice.key); return { state: 'fold' }; }
   if (!notice && turn?.notice && !waited) return { state: 'wait' };
   if (turn || busy.has(key)) return { state: 'busy' };
   const stop = new AbortController();
@@ -338,6 +341,22 @@ export function admitTurn({ gate, busy, key, notice, waited = false }) {
 }
 /** The step facts folded into a person turn, as the lines the model reads before its next call (drained by the caller). */
 export const foldedLines = steps => steps.map(s => `${NOTICE_FACT[s] ?? 'A build step just finished'} - mention it in one short line.`);
+/** Whether a build notice key ('run:step') is already said in the stored entries (N53): its own notice entry, or a reply that folded it (notice_keys). */
+const noticeSaid = (entries, key) => entries.some(e => e?.notice_key === key || (Array.isArray(e?.notice_keys) && e.notice_keys.includes(key)));
+/**
+ * Whether a notice's plain line is already in a stored reply of its run (N53, for old data with no keys): the reply comes after the run's
+ * started notice and before the next run's notice. A reply that is interrupted is not the step's line.
+ */
+const stepLineSaid = (entries, key) => {
+  const [run, step] = String(key).split(':');
+  const from = entries.findIndex(e => e?.notice_key === run + ':started');
+  if (from < 0 || !NOTICE_LEAD[step]) return false;
+  for (const e of entries.slice(from + 1)) {
+    if (e?.notice_key && e.notice_key.split(':')[0] !== run) break;
+    if (e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').includes(NOTICE_LEAD[step])) return true;
+  }
+  return false;
+};
 // A reply that already says a step is not given that step's plain line again (a simple check on the step's words).
 // A step counts as said only when its own sentence says it is done (N40): a reply that merely uses the word "learning" does not drop the line.
 const STEP_STATED = { started: /\b(started|being (made|built)|is being built)\b/i, learning: /\b(first|learning)\b[^.!?\n]*\b(done|finished)\b/i, relating: /\b(second|relating)\b[^.!?\n]*\b(done|finished)\b/i, verifying: /\b(third|verifying)\b[^.!?\n]*\b(done|finished)\b/i, complete: /\b(complete|completed)\b|\bis (ready|finished)\b/i };
@@ -1073,7 +1092,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFolded = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
   const user = person.id;
   // Every deadline counts from the person's message arrival (N36), so a wait behind a notice turn is part of the budget; a notice has no wait.
   const turnStart = arrivedAt ?? clock();
@@ -1087,7 +1106,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const stored = await store.readChat(user, project);
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
-  if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
+  // A step folded into a reply stores its key there (notice_keys, N53); old data without keys is caught by the step line the run's replies state.
+  if (notice && (noticeSaid(stored, notice.key) || stepLineSaid(stored, notice.key))) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
   // A short yes to the forward question the previous reply asked (its stored step). A step not yet accepted starts now when it is ready
   // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
   // The step is the stored `forward` of the reply, or (N45) the forward question the reply text ends with when the stored field is missing.
@@ -1135,6 +1155,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let staleGuarded = false;
   // Per turn: the build steps folded into it (N25), and whether its final reply was withdrawn as a repeat (no later call then).
   const carried = [];
+  // The notices of those folded steps (N53): a reply that says a folded step stores its notice key, so a later notice for it is skipped.
+  const folds = [];
+  const takeFoldedNow = () => {
+    const taken = takeFoldedNotices();
+    folds.push(...taken);
+    return taken.map(n => n.step);
+  };
   let withdrawn = false;
   let lastText = '', failed = false, turn = 0;
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
@@ -1152,7 +1179,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const answered = answeredNote(heldNotes, entries);
     const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
-    const taken = takeFolded();
+    const taken = takeFoldedNow();
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
     const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
@@ -1216,7 +1243,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const savedEver = entries.some(e => landedRow(e) && isSaveWrite(allFns.get(e.tool_call_id)?.name ?? e.name, allFns.get(e.tool_call_id)?.arguments));
     const runOf = key => String(key ?? '').split(':')[0];
     const run = runOf(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key);
-    const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && entries.some(e => e?.notice_key === run + ':complete'));
+    const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && noticeSaid(entries, run + ':complete'));
     return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen, earlier };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
@@ -1233,7 +1260,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const buildingNow = async () => {
     if (await buildRunning(ctx, project)) return true;
     const run = String([...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
-    return run !== '' && entries.some(e => e?.notice_key === run + ':started') && !entries.some(e => e?.notice_key === run + ':complete');
+    return run !== '' && noticeSaid(entries, run + ':started') && !noticeSaid(entries, run + ':complete');
   };
   // While a build runs (N51b), a question that asks to make, start, approve or build the story is replaced by the next gap question, and a
   // sentence that offers to start is dropped. Returns the text, or null when the reply has no such sentence or no build runs.
@@ -1334,7 +1361,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (fixes.includes('repeat_guard')) await safeRecord({ kind: 'repeat_question_fix', ok: true });
     if (fixes.includes('accepted_step')) await safeRecord({ kind: 'accepted_step_fix', ok: true });
     if (text !== shown) { if (shown.trim()) send('replace', { from: shown, text }); else if (text) send('text', { delta: text }); }
-    await persist({ ...entry, content: text, ...(entry.interrupted ? {} : forwardField(text)) });
+    // The reply that says folded steps carries their notice keys (N53); transcript() does not show them.
+    const noticeKeys = [...new Set(folds.map(f => f.noticeKey).filter(Boolean))];
+    const folded = noticeKeys.length && !entry.interrupted && text.trim() ? { notice_keys: noticeKeys } : {};
+    await persist({ ...entry, content: text, ...(entry.interrupted ? {} : forwardField(text)), ...folded });
     return text;
   };
   // The reply a person turn stores when the model gives none (the deadline passed, or a provider error after its retries, N43): what
@@ -1348,7 +1378,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const standInReply = async (lead, path) => {
     const question = await nextQuestion();
-    const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFolded()));
+    const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFoldedNow()));
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
     // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
     if (partial.trim()) await keepSuperseded();
@@ -1360,7 +1390,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const writeAttempted = () => entries.slice(entries.indexOf(userEntry)).some(e => (e.tool_calls || []).some(c => !readOnlyCall(c.function?.name, c.function?.arguments)));
   const fixReply = async r => {
     // A step folded in while this turn ran is read before the fixes, so a fix that asks for the reply's own step lines sees it (N40).
-    carried.push(...takeFolded());
+    carried.push(...takeFoldedNow());
     // The build-time question fix (N51b) runs first, so the one-question rule below sees the gap question, not the approval question.
     const built = await buildAskFix(r.text ?? '');
     if (built !== null && built !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: built }); r.text = built; }
@@ -1465,7 +1495,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   // The steps folded into this turn (read now too, for a step that came in after the last call) start the final reply (N25).
   const stepLead = async r => {
-    carried.push(...takeFolded());
+    carried.push(...takeFoldedNow());
     const text = withStepLines(r.text, carried);
     if (text === (r.text ?? '')) return;
     if ((r.text ?? '').trim()) send('replace', { from: r.text, text }); else send('text', { delta: text });
@@ -1512,7 +1542,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       turns++;
       await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     }
-    carried.push(...takeFolded());
+    carried.push(...takeFoldedNow());
     const said = r ? lastQuestion(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
     const question = usable ? said : notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor();
