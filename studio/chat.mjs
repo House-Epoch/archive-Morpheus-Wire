@@ -503,7 +503,8 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
     const results = new Map();
     let j = i + 1;
     for (; j < list.length && list[j].role === 'tool'; j++) results.set(list[j].tool_call_id, toolMessage(list[j], j));
-    for (const c of calls) out.push(results.get(c.id) || { role: 'tool', tool_call_id: c.id, content: wrapOutput('Error: interrupted') });
+    // A call with no result never ran (the round cap, the tool budget or the turn ended first): it is "not run", not a failure (N41).
+    for (const c of calls) out.push(results.get(c.id) || { role: 'tool', tool_call_id: c.id, content: wrapOutput('Not run: the turn ended before this call ran.') });
     i = j - 1;
   }
   return out;
@@ -583,7 +584,7 @@ const ANSWERED_HEAD = 'Already answered in this chat - do not ask again:';
 const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' : text);
 // A proposal in an assistant reply (N39): the first sentence that suggests one option ("Shall we go with X?", "I'd suggest X", "my suggestion").
 // A short list alone is not one: a yes to an either/or list names no option.
-const PROPOSE_RE = /\b(shall we (go with|use|start with)|i['’]?d (suggest|go with|pick|recommend|say)|i (suggest|recommend)|my suggestion|suggested|how about)\b/i;
+const PROPOSE_RE = /\b(shall we (go with|use|start with)|i['’]?d (suggest|go with|pick|recommend|say|show|start with)|let['’]s (go with|use|start with|show)|i (suggest|recommend)|my suggestion|suggested|how about)\b/i;
 export function proposalOf(text) {
   const sentences = String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/);
   return sentences.find(s => PROPOSE_RE.test(s)) ?? null;
@@ -783,10 +784,41 @@ const questionKey = q => String(q ?? '').toLowerCase().replace(/[‘’]/g, "'")
  * Any question counts, not only a fixed fallback one.
  */
 export function passiveQuestion(text, entries = []) {
-  const t = String(text ?? '').trim();
-  if (!t || t.split(/\s+/).length > PASSIVE_WORDS || !PASSIVE_RE.test(t)) return null;
+  if (!isDeferral(text)) return null;
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
   return said ? lastQuestion(said.content) || null : null;
+}
+/** True when the person hands the choice back ("your call", "suggest one"): a short message with a deferral phrase (N35, N41). */
+export function isDeferral(text) {
+  const t = String(text ?? '').trim();
+  return Boolean(t) && t.split(/\s+/).length <= PASSIVE_WORDS && PASSIVE_RE.test(t);
+}
+// The short option a proposal sentence names (N41): "I'd show the diner next: ..." -> "the diner"; "Shall we go with the coastal look?" -> "the coastal look".
+const PROPOSAL_VERB_RE = /\b(?:i['’]?d (?:suggest|show|start with|go with|pick|recommend|say|picture)|i (?:suggest|recommend)|shall we (?:go with|use|start with|show)|how about|let['’]s (?:go with|use|start with|show)|we (?:could|should) (?:show|start with|go with))\s+/i;
+const OPTION_MAX_WORDS = 8;
+export function proposalSubject(sentence) {
+  const m = PROPOSAL_VERB_RE.exec(String(sentence ?? ''));
+  if (!m) return null;
+  const head = sentence.slice(m.index + m[0].length).split(/[:;,.!?]| before | so /i)[0].trim().replace(/\s+(next|first|now|here)$/i, '');
+  const words = head.split(/\s+/).filter(Boolean);
+  return words.length && words.length <= OPTION_MAX_WORDS ? words.join(' ') : null;
+}
+// The reply's last question replaced by the given one (N41), the lead space of that sentence kept; the question is appended when the reply asks none.
+const replaceLastQuestion = (text, question) => {
+  const src = String(text ?? '');
+  const at = [...src.matchAll(/[^.!?\n]*\?/g)].at(-1);
+  if (!at) return [src.trim(), question].filter(Boolean).join('\n\n');
+  const lead = at[0].match(/^\s*/)[0];
+  return src.slice(0, at.index) + lead + question + src.slice(at.index + at[0].length);
+};
+// A sentence that says a save or a making did not land ("nothing from that pass was saved", "nothing new was made", "still isn't saved") (N41).
+const UNSAVED_NEWS_RE = /\bnothing\b[^.!?\n]*\b(saved|stuck|made)\b|\b(isn['’]t|is not|aren['’]t|are not|hasn['’]t been|has not been|wasn['’]t|was not|weren['’]t|were not) (yet )?(saved|stuck|made)\b/i;
+/** A save that was never tried is not news (N41): with no write call attempted in the turn, the sentences that say a save did not land are taken out. */
+export function dropUnattemptedSaves(text, attempted = true) {
+  const src = String(text ?? '');
+  if (attempted) return src;
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (UNSAVED_NEWS_RE.test(s) ? (s.startsWith(' ') ? ' ' : '') : s));
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
@@ -876,6 +908,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // A passive answer to a fallback question (N35): this turn's reply proposes one option for that topic and asks the person to confirm it.
   const passive = notice ? null : passiveQuestion(text, stored);
   const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose: propose one concrete option for ${passive} and ask them to confirm it.` }] : [];
+  // The person handed the choice back (N41): the reply's proposal is confirmed as its final question (fixReply).
+  const deferred = !notice && isDeferral(text);
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
@@ -946,14 +980,23 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { held = await store.readHeld(user, project); } catch { held = []; }
     return fallbackQuestion({ ...state, held, entries, after: yesStep });
   };
+  // Whether a write tool was called in this turn (a call that did not run still counts as an attempt): the save-news check reads it (N41).
+  const writeAttempted = () => entries.slice(entries.indexOf(userEntry)).some(e => (e.tool_calls || []).some(c => !readOnlyCall(c.function?.name, c.function?.arguments)));
   const fixReply = async r => {
     // After a yes, the step's own forward question is not asked again: a reply that repeats it has that question taken out.
     if (yesStep) {
       const cut = dropForward(r.text ?? '', yesStep);
       if (cut !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: cut }); r.text = cut; }
     }
+    // A deferral (N41: "your call", "suggest one"): when the reply proposes one option, its final question is the confirm of that option
+    // ("Shall we go with the diner?"), so the open question is never asked again. No model call.
+    const subject = deferred ? proposalSubject(proposalOf(r.text ?? '') ?? '') : null;
+    const confirm = subject ? `Shall we go with ${subject}?` : null;
+    const kept = confirm ? replaceLastQuestion(r.text ?? '', confirm) : (r.text ?? '');
+    const confirmed = kept !== (r.text ?? '');
+    if (confirmed) { await safeRecord({ kind: 'proposal_confirm_fix', ok: true }); send('replace', { from: r.text ?? '', text: kept }); r.text = kept; }
     // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
-    if (passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
+    if (!confirmed && passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
       const at = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
       const kept = (r.text ?? '').slice(0, at.index) + at[0].replace(/\S.*\?$/s, 'Shall we go with that?') + (r.text ?? '').slice(at.index + at[0].length);
       await safeRecord({ kind: 'passive_repeat_fix', ok: true });
@@ -980,6 +1023,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
     const deduped = dedupeSentences(r.text ?? '');
     if (deduped !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: deduped }); r.text = deduped; }
+    // A save that was never tried is not news (N41): "nothing from that pass was saved" goes when no write call was made in the turn.
+    const unattempted = dropUnattemptedSaves(r.text ?? '', writeAttempted());
+    if (unattempted !== (r.text ?? '')) { await safeRecord({ kind: 'unattempted_save_fix', ok: true }); send('replace', { from: r.text ?? '', text: unattempted }); r.text = unattempted; }
     // The making is asked once (N29): with the making stored, the model's own question about it is taken out; if no question is left, the gap question follows.
     const unmade = dropMakingAsk(r.text ?? '', state.making);
     if (unmade !== (r.text ?? '')) {
@@ -1190,8 +1236,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
       if (timeUp || outOfTime()) {
         send('tool', { id: c.id, name: c.name, args: c.args });
-        send('tool_result', { id: c.id, ok: false, text: NOT_RUN, structured: null });
-        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
+        send('tool_result', { id: c.id, ok: false, skipped: true, text: NOT_RUN, structured: null });
+        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
         continue;
       }
       send('tool', { id: c.id, name: c.name, args: c.args });
@@ -1202,8 +1248,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
         timeUp = true;
-        send('tool_result', { id: c.id, ok: false, text: STILL_RUNNING, structured: null });
-        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, content: wrapOutput(STILL_RUNNING), structured: null, at: new Date().toISOString() });
+        send('tool_result', { id: c.id, ok: false, skipped: true, text: STILL_RUNNING, structured: null });
+        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(STILL_RUNNING), structured: null, at: new Date().toISOString() });
         work.then(late => persist(toolRow(c, late).row)).catch(() => undefined);
         continue;
       }
@@ -1271,7 +1317,8 @@ export function transcript(entries, { runStatus } = {}) {
       if (e.interrupted) current.interrupted = true;
       if (e.content) { current.content += (current.content ? '\n\n' : '') + e.content; current.segments.push({ text: e.content }); }
       for (const c of e.tool_calls || []) {
-        current.tools.push({ id: c.id, name: c.function?.name, state: 'failed', text: 'interrupted', structured: null });
+        // A call with no stored result never ran: skipped, not failed (N41). Its result row (when one lands) sets the state.
+        current.tools.push({ id: c.id, name: c.function?.name, state: 'skipped', text: 'Not run', structured: null });
         const last = current.segments[current.segments.length - 1];
         if (last && last.tools) last.tools.push(c.id); else current.segments.push({ tools: [c.id] });
       }
@@ -1280,7 +1327,8 @@ export function transcript(entries, { runStatus } = {}) {
     if (e?.role === 'tool' && current) {
       const t = current.tools.find(x => x.id === e.tool_call_id);
       if (!t) continue;
-      t.state = e.ok ? 'ok' : 'failed';
+      // Only a result with ok false is failed; a call the turn skipped (round cap, budget, deadline) is skipped (N41).
+      t.state = e.skipped ? 'skipped' : e.ok ? 'ok' : 'failed';
       t.text = unwrapOutput(e.content).slice(0, 4000);
       t.structured = e.structured ?? null;
       if (t.name === 'build_graph' && t.structured?.run_id) {

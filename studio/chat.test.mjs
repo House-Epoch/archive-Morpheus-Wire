@@ -66,7 +66,7 @@ test('runChatTurn: abort stops the loop without error and keeps entries', async 
   // the dangling second call is repaired for the next model call
   const hist = buildModelHistory(entries);
   assert.equal(hist.filter(m => m.role === 'tool').length, 2);
-  assert.match(hist.at(-1).content, /interrupted/);
+  assert.match(hist.at(-1).content, /Not run/);
 });
 
 test('runChatTurn: maxTurns bounds the loop, then one no-tools call writes the reply', async () => {
@@ -283,7 +283,7 @@ test('buildModelHistory: starts at user, truncates old tool output, repairs dang
   assert.equal(h[0].role, 'user');
   assert.ok(h.find(m => m.tool_call_id === 'a').content.length < 1700);
   assert.equal(h.find(m => m.tool_call_id === 'b').content.length, big.length);
-  assert.match(h.find(m => m.tool_call_id === 'c').content, /Error: interrupted/);
+  assert.match(h.find(m => m.tool_call_id === 'c').content, /Not run/);
   assert.ok(!h.some(m => m.tool_call_id === 'orphan'));
   const cut = buildModelHistory(entries, { maxEntries: 4 });
   assert.equal(cut[0].role, 'user');
