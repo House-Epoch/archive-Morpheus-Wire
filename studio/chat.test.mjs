@@ -5,8 +5,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { APPROVE_TELL_RE, CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
+import { SKILLS } from './tools.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -99,6 +100,73 @@ test('runChatTurn: a model that calls tools every time still ends the turn with 
   assert.equal(last.role, 'assistant');
   assert.ok(last.content.length > 0, 'the turn does not end empty');
   assert.ok(oneQuestion(last.content), last.content);
+});
+
+// A fake clock for the budget tests: each model call moves it on by modelMs, each projects lookup by toolMs.
+function budgetCtx(store, clock) {
+  const base = mkCtx(store);
+  return { ...base, sa: async (name, args) => { if (args?.action === 'list') clock.t += clock.toolMs; return base.sa(name, args); } };
+}
+async function budgetRun({ modelMs, toolMs, perRound = 1 }) {
+  const store = createMemoryStore();
+  const clock = { t: 0, toolMs };
+  const calls = [], finals = [];
+  const callModel = async ({ tools }) => {
+    clock.t += modelMs;
+    if (!tools.length) { finals.push(clock.t); return { text: 'I have looked at the story so far. Which part should I do next?', calls: [], usage: {} }; }
+    calls.push(clock.t);
+    return { text: '', calls: Array.from({ length: perRound }, (_, i) => toolCall('c' + calls.length + '_' + i, 'projects', { action: 'list' })), usage: {} };
+  };
+  const r = await runChatTurn({ person, project: P, text: 'go', store, ctx: budgetCtx(store, clock), callModel, model: 'm', questionGuard: true, clock: () => clock.t });
+  return { store, calls, finals, r };
+}
+
+test('turn budget: a model that always calls tools stops after 4 rounds, and the reply comes within 45 s with one question', async () => {
+  const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 1000 });
+  assert.equal(calls.length, 4, 'four rounds with tools');
+  assert.equal(finals.length, 1, 'one no-tools call writes the reply');
+  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.ok(oneQuestion(last.content), last.content);
+});
+
+test('turn budget: past 35 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
+  const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 10000 });
+  assert.equal(calls.length, 3, 'three rounds fit in 35 s');
+  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.ok(oneQuestion(last.content), last.content);
+});
+
+test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
+  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 12000, perRound: 2 });
+  const entries = await store.readChat('u1', P);
+  const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
+  assert.equal(notRun.length, 1, 'the second call of the last round was not run');
+  assert.equal(finals.length, 1);
+  assert.equal(r.turns, 3, 'two rounds with tools, then the no-tools reply');
+  const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
+  assert.ok(toolRuns.length >= 3, 'the calls before the cut ran');
+});
+
+test('SYSTEM batches story details into one graph_note call, and stays under the cap at every NOW state', () => {
+  assert.match(SYSTEM(P, ['story-atom']), /Several details, one graph_note call\./);
+  const names = Object.keys(SKILLS);
+  const states = [
+    { project: null },
+    { project: P, timePoints: 0 },
+    { project: P, timePoints: 5 },
+    { project: P, timePoints: 0, build: { project: P, status: 'running' } },
+    { project: P, timePoints: 0, build: { project: P, status: 'awaiting_approval' } },
+    { project: P, timePoints: 3, unfinished: true },
+    { project: P, timePoints: 3, finished: true, making: null },
+  ];
+  for (const st of states) {
+    const now = phaseOf(st);
+    const len = SYSTEM(P, names, '', { now }).length;
+    assert.ok(len < 6500, len + ' at ' + now);
+  }
 });
 
 test('runChatTurn: a reply that is empty with no tool calls gets the no-tools call, and its one-question guard applies', async () => {
@@ -251,29 +319,28 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-6 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-6');
+test('PROMPT_VERSION is chat-8 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-8');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-6');
+  assert.equal(rec.prompt_version, 'chat-8');
 });
 
 test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
   assert.match(s, /You drive and gatekeep: lead, never wait to be led\./);
-  assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase briefly, say where we are, move on\./);
-  assert.match(s, /Do not move on while its Exit is missing; ask for that item\./);
+  assert.match(s, /Walk the seven phases: confirm a good-enough phase briefly, move on; never past a missing Exit\./);
   assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
-  assert.match(s, /Never name phase codes, skills or tools; say where we are in plain words\./);
+  assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
   assert.doesNotMatch(s, /Never name phases, skills or tools/);
 });
 
 test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Passive replies \("ok", "sure", "you decide", "whatever", "I don't know", "sounds good"\): propose one concrete default; ask one question to confirm or change it\./);
+  assert.match(s, /Passive replies \("ok", "you decide", "whatever", "sounds good"\): propose one default and ask to confirm it\. Never record or say a choice the person did not state\./);
 });
 
 test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars', async () => {
@@ -288,8 +355,8 @@ test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
-  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
@@ -429,7 +496,7 @@ test('persona: every reply ends with exactly one specific question; the loop and
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Every reply ends with exactly one specific question, its last line; options go above it as a short list\. One "\?" per reply\. Never open or dead-end\./);
   assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
-  assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying, during a build too\./);
+  assert.match(s, /Gap order: cover \(style, genre, tone\), cast looks, places, then anything unresolved\. Keep prying, during a build too\./);
   assert.doesNotMatch(s, /One or two questions/);
   assert.doesNotMatch(s, /At most 2/);
 });
@@ -741,7 +808,7 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
   assert.match(s, /Now: the story was cut off unfinished; first call build_graph with no arguments/);
@@ -755,7 +822,7 @@ test('NOW line: a finished graph with no making choice asks what we make first; 
   for (const making of ['comic', 'storyboard', 'video']) assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making }), COVER, making);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: false }), COVER, 'not finished: no question');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
   assert.match(s, /^Now: the story is finished; first ask what we are making/m);
@@ -805,4 +872,72 @@ test('plain words (chat-6): no narration of lookups, saves or retries, and a hel
   assert.match(s, /Never narrate your lookups, saves, retries or the build: say only the result, in story words, then the next question\./);
   assert.match(s, /A held answer is never set, saved or in; say it is "noted"\./);
   assert.doesNotMatch(s, /Lead-ins:/, 'the lead-in rule asked for narration before tool calls; it is gone');
+});
+
+// N11: no invented decisions, no repeats, right timing, plain words, no stale Approve.
+test('inventedClaim: a making choice or a time must be backed by the chat (person words or tool results)', () => {
+  assert.equal(inventedClaim('Noted. Storyboard it is.', 'a bakery story, cast Julie and Mr. Grant'), 'choice');
+  assert.equal(inventedClaim('You said I should pick, so I set this as a video.', 'you pick'), 'choice');
+  assert.equal(inventedClaim('We are making a video.', 'the bakery'), 'choice');
+  assert.equal(inventedClaim('So I set this as a video.', 'let us make a video'), null, 'backed by the person');
+  assert.equal(inventedClaim('Storyboard it is.', 'a storyboard, please'), null, 'backed by the person');
+  assert.equal(inventedClaim('What are we making, a comic, a storyboard or a video?', 'the bakery'), null, 'a question is not a claim');
+  assert.equal(inventedClaim('Noted. About five minutes.', 'the bakery'), 'time');
+  assert.equal(inventedClaim('About five minutes.', 'the build takes 5 minutes'), null, 'the unit is in the chat');
+  assert.equal(inventedClaim('Which look do you want?', 'the bakery'), null);
+});
+
+test('invented choice guard: a reply that sets a making choice nobody said gets one correction call, never persisted', async () => {
+  const store = createMemoryStore();
+  const recorded = [], seen = [];
+  const script = [
+    { text: 'Noted. Storyboard it is. Which look do you want?', calls: [], usage: {} },
+    { text: 'Which way should we go: a comic, a storyboard or a video?', calls: [], usage: {} },
+  ];
+  await runChatTurn({ person, project: P, text: 'you pick', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', record: async r => recorded.push(r) });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].at(-1), { role: 'system', content: INVENTED_GUARD });
+  assert.equal(recorded.filter(r => r.kind === 'invented_guard').length, 1);
+  const stored = await store.readChat('u1', P);
+  assert.ok(!stored.some(e => String(e.content).includes(INVENTED_GUARD)), 'the guard message is never persisted');
+});
+
+test('stale Approve: a reply that says press Approve while the build runs gets one correction call; not while it waits for Approve', async () => {
+  const line = 'Your story is ready. Press Approve on the card to build your story.';
+  assert.ok(APPROVE_TELL_RE.test(line));
+  for (const [status, calls] of [['running', 2], ['awaiting_approval', 1]]) {
+    const store = createMemoryStore();
+    const seen = [];
+    const ctx = { ...mkCtx(store), activeBuild: async () => ({ project: P, status }) };
+    const script = [{ text: line, calls: [], usage: {} }, { text: 'The story is being built. Which look do you want?', calls: [], usage: {} }];
+    await runChatTurn({ person, project: P, text: 'go', store, ctx, callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm' });
+    assert.equal(seen.length, calls, status);
+    if (calls === 2) assert.deepEqual(seen[1].at(-1), { role: 'system', content: STALE_APPROVE_GUARD });
+  }
+});
+
+test('N11 wording: no invented choices, no repeats, the making question waits for a finished graph, plain words', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Never say "Noted", "it is" or "set" for a choice the person has not stated\./);
+  assert.match(s, /Never re-ask what the person already answered in this chat: take the next gap\./);
+  assert.match(s, /Say "press Approve" only when the NOW line says a build waits for it\./);
+  assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
+  assert.match(s, /notes waiting/);
+  assert.match(s, /3 COVER: once the NOW line says finished, ask what we are making/);
+  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /no making choice/);
+});
+
+test('N11 caps: SYSTEM under 6500 at every NOW state with every skill, tool JSON under 12500', () => {
+  const states = [
+    phaseOf({ project: P, timePoints: 0 }),
+    phaseOf({ project: P, timePoints: 12 }),
+    phaseOf({ project: P, timePoints: 12, build: { project: P, status: 'running' } }),
+    phaseOf({ project: P, timePoints: 12, build: { project: P, status: 'awaiting_approval' } }),
+    phaseOf({ project: P, timePoints: 12, unfinished: true }),
+    phaseOf({ project: P, timePoints: 12, finished: true }),
+  ];
+  for (const now of states) {
+    const len = SYSTEM(P, Object.keys(SKILLS), '', { now }).length;
+    assert.ok(len < 6500, len + ' at ' + now);
+  }
 });

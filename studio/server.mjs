@@ -43,7 +43,7 @@ import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
-import { approveRun, resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
@@ -399,7 +399,7 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
 function launchPregraph(person, state) {
-  state.status = 'running'; state.started = new Date().toISOString(); state.finished = null; delete state.launch;
+  Object.assign(state, startedFields()); delete state.launch;
   persistRun(state);
   const stop = new AbortController();
   state.stop = stop;
@@ -439,35 +439,38 @@ function holdForApproval(state, launch) {
  * approved: false (the chat) holds the run for the card's press instead of launching it at once.
  */
 function resumePregraph(person, id, { approved = true } = {}) {
-  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  const ready = providerReady();
-  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-  const state = pregraphs.get(id);
-  const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
-  if (blocked === 'not_found') throw fail(404, 'not_found');
-  if (blocked) throw fail(409, blocked);
-  pregraphActive.add(person.id);
-  const from_status = state.status;
-  const steps_done = Object.keys(state.checkpoint ?? {});
-  const launch = () => {
-    state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
-    recordEvent(state, { type: 'resumed', from_status, steps_done });
-    launchPregraph(person, state);
-  };
-  if (approved) launch(); else holdForApproval(state, launch);
-  return { id: state.id, project: state.project, status: state.status };
+  try {
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    const state = pregraphs.get(id);
+    const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
+    if (blocked === 'not_found') throw fail(404, 'not_found');
+    if (blocked) throw fail(409, blocked);
+    pregraphActive.add(person.id);
+    const from_status = state.status;
+    const steps_done = Object.keys(state.checkpoint ?? {});
+    const launch = () => {
+      state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
+      recordEvent(state, { type: 'resumed', from_status, steps_done });
+      launchPregraph(person, state);
+    };
+    if (approved) launch(); else holdForApproval(state, launch);
+    logLine({ kind: 'pregraph_resume', by: 'run', project: state.project, user: person.id, run_id: id, from_status, steps_done, approved });
+    return { id: state.id, project: state.project, status: state.status };
+  } catch (error) {
+    logLine({ kind: 'pregraph_resume_failed', by: 'run', status: error.status, error: safeText(error.message), body: errorBody(error), run_id: id, user: person.id });
+    throw error;
+  }
 }
 /**
- * A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped).
- * Resume: `resumable` (its status can resume), `resumed_at` (each resume's time), `steps_done` (the checkpoint keys set, in
- * order of the run's steps; the values are not shown) and `stage1_done` (Stage 1 finished or was skipped).
+ * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
+ * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
  */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, seen: _seen, checkpoint: _checkpoint, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen),
-    resumable: RESUMABLE.has(state.status), resumed_at: state.resumed_at ?? [], steps_done: Object.keys(state.checkpoint ?? {}), stage1_done: Boolean(state.stage1_done) };
+  return runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -500,15 +503,22 @@ app.get('/studio-api/pregraph/:id', route(async (req, res) => {
 // Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
 // approved: false (the chat) holds the new run for the card's Continue building press; Try again (the default) launches it.
 async function resumeRun(person, project, { approved = true } = {}) {
-  const ready = providerReady();
-  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
-  const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: activeBuildOf(pregraphs, person.id), project });
-  if (blocked) return { blocked };
-  // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
-  pregraphActive.add(person.id);
+  // reserved: this call holds the person's slot (released on a failure here; a launched run releases it when it ends).
+  let reserved = false;
   try {
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
+    // A held run restored from the journal (no launch function) cannot be approved, so it does not count as the person's build.
+    const active = activeBuildOf(pregraphs, person.id);
+    const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: active && holdsBuild(pregraphs.get(active.run_id)) ? active : null, project });
+    if (blocked) {
+      logLine({ kind: 'pregraph_resume_failed', by: 'project', error: blocked.error, run_id: blocked.id ?? null, project, user: person.id });
+      return { blocked };
+    }
+    // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
+    pregraphActive.add(person.id); reserved = true;
     const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!overview.project_id) throw fail(404, 'not_found');
     const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
@@ -516,13 +526,13 @@ async function resumeRun(person, project, { approved = true } = {}) {
     const id = 'pg_' + randomUUID();
     const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
     pregraphs.set(id, state);
-    logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
+    logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
     const launch = () => launchPregraph(person, state);
     if (approved) launch(); else holdForApproval(state, launch);
     return { run: { id, project, status: state.status } };
   } catch (error) {
-    pregraphActive.delete(person.id);
-    logLine({ kind: 'pregraph_resume_failed', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
+    if (reserved) pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_resume_failed', by: 'project', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
     throw error;
   }
 }

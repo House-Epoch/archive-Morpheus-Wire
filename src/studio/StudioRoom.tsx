@@ -11,7 +11,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { BEFORE_RUN, FAILED_STATUSES, newlyDone, tickerOf, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
+import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -166,20 +166,11 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
  * The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. After Approve the card
  * follows the build to its end (starting, building, then ready or didn't finish), so there is no silent gap.
  */
-// 'partial': a stage-1-only run ended normally (its first part is done); it is not a failure and is not red.
-type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
+// The phases (build-ticker.ts buildPhaseOf): 'partial' is a stage-1-only run that ended normally, not a failure and not red.
 const DIDNT_FINISH = "This didn't finish.";
 const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
-/** The phase a run's status and events read as; null while the run has no event yet (still starting). */
-function phaseOf(status: string, events: unknown[]): BuildPhase | null {
-  if (status === 'done') return 'done';
-  if (status === 'stage1_done') return 'partial';
-  if (FAILED_STATUSES.includes(status)) return 'failed';
-  if (status === 'declined') return 'declined';
-  return events.length > 0 ? 'building' : null;
-}
 /** The phase a card starts in, from the status stored with its message (a running build starts in building). */
-const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : phaseOf(status, []) ?? 'waiting');
+const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : buildPhaseOf(status, []) ?? 'waiting');
 type RunSnapshot = { status: string; events: unknown[]; seen?: SeenKey[] };
 // The run's keys as the server sends them; a run view without them (an older server) leaves the ticker to the events.
 const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
@@ -204,8 +195,9 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
   const [elsewhere, setElsewhere] = useState<string | null>(null);
 
   // The stored status is the one from the build_graph result, so a card reloaded before its approval may be stale: read the run once.
+  // A held build is read for its press; a stopped one is read for the steps it reached (its seen keys), so the ticker shows them.
   useEffect(() => {
-    if (status !== 'awaiting_approval') return;
+    if (status !== 'awaiting_approval' && !FAILED_STATUSES.includes(status)) return;
     let alive = true;
     fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
       .then((r): Promise<{ status?: unknown; events?: unknown } | null> => (r.ok ? r.json() : Promise.resolve(null)))
@@ -213,7 +205,7 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
         if (!alive || !v) return;
         const read = snapshotOf(v);
         setSnap(read);
-        const next = read.status === 'running' ? 'building' : phaseOf(read.status, read.events);
+        const next = read.status === 'running' ? 'building' : buildPhaseOf(read.status, read.events);
         if (next === 'building') { setPhase('building'); setPolling(true); } else if (next) setPhase(next);
       })
       .catch(() => undefined);
@@ -233,7 +225,7 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
           if (!r.ok) return null;
           const read = snapshotOf(await r.json().catch(() => ({})) as { status?: unknown; events?: unknown });
           setSnap(read);
-          return phaseOf(read.status, read.events);
+          return buildPhaseOf(read.status, read.events);
         })
         .then(next => {
           if (!alive) return;
@@ -250,8 +242,9 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
   // Try again resumes this project's build from its saved stage: one call, no approval and no chat round trip. The run it
   // answers with (or the live run of this project, on a 409) is the one the card follows; the ticker starts from its seeded keys.
   const resume = () => {
+    const call = resumeCall({ run: runId, project, status: snap.status });
     setPhase('starting');
-    fetch('/studio-api/pregraph/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project }) })
+    fetch(call.url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: call.body ? JSON.stringify(call.body) : undefined })
       .then(async r => {
         const b = await r.json().catch(() => ({})) as { id?: unknown };
         if (typeof b.id !== 'string' || (!r.ok && r.status !== 409)) throw Error('resume');
@@ -259,13 +252,15 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
       })
       .then(id => {
         // A resumed run is a new run: its seeded steps are already green, so the notice baseline is taken from its first read.
+        // The steps the run reached are kept on the card until its first read, so the ticker does not blank out.
         lastTicker.current = null;
         setRunId(id);
         onNotice({ run: id, step: 'started' });
-        setSnap({ status: 'running', events: [] });
+        setSnap(s => ({ status: 'running', events: [], seen: s.seen }));
         setPolling(true);
       })
-      .catch(() => { setSnap({ status: 'running', events: [] }); setPhase('failed'); });
+      // A failed resume keeps the run's last read (its steps and status), so the card reads its stopped line and Try again.
+      .catch(() => setPhase('failed'));
   };
   const approve = () => {
     // The buttons leave in this same render, before the call answers.
@@ -640,7 +635,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} offer={t.structured?.resume === true} onOpen={onOpen} onNotice={queueNotice} />)}
+              {m.tools.map(t => { const card = buildCardOf(t);
+                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} onOpen={onOpen} onNotice={queueNotice} /> : null; })}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
