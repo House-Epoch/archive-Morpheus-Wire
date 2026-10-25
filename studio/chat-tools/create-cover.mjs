@@ -243,7 +243,7 @@ async function setCover(ctx, project, a) {
     const args = { project_id: project, media_id: a.media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, a.media_id, role) };
     unwrap(await ctx.morpheus('link_node_media', args));
   }
-  return { linked: true, roles: ['cover', 'style_ref'], tell: 'Saved. The picture is now the cover and the look of the story.' };
+  return { linked: true, roles: ['cover', 'style_ref'], tell: 'The picture is now the cover and the look of the story.' };
 }
 
 export const TOOLS = [

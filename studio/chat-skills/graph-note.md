@@ -9,7 +9,7 @@ version: 4
 
 - Story detail or correction on a project with a built graph: call graph_note note at once, with no read_skill and no graph reads first. Use kind correction when the person says the graph is wrong, else note. Use start only after the graph build was approved.
 - Graph not built yet: say the note can be sent once the graph is ready.
-- Accepted: its tell is "Sent." Say it ONCE, then end the reply with one question. Say nothing about the story yet.
+- Accepted: its tell is "Noted." Say it ONCE, then end the reply with one question. Say nothing about the story yet.
 - Correction about what a node is ("that is not a character, it is Mr. Grant"): graph_note note, kind correction, with the person's words unchanged and nothing else. Then, in the same turn, call graph_find for that name (before any answer) and tell only what the graph shows: "Mr. Grant is now one node", or "Still separate. I couldn't change it yet.". Then end with one question.
 - Never say a change is made, sent or in the story unless a tool result in this turn says so. "Added." only when the receipt's changed is true.
 - receipt and status: at most once per turn, only when the person asks; never call them again because the answer was "still working".

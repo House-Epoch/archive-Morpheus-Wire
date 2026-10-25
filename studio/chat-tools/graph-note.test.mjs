@@ -40,7 +40,7 @@ test('note when the loop is stopped: starts it, then sends the note as kind note
   assert.deepEqual(ctx.calls[2], ['note', P, { text: "Rosa is Julie's cousin", kind: 'note' }]);
   assert.equal(out.accepted, true);
   assert.equal(out.note_id, 'inbox_3');
-  assert.equal(out.tell, 'Sent.');
+  assert.equal(out.tell, 'Noted.');
   assert.doesNotMatch(out.tell, /Added|update the story/);
 });
 
