@@ -3,13 +3,18 @@ const MATCH: [string, RegExp][] = [
   ['chatgpt', /openai|chatgpt/i],
   ['claude', /^(?!.*claude[ -]?code).*(claude|anthropic)/i],
   ['gemini', /gemini/i],
+  ['grokbot', /grok[\s_-]?bot/i],
+  ['grok', /grok|xai/i],
   ['kimi', /kimi|moonshot/i],
 ];
 export const hostOf = (clientName: string) => MATCH.find(([, re]) => re.test(clientName))?.[0] ?? null;
 
-/** Each company's mark, in one soft gray (public/brand/connectors). */
-const MARKS = new Set(['chatgpt', 'claude', 'gemini', 'kimi', 'higgsfield', 'runway']);
-export const logoFor = (id: string) => (MARKS.has(id) ? `/brand/connectors/${id}.svg` : null);
+/** Each company's mark, in one soft gray (public/brand/connectors). Grok Bot shares Grok's mark. */
+const MARKS = new Set(['chatgpt', 'claude', 'gemini', 'grok', 'kimi', 'higgsfield', 'runway']);
+export const logoFor = (id: string) => {
+  const mark = id === 'grokbot' ? 'grok' : id;
+  return MARKS.has(mark) ? `/brand/connectors/${mark}.svg` : null;
+};
 
 export const SCOPE_LABEL: Record<string, string> = {
   'projects:read': 'Read your projects, story graph and documents',
@@ -42,15 +47,19 @@ export function setupFor(id: string, mcpUrl: string, chatgptListing: string | nu
       };
     case 'gemini':
       return { url: 'https://gemini.google.com/apps', prefilled: false, steps: ['Gemini opens Connected apps. Choose Custom apps and add one.', 'Paste the link (already copied); Gemini signs in with OAuth.', 'In Gemini CLI instead: gemini mcp add --transport http -s user morpheus-wire <link>', signIn] };
+    case 'grok':
+      return { url: 'https://grok.com/connectors', prefilled: false, steps: ['Grok opens Connectors. Choose New connector, then Custom.', 'Paste the link (already copied).', signIn] };
     case 'kimi':
       return { url: 'https://www.kimi.com/en/help/plugins-and-skills/create', prefilled: false, steps: ['In Kimi, create a custom plugin and paste the link (already copied) as its MCP URL.', 'Kimi Code CLI: add it under mcpServers in ~/.kimi-code/mcp.json, then run /mcp-config login morpheus-wire.', signIn] };
+    case 'grokbot':
+      return { url: null, prefilled: false, steps: ['In the Grok Bot app, open Connect apps and add a custom MCP server.', 'Paste the link (already copied).', signIn] };
     default:
       return { url: null, prefilled: false, steps: ["Paste the link (already copied) into your agent's custom MCP option.", signIn] };
   }
 }
 
 // Setup pages we open in a new tab. Anything else stays copy-only.
-const SETUP_HOSTS = new Set(['chatgpt.com', 'claude.ai', 'claude.com', 'geminicli.com', 'gemini.google.com', 'www.kimi.com']);
+const SETUP_HOSTS = new Set(['chatgpt.com', 'claude.ai', 'claude.com', 'geminicli.com', 'gemini.google.com', 'grok.com', 'www.kimi.com']);
 export function trustedSetup(value: string | null) {
   if (!value) return null;
   try {
