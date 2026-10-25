@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, dropForward, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -1312,4 +1312,94 @@ test('N17 opener (B1 text): a stale-Approve reply with three questions, followed
   assert.equal(stored[1].content, 'Your story is ready. Which look fits Julie?');
   assert.ok(oneQuestion(stored[1].content));
   assert.ok(!APPROVE_TELL_RE.test(stored[1].content));
+});
+
+test('forward question: the phases after the cover in order (cast looks, places, storyboard), each while it is open', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const PLACE_ANSWERED = [asst(PLACE_QUESTION), { role: 'user', content: 'The docks at night.' }];
+  const JULIE = { name: 'Julie', fields: { appearance: 'tall' } };
+  const fin = { finished: true, making: 'storyboard' };
+  // Looks open, places answered: the cast step.
+  assert.equal(fallbackQuestion({ ...fin, entries: PLACE_ANSWERED }), CAST_FORWARD);
+  // Looks answered, places open: the places step.
+  assert.equal(fallbackQuestion({ ...fin, held: [JULIE] }), WORLD_FORWARD);
+  // Both answered: the storyboard step, worded for the making.
+  assert.equal(fallbackQuestion({ ...fin, held: [JULIE], entries: PLACE_ANSWERED }), FORWARD_QUESTION.storyboard);
+  assert.equal(fallbackQuestion({ ...fin, making: 'video', held: [JULIE], entries: PLACE_ANSWERED }), FORWARD_QUESTION.video);
+  // The previous reply already asked the cast step: it is not asked again, the opening question follows.
+  assert.equal(fallbackQuestion({ ...fin, entries: [...PLACE_ANSWERED, asst(CAST_FORWARD)] }), OPENING_QUESTION);
+  // After a yes to a step, that step is not offered again: the next open one, or the opening question when none is left.
+  assert.equal(fallbackQuestion({ ...fin, after: 'cast_looks' }), WORLD_FORWARD);
+  assert.equal(fallbackQuestion({ ...fin, held: [JULIE], after: 'storyboard' }), WORLD_FORWARD);
+  assert.equal(fallbackQuestion({ ...fin, held: [JULIE], entries: PLACE_ANSWERED, after: 'storyboard' }), OPENING_QUESTION);
+});
+
+test('forward step: the step a reply asks is read from its last question; a repeat of the yes step is taken out of the reply', () => {
+  assert.equal(forwardStep('Good. ' + CAST_FORWARD), 'cast_looks');
+  assert.equal(forwardStep('Noted.\n\n' + WORLD_FORWARD), 'world');
+  for (const q of Object.values(FORWARD_QUESTION)) assert.equal(forwardStep('Done.\n\n' + q), 'storyboard');
+  assert.equal(forwardStep('What next?'), null);
+  assert.equal(forwardStep(CAST_FORWARD + ' Anything else?'), null);
+  assert.equal(dropForward('Starting now. ' + CAST_FORWARD, 'cast_looks'), 'Starting now.');
+  assert.equal(dropForward('Starting now.', 'cast_looks'), 'Starting now.');
+  assert.equal(dropForward(WORLD_FORWARD, 'cast_looks'), WORLD_FORWARD, 'another step\'s question is kept');
+});
+
+// A finished storyboard project with Julie's look and the docks' place held: the forward state (cast and places closed).
+async function forwardStore() {
+  const store = createMemoryStore();
+  await store.setProject('u1', P, { making: 'storyboard' });
+  await store.writeHeld('u1', P, [
+    { id: 'held_11', name: 'Julie', fields: { appearance: 'tall' }, text: '', at: 'x' },
+    { id: 'held_12', name: 'Docks', fields: { lighting: 'night' }, text: '', at: 'x' },
+  ]);
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 834, living_stage_complete: true }) : ok({})),
+    activeBuild: async () => null,
+  };
+  return { store, ctx };
+}
+
+test('a yes to the forward question starts that step: the line is in each model call, the stored reply does not ask it again', async () => {
+  const { store, ctx } = await forwardStore();
+  const seen = [];
+  const replies = [
+    { text: 'Your story is finished.', calls: [], usage: {} },
+    // The model repeats the question it was asked: that sentence is taken out of the reply.
+    { text: 'Starting the storyboard now. ' + FORWARD_QUESTION.storyboard, calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => {
+    if (String(messages[0].content).startsWith('Rewrite the reply')) return { text: '', calls: [], usage: {} };
+    seen.push(messages);
+    return replies.shift();
+  };
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
+  const first = await store.readChat('u1', P);
+  assert.equal(first.at(-1).content, 'Your story is finished.\n\n' + FORWARD_QUESTION.storyboard);
+  assert.equal(first.at(-1).forward, 'storyboard', 'the stored reply records the step it offered');
+  const LINE = 'The person said yes to storyboard: start it now';
+  assert.ok(seen[0].every(m => !String(m.content).startsWith(LINE)), 'no yes, no line');
+
+  await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const line = seen[1].filter(m => m.role === 'system' && String(m.content).startsWith(LINE));
+  assert.equal(line.length, 1, 'the context line is in the model call');
+  assert.match(line[0].content, /storyboard -> build-storyboard\), do not ask the same question again\.$/);
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.equal(last.content, 'Starting the storyboard now.\n\n' + OPENING_QUESTION, 'the reply is the step start; the forward question is not repeated');
+  assert.equal(last.forward, undefined);
+});
+
+test('a person message that is not a yes gets no step line', async () => {
+  const { store, ctx } = await forwardStore();
+  const seen = [];
+  const replies = [{ text: 'Your story is finished.', calls: [], usage: {} }, { text: 'Noted, the docks are wet.', calls: [], usage: {} }];
+  const callModel = async ({ messages }) => {
+    if (String(messages[0].content).startsWith('Rewrite the reply')) return { text: '', calls: [], usage: {} };
+    seen.push(messages);
+    return replies.shift();
+  };
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
+  await runChatTurn({ person, project: P, text: 'The docks are wet.', store, ctx, callModel, model: 'm', questionGuard: true });
+  assert.ok(seen[1].every(m => !String(m.content).includes('The person said yes to')), 'not a yes: no line');
 });

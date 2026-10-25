@@ -225,6 +225,12 @@ export const PLACE_QUESTION = 'Which place should we picture first?';
 export const PLACE_QUESTION_2 = 'Which place matters most to the story?';
 // Once every gap is answered: the forward question for the stored making, then the opening-moment question (a build, or no making yet).
 export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard with the opening scene?', comic: 'Shall we start the first page with the opening scene?', video: 'Shall we start the first shot with the opening scene?' };
+// The forward steps after the cover, in phase order: cast looks, then places (world), then the storyboard.
+export const CAST_FORWARD = 'Shall we pin down how each main character looks next?';
+export const WORLD_FORWARD = 'Shall we picture the main places next?';
+const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'storyboard' };
+// A short yes to the forward question: the step it offered starts now (see the per-turn line in runTurn).
+export const YES_RE = /^(yes|yes,? go ahead|go ahead|sure|ok|okay|do it|sounds good)[.!]?$/i;
 export const OPENING_QUESTION = 'What should the opening moment feel like?';
 export const OPENING_QUESTION_2 = 'How should the opening moment feel?';
 
@@ -471,13 +477,30 @@ export function answeredNote(held = [], entries = []) {
   return out === ANSWERED_HEAD ? '' : out;
 }
 
+// The forward step a reply's last sentence asks ('cast_looks' | 'world' | 'storyboard'), or null.
+export function forwardStep(text) {
+  const last = String(text ?? '').trim().split(/(?<=[.!?])\s+/).pop();
+  if (last === CAST_FORWARD) return 'cast_looks';
+  if (last === WORLD_FORWARD) return 'world';
+  return Object.values(FORWARD_QUESTION).includes(last) ? 'storyboard' : null;
+}
+// The forward question(s) of one step, as written: taken out of a reply that answers a yes to that step.
+const forwardTexts = step => (step === 'cast_looks' ? [CAST_FORWARD] : step === 'world' ? [WORLD_FORWARD] : Object.values(FORWARD_QUESTION));
+// The forward step stored on a reply that ends by asking one (its `forward` field), or nothing.
+const forwardField = text => (forwardStep(text) ? { forward: forwardStep(text) } : {});
+export function dropForward(text, step) {
+  const src = String(text ?? '');
+  let out = src;
+  for (const q of forwardTexts(step)) out = out.split(q).join('');
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
 // The fallback question for a reply with no question of its own. The ladder lists the gaps in order (making, look, each character
 // without a look, place), skipping every topic the person already answered (the held notes or the settled pairs). Once all are
 // answered, the forward question follows. The first wording the previous assistant reply did not already ask is used.
 const LOOK_KEY_RE = /look|appearance/i;
 const PLACE_KEY_RE = /^(lighting|interior_exterior)$/;
 const PROP_KEY_RE = /^(material|details)$/;
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [] } = {}) {
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null } = {}) {
   const notes = held ?? [];
   const pairs = settledPairs(entries);
   const asked = re => pairs.some(p => re.test(p.topic));
@@ -487,12 +510,21 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // A character: a named held note that is not a place or prop; its look is settled by a look field or an answer about how it looks.
   const lookless = notes.filter(n => n?.name && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
     && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
-  const forward = building || !(finished && FORWARD_QUESTION[making]) ? [OPENING_QUESTION, OPENING_QUESTION_2] : [FORWARD_QUESTION[making], OPENING_QUESTION];
+  // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
+  // asked while open: the first open phase, never the step the person just said yes to (after); none left: the opening question.
+  const forwardMode = finished && Boolean(FORWARD_QUESTION[making]) && !building;
+  const phases = [
+    { step: 'cast_looks', question: CAST_FORWARD, open: lookless.length > 0 || !looked },
+    { step: 'world', question: WORLD_FORWARD, open: !placed },
+    { step: 'storyboard', question: FORWARD_QUESTION[making], open: true },
+  ];
+  const phase = forwardMode ? phases.find(p => p.step !== after && p.open) : null;
+  const forward = phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION, OPENING_QUESTION_2];
   const ladder = [
     finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
-    !placed ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
+    !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
     forward,
   ].flat().filter(Boolean);
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
@@ -568,6 +600,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
   const state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop
   const now = state.line;
+  // A short yes to the forward question the previous reply asked (its stored step): that step starts now, once per turn, and is not offered again.
+  const yesStep = !notice && YES_RE.test(String(text ?? '').trim()) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
+  const yesNote = yesStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[yesStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }] : [];
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
@@ -584,7 +619,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     const answered = answeredNote(heldNotes, entries);
-    const settled = answered ? [{ role: 'system', content: answered }] : [];
+    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const steps = foldedLines(takeFolded()).map(content => ({ role: 'system', content }));
     return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
@@ -628,9 +663,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (cardShown) return CARD_QUESTION;
     let held = [];
     try { held = await store.readHeld(user, project); } catch { held = []; }
-    return fallbackQuestion({ ...state, held, entries });
+    return fallbackQuestion({ ...state, held, entries, after: yesStep });
   };
   const fixReply = async r => {
+    // After a yes, the step's own forward question is not asked again: a reply that repeats it has that question taken out.
+    if (yesStep) {
+      const cut = dropForward(r.text ?? '', yesStep);
+      if (cut !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: cut }); r.text = cut; }
+    }
     await fixStale(r);
     // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
     const deduped = dedupeSentences(r.text ?? '');
@@ -717,7 +757,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (retry && reply.trim()) send('replace', { from: reply, text: '' });
     lastText = retry ? '' : (r.text || '');
     // The page withdrew a superseded reply, so the store does not keep it either: a reload shows what the person saw.
-    if (!retry) await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
+    if (!retry) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {
       // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
       if (promiseNow) {
@@ -800,7 +840,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const reply = localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question);
         const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
         if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
-        await persist({ role: 'assistant', content: reply, ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
+        await persist({ role: 'assistant', content: reply, ...forwardField(reply), ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
         return finish();
       }
       await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
@@ -811,7 +851,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     await fixReply(r);
-    await persist({ role: 'assistant', content: r.text || '', at: new Date().toISOString() });
+    await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), at: new Date().toISOString() });
   }
   return finish();
 }
