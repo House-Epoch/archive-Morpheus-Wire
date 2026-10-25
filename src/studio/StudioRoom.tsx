@@ -14,6 +14,7 @@ import { IdentityPanel } from './IdentityPanel';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
+import { catchUpSteps } from './catch-up';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
@@ -183,7 +184,7 @@ const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): 
 type Notice = { run: string; step: 'started' | NoticeStep };
 
 // offer: a cut-off build the chat offered to continue (build_graph resume: true); its press is the same approve call, labelled Continue building.
-function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
+function ApproveRun({ token, run, project, status, offer, catchUp, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; catchUp: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
   // The run the card follows: the one the build started with, or the run a Try again resumed (it replaces this one).
   const [runId, setRunId] = useState(run);
@@ -208,6 +209,24 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
         setSnap(read);
         const next = read.status === 'running' ? 'building' : buildPhaseOf(read.status, read.events);
         if (next === 'building') { setPhase('building'); setPolling(true); } else if (next) setPhase(next);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  // The chat's latest run, read once on the page's first load: the start and the steps already green are announced, because the
+  // page may have been closed while they turned green (N52). A run with no event in the last 30 minutes is left alone. The room
+  // dedupes per page, and the server skips a notice it already stored, so a repeat is harmless.
+  useEffect(() => {
+    if (!catchUp) return;
+    let alive = true;
+    fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
+      .then((r): Promise<unknown> => (r.ok ? r.json() : Promise.resolve(null)))
+      .then(v => {
+        if (!alive || !v || typeof v !== 'object') return;
+        const read = snapshotOf(v as { status?: unknown; events?: unknown; seen?: unknown });
+        const ticker = tickerOf(read.events, read.status, read.seen);
+        for (const step of catchUpSteps({ run: runId, ticker, events: read.events, now: Date.now() })) onNotice({ run: runId, step });
       })
       .catch(() => undefined);
     return () => { alive = false; };
@@ -390,6 +409,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => cancelAnimationFrame(f);
   }, [graphShown]);
   const [messages, setMessages] = useState<Message[]>([]);
+  // The run of the chat's latest build card, set on the page's first load (its card catches up on the steps it missed, N52).
+  const [catchUp, setCatchUp] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -445,13 +466,19 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   useEffect(() => {
     let live = true;
     epoch.current++;
-    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
+    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
     uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
       .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
     studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
-      .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
+      .then(r => {
+        if (!live) return;
+        const list = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
+        setMessages(list);
+        // The newest build card of the chat names the run to catch up (the last one, not the first).
+        setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
+      })
       .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; uploads.current.forEach(c => c.abort()); uploads.current.clear(); };
@@ -668,7 +695,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
               {m.tools.map(t => { const card = buildCardOf(t);
-                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} onOpen={onOpen} onNotice={queueNotice} /> : null; })}
+                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={queueNotice} /> : null; })}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
