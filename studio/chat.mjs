@@ -216,11 +216,15 @@ export function noticeOf(raw) {
 // The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
-// The fallback questions, one per NOW state (see fallbackQuestion). PLACE_QUESTION_2 is the last item's second wording, for when the first repeats.
+// The fallback questions, one per gap (see fallbackQuestion). The second wording of an item is used when the first repeats.
 export const MAKING_QUESTION = 'What are we making: a comic, a storyboard or a video?';
 export const LOOK_QUESTION = 'Which look should the pictures have?';
 export const PLACE_QUESTION = 'Which place should we picture first?';
 export const PLACE_QUESTION_2 = 'Which place matters most to the story?';
+// Once every gap is answered: the forward question for the stored making, then the opening-moment question (a build, or no making yet).
+export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard with the opening scene?', comic: 'Shall we start the first page with the opening scene?', video: 'Shall we start the first shot with the opening scene?' };
+export const OPENING_QUESTION = 'What should the opening moment feel like?';
+export const OPENING_QUESTION_2 = 'How should the opening moment feel?';
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
@@ -465,23 +469,33 @@ export function answeredNote(held = [], entries = []) {
   return out === ANSWERED_HEAD ? '' : out;
 }
 
-// The fallback question for a reply with no question of its own. The ladder keeps the items that apply to the NOW state, in order;
-// the first one that the previous assistant reply did not already ask is used, so a repeat moves on to the next item.
+// The fallback question for a reply with no question of its own. The ladder lists the gaps in order (making, look, each character
+// without a look, place), skipping every topic the person already answered (the held notes or the settled pairs). Once all are
+// answered, the forward question follows. The first wording the previous assistant reply did not already ask is used.
 const LOOK_KEY_RE = /look|appearance/i;
+const PLACE_KEY_RE = /^(lighting|interior_exterior)$/;
+const PROP_KEY_RE = /^(material|details)$/;
 export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [] } = {}) {
   const notes = held ?? [];
-  const looked = notes.some(n => Object.keys(n?.fields ?? {}).some(k => LOOK_KEY_RE.test(k))) || settledPairs(entries).some(p => /\blook\b/i.test(p.topic));
-  const character = notes.find(n => n?.name && !Object.keys(n.fields ?? {}).some(k => LOOK_KEY_RE.test(k)));
+  const pairs = settledPairs(entries);
+  const asked = re => pairs.some(p => re.test(p.topic));
+  const keysOf = n => Object.keys(n?.fields ?? {});
+  const looked = notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || asked(/\blook\b/i);
+  const placed = notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || asked(/\bplace\b/i);
+  // A character: a named held note that is not a place or prop; its look is settled by a look field or an answer about how it looks.
+  const lookless = notes.filter(n => n?.name && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
+    && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
+  const forward = building || !(finished && FORWARD_QUESTION[making]) ? [OPENING_QUESTION, OPENING_QUESTION_2] : [FORWARD_QUESTION[making], OPENING_QUESTION];
   const ladder = [
-    finished && !MAKING.includes(making) && MAKING_QUESTION,
-    (building || cover) && !looked && LOOK_QUESTION,
-    looked && character && `How does ${character.name} look?`,
-    PLACE_QUESTION,
-    PLACE_QUESTION_2,
-  ].filter(Boolean);
+    finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
+    (building || cover) && !looked ? LOOK_QUESTION : null,
+    ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
+    !placed ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
+    forward,
+  ].flat().filter(Boolean);
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
   const prev = said ? String(said.content) : '';
-  return ladder.find(q => !prev.includes(q)) ?? PLACE_QUESTION_2;
+  return ladder.find(q => !prev.includes(q)) ?? ladder.at(-1);
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */

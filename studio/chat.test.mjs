@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -893,6 +893,45 @@ test('fallback question: each NOW state gets its own question, and a repeat of t
   assert.equal(fallbackQuestion({ finished: true, making: null, cover: true, entries: [asst('Saved. ' + MAKING_QUESTION)] }), LOOK_QUESTION);
   // The last item has a second wording when the place question repeats.
   assert.equal(fallbackQuestion({ entries: [asst('Which place should we picture first?')] }), PLACE_QUESTION_2);
+});
+
+test('fallback question: an answered topic is skipped (place, look, each character), then the forward question for the stored making', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const answer = (q, a) => [asst(q), { role: 'user', content: a }];
+  const PLACE_ANSWERED = answer(PLACE_QUESTION, 'The docks at night.');
+  const LOOK_ANSWERED = answer(LOOK_QUESTION, 'Gritty realism.');
+  const JULIE = { name: 'Julie', fields: { appearance: 'tall' } };
+  // Place answered: no place question, the look (and characters) settled, nothing left: the opening-moment question.
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE], entries: PLACE_ANSWERED }), OPENING_QUESTION);
+  assert.equal(fallbackQuestion({ entries: PLACE_ANSWERED }), OPENING_QUESTION);
+  // A place held as a note (lighting or inside/outside) counts as answered too.
+  assert.equal(fallbackQuestion({ held: [{ name: 'Docks', fields: { lighting: 'night' } }], entries: [] }), OPENING_QUESTION);
+  // Everything answered with a stored making: the forward question for that making, one wording per making.
+  const all = [...PLACE_ANSWERED, ...LOOK_ANSWERED];
+  assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', cover: true, held: [JULIE], entries: all }), 'Shall we start the storyboard with the opening scene?');
+  assert.equal(fallbackQuestion({ finished: true, making: 'comic', cover: true, held: [JULIE], entries: all }), 'Shall we start the first page with the opening scene?');
+  assert.equal(fallbackQuestion({ finished: true, making: 'video', cover: true, held: [JULIE], entries: all }), 'Shall we start the first shot with the opening scene?');
+  // Characters without a look are asked one by one, unless the person already answered how that character looks.
+  const EVAN = { name: 'Evan', fields: { role: 'lead' } };
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: all }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: [...all, ...answer('How does Evan look?', 'Older, grey coat.')] }), OPENING_QUESTION);
+  // A place note is not a character: no "How does ... look" for it.
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, { name: 'Docks', fields: { lighting: 'night' } }], entries: LOOK_ANSWERED }), OPENING_QUESTION);
+});
+
+test('fallback question: during a build with every gap answered, the opening-moment question; a repeat of the forward question is not sent again', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const answer = (q, a) => [asst(q), { role: 'user', content: a }];
+  const all = [...answer(PLACE_QUESTION, 'The docks.'), ...answer(LOOK_QUESTION, 'Gritty.')];
+  const JULIE = { name: 'Julie', fields: { appearance: 'tall' } };
+  assert.equal(fallbackQuestion({ building: true, held: [JULIE], entries: all }), OPENING_QUESTION);
+  // A build with the place still open asks the place first (the gap order is kept).
+  assert.equal(fallbackQuestion({ building: true, held: [JULIE], entries: answer(LOOK_QUESTION, 'Gritty.') }), PLACE_QUESTION);
+  // The previous reply asked the forward question: the next wording is taken, never the same one.
+  const forward = 'Shall we start the storyboard with the opening scene?';
+  const next = fallbackQuestion({ finished: true, making: 'storyboard', cover: true, held: [JULIE], entries: [...all, asst(forward)] });
+  assert.notEqual(next, forward);
+  assert.equal(next, OPENING_QUESTION);
 });
 
 test('fallback question: runChatTurn picks it from the NOW state, one question at the end, and a repeat is not sent twice', async () => {
