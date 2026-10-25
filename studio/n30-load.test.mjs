@@ -101,7 +101,7 @@ test('a tool the phase did not send still runs by name (runTool keeps every tool
   assert.equal(outside.data.error, 'unknown_tool');
 });
 
-test('history: the last 20 entries in full, one system summary line for the older person answers', () => {
+test('history: 20 earlier entries in full plus the current turn, one system summary line for the older person answers', () => {
   const entries = fixture40();
   const h = buildModelHistory(entries, { live: null });
   assert.equal(HISTORY_ENTRIES, 20);
@@ -110,9 +110,74 @@ test('history: the last 20 entries in full, one system summary line for the olde
   assert.match(h[0].content, /Julie has red hair/);
   assert.ok(h[0].content.length <= 300, 'one short line');
   assert.equal(h.filter(m => m.role === 'system').length, 1, 'only one summary line');
-  // Twenty entries sent in full: the last one is the stored reply, unchanged.
+  // The latest person message is entry 36; 20 earlier entries (16 to 35) start at a person message; the current turn is 36 to 39.
+  assert.equal(h[1].role, 'user');
+  assert.equal(h[1].content, entries[16].content);
+  assert.equal(h.filter(m => m.role !== 'system').length, 24);
   assert.equal(h.at(-1).content, entries.at(-1).content);
-  assert.equal(h.filter(m => m.role !== 'system').length, 20);
+});
+
+test('history: a current turn longer than 20 entries is sent whole, with its person message first', () => {
+  const entries = [{ role: 'user', content: 'earlier' }, { role: 'assistant', content: 'ok' }];
+  entries.push({ role: 'user', content: 'Julie has red hair and a grey coat.' });
+  for (let i = 0; i < 25; i++) {
+    const id = 'x' + i;
+    entries.push({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'projects', arguments: '{}' } }] });
+    entries.push({ role: 'tool', tool_call_id: id, content: '<tool_output>\n' + 'k'.repeat(200) + '\n</tool_output>' });
+  }
+  const h = buildModelHistory(entries);
+  const person = h.filter(m => m.role === 'user');
+  assert.equal(person.at(-1).content, 'Julie has red hair and a grey coat.');
+  assert.equal(h.filter(m => m.role === 'tool').length, 25, 'every tool result of the turn is kept');
+  assert.equal(h.filter(m => m.role === 'tool').every(m => m.content.length === entries[4].content.length), true, 'the turn keeps its output whole');
+});
+
+test('history: a chat of only build notices still sends the latest notice, never an empty history', () => {
+  const entries = [{ role: 'user', notice: true, content: '[Build notice, from the Studio, not the person] one' }];
+  assert.equal(buildModelHistory(entries).length, 1);
+  assert.equal(buildModelHistory([]).length, 0);
+});
+
+// Every assistant call is followed by exactly its results, and no result stands without its call.
+function pairsIntact(h) {
+  for (let i = 0; i < h.length; i++) {
+    const m = h[i];
+    if (m.role === 'tool') {
+      const owner = h.slice(0, i).reverse().find(x => x.role === 'assistant' || x.role === 'user');
+      assert.ok(owner?.role === 'assistant' && owner.tool_calls?.some(c => c.id === m.tool_call_id), 'orphan result ' + m.tool_call_id);
+    }
+    if (m.role === 'assistant' && m.tool_calls) {
+      for (const c of m.tool_calls) assert.ok(h.slice(i + 1).some(x => x.role === 'tool' && x.tool_call_id === c.id), 'call without result ' + c.id);
+    }
+  }
+}
+
+test('history: tool-call and tool-result pairs are never split, for any window size', () => {
+  const entries = fixture40();
+  for (let n = 1; n <= 45; n++) {
+    const h = buildModelHistory(entries, { maxEntries: n });
+    pairsIntact(h.filter(m => m.role !== 'system'));
+    const person = h.find(m => m.role === 'user' && m.content === entries.at(-4).content);
+    assert.ok(person || entries.at(-4).role !== 'user', 'latest person message in window, n=' + n);
+  }
+});
+
+test('runChatTurn: a turn with 25 tool entries after the person message keeps that message in every model call', async () => {
+  const store = createMemoryStore();
+  const seen = [];
+  let round = 0;
+  const callModel = async ({ messages }) => {
+    seen.push(messages.filter(m => m.role === 'user').map(m => m.content));
+    round++;
+    if (round === 1) return { text: '', calls: Array.from({ length: 25 }, (_, i) => ({ id: 'n' + i, name: 'no_such_tool', args: '{}' })), usage: {} };
+    return { text: 'Noted.', calls: [], usage: {} };
+  };
+  const ctx = { person, project: P, store, sa: async () => ({ structuredContent: {}, content: [{ type: 'text', text: '{}' }] }), morpheus: async () => ({}), startPregraph: async () => ({}), pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k' };
+  await runChatTurn({ person, project: P, text: 'Julie has red hair and a grey coat.', store, ctx, callModel, model: 'm' });
+  assert.ok(seen.length >= 2, 'at least two model calls, got ' + seen.length);
+  for (const users of seen) assert.ok(users.some(c => c.includes('Julie has red hair and a grey coat.')), 'person message missing from a model call');
+  const stored = await store.readChat(person.id, P);
+  assert.equal(stored.filter(e => e.role === 'tool').length, 25);
 });
 
 test('history: a chat of 20 entries or fewer gets no summary line', () => {
@@ -125,12 +190,12 @@ test('history: tool output older than the last two person turns is cut to 300 ch
   const entries = fixture40();
   const h = buildModelHistory(entries);
   const tools = h.filter(m => m.role === 'tool');
-  // The window is entries 20 to 39: person turns start at 20, 24, 28, 32, 36. Old output is from before the turn at 32 (entries 22, 26, 30);
+  // The window is entries 16 to 39: person turns start at 16, 20, 24, 28, 32, 36. Old output is from before the turn at 32 (entries 18, 22, 26, 30);
   // entry 34 is in the previous turn (capped at 1500); entry 38 is in the current turn (whole).
-  assert.equal(tools.length, 5);
-  for (const t of tools.slice(0, 3)) assert.ok(t.content.length <= 300 + 60, 'old output cut, got ' + t.content.length);
-  assert.ok(tools[3].content.length <= 1500 + 60 && tools[3].content.length > 1500, 'previous turn capped at 1500, got ' + tools[3].content.length);
-  assert.equal(tools[4].content.length, entries[38].content.length, 'current turn whole');
+  assert.equal(tools.length, 6);
+  for (const t of tools.slice(0, 4)) assert.ok(t.content.length <= 300 + 60, 'old output cut, got ' + t.content.length);
+  assert.ok(tools[4].content.length <= 1500 + 60 && tools[4].content.length > 1500, 'previous turn capped at 1500, got ' + tools[4].content.length);
+  assert.equal(tools[5].content.length, entries[38].content.length, 'current turn whole');
 });
 
 test('history: the current person turn keeps its tool output whole', () => {

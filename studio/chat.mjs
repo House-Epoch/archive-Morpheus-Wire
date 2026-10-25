@@ -409,22 +409,27 @@ function olderSummary(older) {
 
 /**
  * Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired.
- * The last `maxEntries` entries are sent in full; the person answers before them are one system line (N30). Tool output from before
- * the last two person turns is cut to `oldToolChars`; output from the previous turn to `recentToolChars` (the current turn is whole).
+ * The window is the current turn, from the latest person message to the end, whole (N30b: it is never cut, so the person message is
+ * always sent), and up to `maxEntries` earlier entries before it, starting at the first user message inside them so no tool call is
+ * split from its result. The person answers before the window are one system line (N30). Tool output from before the last two person
+ * turns is cut to `oldToolChars`; output from the previous turn to `recentToolChars` (the current turn is whole).
  * `live` is the user entry of the running turn; it gets `liveContent` (its images and PDF text). Earlier files shrink to a note.
  */
 export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldToolChars = 300, recentToolChars = 1500, live = null, liveContent = null } = {}) {
   const kept = (entries || []).filter(e => e && ['user', 'assistant', 'tool'].includes(e.role));
-  let list = kept.slice(-maxEntries);
-  const summary = list.length < kept.length ? olderSummary(kept.slice(0, kept.length - list.length)) : null;
-  const firstUser = list.findIndex(e => e.role === 'user');
-  if (firstUser < 0) return [];
-  list = list.slice(firstUser);
-  const userAt = [];
-  list.forEach((e, i) => { if (e.role === 'user') userAt.push(i); });
-  const lastUser = userAt.at(-1) ?? -1;
+  // The anchor is the latest person message; a build notice is the anchor only when no person message exists.
+  let anchor = kept.findLastIndex(e => e.role === 'user' && !e.notice);
+  if (anchor < 0) anchor = kept.findLastIndex(e => e.role === 'user');
+  if (anchor < 0) return [];
+  let start = anchor;
+  for (let i = Math.max(0, anchor - maxEntries); i < anchor; i++) if (kept[i].role === 'user') { start = i; break; }
+  const summary = start > 0 ? olderSummary(kept.slice(0, start)) : null;
+  const list = kept.slice(start);
+  const lastUser = anchor - start;
   // The start of the last two person turns: tool output before it is old.
-  const twoTurnsBack = userAt.length > 1 ? userAt.at(-2) : 0;
+  const turnsAt = [];
+  list.forEach((e, i) => { if (e.role === 'user' && !e.notice) turnsAt.push(i); });
+  const twoTurnsBack = turnsAt.length > 1 ? turnsAt.at(-2) : 0;
   const toolMessage = (e, i) => {
     let content = String(e.content ?? '');
     const cap = i < twoTurnsBack ? oldToolChars : i < lastUser ? recentToolChars : Infinity;
