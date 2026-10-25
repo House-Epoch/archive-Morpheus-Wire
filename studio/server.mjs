@@ -41,6 +41,7 @@ import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 import { resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { mountInternalPregraph, serviceAuth } from './internal-pregraph.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -106,7 +107,7 @@ async function personFor(req) {
   return { id: data.user.id, email: data.user.email, name: data.user.user_metadata?.name, jwt: freshJwt(data.user.id, jwt) };
 }
 // A run's person: same identity, but jwt always reads the freshest one seen since the run began.
-const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); } });
+const livePerson = person => ({ id: person.id, email: person.email, name: person.name, service: person.service, get jwt() { return freshJwt(person.id, person.jwt); } });
 
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
@@ -127,13 +128,13 @@ async function cloudToken(person) {
 /** One MCP session per person and service over streamable HTTP; answers come as JSON or as an SSE stream. */
 const sessions = new Map();
 let rpcSeq = 0;
-async function rpc(service, token, method, params, sessionId) {
+async function rpc(service, token, method, params, sessionId, extra = {}) {
   const mcpPath = service === 'sdk' && tokenless(service) ? '/internal/sdk/mcp' : '/mcp';
   const r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
     method: 'POST', signal: AbortSignal.timeout(120000),
     headers: {
       ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+      'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}), ...extra,
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
   });
@@ -147,19 +148,22 @@ async function rpc(service, token, method, params, sessionId) {
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
-  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person);
-  const key = person.id + ':' + service;
+  // A host-started run (internal-pregraph.mjs) calls with the service token and X-User-Id; a person's run keeps its cloud token.
+  const svc = serviceAuth(person, env);
+  const token = tokenless(service) ? 'dev-tokenless' : svc ? svc.token : await cloudToken(person);
+  const extra = svc?.headers ?? {};
+  const key = person.id + ':' + service + (svc ? ':host' : '');
   let s = sessions.get(key);
   if (!s || s.token !== token) {
-    const init = await rpc(service, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheuswire-studio', version: '0.1.0' } });
-    await rpc(service, token, 'notifications/initialized', {}, init.sessionId).catch(() => undefined);
-    const tools = (await rpc(service, token, 'tools/list', {}, init.sessionId)).result?.tools || [];
+    const init = await rpc(service, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheuswire-studio', version: '0.1.0' } }, undefined, extra);
+    await rpc(service, token, 'notifications/initialized', {}, init.sessionId, extra).catch(() => undefined);
+    const tools = (await rpc(service, token, 'tools/list', {}, init.sessionId, extra)).result?.tools || [];
     s = { token, sessionId: init.sessionId, instructions: init.result?.instructions || '', tools };
     sessions.set(key, s);
   }
   // A 401 means the token is stale: drop it and the MCP session, then retry the call once on fresh ones.
   const call = async (name, args) => {
-    try { return (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId)).result; }
+    try { return (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId, extra)).result; }
     catch (error) {
       if (error.status !== 401 || retried) throw error;
       cloudTokens.delete(person.id); sessions.delete(key);
@@ -400,7 +404,8 @@ function launchPregraph(person, state) {
     recordEvent(state, e);
     persistEventsSoon(state);
   };
-  const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
+  // A host run's service token never gets a fresher JWT, so an auth failure ends it at once instead of waiting for one.
+  const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal, waitMs: live.service ? 0 : undefined }) };
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
@@ -449,6 +454,8 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
   res.json(await startPregraph(person, req.body || {}));
 }));
+// Host-started runs (external graph hosts, service token auth): see studio/internal-pregraph.mjs.
+mountInternalPregraph(app, { env, route, users: PREGRAPH_USERS, startPregraph, resumePregraph, pregraphView, runState: id => pregraphs.get(id) });
 // Stage 1 measurement, written nowhere: 25-token windows extracted in parallel on text alone (a source or a STUDIO_SAMPLES_DIR name, 2,000 words at most).
 app.post('/studio-api/pregraph/sample', route(async (req, res) => {
   const person = await personFor(req);
