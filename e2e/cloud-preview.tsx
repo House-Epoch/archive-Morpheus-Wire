@@ -13,8 +13,8 @@ const host = (id: string, name: string, tier: number, surface: string, orchestra
 const catalog = {
   mcpUrl: mcp + '/mcp', instruction: "Copy this link and add it to your agent's Custom MCP option.",
   hosts: [host('chatgpt', 'ChatGPT', 1, 'inline_app', 'autonomous_loop', 'sdk', 'https://chatgpt.com/'), host('claude', 'Claude', 1, 'inline_app', 'autonomous_loop', 'sdk', 'https://claude.ai/customize/connectors?modal=add-custom-connector'),
-    host('gemini', 'Gemini', 2, 'chat_exposed', 'autonomous_loop', 'mcp', 'https://geminicli.com/docs/tools/mcp-server/'),
-    host('kimi', 'Kimi', 2, 'chat_exposed', 'server_batched', 'mcp', null)],
+    host('gemini', 'Gemini', 2, 'chat_exposed', 'autonomous_loop', 'mcp', 'https://geminicli.com/docs/tools/mcp-server/'), host('grokbot', 'Grokbot', 3, 'compact_receipt', 'server_batched', 'mcp', null),
+    host('grok', 'Grok', 2, 'chat_exposed', 'server_batched', 'mcp', null), host('kimi', 'Kimi', 2, 'chat_exposed', 'server_batched', 'mcp', null)],
   tools: { reasoning: ['open_workspace', 'graph_node', 'get_project_context', 'verify_workspace', 'generate_story_bible'], media_drive: ['list_media', 'link_node_media'], macros: [] },
   providers: [{ id: 'higgsfield', name: 'Higgsfield', configured: false }, { id: 'runway', name: 'Runway', configured: false }],
 };
