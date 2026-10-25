@@ -859,8 +859,9 @@ const replaceLastQuestion = (text, question) => {
   const lead = at[0].match(/^\s*/)[0];
   return src.slice(0, at.index) + lead + question + src.slice(at.index + at[0].length);
 };
-// A sentence that says a save or a making did not land ("nothing from that pass was saved", "nothing new was made", "still isn't saved") (N41).
-const UNSAVED_NEWS_RE = /\bnothing\b[^.!?\n]*\b(saved|stuck|made)\b|\b(isn['’]t|is not|aren['’]t|are not|hasn['’]t been|has not been|wasn['’]t|was not|weren['’]t|were not) (yet )?(saved|stuck|made)\b/i;
+// A sentence that says a save or a making did not land ("nothing from that pass was saved", "nothing new was made", "was not saved") (N41).
+// A present status ("is not saved yet") is true, so it is not news; the N40 save pass decides between the two halves of a contradiction.
+const UNSAVED_NEWS_RE = /\bnothing\b[^.!?\n]*\b(saved|stuck|made)\b|\b(wasn['’]t|was not|weren['’]t|were not) (yet )?(saved|stuck|made)\b/i;
 /** A save that was never tried is not news (N41): with no write call attempted in the turn, the sentences that say a save did not land are taken out. */
 export function dropUnattemptedSaves(text, attempted = true) {
   const src = String(text ?? '');
@@ -1415,6 +1416,8 @@ export function xaiCaller({ url, key, model }) {
       if (!l.startsWith('data:') || l === 'data: [DONE]' || l === 'data:[DONE]') return;
       let msg;
       try { msg = JSON.parse(l.slice(5)); } catch { return; }
+      // A provider error arrives as a 200 stream event (e.g. "at capacity"), not as a status: it is a failed call, never an empty reply (N42).
+      if (msg.error) throw new Error('xAI ' + (msg.error.code || 'error') + ': ' + String(msg.error.message || 'stream error').slice(0, 300));
       if (msg.usage) usage = msg.usage;
       const delta = msg.choices?.[0]?.delta;
       if (delta?.content) { text += delta.content; onText?.(delta.content); }
