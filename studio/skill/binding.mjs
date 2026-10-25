@@ -54,6 +54,8 @@ const SCHEMA_OPTS = {
 // Round 1 mention calls (directive 53 / OVERRIDE 8): pronouns and vague mentions resolved per time point (refers_to), in the Round 1 wave.
 export const MENTION_KINDS = ['characters', 'locations'];
 export const MERGECHECK_KINDS = ['characters', 'locations'];
+// EXP-005: the place tree (names only) and the per-bundle evidence check, locations only
+const TREE_VARIANTS = new Set(['locationtree', 'bundle']);
 const MENTION_SCHEMA = {
   characters: { kinds: ['characters'], relations: ['refers_to'] },
   locations: { kinds: ['locations'], relations: ['refers_to'] },
@@ -63,8 +65,9 @@ export const PARENT_DESC = 'the place this one sits inside: the id of an existin
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile|mentions|mergecheck)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(tiebreak|reconcile|mentions|mergecheck|locationtree|bundle)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))
+    || (TREE_VARIANTS.has(m[1]) && m[2] !== 'locations')) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -91,6 +94,12 @@ export function answerFormat(defs, callType, ids = null) {
     evidence: S.str('the exact source words that show it sits inside that place, or the name part (name_evidence) when the parent is one of its name matches; empty when none'), time_point: tp('time point id where the evidence is'),
   });
   if (variant === 'reconcile') return S.obj({ groups: groups() });
+  if (variant === 'locationtree') return S.obj({
+    bundles: S.arr(S.obj({
+      name: S.str('the main place of this bundle, as named in the list'),
+      nodes: S.arr(S.obj({ node: own(), same_as: id([kind], 'id of the place it is the same place as; null when none', true), inside: id([kind], 'id of the place it sits in; null when none', true) })),
+    }), 'BUNDLES: every id of the list in exactly one bundle'),
+  });
   if (variant === 'mergecheck') return S.obj({
     splits: S.arr(S.obj({ node: own(), evidence: S.str('the exact source words that show this member is a different one'), why: S.str('one short line') }),
       'SPLITS: one entry per member that is not the same as the rest of its merge; [] when every merge holds'),
@@ -149,6 +158,7 @@ const callTypesOf = () => [
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
   ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
   ...MERGECHECK_KINDS.map(kind => `binding_mergecheck_${kind}`),
+  'binding_locationtree_locations', 'binding_bundle_locations',
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -620,7 +630,7 @@ async function resolveDoubled(ctx, o) {
   });
   // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
   const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
-  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
+  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, variant: o.variant ?? '', tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
   if (!doubledOn(ctx)) {
     // Nik (FINAL): one call per row or chunk, no doubled pair and no tie-break; the second full pass is the check.
     const S = norm(await call(o.job, o.body));
@@ -726,6 +736,15 @@ const kindRow = async (ctx, g, ev, kind) => {
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
+  // EXP-005 (Nik 2026-10-25): props are merged by name in code, no model call; places go through the name-only tree + per-bundle check
+  if (kind === 'props' && ctx.config?.bindingPropsByName === true) {
+    const groups = propNameGroups(g);
+    return { groups, personas: [], items: {}, raw: {}, stats: { by_name: true, groups: groups.length, merged: groups.reduce((s, gr) => s + gr.members.length - 1, 0) } };
+  }
+  if (kind === 'locations' && ctx.config?.bindingLocationTree === true) {
+    const row = await locationTreeRow(ctx, g, ev, smallestFirst(listed));
+    return { ...row, groups: [...fam.groups, ...row.groups], stats: { ...row.stats, ...(fam.stats ? { code_merges: fam.stats } : {}) } };
+  }
   const row = await runChunkedRow(ctx, g, ev, {
     round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
     rowSpec: chunk => {
@@ -745,6 +764,87 @@ const kindRow = async (ctx, g, ev, kind) => {
  * mergecheck call sees every merge with each member's evidence and may split a member out (never add). Confirmed members leave the
  * row's list (the call sees one node per merge); a split member goes back on the list for the agents. Off: today's families exactly.
  */
+/** EXP-005: props with the same name once articles, owner words, case, punctuation and a plain plural are dropped are one object. */
+export const propKey = name => {
+  const w = String(name ?? '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  while (w.length > 1 && ['the', 'a', 'an', 'his', 'her', 'their', 'my', 'your', 'our', 'its', 'this', 'that', 'some'].includes(w[0])) w.shift();
+  if (w.length && w.at(-1).length > 3 && w.at(-1).endsWith('s') && !w.at(-1).endsWith('ss')) w[w.length - 1] = w.at(-1).slice(0, -1);
+  return w.join(' ');
+};
+export function propNameGroups(g) {
+  const by = new Map();
+  for (const n of g.byKind('props')) { const k = propKey(n.name); if (k) by.set(k, [...(by.get(k) ?? []), n]); }
+  return [...by.entries()].filter(([, ns]) => ns.length > 1).map(([k, ns]) => {
+    const keep = [...ns].sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0) || String(b.name).length - String(a.name).length)[0];
+    return { canonical: keep.name, members: [keep.id, ...ns.filter(n => n.id !== keep.id).map(n => n.id)], evidence: `same prop name after cleanup ("${k}")` };
+  });
+}
+
+/**
+ * EXP-005 places (config.bindingLocationTree / BINDING_LOCATION_TREE=1), Nik 2026-10-25: step 1 is ONE call that sees only the list of
+ * place names (no evidence, no source) and proposes the most condensed tree as bundles; step 2 is one evidence check per bundle, all in
+ * parallel, with each place's evidence loaded by code (no read loop). A check may remove a place from its bundle's proposal and give it its
+ * true parent anywhere in the story list. Every place is decided in exactly one bundle; places step 1 left out are checked in bundles of 30.
+ */
+async function locationTreeRow(ctx, g, ev, ordered) {
+  const valid = new Set(ordered.map(n => n.id));
+  const t0 = Date.now();
+  const tree = await callBinding(ctx, { round: 1, kind: 'locations', job: 'locations_tree', variant: 'locationtree', body: { places: ordered.map(n => ({ id: n.id, name: n.name })) } });
+  const treeMs = Date.now() - t0;
+  const seen = new Set(), bundles = [];
+  for (const b of Array.isArray(tree?.bundles) ? tree.bundles : []) {
+    const nodes = [], same = [], inside = [];
+    for (const e of Array.isArray(b?.nodes) ? b.nodes : []) {
+      if (typeof e?.node !== 'string' || !valid.has(e.node) || seen.has(e.node)) continue;
+      seen.add(e.node); nodes.push(e.node);
+      if (typeof e.same_as === 'string' && valid.has(e.same_as) && e.same_as !== e.node) same.push([e.node, e.same_as]);
+      if (typeof e.inside === 'string' && valid.has(e.inside) && e.inside !== e.node) inside.push([e.node, e.inside]);
+    }
+    if (nodes.length) bundles.push({ name: String(b?.name ?? '').slice(0, 120), nodes, same, inside });
+  }
+  const left = ordered.filter(n => !seen.has(n.id)).map(n => n.id);
+  for (const part of chunkOf(left, 30)) bundles.push({ name: 'not bundled by the tree', nodes: part, same: [], inside: [] });
+  const locEv = locationEvidence(g, ev, canonicalMap(g));
+  const story = ordered.map(n => ({ id: n.id, name: n.name }));
+  const nameOf = id => g.nodes.get(id)?.name ?? id;
+  const results = await Promise.all(bundles.map((b, i) => resolveDoubled(ctx, {
+    round: 1, kind: 'locations', job: `locations_bundle${i + 1}`, variant: 'bundle',
+    body: { bundle: b.name, nodes: b.nodes.map(id => locEv(id)), proposed: { same_as: b.same.map(([a, c]) => ({ node: a, same_as: c })), inside: b.inside.map(([a, c]) => ({ node: a, inside: c })) }, story_places: story },
+    valid, nameOf, evidenceOf: ev, groupKeys: ['groups'], itemSpecs: { parents: parentSig }, tools: null, personas: false,
+  })));
+  const owns = bundles.map(b => new Set(b.nodes));
+  const ownItems = (list, i) => (list ?? []).filter(e => owns[i].has(e?.node));
+  const items = { parents: results.flatMap((r, i) => ownItems(r.merged.parents, i)) };
+  const raw = { parents: results.flatMap((r, i) => ownItems(r.raw?.parents, i)) };
+  let dropped = 0;
+  const bundleGroups = results.flatMap((r, i) => (r.merged.groups ?? []).filter(gr => (gr.members.some(m => owns[i].has(m)) ? true : (dropped++, false))));
+  const groups = joinGroups(bundleGroups, nameOf, g);
+  return { groups, personas: [], items, raw, stats: {
+    tree_ms: treeMs, tree_answered: !!tree, bundles: bundles.length, bundle_sizes: bundles.map(b => b.nodes.length), not_bundled: left.length,
+    proposed_same: bundles.reduce((s, b) => s + b.same.length, 0), proposed_inside: bundles.reduce((s, b) => s + b.inside.length, 0),
+    kept_groups: groups.length, parents: items.parents.length, failed_bundles: results.filter(r => r.failed).length, reference_groups_dropped: dropped,
+  } };
+}
+/** Groups that share a member become one; the canonical is the strongest member name (names.mjs). */
+function joinGroups(list, nameOf, g) {
+  const parent = new Map();
+  const find = x => { if (!parent.has(x)) parent.set(x, x); while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const gr of list) for (const m of gr.members) { const a = find(gr.members[0]), b = find(m); if (a !== b) parent.set(b, a); }
+  const out = new Map();
+  for (const gr of list) {
+    const r = find(gr.members[0]);
+    if (!out.has(r)) out.set(r, { names: [], members: [], evidence: [] });
+    const o = out.get(r);
+    o.names.push(gr.canonical);
+    for (const m of gr.members) if (!o.members.includes(m)) o.members.push(m);
+    for (const e of [gr.evidence ?? []].flat()) if (e && !o.evidence.includes(e)) o.evidence.push(e);
+  }
+  return [...out.values()].filter(o => o.members.length > 1).map(o => {
+    const counts = new Map(o.members.map(m => [nameOf(m), g.nodes.get(m)?.time_points?.length ?? 0]));
+    return { canonical: String(bestName([...o.names, ...o.members.map(nameOf)], counts) ?? '').trim(), members: o.members, evidence: o.evidence };
+  });
+}
+
 async function codeMerges(ctx, g, ev, kind) {
   const base = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
   if (ctx.config?.bindingMergeRules !== true || !MERGECHECK_KINDS.includes(kind)) return { ...base, stats: null };
