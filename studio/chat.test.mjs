@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, CONSISTENT_FIX, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, WORDS_FIX, contradicts, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -121,9 +121,9 @@ async function budgetRun({ modelMs, toolMs, perRound = 1 }) {
   return { store, calls, finals, r };
 }
 
-test('turn budget: a model that always calls tools stops after 4 rounds, and the reply comes within 45 s with one question', async () => {
+test('turn budget: a model that always calls tools stops after 3 rounds, and the reply comes within 45 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 1000 });
-  assert.equal(calls.length, 4, 'four rounds with tools');
+  assert.equal(calls.length, 3, 'three rounds with tools');
   assert.equal(finals.length, 1, 'one no-tools call writes the reply');
   assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
@@ -131,23 +131,95 @@ test('turn budget: a model that always calls tools stops after 4 rounds, and the
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('turn budget: past 35 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
+test('turn budget: past 20 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 10000 });
-  assert.equal(calls.length, 3, 'three rounds fit in 35 s');
+  assert.equal(calls.length, 2, 'two rounds start before 20 s');
   assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
   assert.ok(oneQuestion(last.content), last.content);
 });
 
 test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
-  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 12000, perRound: 2 });
+  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 9000, perRound: 3 });
   const entries = await store.readChat('u1', P);
   const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
-  assert.equal(notRun.length, 1, 'the second call of the last round was not run');
+  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 20 s budget)');
   assert.equal(finals.length, 1);
-  assert.equal(r.turns, 3, 'two rounds with tools, then the no-tools reply');
+  assert.equal(r.turns, 2, 'one round with tools, then the no-tools reply');
   const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
-  assert.ok(toolRuns.length >= 3, 'the calls before the cut ran');
+  assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
+});
+
+// The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs.
+// noTools holds every call with no tools (the final reply, then any rewrite); a rewrite gets rewriteText.
+async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 10000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
+  const store = createMemoryStore();
+  const clock = { t: 0 };
+  const base = mkCtx(store);
+  const ctx = { ...base, sa: async (name, args) => { if (args?.action !== 'list') return base.sa(name, args); clock.t += 10000; return tool(name, args); } };
+  const noTools = [];
+  const callModel = async ({ messages, tools }) => {
+    if (tools?.length) { clock.t += 10000; return { text: '', calls: [toolCall('c' + clock.t, 'projects', { action: 'list' })], usage: {} }; }
+    clock.t += finalMs;
+    noTools.push({ system: messages[0].content, messages });
+    return { text: noTools.length === 1 ? finalText : rewriteText, calls: [], usage: {} };
+  };
+  const r = await runChatTurn({ person, project: P, text: 'go', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t, toolWaitMs });
+  return { store, clock, noTools, r };
+}
+
+test('deadline: a model that takes 10 s a call and calls a tool every round stores the reply by 45 s, with one question and no internal word', async () => {
+  const { store, clock, noTools } = await slowRun({ finalText: 'The graph is up. Which part should I do next? Or which look?' });
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal(noTools.length, 2, 'the final reply, then one rewrite');
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.ok(oneQuestion(last.content), last.content);
+  assert.ok(!WORDS_RE.test(last.content), last.content);
+});
+
+test('deadline: every final-reply guard flagged at once gets one rewrite call, and that rewrite carries all of them', async () => {
+  const flagged = 'The graph is ready. Julie didn\'t land yet. Julie is noted. We are making a comic, about five minutes long. Which look fits Julie? Or which style?';
+  const rewritten = 'The story is ready. Julie is not saved yet. Which look fits Julie?';
+  const { store, clock, noTools } = await slowRun({ finalText: flagged, rewriteText: rewritten });
+  assert.equal(noTools.length, 2, 'one final reply and exactly one rewrite call');
+  for (const line of [/plain story words/, /exactly one specific question/, /Say as saved only/, /a choice or a time/]) assert.match(noTools[1].system, line);
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal((await store.readChat('u1', P)).at(-1).content, rewritten);
+});
+
+test('deadline: with less than 12 s left, the fixes are local and no rewrite call is made', async () => {
+  const { store, clock, noTools } = await slowRun({ finalText: 'The graph is ready. Which part? Which look?', finalMs: 14000 });
+  assert.equal(noTools.length, 1, 'no rewrite call');
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal((await store.readChat('u1', P)).at(-1).content, 'The story is ready. Which part. Which look?');
+});
+
+test('deadline: a tool call still running at the tool wait is not awaited; the reply sees the placeholder, and the result is stored when it lands', async () => {
+  let land;
+  const pending = () => new Promise(resolve => { land = resolve; });
+  const { store, noTools } = await slowRun({ finalText: 'Your story is being set up. Which look fits?', toolWaitMs: 0, tool: pending });
+  assert.equal(typeof land, 'function', 'the tool was called');
+  assert.match(JSON.stringify(noTools[0].messages), /Still running/, 'the reply is written from the placeholder');
+  let rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].ok, false);
+  land(ok({ projects: [] }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
+  assert.equal(rows.length, 2, 'the placeholder, then the landed result');
+  assert.equal(rows[1].tool_call_id, rows[0].tool_call_id);
+  assert.equal(rows[1].ok, true);
+});
+
+test('local fixes: internal words become story words, and only the last "?" stays a question', () => {
+  assert.equal(localWords('The Graph is ready. Node two is held, on my side.'), 'The Story is ready. Part two is noted, for now.');
+  assert.equal(localWords('Next gap is the look. The pipeline is up.'), 'Next question is the look. The process is up.');
+  assert.equal(localWords('Held, and it holds.'), 'Noted, and it keeps.');
+  assert.equal(localQuestion('Which? Pick one? Tell me?'), 'Which. Pick one. Tell me?');
+  assert.equal(localQuestion('Done.'), 'Done.\n\n' + NEXT_QUESTION);
+  assert.equal(localQuestion(''), NEXT_QUESTION);
+  for (const t of ['The graph is ready.', 'Node two.', 'Held.', 'it holds', 'on my side', 'noting the rest']) assert.ok(!WORDS_RE.test(localWords(t)), t);
 });
 
 test('SYSTEM batches story details into one graph_note call, and stays under the cap at every NOW state', () => {
@@ -594,7 +666,7 @@ test('question guard (on in the server): a reply that breaks the one-question ru
   const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
   await runChatTurn({ person, project: P, text: 'A music video, no story yet.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
   assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].messages[0], { role: 'system', content: ONE_QUESTION_FIX });
+  assert.match(seen[1].messages[0].content, /exactly one specific question as the last line/);
   assert.equal(seen[1].tools, undefined, 'the rewrite call has no tools');
   assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: 'What is the song? Which of these fits?\n- dark\n- bright', text: 'Some moods:\n- dark\n- bright\n\nWhich mood fits the song?' }]);
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
@@ -605,7 +677,7 @@ test('question guard (on in the server): a reply that breaks the one-question ru
 test('question guard: a good reply costs no extra call; a failed rewrite ends with the next-step question; off by default', async () => {
   for (const [questionGuard, replies, calls, kept] of [
     [true, [{ text: 'Which look fits Julie?', calls: [] }], 1, 'Which look fits Julie?'],
-    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.\n\n' + NEXT_QUESTION],
+    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.\n\n' + PLACE_QUESTION],
     [false, [{ text: 'Saved.', calls: [] }], 1, 'Saved.'],
   ]) {
     const store = createMemoryStore();
@@ -799,7 +871,46 @@ test('question guard: the fallback keeps the reply\'s own facts and drops its st
   const store = createMemoryStore();
   const replies = [{ text: 'Which look? Julie is tall.', calls: [], usage: {} }, { text: 'Still asking? Yes.', calls: [], usage: {} }];
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => replies.shift(), model: 'm', questionGuard: true });
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + NEXT_QUESTION);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + PLACE_QUESTION);
+});
+
+test('fallback question: each NOW state gets its own question, and a repeat of the previous reply moves to the next item', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const answer = (q, a) => [asst(q), { role: 'user', content: a }];
+  // A finished graph with no making choice asks what we make; a making choice moves on to the look.
+  assert.equal(fallbackQuestion({ finished: true, making: null }), MAKING_QUESTION);
+  assert.equal(fallbackQuestion({ finished: true, making: 'comic', cover: true }), LOOK_QUESTION);
+  // Building or COVER with no look answered asks the look.
+  assert.equal(fallbackQuestion({ building: true }), LOOK_QUESTION);
+  assert.equal(fallbackQuestion({ cover: true }), LOOK_QUESTION);
+  // A look answered (in the held notes or in the chat) and a main character with no look: ask how that character looks.
+  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'Julie', fields: { appearance: 'tall' } }, { name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.') }), PLACE_QUESTION);
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), 'How does Evan look?');
+  // Nothing known: the place question.
+  assert.equal(fallbackQuestion({}), PLACE_QUESTION);
+  // A repeat is skipped: the previous reply asked the making question, so the next applicable item is taken.
+  assert.equal(fallbackQuestion({ finished: true, making: null, cover: true, entries: [asst('Saved. ' + MAKING_QUESTION)] }), LOOK_QUESTION);
+  // The last item has a second wording when the place question repeats.
+  assert.equal(fallbackQuestion({ entries: [asst('Which place should we picture first?')] }), PLACE_QUESTION_2);
+});
+
+test('fallback question: runChatTurn picks it from the NOW state, one question at the end, and a repeat is not sent twice', async () => {
+  const store = createMemoryStore();
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 834, living_stage_complete: true }) : ok({})),
+    activeBuild: async () => null,
+  };
+  // The rewrite call (its instruction starts "Rewrite the reply") returns nothing, so the local fallback is what is tested.
+  const replies = [{ text: 'Your story is finished.', calls: [], usage: {} }, { text: 'Your story is finished, and we can go on.', calls: [], usage: {} }];
+  const callModel = async ({ messages }) => (String(messages[0].content).startsWith('Rewrite the reply') ? { text: '', calls: [], usage: {} } : replies.shift());
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
+  await runChatTurn({ person, project: P, text: 'Keep going.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').map(e => e.content);
+  assert.equal(said[0], 'Your story is finished.\n\n' + MAKING_QUESTION);
+  assert.equal(said[1], 'Your story is finished, and we can go on.\n\n' + LOOK_QUESTION, 'the making question is not asked twice in a row; the look is next');
+  for (const s of said) assert.equal(oneQuestion(s), true, s);
 });
 
 test('NOW line: an unfinished graph says it was cut off and names build_graph; a build for the project still wins', () => {
@@ -887,19 +998,19 @@ test('inventedClaim: a making choice or a time must be backed by the chat (perso
   assert.equal(inventedClaim('Which look do you want?', 'the bakery'), null);
 });
 
-test('invented choice guard: a reply that sets a making choice nobody said gets one correction call, never persisted', async () => {
+test('invented choice: a reply that sets a making choice nobody said gets one rewrite call, its instruction is never persisted', async () => {
   const store = createMemoryStore();
-  const recorded = [], seen = [];
+  const seen = [];
   const script = [
     { text: 'Noted. Storyboard it is. Which look do you want?', calls: [], usage: {} },
     { text: 'Which way should we go: a comic, a storyboard or a video?', calls: [], usage: {} },
   ];
-  await runChatTurn({ person, project: P, text: 'you pick', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', record: async r => recorded.push(r) });
+  await runChatTurn({ person, project: P, text: 'you pick', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
   assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].at(-1), { role: 'system', content: INVENTED_GUARD });
-  assert.equal(recorded.filter(r => r.kind === 'invented_guard').length, 1);
+  assert.match(seen[1][0].content, /Do not state a choice or a time the person did not say/);
   const stored = await store.readChat('u1', P);
-  assert.ok(!stored.some(e => String(e.content).includes(INVENTED_GUARD)), 'the guard message is never persisted');
+  assert.equal(stored.at(-1).content, 'Which way should we go: a comic, a storyboard or a video?');
+  assert.ok(!stored.some(e => String(e.content).includes('Rewrite the reply below')), 'the rewrite instruction is never persisted');
 });
 
 test('stale Approve: a reply that says press Approve while the build runs gets one correction call; not while it waits for Approve', async () => {
@@ -973,21 +1084,21 @@ for (const [quote, fixed] of [
     const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
     await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
     assert.equal(seen.length, 2, 'one rewrite call, no question call');
-    assert.deepEqual(seen[1].messages[0], { role: 'system', content: WORDS_FIX });
+    assert.match(seen[1].messages[0].content, /Use plain story words/);
     assert.equal(seen[1].tools, undefined);
     assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed + '\n\nWhat tone fits it?' }]);
     assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed + '\n\nWhat tone fits it?');
   });
 }
 
-test('N13 words guard: a failed rewrite keeps the reply as it was; a clean reply costs no extra call', async () => {
+test('N13 words guard: a failed rewrite keeps the reply with its internal words fixed locally; a clean reply costs no extra call', async () => {
   const store = createMemoryStore();
   const reply = 'The graph is ready, so I\'ll write that style in now.\n\nWhat tone fits it?';
   const script = [{ text: reply, calls: [], usage: {} }, new Error('down')];
   let n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; const s = script.shift(); if (s instanceof Error) throw s; return s; }, model: 'm', questionGuard: true });
   assert.equal(n, 2);
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, reply);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'The story is ready, so I\'ll write that style in now.\n\nWhat tone fits it?');
   n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; return { text: 'Story is ready.\n\nWhat tone fits it?', calls: [], usage: {} }; }, model: 'm', questionGuard: true });
   assert.equal(n, 1);
@@ -1028,7 +1139,7 @@ test('N15 contradiction: "did not land" and "are noted" for the same names gets 
   const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
   assert.equal(seen.length, 2, 'one rewrite call, no question call');
-  assert.ok(seen[1][0].content.startsWith(CONSISTENT_FIX));
+  assert.match(seen[1][0].content, /Say as saved only what the tool results show as saved/);
   assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed }]);
   assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed);
 });
@@ -1073,4 +1184,91 @@ test('runChatTurn: held notes are presented as settled before each model call, n
   const seen2 = [];
   await runChatTurn({ person, project: other, text: 'Hello.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen2.push(messages); return { text: 'Hi.', calls: [], usage: {} }; }, model: 'm' });
   assert.ok(seen2[0].every(m => !String(m.content).includes('Already answered in this chat')), 'no held notes and no answered question: no message');
+});
+
+// N17: a save or a making choice is claimed only when a write tool succeeded in the turn; the live quotes of loop 5 are caught.
+for (const quote of [
+  'The look is in. I\'ll lock that grainy 90s film feel. That look isn\'t saved yet.',
+  'Julie\'s look is already in: seventeen, thin, dark hair.',
+  'We\'re making a storyboard.',
+]) {
+  test(`N17 claim: "${quote.slice(0, 40)}..." with no write this turn is an unsaved claim`, () => {
+    assert.equal(unsavedClaim(quote, { makingSet: false }), true);
+  });
+}
+test('N17 claim: "We\'re making a storyboard." is not a claim once the project has a making', () => {
+  assert.equal(unsavedClaim('We\'re making a storyboard.', { makingSet: true }), false);
+});
+test('N17 claim: a write that succeeded in the turn backs the claims (true-claim cases)', () => {
+  assert.equal(unsavedClaim('The look is in. Julie\'s look is already in: seventeen.', { wrote: true }), false);
+  assert.equal(unsavedClaim('We\'re making a storyboard.', { wrote: true, makingSet: false }), false);
+});
+test('N17 claim: negated sentences and "is in" about a person are not claims', () => {
+  assert.equal(unsavedClaim('That look isn\'t saved yet.'), false);
+  assert.equal(unsavedClaim('Julie\'s look is not saved yet.'), false);
+  assert.equal(unsavedClaim('Aunt Mary is in her sixties.'), false);
+  assert.equal(unsavedClaim('Which one is in the kitchen?'), false);
+});
+test('N17 claim local fix: a save becomes "noted for your story, not saved yet"; a making sentence is dropped', () => {
+  assert.equal(localClaims('The look is in. Which look fits Julie?'), 'The look is noted for your story, not saved yet. Which look fits Julie?');
+  assert.equal(localClaims('Julie\'s look is already in: seventeen.'), 'Julie\'s look is noted for your story, not saved yet: seventeen.');
+  assert.equal(localClaims('Done. We\'re making a storyboard. Which look?', { makingSet: false }), 'Done. Which look?');
+  assert.equal(localClaims('We\'re making a storyboard. Which look?', { makingSet: true }), 'We\'re making a storyboard. Which look?');
+  assert.equal(localClaims('Julie is noted. Which look?'), 'Julie is noted. Which look?');
+});
+test('N17 claim: a read is not a write (lookups and list/open actions back nothing)', () => {
+  assert.equal(readOnlyCall('graph_find', '{}'), true);
+  assert.equal(readOnlyCall('projects', '{"action":"list"}'), true);
+  assert.equal(readOnlyCall('projects', '{"action":"making"}'), false);
+  assert.equal(readOnlyCall('states', '{"action":"set"}'), false);
+});
+
+// N17 word map: "cover check" and "the build" are story words, locally and in the rewrite (WORDS_RE).
+test('N17 word map: "cover check" and "the build" become story words', () => {
+  assert.equal(localWords('The cover check did not finish either.'), 'The cover did not finish either.');
+  assert.equal(localWords('I\'ll check whether the build has finished so we can keep going on looks.'), 'I\'ll check whether your story is ready so we can keep going on looks.');
+  assert.equal(localWords('The build is running.'), 'Your story is running.');
+  assert.equal(localWords('Run a cover check first.'), 'Run a cover first.');
+  for (const t of ['The cover check did not finish either.', 'the build is running']) assert.ok(WORDS_RE.test(t), t);
+  for (const t of ['The cover did not finish either.', 'Your story is running.', 'I\'ll check whether your story is ready.']) assert.ok(!WORDS_RE.test(t), t);
+});
+
+// N17 turn guards: a claim is fixed in the final reply; a true claim costs no call; a guard retry's reply is fixed too.
+test('N17 claim: a final reply that says the look is in, with no write, is fixed locally when the rewrite still says it', async () => {
+  const store = createMemoryStore();
+  const seen = [];
+  const reply = 'The look is in. Which look fits Julie?';
+  const script = [{ text: reply, calls: [], usage: {} }, { text: reply, calls: [], usage: {} }];
+  await runChatTurn({ person, project: P, text: 'grainy 90s film', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
+  assert.equal(seen.length, 2, 'one rewrite call');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'The look is noted for your story, not saved yet. Which look fits Julie?');
+});
+test('N17 claim: a making said after a successful write in the turn costs no extra call and is kept', async () => {
+  const store = createMemoryStore();
+  let calls = 0;
+  const script = [
+    { text: 'Setting it.', calls: [toolCall('c1', 'projects', { action: 'making', project_id: P, making: 'storyboard' })], usage: {} },
+    { text: 'We\'re making a storyboard. Which look fits Julie?', calls: [], usage: {} },
+  ];
+  await runChatTurn({ person, project: P, text: 'a storyboard', store, ctx: mkCtx(store), callModel: async () => { calls++; return script.shift(); }, model: 'm', questionGuard: true });
+  assert.equal(calls, 2, 'the tool call and the reply, no guard call');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'tool').at(-1).ok, true, 'the making write succeeded');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'We\'re making a storyboard. Which look fits Julie?');
+});
+test('N17 opener (B1 text): a stale-Approve reply with three questions, followed by a guard retry, is stored with one question and no Approve line', async () => {
+  const store = createMemoryStore();
+  let running = false;
+  const ctx = { ...mkCtx(store), activeBuild: async () => ({ project: P, status: running ? 'running' : 'awaiting_approval' }) };
+  const b1 = 'Your story is ready. Press Approve on the card to build it. Which tone should the pictures carry? Which of those is closest? Which of those should the pictures follow?';
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: b1, calls: [], usage: {} },
+    { text: 'Your story is ready. Which look fits Julie?', calls: [], usage: {} },
+  ];
+  const callModel = async () => { if (script.length === 2) running = true; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'here is my script', store, ctx, callModel, model: 'm', questionGuard: true });
+  const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
+  assert.equal(stored[1].content, 'Your story is ready. ' + BUILDING_NOW + ' Which tone should the pictures carry. Which of those is closest. Which of those should the pictures follow?');
+  assert.ok(oneQuestion(stored[1].content));
+  assert.ok(!APPROVE_TELL_RE.test(stored[1].content));
 });

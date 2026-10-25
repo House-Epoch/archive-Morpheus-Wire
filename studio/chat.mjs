@@ -19,11 +19,21 @@ export function loadSkillNotes(dir) {
 /** Bump when the system prompt changes meaning; recorded with every model call in the cost log. */
 export const PROMPT_VERSION = 'chat-8';
 
+/** One person turn: its reply is stored this many ms after the message. */
+export const DEADLINE_MS = 45000;
 /** A person turn's tool work stops taking new calls after this many ms (from the message) or this many rounds with tools; the reply is then written with no tools. */
-export const TOOL_BUDGET_MS = 35000;
-export const TOOL_ROUNDS = 4;
+export const TOOL_BUDGET_MS = 20000;
+export const TOOL_ROUNDS = 3;
+/** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
+export const TOOL_WAIT_MS = 30000;
+/** A rewrite of the final reply starts only with this many ms or more left before the deadline; otherwise the fixes are local. */
+export const REWRITE_MS = 12000;
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
+/** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
+export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
+/** The last line when the final model call runs past the deadline (the question is added after it). */
+export const TIMEOUT_LINE = 'I ran out of time on the last part, so it is not saved yet.';
 
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
@@ -34,17 +44,62 @@ export function oneQuestion(text) {
   const t = String(text ?? '').trim();
   return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
 }
-// The one-question guard: a finished reply that breaks the rule is rewritten once by the model (no tools), then saved and swapped in the page.
-export const ONE_QUESTION_FIX = 'Rewrite the reply below so it ends with exactly one specific question as its last line. Keep every fact, name and option; options stay above the question as a short list. Turn every other question into a statement. Use one "?" only. Return only the rewritten reply.';
 /** Internal words that must never reach a reply (the person hears story words). */
-export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest)\b/i;
-export const WORDS_FIX = 'Rewrite the reply below in plain story words: remove graph, node, pipeline, next gap, held, holds, "on my side" and "noting the rest". Keep every fact, name, option and the closing question. Return only the rewritten reply.';
+export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build)\b/i;
 // The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
 export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, or say plainly what was not saved.';
-export const INVENTED_GUARD = 'Your reply states a choice or a time the person did not say. Correct it now: ask the person to confirm one proposed default. Do not say it is set or noted.';
 export const STALE_APPROVE_GUARD = 'The build is already approved and running: do not tell the person to press Approve. Say the story is being built, then ask one question.';
+// The final-reply fixes, one line each. A rewrite call gets the lines of the problems that were flagged, all in one call.
+const FIX_LINES = {
+  words: 'Use plain story words: no graph, node, pipeline, next gap, held, holds, "on my side", "noting the rest", "the build" or "cover check".',
+  question: 'End with exactly one specific question as the last line; turn every other question into a statement; use one "?" only.',
+  consistent: 'Say as saved only what the tool results show as saved, and say the rest is not saved yet; no name is both not saved and noted.',
+  claim: 'Say a look, age or other detail is in, saved, locked or set, and say we are making a form, only when a tool result this turn shows it; otherwise say it is noted for the story and not saved yet.',
+  invented: 'Do not state a choice or a time the person did not say; ask the person to confirm one proposed default instead, and do not say it is set or noted.',
+};
+const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
+// Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
+const WORD_MAP = [[/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
+const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
+export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? ''));
+export function localQuestion(text, question = NEXT_QUESTION) {
+  const t = String(text ?? '').trimEnd();
+  if (!t.trim()) return question;
+  const last = t.lastIndexOf('?');
+  if (last >= 0 && /\?["'”’*_)\s]*$/.test(t)) return t.slice(0, last).replace(/\?/g, '.') + t.slice(last);
+  return t.replace(/\?/g, '.') + '\n\n' + question;
+}
+// Claims a turn must back: a look, age or other detail said to be in, locked, set, saved or recorded, and "we're making <form>".
+// A sentence with a negation is not a claim. Nothing is a claim when a write tool succeeded in the turn; a making claim also needs the project's making empty.
+const SAVE_CLAIM_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/i;
+const SAVE_PHRASE_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/gi;
+const MAKING_CLAIM_RE = /\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b/i;
+const CLAIM_NOUN_RE = /\b(look|looks|making|cover|style|outfit|hair|age|tone|cast|film)\b/i;
+const NEGATED_RE = /\b(not|no|yet)\b|n['’]t\b/i;
+// Tools that only read (a lookup, or a list/open/status action): a turn with only these backs no claim.
+const READ_TOOLS = new Set(['graph_find', 'graph_node', 'graph_window', 'graph_flags', 'read_skill', 'image_status']);
+const READ_ACTIONS = new Set(['list', 'open', 'get', 'read', 'status', 'find', 'show']);
+export function readOnlyCall(name, args) {
+  if (READ_TOOLS.has(name)) return true;
+  try { return READ_ACTIONS.has(JSON.parse(args || '{}')?.action); } catch { return false; }
+}
+/** True when a sentence of the text claims a save or a making choice that the turn does not back ({ wrote, makingSet } from the turn). */
+export function unsavedClaim(text, { wrote = false, makingSet = true } = {}) {
+  if (wrote) return false;
+  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => {
+    if (NEGATED_RE.test(s)) return false;
+    if (MAKING_CLAIM_RE.test(s)) return !makingSet;
+    return SAVE_CLAIM_RE.test(s) && (CLAIM_NOUN_RE.test(s) || capNames(s).size > 0);
+  });
+}
+/** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
+export function localClaims(text, ctx = {}) {
+  return String(text ?? '')
+    .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
+    .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
+}
 /** A reply that tells the person to press Approve (or Continue building) on the card. */
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
 /** The sentence that replaces the stale Approve line when the build is already running (no model call). */
@@ -62,7 +117,6 @@ export function contradicts(reply) {
   const noted = new Set(yes.flatMap(s => [...capNames(s)]));
   return no.some(s => [...capNames(s)].some(n => noted.has(n)));
 }
-export const CONSISTENT_FIX = 'The reply below says something did not land or is not saved, and in the same reply says the same names are noted or saved. Rewrite it as one consistent statement that matches the tool results below: name as saved only what the tool results show as saved, and say the rest is not saved yet. Keep every other fact and the one closing question. Return only the rewritten reply.';
 const CHOICE_RE = /\b(we['’]re making|we are making|set (this|it|that) as|(comic|storyboard|video) it is|so i set|i set (this|it)|i['’]ll make (it|this) a)\b/i;
 const FORM_RE = /\b(comic|storyboard|video)\b/gi;
 const TIME_RE = /\b(about|around|roughly|in about|within|under) (a few|a couple of|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|\d+) (seconds?|minutes?|hours?)\b/i;
@@ -102,6 +156,11 @@ export function noticeOf(raw) {
 // The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
+// The fallback questions, one per NOW state (see fallbackQuestion). PLACE_QUESTION_2 is the last item's second wording, for when the first repeats.
+export const MAKING_QUESTION = 'What are we making: a comic, a storyboard or a video?';
+export const LOOK_QUESTION = 'Which look should the pictures have?';
+export const PLACE_QUESTION = 'Which place should we picture first?';
+export const PLACE_QUESTION_2 = 'Which place matters most to the story?';
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
@@ -250,8 +309,11 @@ const cardTool = (name, data) => {
   return name === 'generate_image' || d.status === 'awaiting_approval' || d.approve !== undefined;
 };
 
-/** The NOW line for this turn: the person's active build (ctx.activeBuild) and the project's time points. Any error is an unknown fact. */
-async function nowLine(ctx, project, store, user) {
+/**
+ * The NOW state for this turn: the NOW line (phaseOf) and the facts the fallback question reads (finished graph, making choice,
+ * a build running or waiting, time points past zero). Any error is an unknown fact.
+ */
+async function nowState(ctx, project, store, user) {
   let build = null, timePoints, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
@@ -264,7 +326,8 @@ async function nowLine(ctx, project, store, user) {
   }
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
-  return phaseOf({ project, timePoints, build, unfinished, finished, making });
+  const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
+  return { line: phaseOf({ project, timePoints, build, unfinished, finished, making }), finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -298,6 +361,21 @@ const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' 
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
  * -> the answer), newest first. Returns the message text, or '' when there is nothing settled yet.
  */
+// The question -> answer pairs in the chat, oldest first: the last text the assistant wrote before a person message, when it ends with a question.
+function settledPairs(entries = []) {
+  const pairs = [];
+  let asked = null;
+  for (const e of entries ?? []) {
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
+    else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
+      const topic = asked.split(/(?<=[.!?])\s+/).pop();
+      if (topic.endsWith('?')) pairs.push({ topic, answer: String(e.display ?? e.content ?? '').trim() });
+      asked = null;
+    }
+  }
+  return pairs;
+}
+
 export function answeredNote(held = [], entries = []) {
   const lines = [];
   for (const n of held ?? []) {
@@ -305,23 +383,32 @@ export function answeredNote(held = [], entries = []) {
     if (n?.text) parts.push(String(n.text));
     if (n?.name && parts.length) lines.push(clip(`- ${n.name}: ${parts.join('; ')}`, ANSWERED_LINE));
   }
-  // The last text the assistant wrote before a person message; a person answer counts only after a question.
-  const answers = [];
-  let asked = null;
-  for (const e of entries ?? []) {
-    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
-    else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
-      const topic = asked.split(/(?<=[.!?])\s+/).pop();
-      if (topic.endsWith('?')) answers.push(clip(`- Asked: "${clip(topic, 120)}" -> Answered: "${clip(String(e.display ?? e.content ?? '').trim(), 200)}"`, ANSWERED_LINE));
-      asked = null;
-    }
-  }
+  const answers = settledPairs(entries).map(p => clip(`- Asked: "${clip(p.topic, 120)}" -> Answered: "${clip(p.answer, 200)}"`, ANSWERED_LINE));
   let out = ANSWERED_HEAD;
   for (const line of [...lines, ...answers.reverse()]) {
     if ((out + '\n' + line).length > ANSWERED_CHARS) break;
     out += '\n' + line;
   }
   return out === ANSWERED_HEAD ? '' : out;
+}
+
+// The fallback question for a reply with no question of its own. The ladder keeps the items that apply to the NOW state, in order;
+// the first one that the previous assistant reply did not already ask is used, so a repeat moves on to the next item.
+const LOOK_KEY_RE = /look|appearance/i;
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [] } = {}) {
+  const notes = held ?? [];
+  const looked = notes.some(n => Object.keys(n?.fields ?? {}).some(k => LOOK_KEY_RE.test(k))) || settledPairs(entries).some(p => /\blook\b/i.test(p.topic));
+  const character = notes.find(n => n?.name && !Object.keys(n.fields ?? {}).some(k => LOOK_KEY_RE.test(k)));
+  const ladder = [
+    finished && !MAKING.includes(making) && MAKING_QUESTION,
+    (building || cover) && !looked && LOOK_QUESTION,
+    looked && character && `How does ${character.name} look?`,
+    PLACE_QUESTION,
+    PLACE_QUESTION_2,
+  ].filter(Boolean);
+  const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
+  const prev = said ? String(said.content) : '';
+  return ladder.find(q => !prev.includes(q)) ?? PLACE_QUESTION_2;
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
@@ -355,10 +442,25 @@ export async function runChatTurn(options) {
   return result;
 }
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, clock = Date.now, turnId, log }) {
+// A tool call's result, or STILL when it has not landed after ms (a real timer; the call itself is not cancelled).
+const STILL = Symbol('still running');
+const within = (work, ms) => {
+  let handle;
+  const late = new Promise(resolve => { handle = setTimeout(() => resolve(STILL), Math.max(0, ms)); });
+  return Promise.race([work, late]).finally(() => clearTimeout(handle));
+};
+
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, turnId, log }) {
   const user = person.id;
   const turnStart = clock();
-  const outOfTime = () => clock() - turnStart >= toolBudgetMs;
+  const elapsed = () => clock() - turnStart;
+  const outOfTime = () => elapsed() >= toolBudgetMs;
+  // A model call's signal: the person's abort, and a timer that ends the call at endsBy ms from the message (timedOut() tells the timer from the abort).
+  const timed = endsBy => {
+    const timer = new AbortController();
+    const handle = setTimeout(() => timer.abort(), Math.max(0, endsBy - elapsed()));
+    return { signal: signal ? AbortSignal.any([signal, timer.signal]) : timer.signal, timedOut: () => timer.signal.aborted, done: () => clearTimeout(handle) };
+  };
   const stored = await store.readChat(user, project);
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
   if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
@@ -375,45 +477,38 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
-  const now = await nowLine(ctx, project, store, user); // read once per user turn, not per model loop
+  const state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop
+  const now = state.line;
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
-  // Per turn: an invented choice or time, and a stale Approve, are each corrected once.
-  let inventedGuarded = false, staleGuarded = false;
+  // Per turn: a stale Approve is corrected once.
+  let staleGuarded = false;
   let lastText = '', failed = false, turn = 0;
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
   let partial = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
-  const ask = async (extra, tools) => {
+  const ask = async (extra, tools, sig = signal) => {
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     const answered = answeredNote(heldNotes, entries);
     const settled = answered ? [{ role: 'system', content: answered }] : [];
-    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...extra], tools, signal, onText: d => { partial += d; send('text', { delta: d }); } });
+    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
   };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
   const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
   // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
   // the card question when a card is shown this turn. A reply with no text at all gets that question alone (nothing to rewrite).
-  // One rewrite call (no tools) of a reply with the given instruction; null when it fails or comes back empty.
+  // One rewrite call (no tools) of a reply with the given instruction, ending by the deadline; null when it fails or comes back empty.
   const rewrite = async (system, reply) => {
-    try { return (await callModel({ messages: [{ role: 'system', content: system }, { role: 'user', content: reply }], signal, onText: () => undefined }))?.text?.trim() || null; }
+    const t = timed(DEADLINE_MS);
+    try { return (await callModel({ messages: [{ role: 'system', content: system }, { role: 'user', content: reply }], signal: t.signal, onText: () => undefined }))?.text?.trim() || null; }
     catch { return null; }
-  };
-  // A final reply with an internal word is rewritten once in story words. A failed rewrite keeps the reply as it is.
-  const fixWords = async r => {
-    const reply = r.text ?? '';
-    if (!questionGuard || !WORDS_RE.test(reply) || signal?.aborted) return;
-    const fixed = await rewrite(WORDS_FIX, reply);
-    await safeRecord({ kind: 'words_guard', ok: Boolean(fixed) });
-    if (!fixed) return;
-    send('replace', { from: reply, text: fixed });
-    r.text = fixed;
+    finally { t.done(); }
   };
   // A final reply that still says press Approve after the person pressed it: the run is read again now, and the line is replaced once, with no model call.
   const fixStale = async r => {
@@ -424,53 +519,95 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     send('replace', { from: reply, text: fixed });
     r.text = fixed;
   };
-  // A final reply that says a thing did not land and, in the same reply, that the same names are noted: one rewrite from the tool results of this turn.
-  const fixConsistent = async r => {
-    const reply = r.text ?? '';
-    if (!questionGuard || signal?.aborted || !contradicts(reply)) return;
-    const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
-    const fixed = await rewrite(CONSISTENT_FIX + '\n\nTool results this turn:\n' + facts, reply);
-    await safeRecord({ kind: 'consistency_guard', ok: Boolean(fixed) });
-    if (!fixed) return;
-    send('replace', { from: reply, text: fixed });
-    r.text = fixed;
+  // The final reply's problems, all at once: internal words, not one question, a contradiction, a choice or time nobody said.
+  // With REWRITE_MS or more left, one rewrite call fixes every flagged point; the local fixes then apply to what is left (or alone, when
+  // there is no time or the rewrite fails). A reply that is not flagged is not touched.
+  // What the turn backs: a write tool that succeeded in it (a read does not count), and for a making claim the project's stored making.
+  // The making is read only when the reply names a making and no write ran.
+  const claimCtx = async reply => {
+    const rows = entries.slice(entries.indexOf(userEntry));
+    const fns = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
+    const wrote = rows.some(e => e.role === 'tool' && e.ok && !readOnlyCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    let makingSet = true;
+    if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
+    return { wrote, makingSet };
   };
-  // Final-reply rewrites, in order: the stale Approve line, the consistent statement, story words, then the one question.
-  const fixReply = async r => { await fixStale(r); await fixConsistent(r); await fixWords(r); await fixQuestion(r); };
-  const fixQuestion = async r => {
+  // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
+  const questionFor = async () => {
+    if (cardShown) return CARD_QUESTION;
+    let held = [];
+    try { held = await store.readHeld(user, project); } catch { held = []; }
+    return fallbackQuestion({ ...state, held, entries });
+  };
+  const fixReply = async r => {
+    await fixStale(r);
     const reply = r.text ?? '';
-    if (!questionGuard || oneQuestion(reply) || signal?.aborted) return;
-    const fixed = reply.trim() ? await rewrite(ONE_QUESTION_FIX, reply) : null;
-    const ok = Boolean(fixed) && oneQuestion(fixed);
-    const base = reply.replace(/\?/g, '.').trimEnd();
-    const question = cardShown ? CARD_QUESTION : NEXT_QUESTION;
-    const text = ok ? fixed : base ? base + '\n\n' + question : question;
-    await safeRecord({ kind: 'question_guard', ok, ...(ok ? {} : { fallback: true }) });
-    // The page swaps the streamed text for the fixed one; an empty reply has nothing to swap, so the question is added as new text.
-    if (base) send('replace', { from: reply, text });
+    if (!questionGuard || signal?.aborted) return;
+    const cctx = await claimCtx(reply);
+    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx) };
+    if (!Object.values(flags).some(Boolean)) return;
+    let text = reply, rewritten = null;
+    if (reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
+      const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
+      rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim) ? '\n\nTool results this turn:\n' + facts : ''), reply);
+      if (rewritten) text = rewritten;
+    }
+    // A rewrite is kept only when it still passes the one-question rule (when that was flagged); otherwise the reply's own text is fixed locally.
+    const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
+    if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
+    else text = reply;
+    text = localClaims(localWords(text), cctx);
+    if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
+    if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
+    if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
+    if (flags.consistent) await safeRecord({ kind: 'consistency_guard', ok: Boolean(rewritten) });
+    if (flags.question) await safeRecord({ kind: 'question_guard', ok: fixedQuestion, ...(fixedQuestion ? {} : { fallback: true }) });
+    if (text === reply) return;
+    // The page swaps the streamed text for the fixed one; an empty reply has nothing to swap, so the text is added as new text.
+    if (reply.trim()) send('replace', { from: reply, text });
     else send('text', { delta: text });
     r.text = text;
+  };
+  // A reply that a guard retry follows is stored and shown too: its own words, claims and extra "?" marks are fixed here, with no model call.
+  const localOnly = async r => {
+    await fixStale(r);
+    const reply = r.text ?? '';
+    if (!questionGuard || signal?.aborted || !reply.trim()) return;
+    const text = localClaims(localWords(reply), await claimCtx(reply)).replace(/\?(?=[\s\S]*\?)/g, '.');
+    if (text === reply) return;
+    send('replace', { from: reply, text });
+    r.text = text;
+  };
+
+  // The stored row of a tool result: the body shortened, defanged and wrapped; the structured data kept when small.
+  const toolRow = (c, res) => {
+    const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
+    const data = dataObject(res.data);
+    return { clean, data, row: { role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() } };
   };
 
   for (; turn < maxTurns; turn++) {
     if (signal?.aborted) break;
     // The tool work is bounded by rounds and by time: past either, no new model call, and the final no-tools call writes the reply.
-    if (toolRounds >= maxToolRounds || outOfTime()) { timeUp = true; break; }
+    if (timeUp || toolRounds >= maxToolRounds || outOfTime()) { timeUp = true; break; }
     const started = Date.now();
     const guard = guardNext ? [{ role: 'system', content: guardNext }] : [];
     guardNext = null;
     let r;
+    // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
+    const call = timed(toolWaitMs);
     try {
-      r = await ask(guard, modelTools());
+      r = await ask(guard, modelTools(), call.signal);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : 'failed' });
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
       await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
       if (signal?.aborted) break;
+      if (call.timedOut()) { timeUp = true; break; }
       failed = true;
       send('error', { message: String(error?.message || error).slice(0, 300) });
       break;
-    }
+    } finally { call.done(); }
     turns++;
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
@@ -487,11 +624,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const promiseNow = !toolUsed && !guarded && PROMISE_RE.test(reply);
     const checkNow = correctionOpen && !checkGuarded;
     const failNow = lastFailed && !failGuarded && (PROMISE_RE.test(reply) || CLAIM_RE.test(reply));
-    const inventedNow = !calls.length && !inventedGuarded && inventedClaim(reply, heardOf(entries)) !== null;
     const staleNow = !calls.length && !staleGuarded && APPROVE_TELL_RE.test(reply) && await buildRunning(ctx, project);
-    const last = !calls.length && !(promiseNow || checkNow || failNow || inventedNow || staleNow);
+    const last = !calls.length && !(promiseNow || checkNow || failNow || staleNow);
     // An empty final message is not fixed here: the turn's last call below writes the reply from the tool results, then fixes it.
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
+    else if (questionGuard && !calls.length) await localOnly(r);
     lastText = r.text || '';
     await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {
@@ -516,13 +653,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         await safeRecord({ kind: 'fail_guard' });
         continue;
       }
-      // The reply states a choice or a time nobody in the chat said: one more call to correct it, with a proposed default to confirm.
-      if (inventedNow) {
-        inventedGuarded = true;
-        guardNext = INVENTED_GUARD;
-        await safeRecord({ kind: 'invented_guard' });
-        continue;
-      }
       // The reply tells the person to press Approve while the build is already running: one more call without that line.
       if (staleNow) {
         staleGuarded = true;
@@ -537,7 +667,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     for (const c of calls) {
       if (signal?.aborted) break;
       // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
-      if (outOfTime()) {
+      if (timeUp || outOfTime()) {
         send('tool', { id: c.id, name: c.name, args: c.args });
         send('tool_result', { id: c.id, ok: false, text: NOT_RUN, structured: null });
         await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
@@ -545,17 +675,24 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       }
       send('tool', { id: c.id, name: c.name, args: c.args });
       const toolStarted = Date.now();
-      const res = await runTool(ctx, c.name, c.args);
+      const work = runTool(ctx, c.name, c.args);
+      const res = await within(work, toolWaitMs - elapsed());
+      if (res === STILL) {
+        // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
+        timeUp = true;
+        send('tool_result', { id: c.id, ok: false, text: STILL_RUNNING, structured: null });
+        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, content: wrapOutput(STILL_RUNNING), structured: null, at: new Date().toISOString() });
+        work.then(late => persist(toolRow(c, late).row)).catch(() => undefined);
+        continue;
+      }
       log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: res.ok === false ? 'failed' : 'ok', ms: Date.now() - toolStarted });
       lastFailed = res.ok === false;
       if (res.ok && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
-      const body = (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000);
-      const clean = defang(body);
-      const data = dataObject(res.data);
+      const { row, clean, data } = toolRow(c, res);
       send('tool_result', { id: c.id, ok: res.ok, text: clean.slice(0, 4000), structured: data });
-      await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() });
+      await persist(row);
       await safeRecord({ kind: 'tool', service: 'studio', tool: c.name, ms: Date.now() - toolStarted });
     }
   }
@@ -563,13 +700,21 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   if (!failed && !signal?.aborted && (timeUp || turn >= maxTurns || !lastText.trim())) {
     const started = Date.now();
     let r;
-    try { r = await ask([{ role: 'system', content: FINAL_REPLY }], []); }
+    const call = timed(DEADLINE_MS);
+    try { r = await ask([{ role: 'system', content: FINAL_REPLY }], [], call.signal); }
     catch (error) {
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : 'failed' });
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
+      if (!signal?.aborted && call.timedOut()) {
+        // Past the deadline: what streamed stays, and the reply says the last part is not saved yet.
+        const text = localQuestion(localWords([partial.trimEnd(), TIMEOUT_LINE].filter(Boolean).join('\n\n')), await questionFor());
+        if (partial.trim()) send('replace', { from: partial, text }); else send('text', { delta: text });
+        await persist({ role: 'assistant', content: text, at: new Date().toISOString() });
+        return finish();
+      }
       await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
       if (!signal?.aborted) { failed = true; send('error', { message: String(error?.message || error).slice(0, 300) }); }
       return finish();
-    }
+    } finally { call.done(); }
     turns++;
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });

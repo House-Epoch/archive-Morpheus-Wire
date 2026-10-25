@@ -1,7 +1,7 @@
 // Build notices (N1): the card's Approve and each green ticker step reach the chat as a hidden turn, answered once per run and step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NEXT_QUESTION, NOTICE_STEPS, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
+import { NOTICE_STEPS, PLACE_QUESTION, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
 import { personTurns as coverTurns } from './chat-tools/create-cover.mjs';
 import { personTurns as graphEditTurns } from './skills/graph-edit/index.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -116,7 +116,7 @@ test('a notice reply with no question and a rewrite with none either: the turn e
   assert.equal((last.match(/\?/g) || []).length, 1);
   assert.equal(oneQuestion(last), true);
   assert.ok(last.startsWith('Your story is in.'), last);
-  assert.equal(last.endsWith(NEXT_QUESTION), true, last);
+  assert.equal(last.endsWith(PLACE_QUESTION), true, last);
 });
 
 test('a notice turn whose last message is empty after a tool call is written by the final call and ends in one question', async () => {
@@ -132,7 +132,7 @@ test('a notice turn whose last message is empty after a tool call is written by 
   const replies = entries.filter(e => e.role === 'assistant' && !e.tool_calls && e.content);
   assert.equal(replies.length, 1, 'one written reply after the tool call');
   assert.equal(oneQuestion(replies[0].content), true, replies[0].content);
-  assert.equal(replies[0].content, NEXT_QUESTION);
+  assert.equal(replies[0].content, PLACE_QUESTION);
   assert.equal(script.length, 0, 'the final call ran');
 });
 
