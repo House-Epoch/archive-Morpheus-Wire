@@ -775,9 +775,10 @@ export function answeredTopics(entries = [], held = []) {
     form: said.some(t => MAKING_WORD_RE.test(t) && !t.includes('?')),
     // N59 (B20): the change gate is answered once the chat has asked it (it is never asked twice).
     change: (entries ?? []).some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)),
-    place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || pairs.some(p => pairKeys(p).includes('place')),
+    // N66 (B16): a held place with a look is a place already answered; a place answer that describes it is that place's look.
+    place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k)) || (isPlaceName(n?.name) && keysOf(n).some(k => LOOK_KEY_RE.test(k)))) || pairs.some(p => pairKeys(p).includes('place')),
     opening: pairs.some(p => pairKeys(p).includes('opening')),
-    look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic)),
+    look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic) || (pairKeys(p).includes('place') && LOOK_WORDS_RE.test(p.answer))),
     looks,
     lookless,
     cast: cast.length > 0 && lookless.length === 0,
@@ -841,7 +842,7 @@ const prevAsk = (entries = []) => {
 // N59 (B11, STALL-B19): the opening moment is "the opening at <first held place>" (or "the opening scene" with no place held); the change
 // gate's option is keeping the story as it is.
 /** The first option of the open topic a question asks (N58, B21): the first held place or cast name, or the first making option; null when none. */
-const optionFor = (question, held = []) => {
+const optionFor = (question, held = [], script = '') => {
   // N64: "Which moment comes next, <name> or <another>?" proposes its own first name, not the opening.
   const moment = /^Which moment comes next, ([^?]+?) or /.exec(String(question ?? ''))?.[1];
   if (moment) return moment;
@@ -851,7 +852,8 @@ const optionFor = (question, held = []) => {
   if (topics.includes('opening')) return place ? `the opening at ${place}` : 'the opening scene';
   if (topics.includes('change')) return 'keeping the story as it is';
   if (topics.includes('form')) return `a ${MAKING[0]}`;
-  if (/\bwho\b/i.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? null;
+  // N66 (B14): a character question names a held character, else a character of the script's cues; never a place.
+  if (/\bwho\b/i.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? castCues(script)[0] ?? null;
   return null;
 };
 // N60: a deferral always names an option. The source order: (a) a held name for the open topic (optionFor), (b) the script's first scene
@@ -887,8 +889,10 @@ const AGE_RE = new RegExp(`\\d|\\b(${AGE_WORDS}|teens|twenties|thirties|forties|
 const AGE_Q_RE = /\b(how old|age)\b/i;
 const openerWordsOf = said => new Set(String(said?.[0] ?? '').toLowerCase().match(/[\p{L}']+/gu) ?? []);
 const backedBy = (word, script, held) => new RegExp(`\\b${word.replace(/[^\p{L}]/gu, '')}\\b`, 'iu').test(String(script ?? '')) || (held ?? []).some(n => String(n?.name ?? '').toLowerCase() === word.toLowerCase());
-const usableOption = (option, { said = [], script = '', held = [] } = {}) => {
+// `character` (N66, B14): a character question's option is never a place name.
+const usableOption = (option, { said = [], script = '', held = [], character = false } = {}) => {
   if (!option || FILLER_OPTION_RE.test(option)) return null;
+  if (character && isPlaceName(option)) return null;
   const words = option.toLowerCase().match(/[\p{L}']+/gu) ?? [];
   const opener = openerWordsOf(said);
   return words.some(w => opener.has(w) && !backedBy(w, script, held)) ? null : option;
@@ -905,8 +909,9 @@ const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
 export const deferralOption = (question, { held = [], reply = '', script = '', said = [] } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
-  const candidates = [optionFor(question, held), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
-  return candidates.find(o => usableOption(o, { said, script, held })) ?? null;
+  const character = /\bwho\b/i.test(String(question ?? ''));
+  const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
+  return candidates.find(o => usableOption(o, { said, script, held, character })) ?? null;
 };
 /**
  * The proposal of a deferral reply, fixed to an option that answers the open question (N63, A4, A10): a proposal whose option is a filler word,
@@ -919,7 +924,8 @@ export function optionRepair(text, question, ctx = {}) {
   if (!proposal || !question) return src;
   const current = proposalSubject(proposal);
   const isAge = AGE_Q_RE.test(question);
-  const bad = o => !usableOption(o, ctx) || (isAge && !AGE_RE.test(o));
+  const character = /\bwho\b/i.test(question);
+  const bad = o => !usableOption(o, { ...ctx, character }) || (isAge && !AGE_RE.test(o));
   if (!current || !bad(current)) return src;
   const option = deferralOption(question, ctx);
   const badWord = new RegExp(`\\b${current.replace(/[^\p{L}\d]/gu, '')}\\b`, 'iu');
@@ -1063,8 +1069,27 @@ const CAST_KEY_RE = /^(role|age|gender|look|looks|appearance|outfit|hair|eyes|bu
 const STYLE_NAME_RE = /\b(style|look|looks|palette|tone|genre|mood)\b/i;
 // The steps a forward step waits for: the storyboard needs the cast looks and the places first.
 const FORWARD_NEEDS = { storyboard: ['cast_looks', 'world'] };
-// A character note: it carries a cast field and no place or prop field (a place, prop or style note never counts).
-const isCastNote = n => Object.keys(n?.fields ?? {}).some(k => CAST_KEY_RE.test(k)) && !Object.keys(n?.fields ?? {}).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
+// A place by its name (N66, B14): a held place is often held with a look only ("Lighthouse", look: ...), and a hold's look is an appearance field, so the
+// fields alone cannot tell a place from a character. A name with one of these words is a place, never a character.
+const PLACE_NAME_RE = /\b(lighthouse|road|kitchen|house|gallery|stairs|harbou?r|beach|cliff|village|town|room)\b/i;
+export const isPlaceName = name => PLACE_NAME_RE.test(String(name ?? ''));
+// A character note: it carries a cast field and no place or prop field (a place, prop or style note never counts), and its name is a person's (N66).
+const isCastNote = n => !isPlaceName(n?.name) && Object.keys(n?.fields ?? {}).some(k => CAST_KEY_RE.test(k)) && !Object.keys(n?.fields ?? {}).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
+// The character names in a script's cues (N66, B14): an uppercase line before a line of dialogue ("JULIE" then "I'm late."), not a scene heading
+// or transition, and not a place name. The names are in the order the script gives them.
+const CUE_RE = /^[A-Z][A-Z' -]{0,28}[A-Z]$/;
+export function castCues(script = '') {
+  const lines = String(script ?? '').split('\n').map(l => l.trim());
+  const names = [];
+  lines.forEach((l, i) => {
+    const next = lines.slice(i + 1).find(x => x !== '');
+    if (!CUE_RE.test(l) || l.split(/\s+/).length > 3 || /^(FADE|CUT|SMASH|DISSOLVE|TITLE|THE END|INT|EXT)\b/.test(l)) return;
+    if (!next || CUE_RE.test(next) || /^(INT|EXT)\b/.test(next)) return;
+    const name = l.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+    if (!isPlaceName(name) && !NOT_NAMES.has(name.split(' ')[0])) names.push(name);
+  });
+  return [...new Set(names)];
+}
 // The first question inside a forward step (N45): a yes to its forward question starts the step, so this is the next question asked.
 // Cast looks name the top two cast notes when two are known; places and the storyboard open on their gap questions.
 const innerQuestion = (step, held = []) => {
@@ -1465,6 +1490,64 @@ export function dropRepeatedBullets(text, previous = []) {
   if (!gone.size) return src;
   return lines.filter((_, i) => !gone.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+// N66 (B1): a bullet list belongs to the question right after it or right before it. A list's topics are read from its items: the topic words,
+// the look or tone words (cold, quiet, mystery...), and the place words or a held place's name. A question with a topic keeps only the lists
+// that share one (a mood list under "Which place...?" is dropped); a question with no topic (the person's options, "Which of these is Julie?") keeps its list.
+const LOOK_LIST_RE = /\b(cold|quiet|tense|mystery|ghostly|sad|warm|dark|bright|moody|eerie|calm|gritty|dreamy|romantic|funny|grainy|noir|dread|nostalgic|hopeful|bleak|playful|scary|mood|tone|style|film|palette|look|colou?r)\b/i;
+const listTopics = (text, held = []) => {
+  const topics = new Set(topicKeys(text));
+  if (LOOK_LIST_RE.test(text)) topics.add('look');
+  if (PLACE_NAME_RE.test(text) || (held ?? []).some(n => n?.name && isPlaceName(n.name) && nameRe(n.name).test(text))) topics.add('place');
+  return [...topics];
+};
+// A list is off topic only when its items have a topic and it is not the question's topic; a list with no readable topic is kept.
+const listMatches = (question, listText, held = []) => {
+  const keys = topicKeys(question);
+  const topics = listTopics(listText, held);
+  return !keys.length || !topics.length || keys.some(k => topics.includes(k));
+};
+/** The question sentences of the nearest question line before or after a list (the one after wins a tie), or '' when the reply asks none. */
+const questionNear = (lines, from, to) => {
+  const before = lines.slice(0, from).map((l, k) => [l, k]).reverse().find(([l]) => isInterrogative(l));
+  const after = lines.slice(to).map((l, k) => [l, to + k]).find(([l]) => isInterrogative(l));
+  const hit = after && (!before || after[1] - to <= from - before[1]) ? after : before;
+  return hit ? sentenceParts(hit[0]).filter(isInterrogative).join(' ').trim() : '';
+};
+/** A reply with its bullet lists dropped when they do not match the topic of their question (N66, B1). Other lines are kept as written. */
+export function dropOffTopicLists(text, held = []) {
+  const src = String(text ?? '');
+  const lines = src.split('\n');
+  const drop = new Set();
+  for (let i = 0; i < lines.length;) {
+    if (!BULLET_LINE_RE.test(lines[i])) { i++; continue; }
+    let j = i;
+    while (j < lines.length && BULLET_LINE_RE.test(lines[j])) j++;
+    const question = questionNear(lines, i, j);
+    if (question && !listMatches(question, lines.slice(i, j).join('\n'), held)) for (let k = i; k < j; k++) drop.add(k);
+    i = j;
+  }
+  if (!drop.size) return src;
+  return lines.filter((_, k) => !drop.has(k)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/**
+ * A reply whose one question is followed by its own options (a bullet list to the end of the reply that shares the question's topic) keeps
+ * that order: the question is not moved last, the options stay under it (N66, B1).
+ */
+export function ownOptionsKept(text, held = []) {
+  const lines = String(text ?? '').split('\n');
+  if (lines.filter(l => isInterrogative(l)).length !== 1) return false;
+  const qi = lines.findIndex(l => isInterrogative(l));
+  const rest = lines.slice(qi + 1);
+  const start = rest.findIndex(l => l.trim() !== '');
+  if (start < 0 || !BULLET_LINE_RE.test(rest[start])) return false;
+  const block = rest.slice(start);
+  if (block.some(l => l.trim() !== '' && !BULLET_LINE_RE.test(l))) return false;
+  return listMatches(sentenceParts(lines[qi]).filter(isInterrogative).join(' '), block.join('\n'), held);
+}
+// N66 (B16): a sentence about pinning or matching ("pin it to the right place", "match it to", "before anything else moves") is not the person's
+// story: it is dropped. A question that asks which one a description is ("Which lighthouse is it?") is replaced by the next gap question.
+export const PIN_TALK_RE = /\b(pin|pins|pinned|pinning|match|matches|matched|matching)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
+export const DISAMBIG_Q_RE = /\bwhich (?:[\w'’-]+ )?is it\?/i;
 // The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
 // A reply that says no places are on file (or yet) keeps the places open, whatever the held notes say (A12).
@@ -1755,8 +1838,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let out = String(text ?? '');
     // A turn that already stored a question (N55) gets no gap question from this part: the turn ends with the one it has.
     const asked = Boolean(turnAsked());
+    const listHeld = await heldOf();
     // One question, last (N56, B1 B3 B4 A12): the other questions are dropped and the last one moves to the end. Read again at the end.
-    const oneLast = text => (asked ? dropSentences(text, s => isInterrogative(s)) : lastQuestionOnly(text));
+    // N66 (B1): a question with its own options under it keeps them under it, so it is not moved last.
+    const oneLast = text => (asked ? dropSentences(text, s => isInterrogative(s)) : ownOptionsKept(text, listHeld) ? text : lastQuestionOnly(text));
     // A made-up attribution ("just as you said") is dropped unless the person's own messages back it (N56, B16).
     const attributed = dropMadeUpAttribution(out, entries.filter(e => e?.role === 'user').map(e => String(e.content ?? '')).join(' '));
     if (attributed !== out) { fixes.push('attribution'); out = attributed; }
@@ -1773,6 +1858,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
     const aged = heldAgeFix(out, await heldOf(), await scriptText());
     if (aged !== out) { fixes.push('held_age'); out = aged; }
+    // N66 (B16): a pinning or matching sentence is dropped, and a "which one is it" question is the next gap question (never asked of the person).
+    const talkFree = dropSentences(out, s => PIN_TALK_RE.test(s) && !s.includes('?'));
+    if (talkFree !== out) { fixes.push('pin_talk'); out = talkFree; }
+    if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
     const once = oneLast(out);
     if (once !== out) { fixes.push('one_question'); out = once; }
     const rows = entries.slice(entries.indexOf(userEntry));
@@ -1845,6 +1934,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const prior = entries.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
     const bulleted = dropRepeatedBullets(out, prior);
     if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, asked ? null : await questionFor()].filter(Boolean).join('\n\n'); }
+    // N66 (B1): a bullet list whose topic does not match its question is dropped (a mood list under "Which place...?"); the one-question pass after it moves the question last.
+    const onTopic = dropOffTopicLists(out, listHeld);
+    if (onTopic !== out) { fixes.push('list_topic'); out = onTopic; }
     const lastQ = () => questionKey(lastQuestion(out));
     // N60 (e1): a yes that started cast looks or the places stores that step's inner question, whatever the reply asked. A reply that asks
     // another step's forward question is left to the forward order below (N47 A12: the places gap comes first). The storyboard keeps its own
