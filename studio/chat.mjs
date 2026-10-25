@@ -1414,7 +1414,21 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (!notice && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
       await standInReply(TIMEOUT_LEAD, 'silent');
     }
+    if (questionGuard && !signal?.aborted) await endQuestion();
     return { turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' };
+  };
+  // N61: every person turn and notice turn ends with one question (questionGuard). The visible reply is the turn's stored parts, joined as
+  // transcript() joins them. When that text does not end with a question, the next question is stored as a last part, which transcript()
+  // merges into the same message. The store is append-only, so an earlier part is not rewritten. A turn that already asks (N55) keeps its one
+  // question: no second "?" is added to it.
+  const endQuestion = async () => {
+    const visible = entries.slice(entries.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => e.content).join('\n\n');
+    if (/\?["'”’*_)\s]*$/.test(visible.trim()) || visible.includes('?')) return;
+    const question = (await nextQuestion()) || NEXT_QUESTION;
+    send('text', { delta: (visible.trim() ? '\n\n' : '') + question });
+    await persist({ role: 'assistant', content: question, at: new Date().toISOString() });
+    log({ event: 'reply_guard', turn_id: turnId, path: 'end', fixes: ['end_question'] });
+    await safeRecord({ kind: 'end_question_fix', ok: true });
   };
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
   // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
