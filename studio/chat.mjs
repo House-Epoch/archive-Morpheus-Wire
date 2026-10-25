@@ -720,23 +720,17 @@ export function dropAskedFallback(text, entries = []) {
 // A passive answer (N35): the person hands the choice back ("your call", "suggest one"). Short messages only, so a real answer is not one.
 const PASSIVE_RE = /\b(your call|you decide|you choose|you pick|suggest one|suggest something|whatever works|whatever you think|i don'?t know|up to you|surprise me)\b/i;
 const PASSIVE_WORDS = 12;
-// The topic each fixed fallback question asks the person to choose, for the per-turn line of a passive answer (N35).
-const FALLBACK_TOPIC = new Map([[MAKING_QUESTION, 'what we are making'], [LOOK_QUESTION, 'the look of the pictures'], [PLACE_QUESTION, 'the place to picture first'], [PLACE_QUESTION_2, 'the place to picture first'], [OPENING_QUESTION, 'the opening moment'], [GENERIC_QUESTIONS[0], 'the moment to picture first'], [GENERIC_QUESTIONS[1], 'the scene to show next']]);
+// Case, quotes and punctuation do not count: the same question written again is the same question (N37).
+const questionKey = q => String(q ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 /**
- * The topic of the fallback question the previous assistant reply asked, when the person's text is a passive answer to it; else null (N35).
- * The last fallback question in that reply is the one answered.
+ * The last question the previous assistant reply asked, when the person's text is a passive answer to it; else null (N35, N37).
+ * Any question counts, not only a fixed fallback one.
  */
-export function passiveTopic(text, entries = []) {
+export function passiveQuestion(text, entries = []) {
   const t = String(text ?? '').trim();
   if (!t || t.split(/\s+/).length > PASSIVE_WORDS || !PASSIVE_RE.test(t)) return null;
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
-  if (!said) return null;
-  const reply = String(said.content);
-  const hits = [...FIXED_FALLBACKS.filter(q => reply.includes(q)), ...(reply.match(/How does .+? look\?/g) ?? [])];
-  const last = hits.sort((a, b) => reply.lastIndexOf(b) - reply.lastIndexOf(a))[0];
-  if (!last) return null;
-  const how = /^How does (.+) look\?$/.exec(last);
-  return how ? `how ${how[1]} looks` : FALLBACK_TOPIC.get(last) ?? null;
+  return said ? lastQuestion(said.content) || null : null;
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
@@ -824,8 +818,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
     : waitFor ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[yesStep]}, but ${STEP_LABEL[yesStep]} needs ${STEP_LABEL[waitFor]} first: offer that now (e.g. the ${WAIT_HINT[waitFor]}), do not start ${STEP_LABEL[yesStep]} yet.` }] : [];
   // A passive answer to a fallback question (N35): this turn's reply proposes one option for that topic and asks the person to confirm it.
-  const passive = notice ? null : passiveTopic(text, stored);
-  const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose ${passive}: propose one concrete option and ask them to confirm it.` }] : [];
+  const passive = notice ? null : passiveQuestion(text, stored);
+  const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose: propose one concrete option for ${passive} and ask them to confirm it.` }] : [];
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
@@ -898,6 +892,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (yesStep) {
       const cut = dropForward(r.text ?? '', yesStep);
       if (cut !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: cut }); r.text = cut; }
+    }
+    // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
+    if (passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
+      const at = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
+      const kept = (r.text ?? '').slice(0, at.index) + at[0].replace(/\S.*\?$/s, 'Shall we go with that?') + (r.text ?? '').slice(at.index + at[0].length);
+      await safeRecord({ kind: 'passive_repeat_fix', ok: true });
+      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
     }
     // A fallback question the chat already asked is not asked again (N35): it is taken out, and the next gap question follows when none is left.
     // A verbatim repeat of the previous reply is the repeat guard's case (N25), so it is left as it is here.

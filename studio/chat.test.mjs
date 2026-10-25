@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, GENERIC_QUESTIONS, passiveTopic, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -1252,20 +1252,27 @@ test('fallback question (N35): a question the chat asked is never appended again
   assert.equal(fallbackQuestion({ finished: true, making: null, entries: older }), PLACE_QUESTION);
 });
 
-test('passive answer (N35): a short "your call" to a fallback question names its topic; a real answer or a question not asked by us does not', () => {
+test('passive answer (N35, N37): a short "your call" hands back the last question of the previous reply; a real answer does not', () => {
   const asst = content => ({ role: 'assistant', content });
   const asked = [asst('The docks come next. ' + OPENING_QUESTION)];
-  assert.equal(passiveTopic("Your call - suggest one and I'll confirm.", asked), 'the opening moment');
-  assert.equal(passiveTopic('Whatever works.', [asst('Which place should we picture first?')]), 'the place to picture first');
-  assert.equal(passiveTopic('The docks at night, in the rain.', asked), null, 'a real answer is not passive');
-  assert.equal(passiveTopic('Your call.', [asst('Which look?')]), null, 'the question is not a fallback question');
+  assert.equal(passiveQuestion("Your call - suggest one and I'll confirm.", asked), OPENING_QUESTION);
+  assert.equal(passiveQuestion('Whatever works.', [asst('Which place should we picture first?')]), 'Which place should we picture first?');
+  assert.equal(passiveQuestion('The docks at night, in the rain.', asked), null, 'a real answer is not passive');
+  assert.equal(passiveQuestion('Your call.', [asst('Just a statement.')]), null, 'no question to hand back');
+});
+
+test('passive answer (N37): any question counts, and the loop-14 quote gets the propose line', () => {
+  const asst = content => ({ role: 'assistant', content });
+  // The loop-14 quote: "Got it.\n\nWhich scene should we show next?" was asked again after "Your call - suggest one and I'll confirm."
+  assert.equal(passiveQuestion("Your call - suggest one and I'll confirm.", [asst('Got it.\n\nWhich scene should we show next?')]), 'Which scene should we show next?');
+  assert.equal(passiveQuestion('You decide.', [asst('Which look do you want for Evan?')]), 'Which look do you want for Evan?');
 });
 
 test('passive answer (N35): the reply to "your call" gets the propose line once, and the stored reply does not ask the opening question again', async () => {
   const store = createMemoryStore();
   const ctx = { ...mkCtx(store), sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 0 }) : ok({})), activeBuild: async () => null };
   await store.appendChat('u1', P, [{ role: 'assistant', content: 'The docks come next. ' + OPENING_QUESTION, at: new Date().toISOString() }]);
-  const line = 'The person asked you to choose the opening moment: propose one concrete option and ask them to confirm it.';
+  const line = `The person asked you to choose: propose one concrete option for ${OPENING_QUESTION} and ask them to confirm it.`;
   const sent = [];
   const callModel = async ({ messages }) => { sent.push(messages); return { text: 'The storm breaking over the cliff at dawn. Shall we go with that?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: "Your call - suggest one and I'll confirm.", store, ctx, callModel, model: 'm', questionGuard: true });
@@ -1285,6 +1292,18 @@ test('fallback question (N35): a reply that repeats a question the chat already 
   await runChatTurn({ person, project: P, text: 'Keep going.', store, ctx, callModel, model: 'm', questionGuard: true });
   const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
   assert.equal(said, 'Good.\n\n' + PLACE_QUESTION);
+});
+
+test('passive answer (N37): a reply that asks the same question again after "your call" asks to confirm its proposal instead, with no model call', async () => {
+  const store = createMemoryStore();
+  const ctx = { ...mkCtx(store), sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 0 }) : ok({})), activeBuild: async () => null };
+  await store.appendChat('u1', P, [{ role: 'assistant', content: 'Got it.\n\nWhich scene should we show next?', at: new Date().toISOString() }]);
+  const sent = [];
+  const callModel = async ({ messages }) => { sent.push(messages); return { text: 'The docks at dawn, with fog. Which scene should we show next?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: "Your call - suggest one and I'll confirm.", store, ctx, callModel, model: 'm', questionGuard: true });
+  assert.equal(sent.length, 1, 'the fix is local: one model call only');
+  const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
+  assert.equal(said, 'The docks at dawn, with fog. Shall we go with that?');
 });
 
 test('runChatTurn: held notes are presented as settled before each model call, never persisted, absent when none', async () => {
