@@ -156,11 +156,6 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
-// The page document alone (the SPA shell below) also allows eval: the graph renderer (pixi.js, vendored in
-// src/vendor/graph-navigator) refuses to start without it. TEMPORARY: the proper fix is rebuilding the
-// navigator with `import 'pixi.js/unsafe-eval'` (Story Atom repo, display/graph-navigator); once that ships,
-// drop 'unsafe-eval' here and keep the rest of the policy.
-const PAGE_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'");
 
 // Every request: an id (Railway's, when present), the security headers, and one log line when it ends.
 // Paths are logged without their query, so a download link's signature or an email token hash never
@@ -471,10 +466,7 @@ if (existsSync(dist)) {
   app.use('/assets', express.static(path.join(dist, 'assets'), { index: false, immutable: true, maxAge: '1y', fallthrough: false }));
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
   // Every other route is the page itself.
-  app.get(SPA_ROUTE, (_req, res) => {
-    res.set('Content-Security-Policy', PAGE_CSP);
-    res.sendFile(path.join(dist, 'index.html'));
-  });
+  app.get(SPA_ROUTE, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
 // Errors answer in JSON with a plain message; the details go to the log, never to the browser.

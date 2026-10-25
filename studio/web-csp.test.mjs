@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// web-home server.mjs: the page document (SPA shell) allows 'unsafe-eval' in script-src for the graph
-// renderer; every other response keeps the strict policy. Boots the real server on a spare port.
+// web-home server.mjs: every response, the page document included, keeps the strict script-src 'self' policy
+// with no 'unsafe-eval'. The graph renderer runs under it because the navigator imports 'pixi.js/unsafe-eval'.
+// Boots the real server on a spare port.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const indexPath = path.join(dist, 'index.html');
@@ -73,28 +74,11 @@ async function cspOf(urlPath) {
 
 const scriptSrc = (csp) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src'));
 
-test('the page document allows unsafe-eval in script-src on / and /studio', async () => {
-  for (const p of ['/', '/studio']) {
-    const csp = await cspOf(p);
-    assert.ok(csp, `${p} has a CSP header`);
-    assert.equal(scriptSrc(csp), "script-src 'self' 'unsafe-eval'", p);
-  }
-});
-
-test('only script-src changes: the page policy equals the strict policy with unsafe-eval added', async () => {
-  // /api/config is a non-page response: it carries the strict policy from the same middleware.
-  const strict = await cspOf('/api/config');
-  assert.equal(scriptSrc(strict), "script-src 'self'");
-  for (const p of ['/', '/studio']) {
-    const page = await cspOf(p);
-    assert.equal(page, strict.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'"), p);
-  }
-});
-
-test('the strict policy keeps no unsafe-eval on non-page responses', async () => {
-  for (const p of ['/api/config', '/healthz']) {
+test('no response carries unsafe-eval: script-src stays strict on the page document and on every other response', async () => {
+  for (const p of ['/', '/studio', '/api/config', '/healthz']) {
     const csp = await cspOf(p);
     assert.ok(csp, `${p} has a CSP header`);
     assert.equal(csp.includes('unsafe-eval'), false, p);
+    assert.equal(scriptSrc(csp), "script-src 'self'", p);
   }
 });
