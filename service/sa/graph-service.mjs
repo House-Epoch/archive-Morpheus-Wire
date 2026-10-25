@@ -50,7 +50,8 @@ async function saveRun(store, user, { run_id, project_id, status, op = {} }) {
   return store.insert('sa_runs', { id: run_id, kind: 'graph', job: 0, jobs: null, error: null, ...patch });
 }
 
-const ownsRun = (row, user) => !row || (row.kind === 'graph' && row.result?.user_id === user);
+// fails closed: only a graph row this user started (or resumed) is theirs to read or resume; unknown and foreign ids look the same
+const ownsRun = (row, user) => row?.kind === 'graph' && row.result?.user_id === user;
 
 // story_atom_graph_build: start (or resume with run_id) one op run. `text` is the source as plain text, already read
 // the way story_atom_start reads it (undefined when resuming an existing project or run).

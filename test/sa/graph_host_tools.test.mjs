@@ -109,6 +109,7 @@ test('story_atom_graph_build refuses an empty request and a resume of someone el
   await assert.rejects(callTool({ store, deps: { graph: op.graph } }, tony.id, 'story_atom_graph_build', {}), /MISSING_SOURCE/);
   await callTool({ store, deps: { graph: op.graph } }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' });
   await assert.rejects(callTool({ store, deps: { graph: op.graph } }, harry.id, 'story_atom_graph_build', { run_id: RUN }), /NO_SUCH_RUN/);
+  await assert.rejects(callTool({ store, deps: { graph: op.graph } }, tony.id, 'story_atom_graph_build', { run_id: 'run_never_started' }), /NO_SUCH_RUN/);
   assert.equal(op.calls.length, 1, 'only the first, owned call reached the op');
 });
 
@@ -152,6 +153,7 @@ test('graph host tools: service unavailable (env unset, unreachable, 5xx) is GRA
   const unset = fakeOp();
   await assert.rejects(callTool({ store, deps: { graph: { ...unset.graph, url: '', serviceToken: '' } } }, tony.id, 'story_atom_graph_build', { text: 'x' }),
     /GRAPH_SERVICE_UNAVAILABLE/);
+  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
   await assert.rejects(callTool({ store, deps: { graph: { ...unset.graph, url: '' } } }, tony.id, 'story_atom_graph_status', { run_id: RUN }), /GRAPH_SERVICE_UNAVAILABLE/);
   assert.equal(unset.calls.length, 0, 'nothing is sent when the service is not configured');
 
@@ -159,7 +161,7 @@ test('graph host tools: service unavailable (env unset, unreachable, 5xx) is GRA
   await assert.rejects(callTool({ store, deps: { graph: unreachable.graph } }, tony.id, 'story_atom_graph_build', { text: 'x' }), /GRAPH_SERVICE_UNAVAILABLE/);
   const broken = fakeOp([{ status: 503, body: { error: 'down' } }]);
   await assert.rejects(callTool({ store, deps: { graph: broken.graph } }, tony.id, 'story_atom_graph_build', { text: 'x' }), /GRAPH_SERVICE_UNAVAILABLE/);
-  assert.equal((await store.list('sa_runs', { kind: 'graph' })).length, 0, 'no run row for a run that never started');
+  assert.equal((await store.list('sa_runs', { kind: 'graph' })).length, 1, 'only the seeded row: the failed builds created none');
 
   const sa = await startStoryAtom({ deps: { graph: { url: '', serviceToken: '' } } });
   try {
