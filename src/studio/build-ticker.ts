@@ -144,6 +144,18 @@ export function buildPhaseOf(status: string, events: readonly unknown[]): BuildP
   return events.length > 0 ? 'building' : null;
 }
 
+// The statuses the server resumes under the same run id (studio/run-journal.mjs RESUMABLE). Other failed statuses (needs_repair,
+// expired) have no run to continue, so their Try again starts from the project as before.
+const RESUMABLE_STATUSES = ['interrupted', 'failed', 'stopped', 'blocked'];
+/**
+ * Which resume call the card's Try again makes. A run that can resume goes to its own route, so the same run id, journal and
+ * steps continue; otherwise (no run id, or a status with no run to continue) the project route starts a resume from the project.
+ */
+export function resumeCall({ run, project, status }: { run: string; project: string; status: string }): { url: string; body?: { project: string } } {
+  if (run && RESUMABLE_STATUSES.includes(status)) return { url: '/studio-api/pregraph/' + encodeURIComponent(run) + '/resume' };
+  return { url: '/studio-api/pregraph/resume', body: { project } };
+}
+
 /**
  * The card a chat tool result puts in the chat: a build_graph result that names a run. `offer` is a cut-off build the chat
  * offered to continue (its press reads Continue building). A result that says the project is already building carries the

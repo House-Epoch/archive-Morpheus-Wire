@@ -9,7 +9,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
+import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -240,8 +240,9 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
   // Try again resumes this project's build from its saved stage: one call, no approval and no chat round trip. The run it
   // answers with (or the live run of this project, on a 409) is the one the card follows; the ticker starts from its seeded keys.
   const resume = () => {
+    const call = resumeCall({ run: runId, project, status: snap.status });
     setPhase('starting');
-    fetch('/studio-api/pregraph/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project }) })
+    fetch(call.url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: call.body ? JSON.stringify(call.body) : undefined })
       .then(async r => {
         const b = await r.json().catch(() => ({})) as { id?: unknown };
         if (typeof b.id !== 'string' || (!r.ok && r.status !== 409)) throw Error('resume');
@@ -249,13 +250,15 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
       })
       .then(id => {
         // A resumed run is a new run: its seeded steps are already green, so the notice baseline is taken from its first read.
+        // The steps the run reached are kept on the card until its first read, so the ticker does not blank out.
         lastTicker.current = null;
         setRunId(id);
         onNotice({ run: id, step: 'started' });
-        setSnap({ status: 'running', events: [] });
+        setSnap(s => ({ status: 'running', events: [], seen: s.seen }));
         setPolling(true);
       })
-      .catch(() => { setSnap({ status: 'running', events: [] }); setPhase('failed'); });
+      // A failed resume keeps the run's last read (its steps and status), so the card reads its stopped line and Try again.
+      .catch(() => setPhase('failed'));
   };
   const approve = () => {
     // The buttons leave in this same render, before the call answers.

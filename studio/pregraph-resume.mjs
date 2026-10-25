@@ -64,6 +64,25 @@ export function runView(state) {
 }
 
 /**
+ * The fields a run takes when its process starts (launchPregraph and every resume): running, with a start time and no finish.
+ * A journal-restored run is 'interrupted' until this runs, so Try again moves it from interrupted to running under the same id.
+ */
+export function startedFields(now = new Date().toISOString()) {
+  return { status: 'running', started: now, finished: null };
+}
+
+/**
+ * Whether a run is a live build of its person that can still finish: running, or held for the press with its launch in place.
+ * A held run restored from the journal has no launch function (it is not stored), so it can never be approved and must not
+ * block a resume (studio/server.mjs resumeRun reads the person's build through this).
+ */
+export function holdsBuild(state) {
+  if (!state) return false;
+  if (state.status === 'running') return true;
+  return state.status === 'awaiting_approval' && typeof state.launch === 'function';
+}
+
+/**
  * The approve press for a run: { ok: true } after its launch runs, or the refusal when the run is not awaiting approval
  * (or has no launch function to run). Only the person's press reaches this (POST /studio-api/pregraph/:id/approve).
  */

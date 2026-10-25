@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, buildPhaseOf, buildCardOf, type SeenKey, type TickerState } from './build-ticker.ts';
+import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, buildPhaseOf, buildCardOf, resumeCall, type SeenKey, type TickerState } from './build-ticker.ts';
 import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
@@ -434,4 +434,13 @@ test('no card for another tool, a result with no run, or a busy answer', () => {
   assert.equal(buildCardOf({ name: 'build_graph', structured: { status: 'needs_treatment' } }), null);
   assert.equal(buildCardOf({ name: 'build_graph', structured: { status: 'busy' } }), null);
   assert.equal(buildCardOf({ name: 'build_graph', structured: null }), null);
+});
+
+test('Try again picks the call: a resumable run continues under its own id; no run id or a status with no run uses the project route', () => {
+  const project = 'project_resume_ticker_check_0042';
+  assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'interrupted' }), { url: '/studio-api/pregraph/pg_1/resume' });
+  assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'failed' }), { url: '/studio-api/pregraph/pg_1/resume' });
+  assert.deepEqual(resumeCall({ run: '', project, status: 'interrupted' }), { url: '/studio-api/pregraph/resume', body: { project } });
+  assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'needs_repair' }), { url: '/studio-api/pregraph/resume', body: { project } });
+  assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'expired' }), { url: '/studio-api/pregraph/resume', body: { project } });
 });
