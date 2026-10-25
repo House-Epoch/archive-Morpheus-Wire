@@ -4,6 +4,9 @@ import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
 import { chipLabel, isActionTool, LABELS } from './chat-labels';
 import './chat.css';
+import { addText, addTool, replaceText } from './chat-segments';
+
+export { addText, addTool, replaceText };
 
 /** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
 export function Countdown({ at }: { at: number }) {
@@ -26,29 +29,6 @@ export function StateBadge({ tone, label }: { tone: 'amber' | 'cyan' | 'mint' | 
   return <span className={'st-badge is-' + tone} data-state={tone}>{label}</span>;
 }
 
-/** The text and tool events of a streaming reply, kept in the order they arrived. */
-export function addText(m: Message, delta: string): Message {
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && typeof last.text === 'string') segments[segments.length - 1] = { text: last.text + delta };
-  else segments.push({ text: delta });
-  return { ...m, content: m.content + delta, segments };
-}
-/** Swaps the streamed end of the reply (`from`) for the server's checked text; nothing changes when the reply does not end with it. */
-export function replaceText(m: Message, from: string, to: string): Message {
-  if (!from || !m.content.endsWith(from)) return m;
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && typeof last.text === 'string' && last.text.endsWith(from)) segments[segments.length - 1] = { text: last.text.slice(0, last.text.length - from.length) + to };
-  return { ...m, content: m.content.slice(0, m.content.length - from.length) + to, segments };
-}
-export function addTool(m: Message, tool: ToolChip): Message {
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && last.tools) segments[segments.length - 1] = { tools: [...last.tools, tool.id] };
-  else segments.push({ tools: [tool.id] });
-  return { ...m, tools: [...m.tools, tool], segments };
-}
 
 /** Tools whose result is shown as a card are never shown as chips. */
 const hasCardResult = (t: ToolChip) => {

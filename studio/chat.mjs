@@ -2525,12 +2525,31 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
 }
 
 /** Stored entries -> UI messages. A build_graph card's status always comes from the live run, so a reload never shows a stale Approve. */
+/** N70: a canonical part is read where the first part it supersedes is, not where it was appended (a notice reply stored in between is its own bubble). */
+const placeCanonical = entries => {
+  const at = new Map();
+  entries.forEach((e, i) => { if (e?.id) at.set(e.id, i); });
+  const anchored = new Map(); // index -> the canonical parts that open there
+  const moved = new Set();
+  for (const e of entries) {
+    if (!Array.isArray(e?.supersedes)) continue;
+    const idx = e.supersedes.map(id => at.get(id)).filter(i => i !== undefined);
+    if (!idx.length) continue;
+    const first = Math.min(...idx);
+    anchored.set(first, [...(anchored.get(first) ?? []), e]);
+    moved.add(e);
+  }
+  if (!moved.size) return entries;
+  return entries.flatMap((e, i) => [...(anchored.get(i) ?? []), ...(moved.has(e) ? [] : [e])]);
+};
+
 export function transcript(entries, { runStatus } = {}) {
   const out = [];
   let current = null; // the assistant message being merged
   // N69: a canonical part names the parts it supersedes. Their text is not shown (their tool chips are); the canonical part's text is.
-  const superseded = new Set((entries || []).flatMap(e => (Array.isArray(e?.supersedes) ? e.supersedes : [])));
-  for (const e of entries || []) {
+  const ordered = placeCanonical(entries || []);
+  const superseded = new Set(ordered.flatMap(e => (Array.isArray(e?.supersedes) ? e.supersedes : [])));
+  for (const e of ordered) {
     if (e?.role === 'user') {
       // A build notice is not a person bubble; the reply to it starts a new assistant message.
       if (e.notice) { current = null; continue; }
