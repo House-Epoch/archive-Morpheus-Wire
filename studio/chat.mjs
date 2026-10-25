@@ -273,6 +273,41 @@ async function withConvertedText(store, user, project, files) {
 /** The words the chat can back a claim with: the person's messages (not the Studio's notices) and the tool results, stored and this turn. */
 const heardOf = entries => entries.filter(e => (e.role === 'user' && !e.notice) || e.role === 'tool').map(e => String(e.display ?? e.content ?? '')).join(' ');
 
+// The settled answers, as one extra message before each model call: never persisted, never shown. Capped in total and per line.
+export const ANSWERED_CHARS = 600;
+const ANSWERED_LINE = 300;
+const ANSWERED_HEAD = 'Already answered in this chat - do not ask again:';
+const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' : text);
+/**
+ * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
+ * -> the answer), newest first. Returns the message text, or '' when there is nothing settled yet.
+ */
+export function answeredNote(held = [], entries = []) {
+  const lines = [];
+  for (const n of held ?? []) {
+    const parts = Object.entries(n?.fields ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`);
+    if (n?.text) parts.push(String(n.text));
+    if (n?.name && parts.length) lines.push(clip(`- ${n.name}: ${parts.join('; ')}`, ANSWERED_LINE));
+  }
+  // The last text the assistant wrote before a person message; a person answer counts only after a question.
+  const answers = [];
+  let asked = null;
+  for (const e of entries ?? []) {
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
+    else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
+      const topic = asked.split(/(?<=[.!?])\s+/).pop();
+      if (topic.endsWith('?')) answers.push(clip(`- Asked: "${clip(topic, 120)}" -> Answered: "${clip(String(e.display ?? e.content ?? '').trim(), 200)}"`, ANSWERED_LINE));
+      asked = null;
+    }
+  }
+  let out = ANSWERED_HEAD;
+  for (const line of [...lines, ...answers.reverse()]) {
+    if ((out + '\n' + line).length > ANSWERED_CHARS) break;
+    out += '\n' + line;
+  }
+  return out === ANSWERED_HEAD ? '' : out;
+}
+
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
 async function buildRunning(ctx, project) {
   try { const b = await ctx.activeBuild?.(); return Boolean(b) && b.project === project && b.status === 'running'; }
@@ -335,7 +370,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
   let partial = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
-  const ask = (extra, tools) => { partial = ''; return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...extra], tools, signal, onText: d => { partial += d; send('text', { delta: d }); } }); };
+  // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
+  const ask = async (extra, tools) => {
+    partial = '';
+    let heldNotes = [];
+    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    const answered = answeredNote(heldNotes, entries);
+    const settled = answered ? [{ role: 'system', content: answered }] : [];
+    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...extra], tools, signal, onText: d => { partial += d; send('text', { delta: d }); } });
+  };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
   const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.

@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPROVE_TELL_RE, CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, WORDS_FIX, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, WORDS_FIX, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -990,4 +990,46 @@ test('N13 words guard: a failed rewrite keeps the reply as it was; a clean reply
   n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; return { text: 'Story is ready.\n\nWhat tone fits it?', calls: [], usage: {} }; }, model: 'm', questionGuard: true });
   assert.equal(n, 1);
+});
+
+test('answeredNote: held notes and the answers to a question, capped, empty when none', () => {
+  assert.equal(answeredNote([], []), '');
+  const held = [{ id: 'held_1', name: 'Julie', fields: { appearance: 'seventeen, thin, wet ponytail' }, text: '', at: 'x' }];
+  const entries = [
+    { role: 'assistant', content: 'Which tone fits? Cold or warm?' },
+    { role: 'user', content: 'Cold, with dread.' },
+    { role: 'assistant', content: 'Who is Aunt Mary to Julie?' },
+    { role: 'user', content: 'Her aunt.', notice: false },
+  ];
+  const note = answeredNote(held, entries);
+  assert.match(note, /^Already answered in this chat - do not ask again:/);
+  assert.match(note, /Julie: appearance: seventeen, thin, wet ponytail/);
+  assert.match(note, /Who is Aunt Mary to Julie\?" -> Answered: "Her aunt\."/);
+  assert.match(note, /Cold or warm\?/);
+  assert.ok(note.indexOf('Aunt Mary') < note.indexOf('Cold or warm'), 'newest answer first');
+  const big = Array.from({ length: 40 }, (_, i) => ({ role: 'assistant', content: `Q${i}?` }));
+  big.forEach((e, i) => big.push({ role: 'user', content: `answer ${i} ${'x'.repeat(150)}` }));
+  assert.ok(answeredNote(held, big).length <= 600);
+});
+
+test('runChatTurn: held notes are presented as settled before each model call, never persisted, absent when none', async () => {
+  const store = createMemoryStore();
+  await store.appendChat('u1', P, [{ role: 'assistant', content: 'What is Julie like?' }]);
+  await store.writeHeld('u1', P, [{ id: 'held_1', name: 'Julie', fields: { appearance: 'seventeen, thin' }, text: '', at: 'x' }]);
+  const seen = [];
+  const script = [
+    { text: 'Noted.', calls: [], usage: {} },
+  ];
+  await runChatTurn({ person, project: P, text: 'Julie is seventeen.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm' });
+  const settled = seen[0].filter(m => m.role === 'system' && m.content.startsWith('Already answered in this chat - do not ask again:'));
+  assert.equal(settled.length, 1);
+  assert.match(settled[0].content, /Julie: appearance: seventeen, thin/);
+  const entries = await store.readChat('u1', P);
+  assert.ok(entries.every(e => !String(e.content ?? '').includes('Already answered in this chat')));
+
+  // A project with no held notes and no answered question: no extra message at all.
+  const other = 'project_other';
+  const seen2 = [];
+  await runChatTurn({ person, project: other, text: 'Hello.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen2.push(messages); return { text: 'Hi.', calls: [], usage: {} }; }, model: 'm' });
+  assert.ok(seen2[0].every(m => !String(m.content).includes('Already answered in this chat')), 'no held notes and no answered question: no message');
 });
