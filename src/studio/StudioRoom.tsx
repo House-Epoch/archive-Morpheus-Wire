@@ -591,6 +591,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') { gone = true; fail(); }
+      // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes.
+      else if (event === 'folded') setMessages(all => all.slice(0, -1));
     }, stop.signal)
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;

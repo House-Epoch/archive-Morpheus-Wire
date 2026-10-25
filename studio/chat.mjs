@@ -32,8 +32,8 @@ export const REWRITE_MS = 12000;
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
-/** The last line when the final model call runs past the deadline (the question is added after it). */
-export const TIMEOUT_LINE = 'I ran out of time on the last part, so it is not saved yet.';
+/** The lead of a reply the final model call could not finish by the deadline (the gap question is added after it). Says nothing about time or saving. */
+export const TIMEOUT_LEAD = 'Got it.';
 
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
@@ -45,7 +45,7 @@ export function oneQuestion(text) {
   return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
 }
 /** Internal words that must never reach a reply (the person hears story words). */
-export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build)\b/i;
+export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build|write (it|that|this|those|them) (down|in)|written (down|in|into|onto)|status check|last write|last check|ran out of time)\b/i;
 // The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
@@ -61,9 +61,11 @@ const FIX_LINES = {
 };
 const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
 // Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
-const WORD_MAP = [[/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
+const WORD_MAP = [[/\bi['’]?ll write (it|that|this|those|them) (down|in)( now)?\b/gi, "I'll note it"], [/\bwrite (it|that|this|those|them) (down|in)\b/gi, 'note it'], [/\bwritten (onto|into|in) the story\b/gi, 'noted for the story'], [/\bwritten (down|onto|into|in)\b/gi, 'noted'], [/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
+// A sentence about the chat's own work that did not land (a status check, a write, a timeout) is dropped: the person hears only the result.
+const TOOL_TALK_RE = /[^.!?\n]*\b(status check|last write|last check|ran out of time)\b[^.!?\n]*[.!?]?[ \t]*/gi;
 const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
-export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? ''));
+export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? '').replace(TOOL_TALK_RE, ''));
 export function localQuestion(text, question = NEXT_QUESTION) {
   const t = String(text ?? '').trimEnd();
   if (!t.trim()) return question;
@@ -145,6 +147,48 @@ const NOTICE_LINES = {
   verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
   complete: 'The build is complete. Say so in one short plain line, then ask one question with three options listed above it: what are we making, a comic, a storyboard or a video?',
 };
+/** The fact of each step, for a step that is folded into a person turn (one line in that turn's context, not its own reply). */
+const NOTICE_FACT = { started: 'The build has started', learning: 'The Learning step just finished', relating: 'The Relating step just finished', verifying: 'The Verifying step just finished', complete: 'The build is complete' };
+/** How long a person message waits for a running notice turn before it gets chat_busy as before. */
+export const NOTICE_WAIT_MS = 60000;
+/**
+ * One turn at a time per person and project. A build notice that comes while a person turn runs is folded into that turn: its fact is
+ * read on the turn's next model call, so the step gets no reply of its own. A person message that comes while a notice turn runs waits
+ * for it (at most `ms`), so the notice's reply comes first and the person's turn answers only the person.
+ */
+export function turnGate() {
+  const running = new Map(); // key -> { notice, done, release }
+  const folded = new Map(); // key -> [step, ...]
+  return {
+    running: key => running.get(key) ?? null,
+    start(key, notice) {
+      let release;
+      const done = new Promise(resolve => { release = resolve; });
+      running.set(key, { notice, done, release });
+    },
+    finish(key) {
+      const turn = running.get(key);
+      running.delete(key);
+      turn?.release();
+    },
+    fold(key, step) { folded.set(key, [...(folded.get(key) ?? []), step]); },
+    takeFolded(key) {
+      const steps = folded.get(key) ?? [];
+      folded.delete(key);
+      return steps;
+    },
+    waitForNotice(key, ms) {
+      const turn = running.get(key);
+      if (!turn?.notice) return Promise.resolve();
+      let handle;
+      const late = new Promise(resolve => { handle = setTimeout(resolve, ms); });
+      return Promise.race([turn.done, late]).finally(() => clearTimeout(handle));
+    },
+  };
+}
+/** The step facts folded into a person turn, as the lines the model reads before its next call (drained by the caller). */
+export const foldedLines = steps => steps.map(s => `${NOTICE_FACT[s] ?? 'A build step just finished'} - mention it in one short line.`);
+
 /** A notice from the request body: { run, step }, the run id checked by shape. The key is what the chat remembers (one answer per run and step). */
 export function noticeOf(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -376,6 +420,17 @@ function settledPairs(entries = []) {
   return pairs;
 }
 
+/**
+ * The answer a timed-out reply did not save (stored on that reply as `unsaved`), for the one person turn that follows it: the line says
+ * to save it first this turn. Notices do not count as a turn; a second person turn after it drops the line.
+ */
+export function unsavedNote(entries = []) {
+  const at = (entries ?? []).findLastIndex(e => e?.role === 'assistant' && e.unsaved);
+  if (at < 0) return '';
+  const personAfter = entries.slice(at + 1).filter(e => e?.role === 'user' && !e.notice).length;
+  return personAfter === 1 ? clip(`- Not saved yet - save it first this turn: "${clip(String(entries[at].unsaved), 300)}"`, ANSWERED_LINE) : '';
+}
+
 export function answeredNote(held = [], entries = []) {
   const lines = [];
   for (const n of held ?? []) {
@@ -383,6 +438,8 @@ export function answeredNote(held = [], entries = []) {
     if (n?.text) parts.push(String(n.text));
     if (n?.name && parts.length) lines.push(clip(`- ${n.name}: ${parts.join('; ')}`, ANSWERED_LINE));
   }
+  const carried = unsavedNote(entries);
+  if (carried) lines.push(carried);
   const answers = settledPairs(entries).map(p => clip(`- Asked: "${clip(p.topic, 120)}" -> Answered: "${clip(p.answer, 200)}"`, ANSWERED_LINE));
   let out = ANSWERED_HEAD;
   for (const line of [...lines, ...answers.reverse()]) {
@@ -450,7 +507,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, turnId, log }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, turnId, log, takeFolded = () => [] }) {
   const user = person.id;
   const turnStart = clock();
   const elapsed = () => clock() - turnStart;
@@ -496,7 +553,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     const answered = answeredNote(heldNotes, entries);
     const settled = answered ? [{ role: 'system', content: answered }] : [];
-    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
+    // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
+    const steps = foldedLines(takeFolded()).map(content => ({ role: 'system', content }));
+    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
   };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
   const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
@@ -705,10 +764,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
       if (!signal?.aborted && call.timedOut()) {
-        // Past the deadline: what streamed stays, and the reply says the last part is not saved yet.
-        const text = localQuestion(localWords([partial.trimEnd(), TIMEOUT_LINE].filter(Boolean).join('\n\n')), await questionFor());
-        if (partial.trim()) send('replace', { from: partial, text }); else send('text', { delta: text });
-        await persist({ role: 'assistant', content: text, at: new Date().toISOString() });
+        // Past the deadline: the reply is "Got it." (or what streamed, its question marks made statements) and the gap question.
+        // The person's answer is kept for the next person turn as not saved, unless a write in this turn already saved it.
+        const reply = localQuestion(localWords(partial.trim().replace(/\?/g, '.') || TIMEOUT_LEAD), await questionFor());
+        const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
+        if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
+        await persist({ role: 'assistant', content: reply, ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
         return finish();
       }
       await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });

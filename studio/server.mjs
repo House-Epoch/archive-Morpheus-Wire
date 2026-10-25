@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { noticeOf, runChatTurn, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
@@ -603,6 +603,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
 const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
+const gate = turnGate();
 const drain = createDrain({ turns: chatBusy, log: turnLog });
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
 function chatCtx(person, project) {
@@ -694,9 +695,20 @@ app.post('/studio-api/chat', route(async (req, res) => {
   const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
   text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
   const key = person.id + ':' + project;
+  // A build step that finishes while a person turn runs is folded into that turn: no reply of its own, and the page drops its placeholder.
+  if (notice && gate.running(key) && !gate.running(key).notice) {
+    gate.fold(key, notice.step);
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write('event: folded\ndata: {}\n\n');
+    res.end();
+    return;
+  }
+  // A person message waits for a running notice turn, so the notice's reply comes first and this turn answers only the person.
+  if (!notice) await gate.waitForNotice(key, NOTICE_WAIT_MS);
   if (chatBusy.has(key)) throw fail(409, 'chat_busy');
   const stop = new AbortController();
   chatBusy.set(key, stop);
+  gate.start(key, Boolean(notice));
   try {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();
@@ -704,13 +716,13 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, takeFolded: () => gate.takeFolded(key),
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
     if (!stop.signal.aborted) res.end();
-  } finally { chatBusy.delete(key); }
+  } finally { chatBusy.delete(key); gate.finish(key); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
