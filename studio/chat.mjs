@@ -85,6 +85,15 @@ export function dedupeSentences(text) {
   });
   return out === src ? src : out.replace(/\n{3,}/g, '\n\n').trim();
 }
+// A sentence that asks what we are making (N29): the words "what are we making", or the three-option form question (comic, storyboard or video) with a "?".
+const MAKING_ASK_RE = /\bwhat are we making\b|\bcomic,? (a |an )?storyboard,? (or )?(a |an )?video\b/i;
+/** With the making stored (before or in this turn), the sentences that ask what we are making are left out (no model call). Other text is kept. */
+export function dropMakingAsk(text, making = null) {
+  const src = String(text ?? '');
+  if (!MAKING.includes(making)) return src;
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (MAKING_ASK_RE.test(s) && (/what are we making/i.test(s) || s.includes('?')) ? (s.startsWith(' ') ? ' ' : '') : s));
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
 export function localQuestion(text, question = NEXT_QUESTION) {
   const t = String(text ?? '').trimEnd();
   if (!t.trim()) return question;
@@ -763,6 +772,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
     const deduped = dedupeSentences(r.text ?? '');
     if (deduped !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: deduped }); r.text = deduped; }
+    // The making is asked once (N29): with the making stored, the model's own question about it is taken out; if no question is left, the gap question follows.
+    const unmade = dropMakingAsk(r.text ?? '', state.making);
+    if (unmade !== (r.text ?? '')) {
+      const kept = unmade.includes('?') ? unmade : [unmade.trim(), await questionFor()].filter(Boolean).join('\n\n');
+      await safeRecord({ kind: 'making_guard', ok: true });
+      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+    }
     const reply = r.text ?? '';
     if (!questionGuard || signal?.aborted) return;
     const cctx = await claimCtx(reply);
