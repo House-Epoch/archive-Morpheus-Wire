@@ -155,6 +155,10 @@ const NOTE_CLAIM_RE = /\b(noted|i['’]ll note|i['’]ve noted|note (it|that|thi
 /** The calls that keep a detail: graph_note, fill_fields, and a cover hold (a note, a fill or a hold). */
 export function isNoteCall(name, args) {
   if (name === 'graph_note' || name === 'fill_fields') return true;
+  return isCoverHold(name, args);
+}
+/** A cover call with the hold action (N39, N48): the detail is kept on the cover. */
+export function isCoverHold(name, args) {
   try { return name === 'cover' && JSON.parse(args || '{}')?.action === 'hold'; } catch { return false; }
 }
 /** True when a sentence claims a note that the turn does not back ({ noteOk, noteFailed } from the turn) (N39). */
@@ -214,7 +218,8 @@ export function localReady(text, { completeSeen = false } = {}) {
 // A save is said as positive ("already with the rest", "in the story", "saved") or as not yet saved (N40). Both in one reply cannot stay:
 // the positive one is true only when a write tool succeeded in the turn or an earlier stored turn ({ savedEver }); otherwise the not-saved one stays.
 const SAVE_NEG_RE = /\bnot (yet )?(saved|in the story|with the rest)\b/i;
-const SAVE_POS_RE = /(?<!\bnot )(?<!\bnot yet )\b(already )?(with the rest|in the story|saved)\b/i;
+// The soft save phrases (N48) are positive saves too: a "not saved yet" line about the same subject is kept, the positive one goes.
+const SAVE_POS_RE = /(?<!\bnot )(?<!\bnot yet )\b(already )?(with the rest|in the story|saved|noted|(?:going|goes) in with|kept with|added)\b/i;
 const SAVE_POS_PHRASE = new RegExp(SAVE_POS_RE.source + ',?\\s*', 'gi');
 const SAVE_NEG_CLAUSE = /,?\s*\bnot (yet )?(saved|in the story|with the rest)\b[^.!?\n]*(?=[.!?]?[ \t]*$)/i;
 const SUBJECT_RE = /\b(look|looks|style|outfit|hair|age|cast|place|places|detail|tone|form|story)\b/gi;
@@ -931,6 +936,46 @@ export function dropStartClaims(text, worked = false) {
   const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (drop(s) ? (s.startsWith(' ') ? ' ' : '') : s));
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
+// Soft save claims (N48, #3 and #5): "X is noted", "going in with", "is added" and the like say a save. A sentence like that is dropped
+// when no write succeeded in the turn; "noted for when the story is ready" is kept only when a cover hold succeeded (N39). A negated
+// sentence ("not saved yet") is never dropped here: it is the true half.
+const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b/i;
+const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
+/** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
+export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
+  return dropSentences(text, s => !NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld)));
+}
+// A sentence about a check of the chat's own work that did not work ("that check didn't work", "the lookup failed") (N48, #17).
+const FAILED_CHECK_RE = /\b(check|lookup|look-up|search|retry)\s+(didn['’]t work|did not work|failed|has failed|didn['’]t go through)\b/i;
+export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE.test(s));
+// A final question about our own work (N48, #17): it is replaced by the next gap question, never asked of the person.
+const INTERNAL_Q_RE = /\b(try (that|the check|it|this) again|try again|retry|run (that|it|this|the check) again|look (it|that|this) up again|should i (check|retry|run|search|look)|(do you )?want me to (search|check|retry|run|try|look))\b/i;
+export const isInternalQuestion = q => INTERNAL_Q_RE.test(String(q ?? ''));
+// A question that picks between names (N48, #14): "or" with a capitalised name the person never used and no held note names (the question word is not a name).
+export const isNamePick = (q, known = new Set()) => /\bor\b/i.test(q) && [...capNames(String(q).replace(/^\S+/, ''))].some(w => !known.has(w.toLowerCase()));
+// Bullet lists (N48, observation): a run of "- " / "* " / "• " lines. A list is the same as another when its items match (normalised).
+const BULLET_LINE_RE = /^\s*[-*•]\s+\S/;
+const bulletNorm = s => String(s ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+function bulletGroups(lines) {
+  const groups = [];
+  for (let i = 0; i < lines.length;) {
+    if (!BULLET_LINE_RE.test(lines[i])) { i++; continue; }
+    let j = i;
+    while (j < lines.length && BULLET_LINE_RE.test(lines[j])) j++;
+    groups.push({ from: i, to: j, key: lines.slice(i, j).map(bulletNorm).join('\n') });
+    i = j;
+  }
+  return groups;
+}
+/** A bullet list of the reply that is identical to a bullet list in one of the previous replies (`previous`) is dropped (N48). */
+export function dropRepeatedBullets(text, previous = []) {
+  const src = String(text ?? '');
+  const seen = new Set(previous.flatMap(t => bulletGroups(String(t ?? '').split('\n')).map(g => g.key)));
+  const lines = src.split('\n');
+  const gone = new Set(bulletGroups(lines).filter(g => seen.has(g.key)).flatMap(g => Array.from({ length: g.to - g.from }, (_, k) => g.from + k)));
+  if (!gone.size) return src;
+  return lines.filter((_, i) => !gone.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 // The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
 // A reply that says no places are on file (or yet) keeps the places open, whatever the held notes say (A12).
@@ -1138,8 +1183,39 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const worked = rows.some(e => e.role === 'tool' && e.ok && !e.skipped && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
     const started = dropStartClaims(out, worked);
     if (started !== out) { fixes.push('start_claim'); out = started; }
+    // What the turn backs (N48): a write that succeeded, a cover hold that succeeded, and the making a successful projects call stored.
+    const doneRows = rows.filter(e => e.role === 'tool' && e.ok && !e.skipped);
+    const argsOf = e => calls.get(e.tool_call_id)?.arguments;
+    // A write is a note, fill or cover hold, or a making write (the spec's list); a skill load or a read is not a save.
+    const wrote = doneRows.some(e => isNoteCall(nameOf(e), argsOf(e)) || madeHere(nameOf(e), argsOf(e), project) !== null);
+    const coverHeld = doneRows.some(e => isCoverHold(nameOf(e), argsOf(e)));
+    const madeNow = doneRows.map(e => madeHere(nameOf(e), argsOf(e), project)).filter(m => MAKING.includes(m)).at(-1) ?? null;
+    const soft = dropSoftSaves(out, { wrote, coverHeld });
+    if (soft !== out) { fixes.push('soft_save'); out = soft; }
+    const failed = dropFailedChecks(out);
+    if (failed !== out) { fixes.push('failed_check'); out = failed; }
+    if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    // The stated form (N48, #14): the person names the form and a making write succeeded, so the reply opens with its acknowledgement, and
+    // its last question is not a pick between names the person never used (the making-phase forward question instead).
+    const personText = notice ? '' : String(userEntry.content ?? '');
+    const named = MAKING.find(f => new RegExp(`\\b${f}\\b`, 'i').test(personText)) ?? null;
+    if (named && madeNow) {
+      // The reply already says the form when it says "a storyboard it is" or "we're making a storyboard": no second acknowledgement.
+      const saysForm = new RegExp(`\\b((a|an) ${madeNow} it is|${madeNow} it is|(we['’]re|we are) making (a |an )?${madeNow})\\b`, 'i');
+      if (!saysForm.test(out) && out.trim()) { out = `A ${madeNow} it is. ${out.trim()}`; fixes.push('form_ack'); }
+      const known = new Set([personText, ...(Array.isArray(heldNotes) ? heldNotes : []).map(n => n?.name ?? '')].join(' ').toLowerCase().split(/[^\p{L}']+/u).filter(Boolean));
+      if (isNamePick(lastQuestion(out), known)) {
+        const phase = forwardState({ held: heldNotes, entries, making: madeNow }).phases.find(p => p.open && !p.accepted && p.ready);
+        out = replaceLastQuestion(out, phase?.question ?? FORWARD_QUESTION[madeNow]);
+        fixes.push('form_pick');
+      }
+    }
+    // A bullet list the previous two replies already showed is dropped (N48, observation); a question is asked when the list was the reply's last part.
+    const prior = entries.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
+    const bulleted = dropRepeatedBullets(out, prior);
+    if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, await questionFor()].filter(Boolean).join('\n\n'); }
     const lastQ = () => questionKey(lastQuestion(out));
     if (startStep && lastQ() && forwardTexts(startStep).some(q => questionKey(q) === lastQ())) {
       out = replaceLastQuestion(out, innerQuestion(startStep, heldNotes));
