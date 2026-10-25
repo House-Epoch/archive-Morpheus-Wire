@@ -96,12 +96,11 @@ function checkRun(form, { rows, stored }) {
   return rows;
 }
 
-test('N65 storyboard, 20 turns: the plan advances through the scenes in order, then the look-over; no loop, no repeat of a done step', async () => {
+test('N65 storyboard, 20 turns: the plan advances through the scenes in order, then the last scene step; no loop, no repeat of a done step', async () => {
   const run = await interview('storyboard', 20);
   checkRun('storyboard', run);
-  const lookAt = run.rows.findIndex(r => /look over the whole storyboard together/.test(r.reply));
-  assert.ok(lookAt > 0, 'the look-over question comes after the scenes');
-  assert.ok(run.rows.slice(0, lookAt).every(r => !/look over/.test(r.reply)), 'the look-over is not asked before the scenes are done');
+  // N71: no frame exists in the chat, so the review steps (look-over, ready check, make) are never asked.
+  assert.ok(run.rows.every(r => !/look over the whole|calling it ready|which frame should we change first|making it now|make the storyboard now/i.test(r.reply)), 'no review step is asked');
 });
 
 test('N65 comic, 10 turns: the page words hold, the steps advance in order, no repeat', async () => {

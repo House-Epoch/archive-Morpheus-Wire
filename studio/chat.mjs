@@ -901,7 +901,8 @@ const replyOption = (reply = '') => {
 };
 const nameOption = texts => [...(texts ?? [])].flatMap(t => questionNames(t))[0] ?? null;
 // N63 (A4, A10): an option is never a greeting or filler word, nor a word of the person's opener unless the script or a held note names it.
-const FILLER_OPTION_RE = /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure|please|good|great|fine)$/i;
+// N71 (L31-B13): a pronoun is never an option either ("I'd go with You." came from the script's "You're late.").
+const FILLER_OPTION_RE = /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure|please|good|great|fine|you|your|yours|it|its|that|this|these|those|them|they|me|my|we|us|our|he|she|him|her|his|i)$/i;
 const AGE_WORDS = 'thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
 const AGE_RE = new RegExp(`\\d|\\b(${AGE_WORDS}|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|something)\\b`, 'i');
 const AGE_Q_RE = /\b(how old|age)\b/i;
@@ -1175,11 +1176,6 @@ export function stepQuestions({ making = null, held = [], entries = [], script =
 // the first is the start question, the next ones are moment questions. A step is done when the person said yes to its question or picked it, or
 // said yes or "your call" to its proposal ("Shall we go with <scene>?"). Done steps are read from the stored chat each turn, so a reload keeps them.
 const UNIT_OF = { storyboard: 'frame', comic: 'page', video: 'shot' };
-const lookOverName = making => `looking over the whole ${making} together`;
-const LOOK_OVER_NAME_RE = /^looking over the whole (?:storyboard|comic|video) together$/;
-const READY_NAME = 'calling it ready';
-const MAKE_NAME = 'making it now';
-const MAKE_Q_RE = /^Shall we make the (?:storyboard|comic|video) now\?$/;
 const productionScenes = (held = [], script = '') => {
   const fromScript = sceneNames(script);
   if (fromScript.length) return fromScript;
@@ -1190,13 +1186,13 @@ const START_Q_RE = /^Shall we (?:start|lay out) the first (?:frame|page|shot) wi
 const MOMENT_Q_RE = /^Which moment comes next, (.+?) or (.+)\?$/;
 const PICTURE_Q_RE = /^Shall we picture the next (?:frame|page|shot) with (.+)\?$/;
 const PROPOSAL_Q_RE = /^Shall we go with (.+)\?$/;
-const LOOK_OVER_Q_RE = /^Shall we look over the whole (?:storyboard|comic|video) together\?$/;
-const REVIEW_Q_RE = /^Which (?:frame|page|shot) should we change first, or is it ready\?$/;
 const sceneIn = (name, scenes) => scenes.find(s => s.toLowerCase() === String(name ?? '').trim().toLowerCase()) ?? null;
-/** The production state read from the settled exchanges: the scenes done, and whether the look-over and the ready check are done. */
+// N71 (L31-B11, B12, B13): the review steps (the look-over, "which frame should we change first, or is it ready", "calling it ready", "making it
+// now", "shall we make the storyboard now") are not asked before a frame exists: no such sentence is kept in a reply.
+const REVIEW_KIND_RE = /\bcalling it ready\b|\bmaking it now\b|\blook(?:ing)? over the whole\b|\bmake the (?:storyboard|comic|video) now\b|\bwhich (?:frame|page|shot) should we change first\b|\bor is it ready\b/i;
+/** The scenes the person has said yes to (or picked, or deferred into), read from the settled exchanges. */
 function productionState(entries = [], scenes = []) {
   const done = new Set();
-  let look = false, ready = false;
   let asked = null;
   for (const e of entries ?? []) {
     if (e?.role === 'assistant' && String(e.content ?? '').trim()) { asked = String(e.content).trim(); continue; }
@@ -1217,13 +1213,9 @@ function productionState(entries = [], scenes = []) {
     if (pm && (isYes(a) || deferredOn)) {
       const s = sceneIn(pm[1], scenes);
       if (s) done.add(s);
-      if (LOOK_OVER_NAME_RE.test(pm[1])) look = true;
-      if (pm[1] === READY_NAME) ready = true;
     }
-    if (LOOK_OVER_Q_RE.test(q) && isYes(a)) look = true;
-    if (REVIEW_Q_RE.test(q) && isYes(a)) ready = true;
   }
-  return { done, look, ready };
+  return { done };
 }
 /**
  * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
@@ -1236,24 +1228,28 @@ export function productionSteps({ making = null, held = [], entries = [], script
   const scenes = productionScenes(held, script);
   // N69 (L30-A9, B13): a step question names its scene. With no scene known (no held place, no script scene heading), the question is the places gap.
   if (!scenes.length) return [{ name: null, question: PLACE_QUESTION }];
-  const { done, look, ready } = productionState(entries, scenes);
-  const open = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s));
-  const steps = open.map(({ s, i }) => {
+  const { done } = productionState(entries, scenes);
+  const stepOf = (s, i) => {
     if (i === 0) return { name: s, question: `Shall we ${STEP_VERB[making]} the first ${unit} with ${s}?` };
     const next = scenes[i + 1];
     return { name: s, question: next ? `Which moment comes next, ${s} or ${next}?` : `Shall we picture the next ${unit} with ${s}?` };
-  });
-  if (steps.length) return steps;
-  if (!look) return [{ name: lookOverName(making), question: `Shall we look over the whole ${making} together?` }];
-  const review = { name: READY_NAME, question: `Which ${unit} should we change first, or is it ready?` };
-  if (!ready) return [review];
-  // Once the ready check is settled, the last two questions take turns (making it now, then the ready check), so no reply repeats the last.
-  const make = { name: MAKE_NAME, question: `Shall we make the ${making} now?` };
-  const lastAsked = lastQuestion([...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim())?.content ?? '');
-  return lastAsked === make.question ? [review] : [make];
+  };
+  const steps = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s)).map(({ s, i }) => stepOf(s, i));
+  // N71: with every scene step done, the last scene step is the question (no look-over, ready or make step).
+  return steps.length ? steps : [stepOf(scenes.at(-1), scenes.length - 1)];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
+/**
+ * The question of the earliest open gap (N71): the cast looks, then the places; with every gap answered, the next scene step (the last one once all are done).
+ * Null when no scene step exists (no form set, or no scene).
+ */
+export function earliestGap({ making = null, held = [], entries = [], script = '' } = {}) {
+  const a = answeredTopics(entries, held, script);
+  if (a.lookless.length > 0 || !a.look) return innerQuestion('cast_looks', held);
+  if (!a.place) return PLACE_QUESTION;
+  return productionSteps({ making, held, entries, script })[0]?.question ?? null;
+}
 // N69 (L30-A9, B13): a production step question, bare or with its scene: it waits for the open gaps (the cast looks, then the places).
 const OPEN_STEP_Q_RE = /^(Shall we (start|lay out) the first (frame|page|shot)\b|Which moment comes next,|Shall we picture the next (frame|page|shot)\b)/;
 const lastIndexWhere = (list, test) => { for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return i; return -1; };
@@ -1421,9 +1417,13 @@ export function dropStartClaims(text, worked = false) {
 // N64 (B11, B16): "is only noted", "is noted only", and "I'll save those, then ..." are save claims too: dropped unless a write landed.
 const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) only noted\b|\b(?:is|are) noted only\b|\bI(?:['’]ll| will) save (?:those|that|these|them|it)\b[^.!?\n]*\b(?:then|and)\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
 const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
+// N71 (L31-A9): "I am saving X", "I'm saving X", "I will save X now" are save claims whatever else the sentence says ("I will not ask again, and
+// I am saving ..." is still one), so they are dropped with no landed write.
+const SAVING_CLAIM_RE = /\bI(?:['’]m| am) saving\b|\bI (?:will|['’]ll) save\b[^.!?\n]*\bnow\b/i;
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
-  return dropSentences(text, s => !NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld)));
+  return dropSentences(text, s => (SAVING_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
+    || (!NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld))));
 }
 // N51: a plain save claim ("The look is saved.", "Julie's look is locked", "I set the age") is backed by a save write that landed in the turn,
 // or by a save of the same name in an earlier stored turn. A tool that refuses a write still returns ok (tools.mjs), so a landed write is
@@ -1923,8 +1923,18 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N63 (A8, A10): a sentence about the chat's own tool work ("timed out", "the save goes through", "the write") is dropped; a question is kept.
     const techFree = dropSentences(out, s => TECH_TALK_RE.test(s) && !s.includes('?'));
     if (techFree !== out) { fixes.push('tech_talk'); out = techFree; }
+    // N71 (L31-B11, B12, B13): a review step is never asked, since no frame exists yet. Its sentences are dropped; a reply left without a question,
+    // or one that ended on the review question, gets the earliest open gap (the last scene step once every gap is answered).
+    const reviewFree = dropSentences(out, s => REVIEW_KIND_RE.test(s));
+    if (reviewFree !== out) {
+      fixes.push('review_step');
+      const gap = REVIEW_KIND_RE.test(lastQuestion(out)) || !lastQuestion(reviewFree)
+        ? earliestGap({ making: state.making, held: await heldOf(), entries: view, script: await scriptText() }) ?? await questionFor()
+        : null;
+      out = [reviewFree.trim(), gap].filter(Boolean).join('\n\n');
+    }
     // N63 (A4, A10): a deferral's proposal names an option that answers the open question (the question asked before the person's deferral).
-    const deferredQ = !notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry)))) : '';
+    const deferredQ =!notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry)))) : '';
     if (deferredQ) {
       const said = view.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
       const heldNow = await heldOf();
@@ -2059,7 +2069,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const gap = castOpen ? innerQuestion('cast_looks', heldNotes) : !answered.place ? PLACE_QUESTION : null;
       if (gap) { out = replaceLastQuestion(out, gap); fixes.push('open_gap'); }
     }
-    const step = placeAgain ? null : forwardStep(out) ?? (lastQ() === questionKey(OPENING_QUESTION) ? 'storyboard' : null);
+    // N71 (L31-A8): a reply that offers one face to confirm asks for that confirmation ("Is that Evan?"), never another question.
+    const faceName = /\bone face to confirm\b/i.test(out) ? /\*\*([A-Z][^*]{0,40})\*\*/.exec(out)?.[1]?.trim() ?? null : null;
+    if (faceName && !/^(is that|shall we go with) /i.test(lastQuestion(out))) {
+      out = replaceLastQuestion(out, `Is that ${faceName}?`);
+      fixes.push('face_confirm');
+    }
+    const step = placeAgain ? null : forwardStep(out) ??(lastQ() === questionKey(OPENING_QUESTION) ? 'storyboard' : null);
     if (step && FORWARD_ORDER.indexOf(step) > 0) {
       const phases = forwardState({ held: heldNotes, entries: view, making: state.making }).phases;
       const earlier = FORWARD_ORDER.slice(0, FORWARD_ORDER.indexOf(step)).find(s => {
@@ -2105,8 +2121,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const prevQ = prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry))));
       const pickMatch = !notice && isYes(personText) ? MOMENT_Q_RE.exec(prevQ) : null;
       const pickName = pickMatch ? sceneIn(pickMatch[1], productionScenes(heldNotes, scenesNow)) : null;
-      // A "your call" proposes the item the person deferred on: the change question proposes keeping the story, the ready check proposes ready.
-      const deferName = MAKE_Q_RE.test(prevQ) ? MAKE_NAME : REVIEW_Q_RE.test(prevQ) ? READY_NAME : next.name;
+      // A "your call" proposes the next open scene step (N71: never a review step).
+      const deferName = next.name;
       if (pickName) {
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
