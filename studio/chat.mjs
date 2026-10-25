@@ -36,6 +36,17 @@ export const STILL_RUNNING = 'Still running: this step had not finished when the
 export const TIMEOUT_LEAD = 'Got it.';
 /** The lead of a timed-out notice turn: its step line, plain, with no build words (N23). */
 export const NOTICE_LEAD = { started: 'Your story is being made now.', learning: 'The first step is done.', relating: 'The second step is done.', verifying: 'The third step is done.', complete: 'Your story is complete.' };
+/** The lead of a person turn the model could not answer (a provider error after its retries, N43): one plain line, no tech or model words. */
+export const SLOW_LEAD = 'Give me a moment, I\'m a little slow right now.';
+/** The waits before the second and third try of a model call that failed with a provider error (N43). */
+export const RETRY_WAITS_MS = [1500, 3000];
+/** The room a retry needs after its wait: a retry that cannot finish by the call's deadline is not made (N43). */
+export const RETRY_CALL_MS = 5000;
+/** A provider error worth a retry: capacity and resource-exhausted, a server error, HTTP 429 and 5xx (the xAI caller puts the code first) (N43). */
+const RETRY_ERROR_RE = /^xAI (resource-exhausted|server_error|429|5\d\d)\b|at capacity/i;
+const retryable = error => RETRY_ERROR_RE.test(String(error?.message ?? ''));
+// The provider code of a failed call, for the log only (never the message body).
+const errorCode = error => String(error?.message ?? '').match(/^xAI ([^:]+):/)?.[1] ?? 'error';
 
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
@@ -363,6 +374,8 @@ export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard wit
 // The forward steps after the cover, in phase order: cast looks, then places (world), then the storyboard.
 export const CAST_FORWARD = 'Shall we pin down how each main character looks next?';
 export const WORLD_FORWARD = 'Shall we picture the main places next?';
+// The last question of the fallback rotation, once the ladder is used up (N43): cast looks, places, storyboard, then this.
+export const CHANGE_QUESTION = 'Anything you want to change before we go on?';
 const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'storyboard' };
 // The pictures a waiting step names to the reply (the example in the per-turn line).
 const WAIT_HINT = { cast_looks: 'cast pictures', world: 'place pictures' };
@@ -810,10 +823,20 @@ export function fallbackQuestion({ finished = false, making = null, building = f
     forward,
     GENERIC_QUESTIONS,
   ].flat().filter(Boolean);
-  // A question the assistant already wrote anywhere in this chat is never appended again (N35); the last item is the final resort.
+  // A question the assistant already wrote anywhere in this chat is never appended again (N35). The reply after one that ended with a
+  // question never ends with that question too (N43): once the ladder is used up, the rotation moves on from it (cast looks, places,
+  // storyboard, then the change question), so two replies in a row never end the same way.
   const asked = assistantText(entries);
-  return ladder.find(q => !asked.includes(q)) ?? ladder.at(-1);
+  const last = endingOf(entries);
+  const rotation = [CAST_FORWARD, WORLD_FORWARD, FORWARD_QUESTION[making] ?? FORWARD_QUESTION.storyboard, CHANGE_QUESTION];
+  const at = rotation.findIndex(q => questionKey(q) === last);
+  return ladder.find(q => !asked.includes(q) && questionKey(q) !== last) ?? rotation[(at + 1) % rotation.length];
 }
+/** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
+const endingOf = (entries = []) => {
+  const prev = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
+  return prev ? questionKey(lastQuestion(prev.content)) : '';
+};
 /** The fixed fallback questions this chat already asked, taken out of a reply that repeats one (N35). The gap question follows when none is left. */
 export function dropAskedFallback(text, entries = []) {
   const src = String(text ?? '');
@@ -909,7 +932,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFolded = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFolded = () => [] }) {
   const user = person.id;
   // Every deadline counts from the person's message arrival (N36), so a wait behind a notice turn is part of the budget; a notice has no wait.
   const turnStart = arrivedAt ?? clock();
@@ -973,7 +996,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let partial = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
-  const ask = async (extra, tools, sig = signal, stream = true) => {
+  // A provider error that streamed no text is retried after a short wait, while the call's deadline (endsBy, ms from the message) leaves room
+  // for another call; every try is logged as a retry with its code (N43).
+  const ask = async (extra, tools, sig = signal, stream = true, endsBy = DEADLINE_MS) => {
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
@@ -983,7 +1008,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const taken = takeFolded();
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
-    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; if (stream) send('text', { delta: d }); } });
+    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
+    for (let tries = 0; ; tries++) {
+      const attempt = Date.now();
+      try { return await callModel({ messages, tools, signal: sig, onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
+      catch (error) {
+        const wait = retryWaits[tries];
+        if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
+        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - attempt, status: 'retry', code: errorCode(error) });
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
+    }
   };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
   const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
@@ -1034,6 +1069,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let held = [];
     try { held = await store.readHeld(user, project); } catch { held = []; }
     return fallbackQuestion({ ...state, held, entries, after: yesStep });
+  };
+  // The reply a person turn stores when the model gives none (the deadline passed, or a provider error after its retries, N43): what
+  // streamed (its question marks made statements), or the lead; then the gap question. The person's answer is kept for the next person
+  // turn as not saved, unless a write in this turn already saved it.
+  const standInReply = async lead => {
+    const question = notice?.step === 'complete' && !cardShown ? MAKING_QUESTION : await questionFor();
+    const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFolded()));
+    const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
+    if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
+    await persist({ role: 'assistant', content: reply, ...forwardField(reply), ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
   };
   // Whether a write tool was called in this turn (a call that did not run still counts as an attempt): the save-news check reads it (N41).
   const writeAttempted = () => entries.slice(entries.indexOf(userEntry)).some(e => (e.tool_calls || []).some(c => !readOnlyCall(c.function?.name, c.function?.arguments)));
@@ -1162,21 +1207,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const started = Date.now();
     const call = timed(NOTICE_MS);
     let r = null;
-    try { r = await ask([], [], call.signal, false); }
+    try { r = await ask([], [], call.signal, false, NOTICE_MS); }
     catch (error) {
       if (signal?.aborted) {
         log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });
         await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
         return finish();
       }
-      if (!call.timedOut()) {
-        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'failed' });
-        failed = true;
-        send('error', { message: String(error?.message || error).slice(0, 300) });
-        return finish();
-      }
+      // A failed call (N43) is never silent: the step line and the gap question are still stored below, and the turn is failed.
+      if (!call.timedOut()) failed = true;
     } finally { call.done(); }
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: r ? 'ok' : 'timeout' });
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: r ? 'ok' : failed ? 'failed' : 'timeout' });
     if (r) {
       turns++;
       await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
@@ -1209,16 +1250,18 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
     const call = timed(toolWaitMs);
     try {
-      r = await ask(guard, modelTools(toolsFor(state.phase)), call.signal);
+      r = await ask(guard, modelTools(toolsFor(state.phase)), call.signal, true, toolWaitMs);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
-      await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
+      if (signal?.aborted || call.timedOut() || partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
       if (signal?.aborted) break;
       if (call.timedOut()) { timeUp = true; break; }
+      // A provider error after its retries (N43) is a failed call, never silent: streamed text was kept above, marked interrupted; with none,
+      // the stand-in reply is stored now, with no further model call (a failed call still ends the turn, as before).
       failed = true;
-      send('error', { message: String(error?.message || error).slice(0, 300) });
-      break;
+      if (!partial.trim()) await standInReply(SLOW_LEAD);
+      return finish();
     } finally { call.done(); }
     turns++;
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
@@ -1332,22 +1375,20 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const started = Date.now();
     let r;
     const call = timed(DEADLINE_MS);
-    try { r = await ask([{ role: 'system', content: FINAL_REPLY }], [], call.signal); }
+    try { r = await ask([{ role: 'system', content: FINAL_REPLY }], [], call.signal, true, DEADLINE_MS); }
     catch (error) {
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
-      if (!signal?.aborted && call.timedOut()) {
-        // Past the deadline: the reply is the lead (what streamed, its question marks made statements, or "Got it."; a notice turn says its step)
-        // and the gap question (a Complete notice asks what we are making). The person's answer is kept for the next person turn as not saved, unless a write in this turn already saved it.
-        const lead = notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD;
-        const question = notice?.step === 'complete' && !cardShown ? MAKING_QUESTION : await questionFor();
-        const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFolded()));
-        const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
-        if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
-        await persist({ role: 'assistant', content: reply, ...forwardField(reply), ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
+      if (signal?.aborted) {
+        await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
         return finish();
       }
-      await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
-      if (!signal?.aborted) { failed = true; send('error', { message: String(error?.message || error).slice(0, 300) }); }
+      // Past the deadline (the status is not changed): the stand-in reply, as for a notice's lead (N36).
+      if (call.timedOut()) { await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD); return finish(); }
+      // A provider error after its retries (N43): the turn is failed, and the reply is never empty. Streamed text is kept, marked interrupted,
+      // as in the loop; with nothing streamed, the stand-in reply (one plain line and the gap question) is stored.
+      failed = true;
+      if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+      else await standInReply(SLOW_LEAD);
       return finish();
     } finally { call.done(); }
     turns++;

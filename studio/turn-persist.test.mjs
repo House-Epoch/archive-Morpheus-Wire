@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { SLOW_LEAD, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { turnLog } from './turn-log.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -31,7 +31,9 @@ test('the person message is stored before the first model call, even when the mo
   const entries = await store.readChat('u-turn', P);
   assert.equal(entries[0].role, 'user');
   assert.equal(entries[0].content, MSG);
-  assert.equal(sent.find(([e]) => e === 'error')[1].message, 'upstream down');
+  // N43: the failed call is never silent: the page gets a stored reply (the slow line and a question), not an error event.
+  assert.equal(sent.some(([e]) => e === 'error'), false);
+  assert.ok(entries.at(-1).content.startsWith(SLOW_LEAD), entries.at(-1).content);
 });
 
 test('a reply cut mid-stream keeps the partial text, marked interrupted, and the transcript shows it', async () => {

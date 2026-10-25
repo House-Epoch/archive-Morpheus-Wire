@@ -1,7 +1,7 @@
 // N42: a provider error that arrives on a 200 event stream is a failed model call, never an empty reply that becomes a bare fallback question.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runChatTurn, xaiCaller } from './chat.mjs';
+import { SLOW_LEAD, oneQuestion, runChatTurn, xaiCaller } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_never_dies_loop_17_2307';
@@ -34,17 +34,20 @@ test('N42 xaiCaller: a provider error event rejects the call (it is not an empty
   await withFetch(CAPACITY_STREAM, () => assert.rejects(caller()({ messages: [], tools: [] }), /xAI resource-exhausted: The model is currently at capacity/));
 });
 
-// 2. A fresh project whose every model call gets the error: the turn fails, and no fallback question is stored as the reply.
-test('N42 fresh project, capacity error on every call: the turn fails and no question is stored as the reply', async () => {
+// 2. A fresh project whose every model call gets the error: the turn fails, and the stored reply is the slow line with one question (N43).
+// N42 stored nothing here; N43 requires a stored reply, never an empty one, so this expectation is the new rule. The waits are zero to keep the test quick.
+test('N42 fresh project, capacity error on every call: the turn fails and stores the slow line with one question (N43)', async () => {
   const store = createMemoryStore();
   const sent = [];
   const result = await withFetch(CAPACITY_STREAM, () => runChatTurn({
-    person, project: P, text: SCRIPT, store, ctx: mkCtx(store), callModel: caller(), model: 'test-model', questionGuard: true,
+    person, project: P, text: SCRIPT, store, ctx: mkCtx(store), callModel: caller(), model: 'test-model', questionGuard: true, retryWaits: [0, 0],
     send: event => sent.push(event),
   }));
   assert.equal(result.status, 'failed');
-  assert.ok(sent.includes('error'), 'the page is told the call failed');
-  assert.deepEqual(await assistantTexts(store), [], 'nothing is stored as the assistant reply');
+  assert.equal(sent.includes('error'), false, 'the page gets a stored reply, not an error');
+  const [stored] = await assistantTexts(store);
+  assert.ok(stored.startsWith(SLOW_LEAD), stored);
+  assert.ok(oneQuestion(stored), stored);
 });
 
 // 3. A fresh project's reply with a sentence and a question keeps the sentence.
