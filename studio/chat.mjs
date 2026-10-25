@@ -831,6 +831,8 @@ const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a
  * Every question check and question picker reads this one rule (questionFor, the repeat guard, the making question, the forward order).
  */
 export function isAnsweredQuestion(question, entries = [], held = [], script = '') {
+  // N73 (ruling 1): an age question about a character whose age the script or a held note states is answered.
+  if (ageSettled(question, '', held, script)) return true;
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
   // N72 (B1): "How does <Name> look?" for a script cue name that no held note or look pair carries is open, though its topic (the overall look) is answered.
@@ -922,9 +924,22 @@ const usableOption = (option, { said = [], script = '', held = [], character = f
   const opener = openerWordsOf(said);
   return words.some(w => opener.has(w) && !backedBy(w, script, held)) ? null : option;
 };
+// N73 (ruling 1): a character's age is stated when a held note or the script's cue line gives it ("Julie, seventeen, cycles up...").
+const ageKnown = (name, held = [], script = '') => Boolean((held ?? []).find(n => n?.name === name)?.fields?.age) || Boolean(ageFromScript(name, script));
+// The characters the script states an age for, in the script's order ("Julie, seventeen" -> Julie).
+const scriptAgedNames = (script = '') => [...new Set([...String(script ?? '').matchAll(new RegExp(`\\b([A-Z][a-z]+), (${AGE_WORDS}|\\d{1,3})\\b`, 'g'))].map(m => m[1]))];
+// The capitalised names a reply says (a name the question does not give).
+const replyNames = (reply = '') => [...new Set(String(reply ?? '').match(/\b[A-Z][a-z]+\b/g) ?? [])].filter(w => !NOT_NAMES.has(w));
+// N73 (ruling 1): an age question is answered when the character it asks about has a stated age. A question that names no one takes the names of its reply.
+export const ageSettled = (question, reply = '', held = [], script = '') => {
+  if (!AGE_Q_RE.test(String(question ?? ''))) return false;
+  const named = questionNames(question);
+  return (named.length ? named : replyNames(reply)).some(n => ageKnown(n, held, script));
+};
 // The age an age question's option names (N63): the held note's age, the script's age for that name, the reply's own age ("at 38"), else a range.
+// N73 (ruling 2): the name is the question's, else the reply's name that has a stated age ("I'd go with seventeen" for Julie).
 const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
-  const name = questionNames(question)[0] ?? null;
+  const name = questionNames(question)[0] ?? replyNames(reply).find(n => ageKnown(n, held, script)) ?? null;
   const heldAge = (held ?? []).find(n => n?.name && n.name === name)?.fields?.age;
   if (heldAge) return String(heldAge);
   const scripted = name ? new RegExp(`\\b${name}\\b[^.\\n]{0,40}?\\b(${AGE_WORDS}|\\d{1,3})\\b`, 'i').exec(String(script ?? ''))?.[1] : null;
@@ -1638,6 +1653,8 @@ export function ownOptionsKept(text, held = []) {
 // N66 (B16): a sentence about pinning or matching ("pin it to the right place", "match it to", "before anything else moves") is not the person's
 // story: it is dropped. A question that asks which one a description is ("Which lighthouse is it?") is replaced by the next gap question.
 export const PIN_TALK_RE = /\b(pin|pins|pinned|pinning|match|matches|matched|matching)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
+// N73 (ruling 2): the process lines an age deferral gave ("I'll note it, then put one age on the table").
+const AGE_TALK_RE = /\bput one age on the table\b/i;
 export const DISAMBIG_Q_RE = /\bwhich (?:[\w'’-]+ )?is it\?/i;
 // The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
@@ -1999,6 +2016,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N66 (B16): a pinning or matching sentence is dropped, and a "which one is it" question is the next gap question (never asked of the person).
     const talkFree = dropSentences(out, s => PIN_TALK_RE.test(s) && !s.includes('?'));
     if (talkFree !== out) { fixes.push('pin_talk'); out = talkFree; }
+    // N73 (ruling 2): "I'll note it, then put one age on the table" is process talk; its sentences (no question) are dropped.
+    const ageTalkFree = dropSentences(out, s => AGE_TALK_RE.test(s) && !s.includes('?'));
+    if (ageTalkFree !== out) { fixes.push('age_talk'); out = ageTalkFree; }
     // N67 (CN66 over-reach 3c): "That description is the lighthouse itself" names a held place only; with no such place held, the reply says what the
     // description is and asks which place it is, as the normal place gap question.
     const unheldClaim = s => {
@@ -2203,7 +2223,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
         fixes.push('production_proposal');
-      } else if (PRODUCTION_Q_RE.test(lastQuestion(out)) && lastQuestion(out) !== next.question && !(lastQuestion(out) === FORWARD_QUESTION[state.making] && !acceptedSteps(view).includes('storyboard'))) {
+      } else if (PRODUCTION_Q_RE.test(lastQuestion(out)) && lastQuestion(out) !== next.question && !(lastQuestion(out) === FORWARD_QUESTION[state.making] && !acceptedSteps(view).includes('storyboard')) && !(!notice && isDeferral(personText) && AGE_Q_RE.test(prevQ) && PROPOSAL_Q_RE.test(lastQuestion(out)) && !/\bone face to confirm\b/i.test(out))) {
+        // N73 (ruling 2): a deferral to an age question keeps its own proposal ("Shall we go with seventeen?"), the confirm the person is asked.
         out = replaceLastQuestion(out, next.question);
         fixes.push('production_step');
       }
@@ -2213,6 +2234,20 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       out = replaceLastQuestion(out, await nextQuestion());
       fixes.push('repeat_guard');
       log({ event: 'repeat_guard', turn_id: turnId, path });
+    }
+    // N73 (rulings 1, 3): the reply's last question is replaced by the earliest open gap when it asks an age the script or a held note already states,
+    // or, while no form is chosen, a production step or the storyboard forward question. Once Complete is seen with no form, the making question leads.
+    const stepNow = lastQuestion(out);
+    const formNotSet = !MAKING.includes(madeNow ?? state.making);
+    // The form choice ("a comic, a storyboard or a video?") names two forms: it is the making question, not a storyboard step.
+    const formChoice = MAKING.filter(f => new RegExp(`\\b${f}\\b`, 'i').test(stepNow)).length > 1;
+    const prodStep = formNotSet && !formChoice && Boolean(stepNow) && (OPEN_STEP_Q_RE.test(stepNow) || stepNow === OPENING_QUESTION || isStoryboardQ(stepNow));
+    if (stepNow && (prodStep || ageSettled(stepNow, out, heldNotes, await scriptText()))) {
+      // The cast is open while a character the script states (its age cue) has no look, as well as while a held character has none (N69 rule).
+      const castOpen = answered.lookless.length > 0 || !answered.look || scriptAgedNames(await scriptText()).some(n => !answered.looks.has(n));
+      const gap = formNotSet && completeSeenNow() ? MAKING_QUESTION : castOpen ? innerQuestion('cast_looks', heldNotes) : earliestGap({ making: state.making, held: heldNotes, entries: view, script: await scriptText() });
+      // With no gap open, the reply keeps its question (a forward question here would start a step the person did not accept).
+      if (gap) { out = replaceLastQuestion(out, gap); fixes.push('step_gap'); }
     }
     // The last check of the one-question rule (N56): the steps above may have added or moved a question.
     const oneEnd = oneLast(out);
