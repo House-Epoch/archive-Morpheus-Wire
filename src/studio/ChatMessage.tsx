@@ -61,7 +61,8 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
 }
 
 /** A quiet action that copies a reply's plain text and says "Copied" for a moment. */
-export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { text: string; label?: string; word?: string }) {
+// bare: the reply's copy action is the icon alone, under the reply (Nik 2026-10-25: no pill, smallest footprint).
+export function CopyReply({ text, label = 'Copy this reply', word = 'Copy', bare = false }: { text: string; label?: string; word?: string; bare?: boolean }) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -69,6 +70,8 @@ export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { 
     const ok = () => { setDone(true); clearTimeout(timer.current); timer.current = setTimeout(() => setDone(false), 1500); };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => undefined);
   };
+  if (bare) return <button type="button" className="st-copy-icon" onClick={copy} aria-label={done ? 'Copied' : label} title={done ? 'Copied' : 'Copy'}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">{done ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>}</svg></button>;
   return <button type="button" className="cc-btn-quiet st-copy" onClick={copy} aria-label={label}>
     <svg viewBox="0 0 24 24" aria-hidden="true">{done ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>}</svg>
     <span aria-live="polite">{done ? 'Copied' : word}</span></button>;
@@ -156,7 +159,7 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
           : answer(s, i);
       })}
       {children}
-      {finished && answerText ? <CopyReply text={answerText} /> : null}
+      {finished && answerText ? <CopyReply text={answerText} bare /> : null}
     </>
   );
 }

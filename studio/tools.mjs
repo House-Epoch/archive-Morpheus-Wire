@@ -231,8 +231,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_find',
-    description: 'Search the project graph.',
-    params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', maxLength: 60 }, level: { type: 'string', maxLength: 60 },
+    description: 'Search the project graph by name or words. kind (plural): characters, locations or props; leave it out to search everything.',
+    params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
     handler: (ctx, a) => sa(ctx, 'story_atom_find', clean({ ...a, project_id: needProject(ctx, a) })),
   },
@@ -256,8 +256,9 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Workspaces: list, create, select, or set aspect. Before create or aspect, ASK the person the shape; never guess.',
-    params: obj({ action: { type: 'string', enum: ['list', 'create', 'select', 'aspect'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'One per output and shape (a 16:9 film and a 9:16 social cut are two). create: name, output, aspect_ratio, time_points (its slice; none = all). delete removes the workspace only. ASK the shape before create or aspect; never guess.',
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+      media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
@@ -379,7 +380,7 @@ function SKILL_NAME_SCHEMA() {
 
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 
-/** xAI / OpenAI function-tool format. */
+/** Function-tool format (the OpenAI caller flattens it for the Responses API). */
 // Hidden from the model list until the chat caps have room (Luna ruling 15:08: caps stay); still reachable through runTool for the media skills.
 export const MODEL_HIDDEN = new Set(['review']);
 export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));

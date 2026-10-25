@@ -20,7 +20,7 @@ const mkCtx = (store, running = () => false) => ({
   morpheus: async () => ok({}), startPregraph: async () => ({ run_id: 'pg_1', project_id: P, status: 'awaiting_approval' }),
   pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k',
 });
-// Each fake model call streams its text through onText, as the xAI caller does.
+// Each fake model call streams its text through onText, as the OpenAI caller does.
 const streamed = (onText, text) => { if (onText && text) onText(text); return text; };
 const storedAssistant = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
 

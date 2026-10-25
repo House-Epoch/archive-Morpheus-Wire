@@ -17,8 +17,8 @@ const mkCtx = store => ({
 });
 const SCRIPT = 'Here\'s my script, build it: The Lighthouse Keeper\'s Niece. EXT. CLIFF ROAD - DAWN. Julie, seventeen, cycles up the cliff road with a bag of bread.';
 const SAID = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Which place should we picture first?';
-// The provider error the xAI caller throws for a capacity error on a 200 event stream (N42).
-const capacity = () => new Error('xAI resource-exhausted: The model is currently at capacity due to high demand.');
+// The provider error the OpenAI caller throws for an overload on a 200 event stream (N42).
+const capacity = () => new Error('OpenAI server_is_overloaded: The model is currently overloaded.');
 const failing = () => async () => { throw capacity(); };
 const assistantTexts = async store => (await store.readChat('u43', P)).filter(e => e.role === 'assistant' && e.content.trim()).map(e => e.content);
 // The last sentence of a reply that ends with a question.
@@ -41,7 +41,7 @@ test('N43 capacity error on call 1, reply on call 2: the reply is stored and one
   assert.deepEqual(await assistantTexts(store), [SAID]);
   const retries = logs.filter(e => e.event === 'model_call' && e.status === 'retry');
   assert.equal(retries.length, 1);
-  assert.equal(retries[0].code, 'resource-exhausted');
+  assert.equal(retries[0].code, 'server_is_overloaded');
 });
 
 // 2. A capacity error on every call: a stored reply, the slow line with one question, failed status, inside the deadline.

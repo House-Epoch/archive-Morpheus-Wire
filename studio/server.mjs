@@ -1,7 +1,7 @@
 // Studio operator: the web Studio's chat and project calls, run as the signed-in person against the live cloud services.
 //   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3106; Vite proxies /studio-api here)
 // The person's homepage session is verified with Supabase, exchanged at the homepage's /oauth/session for a Story Atom
-// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Grok (xAI) is the chat operator; it uses the Studio's
+// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Luna (OpenAI gpt-6-luna) is the chat operator; it uses the Studio's
 // own tool registry (studio/tools.mjs) and a compact prompt, and loads the services' skills on demand (read_skill).
 // Every model call and tool call is appended to the job cost log (FILE_DIR/studio-costs.jsonl).
 //
@@ -25,7 +25,8 @@ import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
@@ -48,8 +49,12 @@ import { createSupabaseRunJournal } from './state-supabase.mjs';
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
-const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
-const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
+// The chat agent (Nik 2026-10-25): Luna on OpenAI, gpt-6-luna at medium reasoning effort. The question dispatch and the opening message
+// use the same model at a low effort (TASK-215), so they come back in seconds.
+const OPENAI_URL = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+const CHAT_MODEL = env.CHAT_MODEL || 'gpt-6-luna';
+const CHAT_EFFORT = env.CHAT_EFFORT || 'medium';
+const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
@@ -189,7 +194,7 @@ const route = handler => async (req, res) => {
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
 };
 
-app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: XAI_MODEL, xai: Boolean(env.XAI_API_KEY),
+app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
 
 // The services' own tools, as the person sees them.
@@ -597,7 +602,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
   res.json(skillOps.addSourceCancel(await personFor(req), req.params.project));
 }));
 
-// The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
+// The chat: Luna (gpt-6-luna) with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
 const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
@@ -667,7 +672,7 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
 app.post('/studio-api/chat', route(async (req, res) => {
   if (drain.draining) throw fail(503, 'studio_draining');
   const person = await personFor(req);
-  if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
+  if (!env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
   const body = req.body || {};
   // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
   let text = body.text;
@@ -717,8 +722,8 @@ app.post('/studio-api/chat', route(async (req, res) => {
     // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
     const { send, end } = streamWriter(res, stop.signal);
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
-      callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true, dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL }, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
@@ -987,7 +992,7 @@ app.get('/studio-api/explore/:id', route(async (req, res) => {
   await sendImageFile(res, file);
 }));
 
-const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
+const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT })));
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;

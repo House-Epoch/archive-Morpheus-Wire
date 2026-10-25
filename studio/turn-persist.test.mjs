@@ -16,7 +16,7 @@ const mkCtx = store => ({
 });
 const MSG = 'PRIVATE-MESSAGE-TEXT-4417';
 const ARG = 'PRIVATE-ARG-TOKEN-9913';
-const base = store => ({ person, project: P, store, ctx: mkCtx(store), model: 'grok-test', record: async () => undefined });
+const base = store => ({ person, project: P, store, ctx: mkCtx(store), model: 'luna-test', record: async () => undefined });
 
 test('the person message is stored before the first model call, even when the model throws', async () => {
   const store = createMemoryStore();
@@ -119,7 +119,7 @@ test('turn logs are structured lines with ids, status and timing, and never carr
   assert.equal(turnStart.person, 'u-turn');
   assert.equal(turnStart.project, P);
   assert.match(turnStart.turn_id, /^[0-9a-f-]{36}$/);
-  assert.equal(lines[1].model, 'grok-test');
+  assert.equal(lines[1].model, 'luna-test');
   assert.equal(lines[2].tool, 'projects');
   assert.equal(lines[2].status, 'ok');
   assert.equal(lines.at(-1).status, 'completed');

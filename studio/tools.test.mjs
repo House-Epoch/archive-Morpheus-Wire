@@ -63,7 +63,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   // Slice B (cover, about 750) and Slice C (fill_fields, +150) add to this: see the round report for the sum.
   // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
   // review adds its three actions (about 1250 chars) on top of that. Chat Lead decision (w1b-hp-fix): the cap stays 12500; the review wording is kept short to fit.
-  assert.ok(json.length < 12500, 'model tools are ' + json.length + ' chars');
+  // Nik 2026-10-25 (TASK-215): 13000, for the full workspace tool (read, reorder, style, delete).
+  assert.ok(json.length < 13000, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
 

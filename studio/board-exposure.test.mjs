@@ -39,7 +39,8 @@ test('chat: the system prompt and the server speak of storyboard frames, never a
   for (const rel of ['studio/chat.mjs', 'studio/server.mjs']) {
     assert.equal(BOARD.test(read(rel)), false, rel + ': ' + read(rel).match(BOARD)?.[0]);
   }
-  assert.match(read('studio/chat.mjs'), /before making frames/);
+  // TASK-215: the shape is asked with its workspace (one per output and shape), never guessed.
+  assert.match(read('studio/chat.mjs'), /ask the shape unless said/);
 });
 
 test('media: a board link is never listed as clips, audio or pages', async () => {

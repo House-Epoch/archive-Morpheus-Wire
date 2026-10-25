@@ -99,7 +99,7 @@ test('N61 a turn cut mid-stream after a tool-call message still ends with one qu
     n += 1;
     if (n === 1) { onText?.('A storyboard it is. Let\'s put a cover on it.'); return { text: 'A storyboard it is. Let\'s put a cover on it.', calls: PROJECTS, usage: {} }; }
     onText?.('Noted for the story.');
-    throw new Error('xAI server_error: upstream reset');
+    throw new Error('OpenAI server_error: upstream reset');
   };
   await runChatTurn({ person, project: P, text: 'A storyboard first.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, retryWaits: [0, 0], send: (e, d) => events.push([e, d]) });
   const visible = await visibleOf(store);
@@ -114,7 +114,7 @@ test('N61 a turn whose earlier part already asks keeps that one question (no sec
   let n = 0;
   const callModel = async ({ onText }) => {
     n += 1;
-    if (n === 1) { onText?.('Which look should the cover have?'); throw new Error('xAI server_error: upstream reset'); }
+    if (n === 1) { onText?.('Which look should the cover have?'); throw new Error('OpenAI server_error: upstream reset'); }
     return { text: 'Noted for the story.', calls: [], usage: {} };
   };
   await runChatTurn({ person, project: P, text: 'A storyboard first.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, retryWaits: [0, 0], send: (e, d) => events.push([e, d]) });

@@ -181,7 +181,9 @@ const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
 const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [], seen: seenOfView(v.seen) });
 
 // A build notice for the chat: the Approve press ('started'), then each ticker step that turns green. The room sends it as a hidden turn.
-type Notice = { run: string; step: 'started' | NoticeStep };
+type Notice = { run: string; step: 'started' | NoticeStep | 'open' };
+// This page load: a project opened here asks the chat once for its rundown (where we left off, what is still needed).
+const PAGE_ID = Math.random().toString(36).slice(2, 10);
 
 // offer: a cut-off build the chat offered to continue (build_graph resume: true); its press is the same approve call, labelled Continue building.
 function ApproveRun({ token, run, project, status, offer, catchUp, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; catchUp: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
@@ -476,6 +478,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         if (!live) return;
         const list = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
         setMessages(list);
+        queueNotice({ run: ('open-' + PAGE_ID + '-' + project).replace(/[^\w-]/g, '').slice(0, 80), step: 'open' });
         // The newest build card of the chat names the run to catch up (the last one, not the first).
         setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
       })
