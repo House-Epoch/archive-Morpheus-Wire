@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CARD_QUESTION, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
+import { SKILLS } from './tools.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -99,6 +100,73 @@ test('runChatTurn: a model that calls tools every time still ends the turn with 
   assert.equal(last.role, 'assistant');
   assert.ok(last.content.length > 0, 'the turn does not end empty');
   assert.ok(oneQuestion(last.content), last.content);
+});
+
+// A fake clock for the budget tests: each model call moves it on by modelMs, each projects lookup by toolMs.
+function budgetCtx(store, clock) {
+  const base = mkCtx(store);
+  return { ...base, sa: async (name, args) => { if (args?.action === 'list') clock.t += clock.toolMs; return base.sa(name, args); } };
+}
+async function budgetRun({ modelMs, toolMs, perRound = 1 }) {
+  const store = createMemoryStore();
+  const clock = { t: 0, toolMs };
+  const calls = [], finals = [];
+  const callModel = async ({ tools }) => {
+    clock.t += modelMs;
+    if (!tools.length) { finals.push(clock.t); return { text: 'I have looked at the story so far. Which part should I do next?', calls: [], usage: {} }; }
+    calls.push(clock.t);
+    return { text: '', calls: Array.from({ length: perRound }, (_, i) => toolCall('c' + calls.length + '_' + i, 'projects', { action: 'list' })), usage: {} };
+  };
+  const r = await runChatTurn({ person, project: P, text: 'go', store, ctx: budgetCtx(store, clock), callModel, model: 'm', questionGuard: true, clock: () => clock.t });
+  return { store, calls, finals, r };
+}
+
+test('turn budget: a model that always calls tools stops after 4 rounds, and the reply comes within 45 s with one question', async () => {
+  const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 1000 });
+  assert.equal(calls.length, 4, 'four rounds with tools');
+  assert.equal(finals.length, 1, 'one no-tools call writes the reply');
+  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.ok(oneQuestion(last.content), last.content);
+});
+
+test('turn budget: past 35 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
+  const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 10000 });
+  assert.equal(calls.length, 3, 'three rounds fit in 35 s');
+  assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.ok(oneQuestion(last.content), last.content);
+});
+
+test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
+  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 12000, perRound: 2 });
+  const entries = await store.readChat('u1', P);
+  const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
+  assert.equal(notRun.length, 1, 'the second call of the last round was not run');
+  assert.equal(finals.length, 1);
+  assert.equal(r.turns, 3, 'two rounds with tools, then the no-tools reply');
+  const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
+  assert.ok(toolRuns.length >= 3, 'the calls before the cut ran');
+});
+
+test('SYSTEM batches story details into one graph_note call, and stays under the cap at every NOW state', () => {
+  assert.match(SYSTEM(P, ['story-atom']), /Several details, one graph_note call\./);
+  const names = Object.keys(SKILLS);
+  const states = [
+    { project: null },
+    { project: P, timePoints: 0 },
+    { project: P, timePoints: 5 },
+    { project: P, timePoints: 0, build: { project: P, status: 'running' } },
+    { project: P, timePoints: 0, build: { project: P, status: 'awaiting_approval' } },
+    { project: P, timePoints: 3, unfinished: true },
+    { project: P, timePoints: 3, finished: true, making: null },
+  ];
+  for (const st of states) {
+    const now = phaseOf(st);
+    const len = SYSTEM(P, names, '', { now }).length;
+    assert.ok(len < 6500, len + ' at ' + now);
+  }
 });
 
 test('runChatTurn: a reply that is empty with no tool calls gets the no-tools call, and its one-question guard applies', async () => {
@@ -251,14 +319,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-6 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-6');
+test('PROMPT_VERSION is chat-7 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-7');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-6');
+  assert.equal(rec.prompt_version, 'chat-7');
 });
 
 test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {

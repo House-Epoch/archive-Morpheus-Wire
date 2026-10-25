@@ -88,8 +88,9 @@ test('status counts only the person\'s receipts; postbox and inboxes are not cou
   assert.equal(out.notes_waiting, 3);
   assert.equal(out.notes_applied, 1);
   assert.equal(out.notes_failed, 0);
-  assert.equal(out.tell, 'Still working on the story: 3 of your notes waiting, 1 applied.');
+  assert.equal(out.tell, 'Your notes are being worked into the story.');
   assert.doesNotMatch(out.tell, /L[1-6]\b|inbox_|project_|ripple|investigator|level|receipt/i);
+  assert.doesNotMatch(out.tell, /\d/, 'the person-visible tell carries no digit');
 });
 
 test('status when settled with no notes waiting says so; a failed note is named without detail', async () => {
@@ -104,6 +105,22 @@ test('status when settled with no notes waiting says so; a failed note is named 
   assert.equal(failed.notes_applied, 1);
   assert.equal(failed.tell, 'The story is up to date. Some of your notes did not land yet.');
   assert.doesNotMatch(failed.tell, /level|\d/i);
+});
+
+test('no graph_note tell carries a digit: status, start, note and receipt, whatever the counts', async () => {
+  const busy = fakeCtx({
+    started: true, running: true, settled: false,
+    receipts: [
+      { id: 'inbox_1', kind: 'note', status: 'queued' }, { id: 'inbox_2', kind: 'note', status: 'applied' },
+      { id: 'inbox_3', kind: 'note', status: 'failed' },
+    ],
+  });
+  const tells = [
+    (await tool.handler(busy, { action: 'status' })).tell,
+    (await tool.handler(fakeCtx({ running: false, started: false }), { action: 'start' })).tell,
+    (await tool.handler(fakeCtx({ running: true, started: true }), { action: 'note', text: 'Rosa is a cousin' })).tell,
+  ];
+  for (const t of tells) assert.doesNotMatch(t, /\d/, t);
 });
 
 const receiptWith = async body => {
