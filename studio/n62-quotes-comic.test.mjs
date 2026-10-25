@@ -19,10 +19,11 @@ const JULIE = () => note('held_1', 'Julie', { role: 'lead', age: '17', look: 'th
 const HIST_PLACE = () => [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nWhich place should we picture first?')];
 
 // One person turn on a store seeded with the history and held notes; returns the bubble of the turn (what the page shows for it).
-async function turn({ history = [], held = [], text, reply }) {
+async function turn({ history = [], held = [], text, reply, making = null }) {
   const store = createMemoryStore();
   if (history.length) await store.appendChat(U, P, history);
   if (held.length) await store.writeHeld(U, P, held);
+  if (making) await store.setProject(U, P, { making });
   const ctx = {
     person, project: P, store,
     sa: async () => ok({ projects: [{ project_id: P, name: 'Julie Opening' }], time_points: 4, living_stage_complete: true }),
@@ -94,6 +95,19 @@ test('N62 T16: a form question, unanswered, is answered with the choice of makin
   });
   assert.equal(bubble, 'A comic works.\n\nShall we make it a comic, or a storyboard or a video?');
   assert.equal(questionMarks(bubble), 1);
+});
+
+test('N62 T16: a form question once the form is set says what we are making and asks the next gap', async () => {
+  const bubble = await turn({
+    history: [A(FEEL_Q), Uq(FEEL_ANS), A('Your story is complete.')],
+    held: [JULIE()],
+    text: 'could it be a comic?',
+    reply: 'Got it.',
+    making: 'video',
+  });
+  assert.ok(bubble.startsWith("We're making a video."), bubble);
+  assert.ok(!bubble.includes('What are we making'), bubble);
+  assert.ok(oneQuestion(bubble), bubble);
 });
 
 test('N62 T16: a video question names the form it acknowledges and keeps the other two options', async () => {
