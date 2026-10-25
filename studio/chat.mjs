@@ -760,7 +760,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       }
       send('tool', { id: c.id, name: c.name, args: c.args });
       const toolStarted = Date.now();
-      const work = runTool(ctx, c.name, c.args);
+      // The tool ctx carries this turn's person message (from_message reads a pasted script from it); a notice turn has none.
+      const work = runTool({ ...ctx, message: notice ? undefined : text }, c.name, c.args);
       const res = await within(work, toolWaitMs - elapsed());
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.

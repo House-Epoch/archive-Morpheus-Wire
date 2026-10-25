@@ -90,6 +90,15 @@ function alreadyBuilding(ctx, a, active, sent) {
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 
+/** A lead-in the person types before a pasted script: "Here's my script, build it: " (only that shape is cut). */
+const LEAD_IN = /^\s*here(?:'s|’s| is) my (?:script|treatment|story)\b[^:\n]{0,30}:\s*/i;
+
+/** The script the person pasted in this message, lead-in cut. Refused when this turn has no message text. */
+function messageScript(ctx) {
+  if (typeof ctx.message !== 'string') throw new Error('message_text_required');
+  return ctx.message.replace(LEAD_IN, '');
+}
+
 /**
  * An expired card (never approved, lapsed after 30 minutes) built nothing. The tell follows the project: no saved time points ->
  * a fresh card for the same story; saved and unfinished -> resume; already built -> no add-scene offer (only new pages do that).
@@ -110,16 +119,18 @@ function tellOf(status, name) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
-    async handler(ctx, a) {
+    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve. from_message: true for a script pasted in this message.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
+    async handler(ctx, input) {
       // A run_id offers to resume that run under the same id (no new project). Nothing launches here: the card's press does.
-      if (a.run_id !== undefined) {
+      if (input.run_id !== undefined) {
         const active = ctx.activeBuild?.() ?? null;
-        if (active) return alreadyBuilding(ctx, a, active);
-        const r = await ctx.resumePregraph(a.run_id);
+        if (active) return alreadyBuilding(ctx, input, active);
+        const r = await ctx.resumePregraph(input.run_id);
         return { run_id: r.id, project_id: r.project, status: r.status, resume: true, tell: TELL.resumeReady() };
       }
+      // from_message: the script is the person's pasted message of this turn, so the model never re-types it. Then it is the same as text.
+      const a = input.from_message === true ? { ...input, text: messageScript(ctx) } : input;
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
         return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
