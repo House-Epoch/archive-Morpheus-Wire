@@ -732,16 +732,90 @@ const pairKeys = pair => topicKeys(pair.topic).filter(k => !(k === 'opening' && 
 // The capitalised words of a question that are names (question words such as "Shall" or "Which" are not).
 const QUESTION_WORDS = new Set(['Shall', 'Should', 'How', 'Does', 'Do', 'Would', 'Could', 'Can', 'Will', 'Is', 'Are', 'We', 'Let', 'Which', 'What', 'Where', 'Who']);
 const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g)].map(m => m[0]).filter(w => !NOT_NAMES.has(w) && !QUESTION_WORDS.has(w));
+// The person's own messages that name the form (N58, B16): a making word counts once the person has said it, stored or not.
+const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
 /**
- * True when a question is about a topic the person already answered: a settled pair or an accepted proposal (topic keys shared), and every
- * name in the question is in that pair's topic (N39). A question with no name is about the topic as a whole.
+ * Every topic the chat has settled (N58), in one place, read from the settled pairs and the held notes. A topic is answered when the person
+ * gave it (a message that names the form, a character's look, a place, the opening, the overall look), when a yes or deferral accepted a
+ * proposal for it (a settled pair), or when a held note holds it. `looks` holds the names of the characters whose look is answered, `lookless`
+ * the cast notes whose look is not, and `cast` is true once the main cast all have a look (B11).
+ */
+export function answeredTopics(entries = [], held = []) {
+  const pairs = settledPairs(entries);
+  const notes = held ?? [];
+  const keysOf = n => Object.keys(n?.fields ?? {});
+  const said = (entries ?? []).filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
+  const cast = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name));
+  const looks = new Set(cast.filter(n => keysOf(n).some(k => LOOK_KEY_RE.test(k)) || describes(n.name, entries) || pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic))).map(n => n.name));
+  const lookless = cast.filter(n => !looks.has(n.name));
+  return {
+    form: said.some(t => MAKING_WORD_RE.test(t)),
+    place: notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || pairs.some(p => pairKeys(p).includes('place')),
+    opening: pairs.some(p => pairKeys(p).includes('opening')),
+    look: notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || pairs.some(p => /\blook\b/i.test(p.topic)),
+    looks,
+    lookless,
+    cast: cast.length > 0 && lookless.length === 0,
+  };
+}
+/**
+ * The answered-state keys a question asks about (N58): 'form', 'place', 'opening', 'look' (the overall look), 'look:<name>' (a held character's
+ * look) and, for the forward questions, 'cast' (the cast looks) or 'place' (the places). A storyboard question is not a topic here.
+ */
+export function questionTopics(question, held = []) {
+  const q = String(question ?? '');
+  if (!q.trim()) return [];
+  const step = forwardStep(q);
+  if (step === 'cast_looks') return ['cast'];
+  if (step === 'world') return ['place'];
+  if (step) return [];
+  const out = [];
+  for (const k of topicKeys(q)) {
+    if (k !== 'look') out.push(k);
+    else {
+      const who = (held ?? []).filter(n => n?.name && q.includes(n.name)).map(n => `look:${n.name}`);
+      out.push(...(who.length ? who : ['look']));
+    }
+  }
+  return [...new Set(out)];
+}
+const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a.looks.has(k.slice(5)) : k === 'look' ? a.look : Boolean(a[k]));
+/**
+ * True when every topic a question asks about is answered (N58, via answeredTopics): a question with no topic is never answered by this rule.
+ * Every question check and question picker reads this one rule (questionFor, the repeat guard, the making question, the forward order).
+ */
+export function isAnsweredQuestion(question, entries = [], held = []) {
+  const keys = questionTopics(question, held);
+  if (!keys.length) return false;
+  const a = answeredTopics(entries, held);
+  return keys.every(k => answeredKey(k, a));
+}
+/** True when two questions ask about the same open topic (N58, B2, B10): the same non-empty topic set, so the repeat is caught by topic, not text. */
+export const sameTopic = (a, b, held = []) => {
+  const x = questionTopics(a, held).sort().join();
+  return x !== '' && x === questionTopics(b, held).sort().join();
+};
+/**
+ * The pair form of the answered rule (N39): `pairs` are settled { topic } answers, read as the chat's entries and checked through
+ * isAnsweredQuestion. The chat's own checks read answeredTopics directly; this form is kept for callers that hold pairs only.
  */
 export function answeredTopic(question, pairs = []) {
-  const keys = topicKeys(question);
-  if (!keys.length) return false;
-  const names = questionNames(question);
-  return (pairs ?? []).some(p => pairKeys(p).some(k => keys.includes(k)) && names.every(n => String(p.topic).includes(n)));
+  const entries = (pairs ?? []).flatMap(p => [{ role: 'assistant', content: p.topic }, { role: 'user', content: 'Yes, go ahead.' }]);
+  return isAnsweredQuestion(question, entries, []);
 }
+/** The last question the previous stored assistant reply asked ('' when none). */
+const prevAsk = (entries = []) => {
+  const prev = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
+  return prev ? lastQuestion(prev.content) : '';
+};
+/** The first option of the open topic a question asks (N58, B21): the first held place or cast name, or the first making option; null when none. */
+const optionFor = (question, held = []) => {
+  const topics = questionTopics(question, held);
+  if (topics.includes('place')) return (held ?? []).find(n => n?.name && Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k)))?.name ?? null;
+  if (topics.includes('form')) return `a ${MAKING[0]}`;
+  if (/\bwho\b/i.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? null;
+  return null;
+};
 
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
@@ -860,16 +934,8 @@ const innerQuestion = (step, held = []) => {
  * needed steps still open and not accepted; `ready` is true when none is missing.
  */
 export function forwardState({ held = [], entries = [], making = null } = {}) {
-  const notes = held ?? [];
-  const pairs = settledPairs(entries);
-  const asked = re => pairs.some(p => re.test(p.topic));
-  const keysOf = n => Object.keys(n?.fields ?? {});
-  const looked = notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || asked(/\blook\b/i);
-  const placed = notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || asked(/\bplace\b/i);
-  // A character: a named held note with cast fields (a place, prop or style note never counts); its look is settled by a look field,
-  // a description in a person message (any question), or an answer to a question about how it looks.
-  const lookless = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
-    && !describes(n.name, entries) && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
+  // The settled topics (answeredTopics, N58): a character's look, the overall look and the places are read from the one place.
+  const { look: looked, place: placed, lookless } = answeredTopics(entries, held);
   const accepted = acceptedSteps(entries);
   const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
   const phases = [
@@ -887,7 +953,9 @@ const FIXED_FALLBACKS = [MAKING_QUESTION, LOOK_QUESTION, PLACE_QUESTION, PLACE_Q
 // The text of every reply the assistant wrote in this chat: a fallback question found there was already asked (N35).
 const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 'assistant').map(e => String(e.content ?? '')).join('\n');
 // `after` is the forward step the person said yes to (excluded from the forward questions); `started` is that step when it started now (its inner question leads).
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null } = {}) {
+// `complete` is true once the build's Complete step is seen (N58, B14): the making question is asked only after it.
+// `avoidSameTopic` (N58, B10) is set by the repeat guard: the pick is then never on the topic the previous reply asked.
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
   // asked while open and not accepted, and the storyboard only once it is ready: the first such phase, never the step the person just
@@ -903,7 +971,7 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const inner = started ? innerQuestion(started, held) : null;
   const ladder = [
     inner && !drop(inner) ? inner : null,
-    finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
+    finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
     !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
@@ -922,8 +990,11 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const blocked = q => { const s = forwardStep(q); return Boolean(s) && (s === after || accepted.includes(s)); };
   const at = rotation.findIndex(q => questionKey(q) === last);
   const n = rotation.length;
-  const turned = Array.from({ length: n }, (_, k) => rotation[(at + 1 + k + n) % n]).find(q => questionKey(q) !== last && !blocked(q));
-  return ladder.find(q => !asked.includes(q) && questionKey(q) !== last) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last) ?? CHANGE_QUESTION;
+  const turned = Array.from({ length: n }, (_, k) => rotation[(at + 1 + k + n) % n]).find(q => questionKey(q) !== last && !blocked(q) && !drop(q) && !isAnsweredQuestion(q, entries, held));
+  // N58: a pick is never answered already. The repeat guard (avoidSameTopic) also keeps a pick off the topic the previous reply asked (B2, B10).
+  const prior = avoidSameTopic ? prevAsk(entries) : '';
+  const fresh = q => !asked.includes(q) && questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held));
+  return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? CHANGE_QUESTION;
 }
 /** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
 const endingOf = (entries = []) => {
@@ -1053,6 +1124,25 @@ export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE
 // with a question is kept, so the question the person is asked stays.
 const INTERNAL_WRITE_RE = /\b(before|until|as) the (write|save)\b|\b(the|a|our) (write|save|lookup|check|pass) (stopped|failed|didn['’]t work|did not work|didn['’]t go through|did not go through|didn['’]t land|did not land)\b|\bI (could not|couldn['’]t|did not|didn['’]t) pin\b/i;
 export const dropInternalWrites = text => dropSentences(text, s => INTERNAL_WRITE_RE.test(s) && !s.includes('?'));
+// A sentence a drop left broken (N58, B16 "The storyboard choice is."): a statement that ends on a connecting word, or that has under three
+// words. Questions and the short acknowledgements are not fragments; a line that is a list item is not a sentence and stays.
+const ACK_RE = /^(got it|noted|saved|yes|no|okay|ok|sure|done|thanks)[.!]$/i;
+const FRAGMENT_END_RE = /\b(is|are|was|were|the|a|an|and|to)[.!]?$/i;
+const LIST_ITEM_RE = /^\s*([-*•]|\d+[.)])\s/;
+// `original` is the text before the drops: a sentence that is verbatim in it was not cut by a drop, so it is never a fragment.
+export function dropFragments(text, original = '') {
+  const src = String(text ?? '');
+  const whole = new Set((String(original ?? '').match(/[^.!?\n]+[.!?]*/g) ?? []).map(s => s.trim()));
+  const out = src.replace(/[^.!?\n]+[.!?]*[ \t]*/g, s => {
+    const t = s.trim();
+    if (!t || t.includes('?') || LIST_ITEM_RE.test(s) || whole.has(t)) return s;
+    const fragment = FRAGMENT_END_RE.test(t) || (/[.!]$/.test(t) && t.split(/\s+/).length < 3 && !ACK_RE.test(t));
+    return fragment ? (s.startsWith(' ') ? ' ' : '') : s;
+  });
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+}
+// A sentence that says a topic "still needs" something when that topic is answered (N58, B20 "Aunt Mary still needs a look..."): it is dropped.
+const STILL_NEEDS_RE = /\bstill needs\b/i;
 // N56 (B16): "just as you said", "as you asked" and the like are made-up attribution unless the person's own messages contain the thing
 // attributed (every word of 4+ letters of that thing is in them). Only the phrase is dropped; the sentence stays.
 const ATTRIB_WORDS = 'just as you said|as you said|as you asked|like you wanted|as you mentioned';
@@ -1263,6 +1353,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (signal?.aborted && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
       await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD, 'interrupted');
     }
+    // The invariant (N58, B12): a person turn is never silent. A turn that stored no assistant text for its message gets the stand-in (the lead and
+    // the gap question). Visible text, even without a question, is a reply and is kept as it is; a question this turn stored skips it (N55).
+    if (!notice && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
+      await standInReply(TIMEOUT_LEAD, 'silent');
+    }
     return { turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' };
   };
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
@@ -1304,21 +1399,25 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const allFns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     // A save that landed (N51b): a refused fill or graph_note does not back the positive half of a save sentence.
     const savedEver = entries.some(e => landedRow(e) && isSaveWrite(allFns.get(e.tool_call_id)?.name ?? e.name, allFns.get(e.tool_call_id)?.arguments));
-    const runOf = key => String(key ?? '').split(':')[0];
-    const run = runOf(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key);
-    const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && noticeSaid(entries, run + ':complete'));
+    const completeSeen = completeSeenNow();
     return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen, earlier };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
   const questionFor = async () => (cardShown ? CARD_QUESTION : gapQuestion());
   // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
-  const gapQuestion = async () => {
-    let held = [];
-    try { held = await store.readHeld(user, project); } catch { held = []; }
-    return fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep });
+  // Whether the build's Complete step is seen: this turn's notice, a folded step, or a Complete notice stored for this run (N58, B14).
+  const completeSeenNow = () => {
+    const run = String(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
+    return notice?.step === 'complete' || carried.includes('complete') || (run !== '' && noticeSaid(entries, run + ':complete'));
   };
+  const heldOf = async () => { try { return await store.readHeld(user, project); } catch { return []; } };
+  const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow() });
+  // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
+  const repeatFreeQuestion = async () => (cardShown ? CARD_QUESTION : fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true }));
   // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
-  const nextQuestion = async () => (notice?.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : questionFor());
+  // The making question waits for the form to be unanswered (N58, B14).
+  const makingDue = () => notice?.step === 'complete' && !MAKING.includes(state.making) && !answeredTopics(entries).form;
+  const nextQuestion = async () => (makingDue() ? MAKING_QUESTION : questionFor());
   // Whether a build is running now (N51b): the card reads running, or the latest run's started notice is stored and its Complete is not.
   const buildingNow = async () => {
     if (await buildRunning(ctx, project)) return true;
@@ -1385,6 +1484,19 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    // N58 (B16, B14, B20): a making question is not asked once the person named the form, and a "still needs" sentence about an answered topic
+    // is dropped. A reply left with no question after a drop gets the next gap question.
+    const answered = answeredTopics(entries, heldNotes);
+    const askedForm = !notice && answered.form ? dropSentences(out, s => s.includes('?') && MAKING_ASK_RE.test(s)) : out;
+    const stillNeeds = dropSentences(askedForm, s => STILL_NEEDS_RE.test(s) && !s.includes('?') && questionTopics(s, heldNotes).length > 0 && isAnsweredQuestion(s, entries, heldNotes));
+    const settled = stillNeeds !== out ? stillNeeds : askedForm;
+    if (settled !== out) {
+      fixes.push(settled === stillNeeds ? 'still_needs' : 'form_asked');
+      out = lastQuestion(settled) ? settled : [settled.trim(), await questionFor()].filter(Boolean).join('\n\n');
+    }
+    // A sentence that the drops above left broken is dropped whole (N58, B16). It runs before the steps below add their own sentences.
+    const whole = dropFragments(out, text);
+    if (whole !== out) { fixes.push('fragment'); out = whole; }
     // The stated form (N48, #14): the person names the form and a making write succeeded, so the reply opens with its acknowledgement, and
     // its last question is not a pick between names the person never used (the making-phase forward question instead).
     const personText = notice ? '' : String(userEntry.content ?? '');
@@ -1427,6 +1539,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         return !p.accepted && (p.open || (s === 'world' && NO_PLACES_RE.test(out)));
       });
       if (earlier) { out = replaceLastQuestion(out, innerQuestion(earlier, heldNotes)); fixes.push('forward_order'); }
+    }
+    // N58 (B11, B2, B10): a last question on a topic the person already answered is replaced by the next gap question, and so is one on the same
+    // open topic as the previous reply's last question (compared by topic, not only by text).
+    const lastAsk = lastQuestion(out);
+    if (lastAsk && !forwardStep(out) && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
+      out = replaceLastQuestion(out, await repeatFreeQuestion());
+      fixes.push('answered_question');
+    } else if (lastAsk && sameTopic(lastAsk, prevAsk(entries), heldNotes) && questionKey(lastAsk) !== questionKey(prevAsk(entries))) {
+      out = replaceLastQuestion(out, await repeatFreeQuestion());
+      fixes.push('topic_repeat');
     }
     const last = endingOf(entries);
     if (last && lastQ() && lastQ() === last) {
@@ -1514,6 +1636,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       await safeRecord({ kind: 'passive_repeat_fix', ok: true });
       send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
     }
+    // A deferral with no proposal (N58, B21 "your call" stall): the reply's last question becomes the first option of the open topic, put
+    // forward as a proposal the person can confirm. No model call.
+    if (deferred && !askedYesNo && passive && !proposalOf(r.text ?? '')) {
+      const option = optionFor(passive, await heldOf());
+      if (option) {
+        const kept = replaceLastQuestion(r.text ?? '', `I'd go with ${option}. Shall we go with ${option}?`);
+        await safeRecord({ kind: 'proposal_add_fix', ok: true });
+        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+      }
+    }
     // A fallback question the chat already asked is not asked again (N35): it is taken out, and the next gap question follows when none is left.
     // A verbatim repeat of the previous reply is the repeat guard's case (N25), so it is left as it is here.
     const prevSaid = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
@@ -1526,7 +1658,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A final question about a topic the person already answered (N39; a yes to a proposal counts) is replaced by the next gap question. No model call.
     // A verbatim repeat of the previous reply is the repeat guard's case (N25), as above.
     const asking = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
-    if (asking && !verbatim && answeredTopic(asking[0], settledPairs(entries))) {
+    if (asking && !verbatim && isAnsweredQuestion(asking[0], entries, await heldOf())) {
       const kept = [(r.text ?? '').slice(0, asking.index).trim(), await questionFor()].filter(Boolean).join('\n\n');
       await safeRecord({ kind: 'answered_repeat_fix', ok: true });
       send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
@@ -1637,7 +1769,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     carried.push(...takeFoldedNow());
     const said = r ? lastQuestion(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
-    const question = usable ? said : notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor();
+    const question = usable ? said : makingDue() ? MAKING_QUESTION : await questionFor();
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });

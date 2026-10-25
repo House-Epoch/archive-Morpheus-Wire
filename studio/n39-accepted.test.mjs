@@ -99,7 +99,8 @@ test('N39 claim: "noted for when the story is ready" is kept when a cover hold s
   await runChatTurn({ person, project: P, text: 'Julie is the lead, she runs the bakery.', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
   const rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
   assert.equal(rows.at(-1).ok, true, 'the hold succeeded');
-  assert.equal(await lastAssistant(store), reply);
+  // N58 (B11 rule): the look was just held, so "Which look fits her?" is a repeat of an answered topic; the statement stays and the next gap follows.
+  assert.equal(await lastAssistant(store), 'Julie is noted for when the story is ready.\n\nWhich place should we picture first?');
 });
 
 test('N39 claim helpers: a failed note claims; a success, a negation or no failure does not', () => {

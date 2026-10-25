@@ -958,8 +958,9 @@ test('fallback question: runChatTurn picks it from the NOW state, one question a
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
   await runChatTurn({ person, project: P, text: 'Keep going.', store, ctx, callModel, model: 'm', questionGuard: true });
   const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').map(e => e.content);
-  assert.equal(said[0], 'Your story is finished.\n\n' + MAKING_QUESTION);
-  assert.equal(said[1], 'Your story is finished, and we can go on.\n\n' + LOOK_QUESTION, 'the making question is not asked twice in a row; the look is next');
+  // N58 (B14): the making question waits for the Complete step, which this chat has not seen, so the first gap (the look) is asked.
+  assert.equal(said[0], 'Your story is finished.\n\n' + LOOK_QUESTION);
+  assert.equal(said[1], 'Your story is finished, and we can go on.\n\n' + PLACE_QUESTION, 'the look question was answered by the next message ("Keep going."), so the place is next');
   for (const s of said) assert.equal(oneQuestion(s), true, s);
 });
 
