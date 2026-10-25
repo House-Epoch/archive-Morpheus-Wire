@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FILE = path.join(ROOT, 'supabase', 'migrations', '20261024170000_studio_money.sql');
+const FILE = path.join(ROOT, 'supabase', 'migrations', '20261024170100_studio_money.sql');
 const sql = await readFile(FILE, 'utf8');
 const tables = [...sql.matchAll(/create table if not exists public\.(\w+) \(/g)].map(m => m[1]);
 const blockOf = name => {
@@ -58,7 +58,9 @@ test('the hold is one conditional update, so the balance check and the reservati
   assert.match(hold, /if not found then\s+return null;/);
 });
 
-test('the migration sorts after the published homepage migrations it depends on', async () => {
+test('the Studio migrations sort stores, money, runs, after the published homepage migrations they depend on', async () => {
   const names = (await readdir(path.join(ROOT, 'supabase', 'migrations'))).sort();
-  assert.equal(names.at(-1), path.basename(FILE));
+  const studio = names.filter(n => n.startsWith('20261024'));
+  assert.deepEqual(studio, ['20261024170000_studio_stores.sql', '20261024170100_studio_money.sql', '20261024170200_studio_runs.sql']);
+  assert.equal(names.at(-1), '20261024170200_studio_runs.sql');
 });

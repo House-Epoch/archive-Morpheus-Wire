@@ -1,6 +1,6 @@
-// In-memory stand-in for the PostgREST client in db/rest.mjs, for tests only. Same method shapes (select, count, insert,
+// In-memory stand-in for the createRest client in db/client.mjs, for tests only. Same method shapes (select, count, insert,
 // rpc), with rows kept in arrays. rpc() applies the rules of the studio_wallet_* functions in the migration
-// (20261024170000_studio_money.sql) one call at a time, so each call is atomic here.
+// (20261024170100_studio_money.sql) one call at a time, so each call is atomic here.
 // This checks the JavaScript mapping, not the SQL. The SQL is checked against a real Postgres as a separate step.
 const now = () => new Date().toISOString();
 // Tables whose 'at' column has a default of now() in the migration.

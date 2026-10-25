@@ -1,12 +1,14 @@
 // Run journal: one JSON file per pregraph run (<dir>/<run_id>.json), so a run that did not finish survives an op restart and
 // resumes under the same run_id. The file is the run state shown by pregraphView, plus `checkpoint`: the map of durable
 // step keys (studio/resume contract). Never stored: the source text, the abort controller and the launch function.
+// The Supabase journal (createSupabaseRunJournal, studio/state-supabase.mjs) keeps the same snapshot in studio_pregraph_runs.
 import { readdirSync, readFileSync } from 'node:fs';
 import { open, rename, unlink, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const NEVER_STORED = ['source', 'stop', 'launch'];
+export const RUN_ID_RE = /^pg_[0-9a-f-]+$/;
 /** Statuses a person can resume from (the same run, same id). */
 export const RESUMABLE = new Set(['interrupted', 'failed', 'stopped', 'blocked']);
 
@@ -34,24 +36,54 @@ async function writeAtomic(file, text) {
   }
 }
 
+/** The state as it is stored: a plain copy without the source, the abort controller and the launch function. */
+export function storedCopy(state) {
+  const kept = { ...state };
+  for (const key of NEVER_STORED) delete kept[key];
+  return kept;
+}
+
+/** A loaded run: one that was 'running' when the op stopped becomes 'interrupted' with resumable: true. */
+export function reviveLoaded(state) {
+  if (state.status === 'running') { state.status = 'interrupted'; state.resumable = true; }
+  return state;
+}
+
+/** checkpointFor(state) -> { get(key), set(key, value) }; set() stores plain JSON in state.checkpoint and resolves once save() has. */
+export function checkpointView(state, save) {
+  return {
+    get(key) {
+      const map = state.checkpoint ?? {};
+      return Object.hasOwn(map, key) ? structuredClone(map[key]) : undefined;
+    },
+    async set(key, value) {
+      if (value === undefined) throw new TypeError('checkpoint_value_required');
+      const plain = JSON.parse(JSON.stringify(value));   // Map and Set must be converted by the caller; this keeps only plain JSON
+      state.checkpoint = { ...(state.checkpoint ?? {}), [key]: plain };
+      await save(state);
+    },
+  };
+}
+
+/** The run id check both journals apply before anything is written. */
+export function assertRunId(state) {
+  if (!state?.id || !RUN_ID_RE.test(state.id)) throw new TypeError('invalid_run_id');
+}
+
 /**
  * createRunJournal({ dir }) -> { save(state), load(), checkpointFor(state) }.
  * save(state) resolves once the file is on disk; saves run in call order, so the last state wins.
- * load() reads every journal in dir; a run that was 'running' when the op stopped becomes 'interrupted' with resumable: true.
+ * load() reads every journal in dir (synchronous); a run that was 'running' when the op stopped becomes 'interrupted' with resumable: true.
  * checkpointFor(state) -> { get(key), set(key, value) }: set() stores a plain-JSON value and resolves once it is durable.
  */
 export function createRunJournal({ dir }) {
   let chain = Promise.resolve();
   const fileOf = id => path.join(dir, `${id}.json`);
 
-  const snapshot = state => {
-    const kept = { ...state };
-    for (const key of NEVER_STORED) delete kept[key];
-    return JSON.stringify(kept, null, 2) + '\n';
-  };
+  const snapshot = state => JSON.stringify(storedCopy(state), null, 2) + '\n';
 
   const save = state => {
-    if (!state?.id || !/^pg_[0-9a-f-]+$/.test(state.id)) throw new TypeError('invalid_run_id');
+    assertRunId(state);
     const text = snapshot(state);   // taken now: the file holds the state as of this call
     const write = chain.then(async () => { await mkdir(dir, { recursive: true }); await writeAtomic(fileOf(state.id), text); });
     chain = write.catch(() => {});
@@ -67,26 +99,12 @@ export function createRunJournal({ dir }) {
       let state;
       try { state = JSON.parse(readFileSync(path.join(dir, name), 'utf8')); } catch { continue; }   // unreadable file: skipped
       if (!state?.id) continue;
-      if (state.status === 'running') { state.status = 'interrupted'; state.resumable = true; }
-      states.push(state);
+      states.push(reviveLoaded(state));
     }
     return states;
   };
 
-  const checkpointFor = state => ({
-    get(key) {
-      const map = state.checkpoint ?? {};
-      return Object.hasOwn(map, key) ? structuredClone(map[key]) : undefined;
-    },
-    async set(key, value) {
-      if (value === undefined) throw new TypeError('checkpoint_value_required');
-      const plain = JSON.parse(JSON.stringify(value));   // Map and Set must be converted by the caller; this keeps only plain JSON
-      state.checkpoint = { ...(state.checkpoint ?? {}), [key]: plain };
-      await save(state);
-    },
-  });
-
-  return { save, load, checkpointFor };
+  return { save, load, checkpointFor: state => checkpointView(state, save) };
 }
 
 /** Calls fn at most once per ms: a call inside the window is run when the window closes, so the last call is never lost. */

@@ -130,10 +130,11 @@ export class Investigator {
   /**
    * project, client (Story Atom: story_atom_graph, story_atom_flags, story_atom_node), ask (the model), config (repairModel,
    * repairMaxTokens, investigator: {...INV_DEFAULTS}), mesh (GraphNoteMesh: correction(), state.receipts), store (state save/load),
-   * dir (the JSONL log folder; null = in memory only), signal (abort).
+   * dir (the JSONL log folder; null = in memory only), signal (abort), sink (row writer; replaces the JSONL file when given).
    */
-  constructor({ project, client, ask, config = {}, mesh = null, store = null, dir = null, signal = null, defs = null }) {
+  constructor({ project, client, ask, config = {}, mesh = null, store = null, dir = null, signal = null, defs = null, sink = null }) {
     Object.assign(this, { project, client, ask, config, mesh, store, signal, defs });
+    this.sink = sink;               // optional row writer (studio/state-supabase.mjs createSupabaseLogSink) used instead of the JSONL file
     this.cfg = { ...INV_DEFAULTS, ...(config.investigator ?? {}) };
     this.logFile = dir ? path.join(dir, project + '.jsonl') : null;
     this.flags = new Map();          // flag id (the node id) -> record, every flag ever seen in this project
@@ -394,6 +395,7 @@ export class Investigator {
     const row = { at: now(), project: this.project, ...ev };
     this.timeline.push(row);
     if (this.timeline.length > this.cfg.logMax) this.timeline.splice(0, this.timeline.length - this.cfg.logMax);
+    if (this.sink) { this.sink(row); return; }
     if (!this.logFile) return;
     try { mkdirSync(path.dirname(this.logFile), { recursive: true }); appendFileSync(this.logFile, JSON.stringify(row) + '\n'); }
     catch { /* the log never blocks the watcher */ }

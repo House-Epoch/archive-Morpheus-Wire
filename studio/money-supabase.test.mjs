@@ -9,7 +9,7 @@ import {
   createSupabasePrefs, createSupabaseWallet,
 } from './db/money.mjs';
 import { createMoney } from './money.mjs';
-import { studioBackend } from './db/select.mjs';
+import { studioBackend } from './db/client.mjs';
 import { createImages } from './images.mjs';
 import { makeExploreImages, exploreFile } from './explore-images.mjs';
 import { PAYERS } from './higgsfield.mjs';

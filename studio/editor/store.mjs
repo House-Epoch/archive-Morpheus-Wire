@@ -12,7 +12,8 @@ import { openAsBlob } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { studioBackend, studioDb } from '../store.mjs';
+import { studioDb } from '../store.mjs';
+import { studioBackend } from '../db/client.mjs';
 
 export const USER = /^[A-Za-z0-9_-]{1,80}$/;
 export const PROJECT = /^project_[a-z0-9_]{1,160}$/;

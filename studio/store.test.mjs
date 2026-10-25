@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, appendFile, readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createFileStore, createMemoryStore, createSupabaseStore, createMemoryDb, createStudioStore, studioBackend } from './store.mjs';
+import { createFileStore, createMemoryStore, createSupabaseStore, createMemoryDb, createStudioStore } from './store.mjs';
+import { studioBackend } from './db/client.mjs';
 
 const P = 'project_julie_opening';
 const withStores = async fn => {

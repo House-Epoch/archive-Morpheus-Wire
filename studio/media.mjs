@@ -167,7 +167,7 @@ export function imageSize(bytes) {
   return null;
 }
 
-const EXT = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+export const EXT = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
 
 /**
  * The media file in the local cache (dir/<media_id><ext>), downloaded once. A link that has lapsed (403/400) is
@@ -188,6 +188,22 @@ export async function cachedFile(tools, project, media_id, dir, mime_type = null
     try { await pipeline(Readable.fromWeb(r.body), createWriteStream(part)); await rename(part, file); }
     catch (e) { await rm(part, { force: true }); throw e; }
     return file;
+  }
+  throw Object.assign(new Error('delivery_expired'), { status: 502 });
+}
+
+/**
+ * The bytes of one media file from a fresh delivery link, retried when a link has lapsed (the same rule as cachedFile).
+ * Used by the Supabase comic cache (studio/state-supabase.mjs cachedMediaFile), which stores the bytes itself.
+ */
+export async function deliveredBytes(tools, project, media_id) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const link = await deliveryLink(tools, project, media_id);
+    const r = await fetch(link.url, { signal: AbortSignal.timeout(300000) });
+    if (r.status === 400 || r.status === 403) continue;
+    if (!r.ok || !r.body) throw Object.assign(new Error('download_failed ' + r.status), { status: 502 });
+    const type = (link.mime_type || r.headers.get('content-type') || '').split(';')[0].trim() || null;
+    return { bytes: Buffer.from(await r.arrayBuffer()), mime_type: type };
   }
   throw Object.assign(new Error('delivery_expired'), { status: 502 });
 }

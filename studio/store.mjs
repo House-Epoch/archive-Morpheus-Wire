@@ -15,7 +15,7 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { createClient } from '@supabase/supabase-js';
+import { studioBackend, studioClient } from './db/client.mjs';
 import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
 import { toPlainText } from './convert.mjs';
 import { MAKING } from './build-facts.mjs';
@@ -453,19 +453,9 @@ export function createMemoryDb() {
   };
 }
 
-/** Which backend: Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY are set and STUDIO_STORE is not 'file'. */
-export function studioBackend(env = {}) {
-  return env.STUDIO_STORE !== 'file' && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? 'supabase' : 'file';
-}
-
-let studioDbMemo = null;
-/** The shared Supabase adapter for this process: one client per URL and key (the key is never logged). */
+/** The Studio's Supabase db adapter for this process (the shared client in db/client.mjs). */
 export function studioDb(env = {}) {
-  if (!studioDbMemo || studioDbMemo.url !== env.SUPABASE_URL || studioDbMemo.key !== env.SUPABASE_SECRET_KEY) {
-    const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-    studioDbMemo = { url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, db: createSupabaseDb(client) };
-  }
-  return studioDbMemo.db;
+  return createSupabaseDb(studioClient(env));
 }
 
 export function createSupabaseStore({ db }) {

@@ -5,9 +5,9 @@
 //   createSupabaseAnswerLog({ rest }) -> record(entry)          table studio_answers
 //   createSupabaseExploreStore({ rest }) -> usedToday, save, read   tables studio_explore_usage, studio_explore_images
 //   createSupabaseImageStore({ rest }) -> saveRecord, loadRecord, saveFile, fileOf   tables studio_image_jobs, studio_image_files
-// Wallet holds, settles and releases run as studio_wallet_* functions (migration 20261024170000_studio_money.sql): one
+// Wallet holds, settles and releases run as studio_wallet_* functions (migration 20261024170100_studio_money.sql): one
 // transaction each, with the person's wallet row locked, so two requests cannot overspend. Everything else is plain rows.
-// Every row is owner-scoped by user_id. Bytes are stored as bytea (PostgREST hex form). Errors come from rest.mjs.
+// Every row is owner-scoped by user_id. Bytes are stored as bytea (PostgREST hex form). Errors come from db/client.mjs (createRest).
 import { randomUUID } from 'node:crypto';
 import { createPrefsOver, PAYERS } from '../higgsfield.mjs';
 import { credits, entryOf, okRef, okUser, toCents } from '../wallet.mjs';
