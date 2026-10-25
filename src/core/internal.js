@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {reviewWaveInput,confirmWaveInput,reviewConversationWave,confirmConversationWave} from './execution/conversation-approval.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
-import { jobView } from './execution/jobs.js';
+import { approveProviderJob, jobView } from './execution/jobs.js';
 import { jobId, projectId, waveId, workspaceId } from './ids.js';
 import { withPress } from './press.js';
 import { serviceAuth } from './story-atom.js';
@@ -19,6 +19,7 @@ import { frameDecisions, frameFlag, rebaseChoices, rebasePress } from './tools/f
 const approval = z.object({ project_id: projectId, workspace_id: workspaceId, wave_id: waveId.optional(), job_id: jobId.optional(),
   manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive(), press_id: z.string().max(100).optional() })
   .refine(v => Boolean(v.wave_id) !== Boolean(v.job_id), 'wave_id or job_id'); // display fields (estimate) are ignored
+const jobApproval = z.object({ project_id: projectId, job_id: jobId, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive() }).strict();
 const framePress = frameDecisions.extend({ press_id: z.string().max(100).optional() });
 const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
 
@@ -57,6 +58,12 @@ export function internalRoutes(app, deps) {
   }));
   app.post('/internal/review_wave',serviceAuth(config),run((req,res)=>reviewConversationWave(ctxFor(res),reviewWaveInput.parse(req.body))));
   app.post('/internal/confirm_wave',serviceAuth(config),run((req,res)=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body))));
+  // wb10 Studio press of ONE prepared job: the Studio's server holds the service token and names the person (X-User-Id). Never an
+  // MCP tool, so no model host can reach it. The job's owner, project, manifest_hash and version are checked in SQL (press v20).
+  app.post('/internal/job_approve', serviceAuth(config), run((req, res) => {
+    const p = jobApproval.parse(req.body);
+    return approveProviderJob(ctxFor(res), p);
+  }));
   app.post('/internal/approve', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = approval.parse(req.body), owner = res.locals.owner;
     return withPress(ctx, { action: 'approve', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, async () => {

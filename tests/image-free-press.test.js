@@ -8,7 +8,7 @@ import express from 'express';
 import { fixture, users, PROJECT } from './helpers.js';
 import { stack } from './stack.js';
 import { sealer } from '../src/core/providers.js';
-import { toolsFor, personOnlyAllowed, toolByName } from '../src/core/tools/index.js';
+import { toolsFor, toolByName } from '../src/core/tools/index.js';
 import { FREE_IMAGE, freeImageArguments } from '../src/core/execution/jobs.js';
 import { ROUTES, GPT } from '../src/core/execution/routes.js';
 import { tablePrice } from '../src/core/execution/routes.js';
@@ -49,14 +49,10 @@ test('image_free prices come from the route table; high at 2k and medium at any 
   assert.equal(ROUTES.image_free.wave, null);
 });
 
-test('the press tool is Studio-only: listed and callable from the Studio client, hidden from model hosts', () => {
-  const tool = toolByName('approve_provider_job');
-  assert.equal(tool.studioOnly, true);
-  assert.equal(personOnlyAllowed(tool, { host: 'chatgpt' }), false);
-  assert.equal(personOnlyAllowed(tool, { host: 'studio' }), true);
+test('the press is not an MCP tool: no host lists or calls it', () => {
+  assert.equal(toolByName('approve_provider_job'), null);
   const base = { surface: 'chat_exposed', orchestrate: 'autonomous_loop', reasoning: 'read_write', allow_tools: [] };
-  assert.ok(!toolsFor({ ...base, host: 'claude' }).some(t => t.name === 'approve_provider_job'));
-  assert.ok(toolsFor({ ...base, host: 'studio' }).some(t => t.name === 'approve_provider_job'));
+  for (const host of ['claude', 'chatgpt', 'studio', 'generic']) assert.ok(!toolsFor({ ...base, host }).some(t => t.name === 'approve_provider_job'), host);
 });
 
 test('press: approves only its owner\'s prepared job at the frozen hash, idempotently, and records the press', async t => {
@@ -110,12 +106,12 @@ async function providerServer() {
 const connect = (s, key) => s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: OWNER, provider: 'higgsfield', authorization_server: 'https://auth.test', client_id: 'test', access_enc: sealer(key).seal('provider-test-secret'), scope: 'images' })]);
 const jobFrom = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r._meta['mw/execution']; };
 
-test('image_free over MCP: prepare -> Studio press -> execute submits once; a bad press or a repeat submits nothing', async t => {
+test('image_free over MCP: prepare -> service-token press -> execute submits once; a bad press or a repeat submits nothing', async t => {
   const remote = await providerServer(); t.after(remote.close);
   const key = randomBytes(32).toString('base64');
-  const s = await stack({ env: { PROVIDER_TOKEN_KEY: key, PROVIDER_DISPATCH_ENABLED: 'true' }, discover: async () => ({ resource: remote.url }) }); t.after(s.close);
+  const svc = randomBytes(24).toString('base64url');
+  const s = await stack({ env: { PROVIDER_TOKEN_KEY: key, PROVIDER_DISPATCH_ENABLED: 'true', SERVICE_TOKEN: svc }, discover: async () => ({ resource: remote.url }) }); t.after(s.close);
   await connect(s, key);
-  const studio = { ua: 'morpheuswire-studio' };
   const args = { project_id: PROJECT, provider: 'higgsfield', route: 'image_free', tool: 'generate_image', prompt: 'A lamp on a desk', idempotency_key: 'image-free-0001',
     arguments: { params: { aspect_ratio: '1:1', quality: 'high', resolution: '2k' } } };
   // Refused before anything is stored: a high 1k image has no price row.
@@ -124,16 +120,21 @@ test('image_free over MCP: prepare -> Studio press -> execute submits once; a ba
   assert.equal(prep.state, 'prepared'); assert.equal(remote.state.calls, 0);
   assert.equal(prep.spec.route, 'image_free'); assert.equal(prep.spec.arguments.params.model, GPT); assert.equal(prep.spec.arguments.params.variant, 'flare');
   assert.equal(prep.spec.arguments.params.prompt, 'A lamp on a desk');
-  // Execute before a press is refused; the generic host cannot press at all.
+  // Execute before a press is refused; no model host can press (the tool is not listed or callable).
   assert.equal((await s.call('execute_provider_job', { project_id: PROJECT, job_id: prep.job_id, expected_version: prep.version })).isError, true);
   assert.equal((await s.call('approve_provider_job', { project_id: PROJECT, job_id: prep.job_id, manifest_hash: prep.manifest_hash, expected_version: prep.version })).isError, true);
   assert.equal(remote.state.calls, 0);
-  // The Studio's client presses; a wrong hash is refused on the wire; the right press approves; execute submits once.
-  const pressCall = (extra = {}) => s.call('approve_provider_job', { project_id: PROJECT, job_id: prep.job_id, manifest_hash: prep.manifest_hash, expected_version: prep.version, ...extra }, studio);
-  assert.equal((await pressCall({ manifest_hash: 'c'.repeat(64) })).isError, true);
-  const approved = jobFrom(await pressCall());
+  // The press route: refused without the service token; a wrong hash is refused; the right press approves; execute submits once.
+  const press = (body, { token = svc, user = OWNER } = {}) => fetch(s.url + '/internal/job_approve', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, 'x-user-id': user }, body: JSON.stringify(body) });
+  const pressBody = (extra = {}) => ({ project_id: PROJECT, job_id: prep.job_id, manifest_hash: prep.manifest_hash, expected_version: prep.version, ...extra });
+  assert.equal((await press(pressBody(), { token: 'wrong' })).status, 401);
+  assert.equal((await press(pressBody(), { user: users[1] })).ok, false);
+  assert.equal((await press(pressBody({ manifest_hash: 'c'.repeat(64) }))).ok, false);
+  assert.equal((await rpcRead(s, prep.job_id)).state, 'prepared');
+  const approved = (await (await press(pressBody())).json()).data;
   assert.equal(approved.state, 'approved');
-  assert.deepEqual(jobFrom(await pressCall()), approved); // a retry of the same press answers the same
+  assert.deepEqual((await (await press(pressBody())).json()).data, approved); // a retry of the same press answers the same
   const submitted = jobFrom(await s.call('execute_provider_job', { project_id: PROJECT, job_id: prep.job_id, expected_version: approved.version }));
   assert.equal(submitted.state, 'response_received'); assert.equal(remote.state.calls, 1);
   assert.equal(remote.state.args[0].params.quality, 'high'); assert.equal(remote.state.args[0].params.model, GPT);
@@ -141,3 +142,5 @@ test('image_free over MCP: prepare -> Studio press -> execute submits once; a ba
   await s.call('execute_provider_job', { project_id: PROJECT, job_id: prep.job_id, expected_version: approved.version });
   assert.equal(remote.state.calls, 1);
 });
+
+const rpcRead = (s, job_id) => s.repo.execution(OWNER, 'read', { project_id: PROJECT, job_id });
