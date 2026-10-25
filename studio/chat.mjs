@@ -1490,7 +1490,7 @@ export function streamWriter(res, signal) {
   let closed = false;
   res.on('close', () => { closed = true; });
   return {
-    send: (event, data) => { if (!closed && !signal?.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\\n'); },
+    send: (event, data) => { if (!closed && !signal?.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); },
     end: () => { if (!closed && !signal?.aborted) res.end(); },
   };
 }
