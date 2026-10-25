@@ -130,6 +130,25 @@ export function localClaims(text, ctx = {}) {
     .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
     .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
 }
+// A sentence that says a detail was noted (N39). It is a claim when a note, hold or fill call failed in the turn and none succeeded.
+const NOTE_CLAIM_RE = /\b(noted|i['’]ll note|i['’]ve noted|note (it|that|this)|is noted|are noted)\b/i;
+/** The calls that keep a detail: graph_note, fill_fields, and a cover hold (a note, a fill or a hold). */
+export function isNoteCall(name, args) {
+  if (name === 'graph_note' || name === 'fill_fields') return true;
+  try { return name === 'cover' && JSON.parse(args || '{}')?.action === 'hold'; } catch { return false; }
+}
+/** True when a sentence claims a note that the turn does not back ({ noteOk, noteFailed } from the turn) (N39). */
+export function unbackedNote(text, { noteOk = false, noteFailed = false } = {}) {
+  if (noteOk || !noteFailed) return false;
+  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => NOTE_CLAIM_RE.test(s) && !NEGATED_RE.test(s));
+}
+/** The sentences that claim an unbacked note are left out, locally (no model call) (N39). */
+export function localNotes(text, ctx = {}) {
+  const src = String(text ?? '');
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (unbackedNote(s, ctx) ? (s.startsWith(' ') ? ' ' : '') : s));
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
+
 // A sentence that says the person said, chose or confirmed something (N28). It is backed only when one answer or held note in this chat
 // has every name and topic word of the sentence; a sentence with no name or topic word is not checked.
 const SAID_RE = /\byou(?:['’]ve| have)? (said|chose|chosen|confirmed|told)\b/i;
@@ -562,19 +581,54 @@ export const ANSWERED_CHARS = 600;
 const ANSWERED_LINE = 300;
 const ANSWERED_HEAD = 'Already answered in this chat - do not ask again:';
 const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' : text);
+// A proposal in an assistant reply (N39): the first sentence that suggests one option ("Shall we go with X?", "I'd suggest X", "my suggestion").
+// A short list alone is not one: a yes to an either/or list names no option.
+const PROPOSE_RE = /\b(shall we (go with|use|start with)|i['’]?d (suggest|go with|pick|recommend|say)|i (suggest|recommend)|my suggestion|suggested|how about)\b/i;
+export function proposalOf(text) {
+  const sentences = String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/);
+  return sentences.find(s => PROPOSE_RE.test(s)) ?? null;
+}
+// The topics a sentence is about (N39): a look (a character's or the story's), a place, the opening moment, the form.
+const TOPIC_KEYS = [
+  ['look', /\blooks?\b|appearance|style|palette|tone/i],
+  ['place', /\bplaces?\b|\blocations?\b|\bsettings?\b|lighting/i],
+  ['opening', /\bopening\b|\bmoments?\b|\bscenes?\b|\bfirst (shot|page)\b/i],
+  ['form', /\bmaking\b|\bcomic\b|\bstoryboard\b|\bvideo\b/i],
+];
+const topicKeys = text => TOPIC_KEYS.filter(([, re]) => re.test(String(text ?? ''))).map(([key]) => key);
+// The topic keys a pair answers (N39): a forward question (the storyboard, the cast, the places) answers its own step, not the opening it may name.
+const pairKeys = pair => topicKeys(pair.topic).filter(k => !(k === 'opening' && forwardStep(pair.topic)));
+// The capitalised words of a question that are names (question words such as "Shall" or "Which" are not).
+const QUESTION_WORDS = new Set(['Shall', 'Should', 'How', 'Does', 'Do', 'Would', 'Could', 'Can', 'Will', 'Is', 'Are', 'We', 'Let', 'Which', 'What', 'Where', 'Who']);
+const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g)].map(m => m[0]).filter(w => !NOT_NAMES.has(w) && !QUESTION_WORDS.has(w));
+/**
+ * True when a question is about a topic the person already answered: a settled pair or an accepted proposal (topic keys shared), and every
+ * name in the question is in that pair's topic (N39). A question with no name is about the topic as a whole.
+ */
+export function answeredTopic(question, pairs = []) {
+  const keys = topicKeys(question);
+  if (!keys.length) return false;
+  const names = questionNames(question);
+  return (pairs ?? []).some(p => pairKeys(p).some(k => keys.includes(k)) && names.every(n => String(p.topic).includes(n)));
+}
+
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
  * -> the answer), newest first. Returns the message text, or '' when there is nothing settled yet.
  */
 // The question -> answer pairs in the chat, oldest first: the last text the assistant wrote before a person message, when it ends with a question.
+// A yes to a proposal in that text is an answer too (N39): the proposal sentence is the topic, so the topic counts as answered.
 function settledPairs(entries = []) {
   const pairs = [];
   let asked = null;
   for (const e of entries ?? []) {
     if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
     else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
+      const answer = String(e.display ?? e.content ?? '').trim();
       const topic = asked.split(/(?<=[.!?])\s+/).pop();
-      if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer: String(e.display ?? e.content ?? '').trim() });
+      const proposal = isYes(answer) ? proposalOf(asked) : null;
+      if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true });
+      else if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer });
       asked = null;
     }
   }
@@ -696,7 +750,9 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // said yes to (after); none left: the opening question.
   const forwardMode = finished && Boolean(FORWARD_QUESTION[making]) && !building;
   const phase = forwardMode ? phases.find(p => p.step !== after && p.open && !p.accepted && p.ready) : null;
-  const forward = phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION];
+  // An opening question (the opening moment, or the storyboard that starts on it) is not offered once the opening was answered, a yes to a proposal included (N39).
+  const openingDone = settledPairs(entries).some(p => pairKeys(p).includes('opening'));
+  const forward = (phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION]).filter(q => !(openingDone && topicKeys(q).includes('opening')));
   const ladder = [
     finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
@@ -876,9 +932,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const rows = entries.slice(entries.indexOf(userEntry));
     const fns = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const wrote = rows.some(e => e.role === 'tool' && e.ok && !readOnlyCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    // The note, hold and fill calls of the turn (N39): a note claim needs one that worked.
+    const notes = rows.filter(e => e.role === 'tool' && isNoteCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    const noteOk = notes.some(e => e.ok), noteFailed = notes.some(e => !e.ok);
     let makingSet = true;
     if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
-    return { wrote, makingSet };
+    return { wrote, makingSet, noteOk, noteFailed };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
   const questionFor = async () => {
@@ -909,6 +968,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const kept = repeat.includes('?') ? repeat : [repeat.trim(), await questionFor()].filter(Boolean).join('\n\n');
       send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
     }
+    // A final question about a topic the person already answered (N39; a yes to a proposal counts) is replaced by the next gap question. No model call.
+    // A verbatim repeat of the previous reply is the repeat guard's case (N25), as above.
+    const asking = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
+    if (asking && !verbatim && answeredTopic(asking[0], settledPairs(entries))) {
+      const kept = [(r.text ?? '').slice(0, asking.index).trim(), await questionFor()].filter(Boolean).join('\n\n');
+      await safeRecord({ kind: 'answered_repeat_fix', ok: true });
+      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+    }
     await fixStale(r);
     // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
     const deduped = dedupeSentences(r.text ?? '');
@@ -928,9 +995,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { held = await store.readHeld(user, project); } catch { held = []; }
     const saidCtx = { held, pairs: settledPairs(entries) };
     const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx), said: unsaidClaim(reply, saidCtx) };
-    if (!Object.values(flags).some(Boolean)) return;
+    // A note claim with no note that worked is fixed locally, with no rewrite call (N39).
+    const noted = unbackedNote(reply, cctx);
+    const flagged = Object.values(flags).some(Boolean);
+    if (!flagged && !noted) return;
     let text = reply, rewritten = null;
-    if (reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
+    if (flagged && reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
       const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
       rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim || flags.said) ? '\n\nTool results this turn:\n' + facts : ''), reply);
       if (rewritten) text = rewritten;
@@ -939,8 +1009,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
     if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
     else text = reply;
-    text = localSaid(localClaims(localWords(text), cctx), saidCtx);
+    text = localSaid(localClaims(localNotes(localWords(text), cctx), cctx), saidCtx);
     if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
+    if (noted) await safeRecord({ kind: 'note_guard', ok: true });
     if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
     if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
     if (flags.said) await safeRecord({ kind: 'said_guard', ok: Boolean(rewritten) });
