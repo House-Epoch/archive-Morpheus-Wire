@@ -1727,6 +1727,80 @@ export async function runChatTurn(options) {
   return result;
 }
 
+// N76: the final invariants of a reply, read on its final text after every other guard fix. A text that breaks one gets a new question from
+// nextOpenQuestion (the one picker), at most INVARIANT_LOOPS times. I1 exactly one question, last; I2 its topic is not answered; I3 it is not the
+// previous reply's last question (text or topic); I4 it does not re-propose an option the person accepted or declined; I5 it is not a production
+// or review step while the form, the places or the cast is open.
+export const INVARIANT_LOOPS = 4;
+const DECLINE_RE = /^(no|nope|not really|no,? thanks|not that one)\b[.!]?$/i;
+const BULLET_TAIL_RE = /(\n[ \t]*[-*•][^\n]*)+\s*$/;
+// The reply without its trailing option bullets (N66: a question's own options stay under it), and its last sentence.
+const coreOf = text => String(text ?? '').replace(BULLET_TAIL_RE, '').trimEnd();
+const endSentence = text => sentenceParts(text).filter(p => p.trim()).at(-1)?.trim() ?? '';
+// The option a "go with X" sentence or question names (lower case), or null (N76, I4).
+const optionIn = s => /\bgo with\s+([^.?!]+?)[.?!]*\s*$/i.exec(String(s ?? '').trim())?.[1]?.toLowerCase() ?? null;
+/** The number of the first invariant the text breaks (1 to 5), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
+export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false } = {}) {
+  const out = String(text ?? '');
+  if (!out.trim()) return 0;
+  const core = coreOf(out);
+  const q = endSentence(core);
+  // A part of a turn that ends in prose is not the turn's end: its question (if any) comes in a later part, so only the canonical pass reads it (I1).
+  if (!/\?["'”’*_)\s]*$/.test(q)) return partial ? 0 : 1;
+  if (!oneQuestion(core)) return 1;
+  // The question a yes that started a step asks (N45, `started` is its key) is that step's own question: I2 and I3 do not read it.
+  // A deferral's proposal ("Shall we go with X?", the confirm of the person's "your call") is the question the person is asked, as the repeat rules keep it.
+  // A "your call" turn is answered with its proposal ("I'd go with X. Shall we go with X?"), which is the question the person is asked (N41).
+  const inner = (started != null && questionKey(q) === started) || (confirm != null && questionKey(q) === confirm) || (proposalTurn && PROPOSAL_Q_RE.test(q));
+  // A production step (a scene's start or moment question) is read by productionSteps, which already leaves out the scenes done: I2 does not read it.
+  const production = OPEN_STEP_Q_RE.test(q) || MOMENT_Q_RE.test(q);
+  if (!inner && !production && isAnsweredQuestion(q, history, held, script)) return 2;
+  const prev = prevAsk(history);
+  // A notice turn has no answer from the person between its questions, so it keeps the question it repeats (N40, the repeat window).
+  if (!inner && !notice && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
+  const option = /\b(?:go with|with)\s+([^?]+?)\?$/i.exec(q.trim())?.[1]?.toLowerCase();
+  // A scene proposal the production plan still lists as open is not a re-proposal: productionSteps already leaves out the scenes done (N65).
+  const scene = PROPOSAL_Q_RE.exec(q.trim())?.[1];
+  const openScene = Boolean(scene) && MAKING.includes(making) && productionSteps({ making, held, entries: history, script }).some(s => s.name === scene);
+  if (option && !openScene && settledPairs(history).some(p => lastQuestion(p.question).toLowerCase().includes(option) && (isYes(p.answer) || DECLINE_RE.test(String(p.answer).trim())))) return 4;
+  const answered = answeredTopics(history, held, script);
+  const formOpen = !MAKING.includes(making) && !answered.form;
+  const gapsOpen = formOpen || !answered.place || !answered.look || answered.lookless.length > 0;
+  // A production step or a review step (not a gap question: the places and the looks are gaps, asked while open). The form choice names two
+  // or more forms: it is the making question, not a step.
+  const formChoice = MAKING.filter(f => new RegExp(`\\b${f}\\b`, 'i').test(q)).length > 1;
+  if (gapsOpen && !formChoice && (OPEN_STEP_Q_RE.test(q) || REVIEW_KIND_RE.test(q) || isStoryboardQ(q) || q === OPENING_QUESTION)) return 5;
+  return 0;
+}
+/**
+ * The one picker of the question choice (N76): the first candidate that passes every invariant against this history, the held notes and the
+ * script. `skip` is the questions a loop already tried. Null when no candidate passes.
+ */
+export function nextOpenQuestion(history = [], held = [], { making = null, script = '', deferred = false, complete = true, finished = false, building = false, cover = false, skip = [] } = {}) {
+  const answered = answeredTopics(history, held, script);
+  const fallback = fallbackQuestion({ making, held, entries: history, script, deferred, complete, finished, building, cover, avoidSameTopic: true });
+  const candidates = [
+    earliestGap({ making, held, entries: history, script }),
+    fallback,
+    ...stepQuestions({ making, held, entries: history, script }),
+    innerQuestion('cast_looks', held),
+    ...answered.lookless.map(n => `How does ${n.name} look?`),
+    PLACE_QUESTION, PLACE_QUESTION_2, MAKING_QUESTION, LOOK_QUESTION, CAST_FORWARD, WORLD_FORWARD,
+    ...Object.values(FORWARD_QUESTION),
+    // The generic gates and the opening question are never picked once a form is set (N64 items 1, 6): the concrete steps answer instead.
+    ...(MAKING.includes(making) ? [] : [OPENING_QUESTION, CHANGE_QUESTION, ...GENERIC_QUESTIONS]),
+  ];
+  const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making }) === 0;
+  return candidates.find(ok) ?? null;
+}
+/** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
+const repairQuestion = (text, q) => {
+  const out = String(text ?? '');
+  if (!/\?["'”’*_)\s]*$/.test(endSentence(coreOf(out)))) return [out.trim(), q].filter(Boolean).join('\n\n');
+  if (!oneQuestion(coreOf(out))) return [dropSentences(out, s => isInterrogative(s)).trim(), q].filter(Boolean).join('\n\n');
+  return replaceLastQuestion(out, q);
+};
+
 // A tool call's result, or STILL when it has not landed after ms (a real timer; the call itself is not cancelled).
 const STILL = Symbol('still running');
 const within = (work, ms) => {
@@ -2289,6 +2363,27 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // cut short is dropped whole. Questions are never fragments, so the closing question stays.
     const whole = dropFragments(out);
     if (whole !== out) { fixes.push('fragment'); out = whole; }
+    // N76: the final invariants (I1 to I5) on the final text, after every fix above, on every path (the canonical pass reads it too). A text that
+    // breaks one gets the question nextOpenQuestion picks, up to INVARIANT_LOOPS times; a question it changes is logged as invariant:<n>.
+    // Only a question-guarded turn has the one-question rule (N61), so only its replies get the stage.
+    // Every part that ends in a question is checked (I2 to I5); the canonical pass also checks the turn's one question (I1).
+    if (questionGuard && out.trim()) {
+      const pick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), making: madeNow ?? state.making };
+      const tried = [];
+      for (let k = 0; k < INVARIANT_LOOPS; k++) {
+        // A yes that started a step keeps its inner question; the canonical pass (no startedQ) reads the step the turn started.
+        const inner = startedQ ?? (startStep ? questionKey(innerQuestion(startStep, heldNotes)) : null);
+        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText) });
+        if (!broken) break;
+        // A re-proposal (I4) is taken out whole: its "I'd go with X." lead goes with its question.
+        if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && optionIn(s) === optionIn(lastQuestion(out)));
+        const q = nextOpenQuestion(view, heldNotes, { ...pick, skip: tried });
+        if (!q) break;
+        tried.push(q);
+        out = repairQuestion(out, q);
+        fixes.push(`invariant:${broken}`);
+      }
+    }
     return { text: out, fixes };
   };
   // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for
