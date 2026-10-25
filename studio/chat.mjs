@@ -74,7 +74,7 @@ const FIX_LINES = {
   said: 'Do not say the person said, chose or confirmed something unless an answer or a held note in this chat shows it; leave that sentence out.',
 };
 const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
-// Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
+// Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept and moved last; the others are dropped).
 const WORD_MAP = [[/\bi['’]?ll write (it|that|this|those|them) (down|in)( now)?\b/gi, "I'll note it"], [/\bwrite (it|that|this|those|them) (down|in)\b/gi, 'note it'], [/\bwritten (onto|into|in) the story\b/gi, 'noted for the story'], [/\bwritten (down|onto|into|in)\b/gi, 'noted'], [/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
 // A sentence about the chat's own work that did not land (a status check, a write, a save, a timeout, a cover check) is dropped: the person hears only the result.
 const TOOL_TALK_RE = /[^.!?\n]*(\b(status check|last write|last check|ran out of time|didn['’]t stick|did not stick|holding (it|that) again|doesn['’]t slip|the last save|opening the project)\b|\bthe cover check (shows|said)\b)[^.!?\n]*[.!?]?[ \t]*/gi;
@@ -114,17 +114,13 @@ export function dropMakingAsk(text, making = null) {
   const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (MAKING_ASK_RE.test(s) && (/what are we making/i.test(s) || s.includes('?')) ? (s.startsWith(' ') ? ' ' : '') : s));
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
-// N56: a sentence that asks. It ends with "?", or it starts with a question word or an auxiliary and ends with "." (a swapped "?" still reads as a question).
-const QUESTION_START_RE = /^(what|which|who|where|when|how|why|is|are|do|does|should|shall|can|could|would|will)\b/i;
-const isInterrogative = s => {
-  const t = String(s ?? '').trim();
-  return /\?["'”’*_)\s]*$/.test(t) || (QUESTION_START_RE.test(t.replace(/^[*_"'“(\-•\s]+/, '')) && /[.!?]["'”’*_)\s]*$/.test(t));
-};
+// N57: a sentence that asks is a sentence that ends with "?" (closing marks allowed). No question word or auxiliary makes a question.
+const isInterrogative = s => /\?["'”’*_)\s]*$/.test(String(s ?? '').trim());
 // The sentence parts of a reply with their trailing space; a line break is its own part.
 const sentenceParts = text => String(text ?? '').match(/[^.!?\n]+[.!?]*["'”’*_)]*[ \t]*|\n+|[.!?]+[ \t]*/g) ?? [];
 /**
- * One question per reply, last (N56): every interrogative sentence but the last is dropped (a statement stays), and the last one moves to the
- * end of the reply, asked with "?". A reply with no question is returned as it is.
+ * One question per reply, last (N56, N57): every sentence that ends with "?" but the last is dropped (a statement stays, and no "?" is added to
+ * one), and the last one moves to the end of the reply as it was written. A reply with no question is returned as it is.
  */
 export function lastQuestionOnly(text) {
   const src = String(text ?? '');
@@ -132,10 +128,9 @@ export function lastQuestionOnly(text) {
   const asks = parts.flatMap((p, i) => (isInterrogative(p) && p.trim() ? [i] : []));
   if (!asks.length) return src;
   const keep = asks.at(-1);
-  // The kept question is asked with "?" (a swapped "." becomes "?" again).
-  const asked = parts[keep].trim().replace(/\.(["'”’*_)]*)$/, '?$1');
+  const asked = parts[keep].trim();
   const tail = parts.slice(keep + 1).every(p => !p.trim());
-  if (tail && asks.length === 1 && asked === parts[keep].trim()) return src;
+  if (tail && asks.length === 1) return src;
   if (tail) return (parts.slice(0, keep).filter((_, i) => !asks.includes(i)).join('') + asked).replace(/[ \t]+(\n|$)/g, '$1').replace(/^\s+/, '');
   const body = parts.filter((_, i) => !asks.includes(i)).join('').replace(/[ \t]+(\n|$)/g, '$1').trim();
   return [body, asked].filter(Boolean).join('\n\n');
@@ -202,10 +197,14 @@ export function localNotes(text, ctx = {}) {
 // has every name and topic word of the sentence; a sentence with no name or topic word is not checked.
 const SAID_RE = /\byou(?:['’]ve| have)? (said|chose|chosen|confirmed|told)\b/i;
 const SAID_TOPIC_RE = /\b(look|looks|age|style|outfit|hair|cast|place|comic|storyboard|video|tone)\b/gi;
-/** True when a sentence of the text says the person said, chose or confirmed something that no answer or held note in the chat backs ({ held, pairs }). */
+/**
+ * True when a sentence of the text says the person said, chose or confirmed something that no answer or held note in the chat backs ({ held, pairs }).
+ * The attribution phrase ("just as you said") is set aside first (N57, B16): it is checked by dropMadeUpAttribution, and the rest of the line is not a claim.
+ */
 export function unsaidClaim(text, { held = [], pairs = [] } = {}) {
   const record = [...pairs.map(p => `${p.question ?? ''} ${p.answer ?? ''}`), ...held.map(n => `${n?.name ?? ''} ${Object.values(n?.fields ?? {}).join(' ')} ${n?.text ?? ''}`)].map(t => t.toLowerCase());
-  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => {
+  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(full => {
+    const s = full.replace(ATTRIB_MID_RE, '');
     if (!SAID_RE.test(s) || NEGATED_RE.test(s)) return false;
     const topics = [...capNames(s)].filter(w => w !== 'You').map(w => w.toLowerCase()).concat([...s.matchAll(SAID_TOPIC_RE)].map(m => m[0].toLowerCase()));
     return topics.length > 0 && !record.some(t => topics.every(w => t.includes(w)));
