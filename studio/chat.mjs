@@ -135,13 +135,13 @@ export function readOnlyCall(name, args) {
   if (READ_TOOLS.has(name)) return true;
   try { return READ_ACTIONS.has(JSON.parse(args || '{}')?.action); } catch { return false; }
 }
-/** True when a sentence of the text claims a save or a making choice that the turn does not back ({ wrote, makingSet } from the turn). */
-export function unsavedClaim(text, { wrote = false, makingSet = true } = {}) {
+/** True when a sentence of the text claims a save or a making choice that the turn does not back ({ wrote, makingSet, earlier } from the turn). */
+export function unsavedClaim(text, { wrote = false, makingSet = true, earlier = [] } = {}) {
   if (wrote) return false;
   return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => {
     if (NEGATED_RE.test(s)) return false;
     if (MAKING_CLAIM_RE.test(s)) return !makingSet;
-    return SAVE_CLAIM_RE.test(s) && (CLAIM_NOUN_RE.test(s) || capNames(s).size > 0);
+    return SAVE_CLAIM_RE.test(s) && (CLAIM_NOUN_RE.test(s) || capNames(s).size > 0) && !savedBefore(s, earlier);
   });
 }
 /** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
@@ -963,6 +963,34 @@ const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
   return dropSentences(text, s => !NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld)));
 }
+// N51: a plain save claim ("The look is saved.", "Julie's look is locked", "I set the age") is backed by a save write that landed in the turn,
+// or by a save of the same name in an earlier stored turn. A tool that refuses a write still returns ok (tools.mjs), so a landed write is
+// one that is ok and not refused: fill_fields refuses with accepted false (unless already: the story holds it).
+const SAVE_STATE_RE = /\b(?:is|are|was|were)\s+(?:already\s+)?(?:saved|locked|recorded|updated|in the story|set(?!\s+(?:up|aside|off|out|back|at|in|on|by|for|during|with|to|near)\b))|\bI(?:['’]ve| have)?\s+(?:saved|set|locked|recorded)\b/i;
+const SAVE_WRITE_TOOLS = new Set(['graph_note', 'add_source', 'build_graph']);
+/** A tool row that ran and was not refused (N51). */
+export const landedRow = e => e?.role === 'tool' && Boolean(e.ok) && !e.skipped && !(e.structured?.accepted === false && !e.structured?.already);
+/** A call that saves something (N51): a note, a picture detail written (fill_fields write), a cover hold, a project making, create or rename, a source or a graph build. */
+export function isSaveWrite(name, args) {
+  if (SAVE_WRITE_TOOLS.has(name) || isCoverHold(name, args)) return true;
+  let a = null;
+  try { a = JSON.parse(args || '{}'); } catch { return false; }
+  if (name === 'fill_fields') return a?.action === 'write';
+  return name === 'projects' && ['making', 'create', 'rename'].includes(a?.action);
+}
+/** The arguments (lower case) of the save calls that landed in the given stored entries (N51). */
+export function savedArgs(entries = []) {
+  const calls = new Map(entries.flatMap(e => e?.tool_calls || []).map(c => [c.id, c.function || {}]));
+  return entries.filter(e => landedRow(e) && isSaveWrite(calls.get(e.tool_call_id)?.name ?? e.name, calls.get(e.tool_call_id)?.arguments)).map(e => String(calls.get(e.tool_call_id)?.arguments ?? '').toLowerCase());
+}
+/** True when the sentence names someone or something that an earlier save (savedArgs) names (N51). */
+const savedBefore = (sentence, earlier = []) => [...capNames(sentence)].some(n => earlier.some(a => a.includes(n.toLowerCase())));
+/** True when a sentence claims a save that the turn does not back (N51): a save-state sentence with no landed save write (wrote) and no earlier save of its name. A question or a negated sentence is not a claim. */
+export function unbackedSave(sentence, { wrote = false, earlier = [] } = {}) {
+  const s = String(sentence ?? '');
+  if (wrote || s.includes('?') || NEGATED_RE.test(s) || !SAVE_STATE_RE.test(s)) return false;
+  return !savedBefore(s, earlier);
+}
 // A sentence about a check of the chat's own work that did not work ("that check didn't work", "the lookup failed") (N48, #17).
 const FAILED_CHECK_RE = /\b(check|lookup|look-up|search|retry)\s+(didn['’]t work|did not work|failed|has failed|didn['’]t go through)\b/i;
 export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE.test(s));
@@ -1171,7 +1199,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const claimCtx = async reply => {
     const rows = entries.slice(entries.indexOf(userEntry));
     const fns = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
-    const wrote = rows.some(e => e.role === 'tool' && e.ok && !readOnlyCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    // A save write backs a claim only when it landed (N51): a refused fill is ok in the store, but it did not land.
+    const wrote = rows.some(e => landedRow(e) && isSaveWrite(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    const earlier = savedArgs(entries.slice(0, Math.max(0, entries.indexOf(userEntry))));
     // The note, hold and fill calls of the turn (N39): a note claim needs one that worked.
     const notes = rows.filter(e => e.role === 'tool' && isNoteCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
     const noteOk = notes.some(e => e.ok), noteFailed = notes.some(e => !e.ok);
@@ -1183,7 +1213,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const runOf = key => String(key ?? '').split(':')[0];
     const run = runOf(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key);
     const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && entries.some(e => e?.notice_key === run + ':complete'));
-    return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen };
+    return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen, earlier };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
   const questionFor = async () => {
@@ -1207,15 +1237,19 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const worked = rows.some(e => e.role === 'tool' && e.ok && !e.skipped && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
     const started = dropStartClaims(out, worked);
     if (started !== out) { fixes.push('start_claim'); out = started; }
-    // What the turn backs (N48): a write that succeeded, a cover hold that succeeded, and the making a successful projects call stored.
-    const doneRows = rows.filter(e => e.role === 'tool' && e.ok && !e.skipped);
+    // What the turn backs (N48, N51): a save write that landed (a refused fill did not), a cover hold that landed, and the making a projects call stored.
+    const doneRows = rows.filter(landedRow);
     const argsOf = e => calls.get(e.tool_call_id)?.arguments;
-    // A write is a note, fill or cover hold, or a making write (the spec's list); a skill load or a read is not a save.
-    const wrote = doneRows.some(e => isNoteCall(nameOf(e), argsOf(e)) || madeHere(nameOf(e), argsOf(e), project) !== null);
+    // A write is a note, a fill write, a cover hold, a making, create or rename, a source or a graph build (N51); a skill load or a read is not a save.
+    const wrote = doneRows.some(e => isSaveWrite(nameOf(e), argsOf(e)));
     const coverHeld = doneRows.some(e => isCoverHold(nameOf(e), argsOf(e)));
     const madeNow = doneRows.map(e => madeHere(nameOf(e), argsOf(e), project)).filter(m => MAKING.includes(m)).at(-1) ?? null;
     const soft = dropSoftSaves(out, { wrote, coverHeld });
     if (soft !== out) { fixes.push('soft_save'); out = soft; }
+    // A plain save claim ("The look is saved.") is dropped unless a save landed in this turn or an earlier stored turn saved the same name (N51).
+    const earlier = savedArgs(entries.slice(0, Math.max(0, entries.indexOf(userEntry))));
+    const unbacked = dropSentences(out, s => unbackedSave(s, { wrote, earlier }));
+    if (unbacked !== out) { fixes.push('unbacked_save'); out = lastQuestion(unbacked) ? unbacked : [unbacked, await questionFor()].filter(Boolean).join('\n\n'); }
     const failed = dropFailedChecks(out);
     if (failed !== out) { fixes.push('failed_check'); out = failed; }
     const internal = dropInternalWrites(out);
