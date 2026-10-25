@@ -886,7 +886,9 @@ test('fallback question: each NOW state gets its own question, and a repeat of t
   // A look answered (in the held notes or in the chat) and a main character with no look: ask how that character looks.
   assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'Julie', fields: { appearance: 'tall' } }, { name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
   assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.') }), PLACE_QUESTION);
-  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
+  // A named note with no cast fields is not a character (N34): no "How does ... look?" for it.
+  assert.doesNotMatch(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), /How does Evan look\?/);
   // Nothing known: the place question.
   assert.equal(fallbackQuestion({}), PLACE_QUESTION);
   // A repeat is skipped: the previous reply asked the making question, so the next applicable item is taken.
@@ -1206,6 +1208,35 @@ test('answeredNote: held notes and the answers to a question, capped, empty when
   const big = Array.from({ length: 40 }, (_, i) => ({ role: 'assistant', content: `Q${i}?` }));
   big.forEach((e, i) => big.push({ role: 'user', content: `answer ${i} ${'x'.repeat(150)}` }));
   assert.ok(answeredNote(held, big).length <= 600);
+});
+
+test('fallback question (N34): a name described in any free message is answered; only character names are asked how they look', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const user = content => ({ role: 'user', content });
+  const answer = (q, a) => [asst(q), user(a)];
+  const LOOK_ANSWERED = answer(LOOK_QUESTION, 'Gritty realism.');
+  const AUNT = { name: 'Aunt Mary', fields: { role: 'aunt' } };
+  const JULIE_BARE = { name: 'Julie', fields: { role: 'lead' } };
+  const LIGHTHOUSE = { name: 'lighthouse', fields: {} };
+  // Aunt Mary described in a free message (more than 4 words, no question before it): no Aunt Mary question.
+  const described = [...LOOK_ANSWERED, user('Aunt Mary is in her sixties with grey hair and a green coat.')];
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [AUNT], entries: described }), /Aunt Mary/);
+  assert.equal(fallbackQuestion({ cover: true, held: [AUNT], entries: described }), PLACE_QUESTION);
+  // A bare yes or a short name mention does not describe her: she is still asked.
+  assert.equal(fallbackQuestion({ cover: true, held: [AUNT], entries: [...LOOK_ANSWERED, user('Yes, Aunt Mary.')] }), 'How does Aunt Mary look?');
+  // The N14 answered note lists the described name, so the model does not ask again.
+  assert.match(answeredNote([AUNT], described), /Aunt Mary: described by the person in the chat/);
+  assert.doesNotMatch(answeredNote([AUNT], [...LOOK_ANSWERED]), /described by the person/);
+  // A place with no fields (lighthouse) is never asked "How does lighthouse look?".
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [LIGHTHOUSE], entries: LOOK_ANSWERED }), /lighthouse/);
+  assert.equal(fallbackQuestion({ cover: true, held: [LIGHTHOUSE], entries: LOOK_ANSWERED }), PLACE_QUESTION);
+  // Julie undescribed and in the cast (cast fields, no look): asked.
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE_BARE], entries: LOOK_ANSWERED }), 'How does Julie look?');
+  // A cast note with a look field, a place with lighting, a prop and a style note are never asked.
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Evan', fields: { role: 'lead', look: 'grey coat' } }], entries: LOOK_ANSWERED }), /Evan/);
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Docks', fields: { lighting: 'night', role: 'set' } }], entries: LOOK_ANSWERED }), /Docks/);
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'the red key', fields: { material: 'brass', role: 'clue' } }], entries: LOOK_ANSWERED }), /red key/);
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Style', fields: { role: 'look' } }], entries: LOOK_ANSWERED }), /Style/);
 });
 
 test('runChatTurn: held notes are presented as settled before each model call, never persisted, absent when none', async () => {

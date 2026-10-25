@@ -591,12 +591,27 @@ export function unsavedNote(entries = []) {
   return personAfter === 1 ? clip(`- Not saved yet - save it first this turn: "${clip(String(entries[at].unsaved), 300)}"`, ANSWERED_LINE) : '';
 }
 
+// A name the person described: a person message (not a notice) that mentions the name with more than DESCRIBED_WORDS words. Which question
+// came before it does not matter; a bare yes or no has too few words to count.
+const DESCRIBED_WORDS = 4;
+const nameRe = name => new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu');
+export function describes(name, entries = []) {
+  if (!name) return false;
+  const re = nameRe(name);
+  return (entries ?? []).some(e => {
+    if (e?.role !== 'user' || e.notice) return false;
+    const text = String(e.display ?? e.content ?? '').trim();
+    return text.split(/\s+/).length > DESCRIBED_WORDS && re.test(text);
+  });
+}
+
 export function answeredNote(held = [], entries = []) {
   const lines = [];
   for (const n of held ?? []) {
     const parts = Object.entries(n?.fields ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`);
     if (n?.text) parts.push(String(n.text));
     if (n?.name && parts.length) lines.push(clip(`- ${n.name}: ${parts.join('; ')}`, ANSWERED_LINE));
+    if (n?.name && describes(n.name, entries)) lines.push(clip(`- ${n.name}: described by the person in the chat (do not ask how it looks)`, ANSWERED_LINE));
   }
   const carried = unsavedNote(entries);
   if (carried) lines.push(carried);
@@ -634,6 +649,8 @@ export function dropForward(text, step) {
 const LOOK_KEY_RE = /look|appearance/i;
 const PLACE_KEY_RE = /^(lighting|interior_exterior)$/;
 const PROP_KEY_RE = /^(material|details)$/;
+// The fields a character note carries (its role, age, look or build): a note with one of these is a cast note.
+const CAST_KEY_RE = /^(role|age|gender|look|looks|appearance|outfit|hair|eyes|build|height|skin|voice)$/i;
 // A note named for the look of the whole story (style, palette, tone, genre), not a character: never asked "How does ... look?".
 const STYLE_NAME_RE = /\b(style|look|looks|palette|tone|genre|mood)\b/i;
 // The steps a forward step waits for: the storyboard needs the cast looks and the places first.
@@ -650,9 +667,11 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
   const keysOf = n => Object.keys(n?.fields ?? {});
   const looked = notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || asked(/\blook\b/i);
   const placed = notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || asked(/\bplace\b/i);
-  // A character: a named held note that is not a place, prop or style note; its look is settled by a look field or an answer about how it looks.
-  const lookless = notes.filter(n => n?.name && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
-    && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
+  // A character: a named held note with cast fields (a place, prop or style note never counts); its look is settled by a look field,
+  // a description in a person message (any question), or an answer to a question about how it looks.
+  const isCast = n => keysOf(n).some(k => CAST_KEY_RE.test(k)) && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k));
+  const lookless = notes.filter(n => n?.name && isCast(n) && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
+    && !describes(n.name, entries) && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
   const accepted = acceptedSteps(entries);
   const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
   const phases = [
