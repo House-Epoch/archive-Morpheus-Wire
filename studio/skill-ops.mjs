@@ -9,6 +9,7 @@ import { suggestPlacement, submitPlacement } from './skills/add-source/index.mjs
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { Investigator } from './skill/investigator.mjs';
+import { createSupabaseLogSink, createSupabaseStateStore } from './state-supabase.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const PROJECT_RE = /^project_[a-z0-9_]{1,160}$/;
@@ -17,9 +18,10 @@ export const projectParam = value => { if (typeof value !== 'string' || !PROJECT
 /**
  * deps: env, dataDir (the Studio's data folder), users (Set of allowed emails), maxWords, maxChars, pregraphActive (Set, shared
  * with the pregraph), mcp(person, service), livePerson(person), callWithSession(fn, opts), recordCost(entry), providerReady(),
- * callModel, config (the pregraph CONFIG).
+ * callModel, config (the pregraph CONFIG), db (a service-role Supabase client: state goes to studio_skill_state and
+ * studio_investigator_log; without it the state stays in FILE_DIR files).
  */
-export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config }) {
+export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config, db = null }) {
   // Graph Note (directive 55): one per project, grows the graph after the minimum viable graph. Default: GraphNoteMesh
   // (studio/skill/graph-note-mesh.mjs), a postman plus six parallel level specialists, medium effort, no cost rows (55g); state in
   // FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level,
@@ -47,15 +49,18 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
     const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report }) };
     const dir = path.join(dataDir, 'graph-note');
     const investDir = path.join(dataDir, 'investigator');
+    // One state per person and project: a Supabase row when db is set, else the FILE_DIR file (the same contract either way).
+    const stateStore = (folder, file, name) => db ? createSupabaseStateStore({ client: db, user: person.id, project, name }) : fileStateStore(folder, file);
     let investigator = null;   // the Investigator (directive 61): its own watcher, started with the mesh, woken by its change events
     const loop = mode === 'sequential'
       ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' }, report,
-        record: entry => recordCost({ user: person.id, ...entry }), store: fileStateStore(dir, project) })
+        record: entry => recordCost({ user: person.id, ...entry }), store: stateStore(dir, project, 'graph-note') })
       : new GraphNoteMesh({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium' }, report,
-        store: fileStateStore(dir, project + '.mesh'), onChange: () => investigator?.notify() });   // no record: the mesh writes no cost rows (directive 55g)
+        store: stateStore(dir, project + '.mesh', 'graph-note.mesh'), onChange: () => investigator?.notify() });   // no record: the mesh writes no cost rows (directive 55g)
     if (mode === 'mesh') {
-      investigator = new Investigator({ project, client, ask: callModel, config, mesh: loop, dir: investDir,
-        store: fileStateStore(investDir, project + '.state') });
+      const sink = db ? createSupabaseLogSink({ client: db, user: person.id, project }) : null;
+      investigator = new Investigator({ project, client, ask: callModel, config, mesh: loop, dir: investDir, sink,
+        store: stateStore(investDir, project + '.state', 'investigator.state') });
     }
     if (investigator) loop.investigator = investigator;   // the graph note entry (graphNote start/resume) starts it with the mesh
     graphNotes.set(project, { user: person.id, loop, investigator });

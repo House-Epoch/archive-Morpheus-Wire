@@ -14,7 +14,7 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
-import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -24,23 +24,25 @@ import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs'
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
-import { createFileStore } from './store.mjs';
+import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
-import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createMoney } from './money.mjs';
+import { createRest, studioBackend, studioClient } from './db/client.mjs';
+import { higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
-import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
+import { exploreFile, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 import { approveRun, resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -70,20 +72,26 @@ const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === '
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+// The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
+const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
+// SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
+const STORE = studioBackend(env);
+const money = createMoney({
+  backend: STORE, dir: path.dirname(COSTS),
+  rest: STORE === 'supabase' ? createRest({ client: studioDb }) : null,
+});
 
 /** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
 async function recordCost(entry) {
-  await mkdir(path.dirname(COSTS), { recursive: true });
-  await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  await money.costs.record(entry);
 }
 
 // Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
-const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
 CONFIG.onAnswer = entry => {
-  mkdir(path.dirname(ANSWERS), { recursive: true })
-    .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
-    .catch(() => {});
+  money.answers.record(entry).catch(() => {});
 };
 
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
@@ -181,7 +189,7 @@ const route = handler => async (req, res) => {
 };
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: XAI_MODEL, xai: Boolean(env.XAI_API_KEY),
-  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: 'file' } }));
+  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
 
 // The services' own tools, as the person sees them.
 app.get('/studio-api/tools', route(async (req, res) => {
@@ -272,14 +280,15 @@ const pregraphActive = new Set();
 const samplesActive = new Set();
 // Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
 // second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
-const journal = createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
+const journal = studioDb ? createSupabaseRunJournal({ client: studioDb }) : createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
 const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
 const eventSaves = new Map();
 function persistEventsSoon(state) {
   if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
   eventSaves.get(state.id)();
 }
-for (const state of journal.load()) { pregraphs.set(state.id, state); persistRun(state); }
+const restored = await Promise.resolve().then(() => journal.load()).catch(error => { logLine({ kind: 'pregraph_journal_load_failed', error: safeText(error.message) }); return []; });
+for (const state of restored) { pregraphs.set(state.id, state); persistRun(state); }
 setInterval(() => {
   for (const [id, st] of pregraphs) {
     // An unapproved run lapses after 30 minutes and frees the person's slot.
@@ -543,7 +552,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -580,7 +589,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 
 // The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
-const store = createFileStore(path.dirname(COSTS));
+const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
 function chatCtx(person, project) {
@@ -611,7 +620,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
-    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
   };
 }
 
@@ -761,15 +770,15 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
   } catch { if (!res.headersSent) res.json({ url: null }); }
 }));
 
-registerComic(app, { personFor, mcp, recordCost, route, fail, env, store });
+registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
 // Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
 registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
 
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
 const DATA = path.dirname(COSTS);
-const wallet = createFileWallet(DATA);
-const prefs = createPrefs(DATA);
+const wallet = money.wallet;
+const prefs = money.prefs;
 app.get('/studio-api/wallet', route(async (req, res) => {
   const person = await personFor(req);
   const s = await wallet.summary(person.id);
@@ -880,7 +889,7 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
   return url;
 }));
 const images = createImages({
-  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
+  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
 });
@@ -900,9 +909,9 @@ app.get('/studio-api/images/:id/file', route(async (req, res) => {
   await sendImageFile(res, file);
 }));
 app.get('/studio-api/explore/:id', route(async (req, res) => {
-  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  const file = await exploreFile({ person: (await personFor(req)).id, id: req.params.id, store: money.explore });
   if (!file) throw fail(404, 'not_found');
-  await sendImageFile(res, { path: file, contentType: 'image/png' });
+  await sendImageFile(res, file);
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));

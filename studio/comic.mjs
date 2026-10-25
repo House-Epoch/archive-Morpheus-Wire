@@ -3,13 +3,15 @@
 //   PUT /studio-api/comic/:project/:workspace/order  { media_ids } the person's saved page order (used by pages and zip)
 //   GET /studio-api/comic/:project/:workspace/zip    comic.pdf + pages/page-001.png ... streamed as application/zip
 // Pages are read as the signed-in person through studio/media.mjs, so the services enforce ownership.
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
-import { cachedFile, deliveryLink, listWorkspaces, mediaTools, workspaceMedia } from './media.mjs';
+import { cachedFile, deliveredBytes, deliveryLink, listWorkspaces, mediaTools, workspaceMedia } from './media.mjs';
+import { cachedMediaFile } from './state-supabase.mjs';
 
 const HP = fileURLToPath(new URL('..', import.meta.url));
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
@@ -69,7 +71,9 @@ export function applyOrder(pages, order) {
 
 const slug = s => String(s || 'comic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'comic';
 
-export function registerComic(app, { personFor, mcp, recordCost, route, fail, env, store }) {
+// db: a service-role Supabase client (studio/state-supabase.mjs). Set: page bytes are kept in the studio-cache bucket; without it
+// they are cached under FILE_DIR/comic-cache.
+export function registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db = null }) {
   const exporting = new Set(); // person ids with an export in flight
   const ids = req => {
     const { project, workspace } = req.params;
@@ -121,13 +125,18 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
     if (!media.pages.length) throw fail(404, 'no_pages');
     media.pages = applyOrder(media.pages, await store?.getComicOrder(person.id, project, workspace));
     // Per person: a cached page is only ever served back to someone whose own delivery lookup fetched it.
-    const dir = path.resolve(HP, env.FILE_DIR || '.data-loop', 'comic-cache', person.id, project);
+    // Supabase: the bytes are in the studio-cache bucket; this export works on scratch copies in a temporary folder removed at the end.
+    const dir = db ? await mkdtemp(path.join(os.tmpdir(), 'studio-comic-')) : path.resolve(HP, env.FILE_DIR || '.data-loop', 'comic-cache', person.id, project);
     // Sequential: pages are large and links are short-lived but refreshed per download by cachedFile.
     const files = [];
-    for (const p of media.pages) files.push({ file: await cachedFile(tools, project, p.media_id, dir, p.mime_type) });
-    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${slug(media.workspace.name)}-comic.zip"` });
-    try { await buildComicZip(files, res); }
-    catch (e) { res.destroy(e); return; } // headers are out: a clean error body is impossible, so cut the connection
+    try {
+      for (const p of media.pages) files.push({ file: db
+        ? await cachedMediaFile({ client: db, user: person.id, project, media_id: p.media_id, mime_type: p.mime_type, dir, download: id => deliveredBytes(tools, project, id) })
+        : await cachedFile(tools, project, p.media_id, dir, p.mime_type) });
+      res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${slug(media.workspace.name)}-comic.zip"` });
+      try { await buildComicZip(files, res); }
+      catch (e) { res.destroy(e); return; } // headers are out: a clean error body is impossible, so cut the connection
+    } finally { if (db) await rm(dir, { recursive: true, force: true }); }
     await recordCost({ kind: 'export', user: person.id, project, workspace, pages: files.length, ms: Date.now() - started }).catch(() => {});
   }
 }
