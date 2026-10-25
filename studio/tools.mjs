@@ -384,6 +384,31 @@ const byName = new Map(TOOLS.map(t => [t.name, t]));
 export const MODEL_HIDDEN = new Set(['review']);
 export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
 
+// The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)
+// sends every model tool. The phase keys are the ones chat.mjs phaseKey returns. runTool still runs any tool by name.
+const ANY_PHASE = ['graph_note', 'graph_find', 'projects', 'skill', 'read_skill'];
+const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status'];
+const BUILD_TOOLS = ['build_graph', 'build_graph_status'];
+const PHASE_ONLY = {
+  // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
+  STORY: ['add_source', 'build_graph', 'build_graph_status'],
+  UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
+  GRAPH_WAIT: GRAPH_TOOLS,
+  GRAPH_BUILD: GRAPH_TOOLS,
+};
+// Phases after a finished graph: every tool except the build tools.
+const PHASE_WITHOUT = { FINISHED: BUILD_TOOLS, COVER: BUILD_TOOLS };
+/** The model tools for a NOW phase key (see chat.mjs phaseKey); the same list as modelTools() when the phase is unknown. */
+export function toolsFor(phase, tools = TOOLS) {
+  const visible = tools.filter(t => !MODEL_HIDDEN.has(t.name));
+  if (PHASE_ONLY[phase]) {
+    const names = new Set([...PHASE_ONLY[phase], ...ANY_PHASE]);
+    return visible.filter(t => names.has(t.name));
+  }
+  if (PHASE_WITHOUT[phase]) return visible.filter(t => !PHASE_WITHOUT[phase].includes(t.name));
+  return visible;
+}
+
 /** One stderr line for a failed call (argument text is never logged). ctx.logLine injects the sink; tests use it. */
 function logFailure(ctx, tool, step, error, extra = {}) {
   logLine(chatToolFailure({ tool, step, error, project: ctx.project, user: ctx.person?.id, ...extra }), ctx.logLine);

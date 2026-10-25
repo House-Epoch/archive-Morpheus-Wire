@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
-import { SKILLS, modelTools, runTool, unwrap } from './tools.mjs';
+import { SKILLS, modelTools, runTool, toolsFor, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
 
@@ -345,16 +345,29 @@ const CATALOG = [
  * comes next; a finished graph with no making choice asks what we make first; no project or no time points is STORY; time points are
  * COVER or later (a finished graph with a choice is COVER). Unknown facts give null (no NOW line).
  */
-export function phaseOf({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
+// The NOW phase key (N30: tools.mjs toolsFor reads it) and the NOW line each key writes.
+const PHASE_LINE = {
+  GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
+  GRAPH_BUILD: 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)',
+  UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
+  FINISHED: 'the story is finished; first ask what we are making (comic, storyboard or video), then record it (projects, action making)',
+  STORY: 'STORY',
+  COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
+};
+export function phaseKey({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
   if (project && build && build.project === project) {
-    if (build.status === 'awaiting_approval') return 'GRAPH (waiting for the person to press Approve)';
-    if (build.status === 'running') return 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)';
+    if (build.status === 'awaiting_approval') return 'GRAPH_WAIT';
+    if (build.status === 'running') return 'GRAPH_BUILD';
   }
-  if (project && unfinished) return 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first';
-  if (project && finished && !MAKING.includes(making)) return 'the story is finished; first ask what we are making (comic, storyboard or video), then record it (projects, action making)';
+  if (project && unfinished) return 'UNFINISHED';
+  if (project && finished && !MAKING.includes(making)) return 'FINISHED';
   if (!project || timePoints === 0) return 'STORY';
-  if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
+  if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER';
   return null;
+}
+export function phaseOf(facts = {}) {
+  const key = phaseKey(facts);
+  return key ? PHASE_LINE[key] : null;
 }
 
 export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}) {
@@ -383,23 +396,42 @@ const defang = body => String(body).replace(/<(\s*\/?\s*)tool_output/gi, '<$1too
 const wrapOutput = body => OUTPUT_OPEN + defang(body) + OUTPUT_CLOSE;
 const unwrapOutput = content => String(content ?? '').replace(/^<tool_output>\n?/, '').replace(/\n?<\/tool_output>$/, '');
 
+// N30: the history sends the last HISTORY_ENTRIES entries in full; the person answers before them are one summary line.
+export const HISTORY_ENTRIES = 20;
+const SUMMARY_CHARS = 300;
+/** One system line with the person answers older than the window (question -> answer), or null when there are none. */
+function olderSummary(older) {
+  const pairs = settledPairs(older);
+  if (!pairs.length) return null;
+  const line = 'Earlier in this chat, the person answered: ' + pairs.map(p => `"${clip(p.topic, 80)}" -> "${clip(p.answer, 100)}"`).join('; ') + '.';
+  return { role: 'system', content: clip(line, SUMMARY_CHARS) };
+}
+
 /**
  * Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired.
+ * The last `maxEntries` entries are sent in full; the person answers before them are one system line (N30). Tool output from before
+ * the last two person turns is cut to `oldToolChars`; output from the previous turn to `recentToolChars` (the current turn is whole).
  * `live` is the user entry of the running turn; it gets `liveContent` (its images and PDF text). Earlier files shrink to a note.
  */
-export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 1500, live = null, liveContent = null } = {}) {
-  let list = (entries || []).filter(e => e && ['user', 'assistant', 'tool'].includes(e.role)).slice(-maxEntries);
+export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldToolChars = 300, recentToolChars = 1500, live = null, liveContent = null } = {}) {
+  const kept = (entries || []).filter(e => e && ['user', 'assistant', 'tool'].includes(e.role));
+  let list = kept.slice(-maxEntries);
+  const summary = list.length < kept.length ? olderSummary(kept.slice(0, kept.length - list.length)) : null;
   const firstUser = list.findIndex(e => e.role === 'user');
   if (firstUser < 0) return [];
   list = list.slice(firstUser);
-  let lastUser = -1;
-  list.forEach((e, i) => { if (e.role === 'user') lastUser = i; });
+  const userAt = [];
+  list.forEach((e, i) => { if (e.role === 'user') userAt.push(i); });
+  const lastUser = userAt.at(-1) ?? -1;
+  // The start of the last two person turns: tool output before it is old.
+  const twoTurnsBack = userAt.length > 1 ? userAt.at(-2) : 0;
   const toolMessage = (e, i) => {
     let content = String(e.content ?? '');
-    if (i < lastUser && content.length > oldToolChars) content = wrapOutput(unwrapOutput(content).slice(0, oldToolChars) + '\n[truncated]');
+    const cap = i < twoTurnsBack ? oldToolChars : i < lastUser ? recentToolChars : Infinity;
+    if (content.length > cap) content = wrapOutput(unwrapOutput(content).slice(0, cap) + '\n[truncated]');
     return { role: 'tool', tool_call_id: e.tool_call_id, content };
   };
-  const out = [];
+  const out = summary ? [summary] : [];
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
     if (e.role === 'user') {
@@ -448,12 +480,17 @@ async function nowState(ctx, project, store, user) {
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
   const facts = { project, timePoints, build, unfinished, finished };
-  return { line: phaseOf({ ...facts, making }), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
+  return { ...nowOf(facts, making), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
+/** The phase key (which tools the model gets, N30) and the NOW line for facts and the making choice. */
+const nowOf = (facts, making) => {
+  const phase = phaseKey({ ...facts, making });
+  return { phase, line: phase ? PHASE_LINE[phase] : null };
+};
 
 /** The state after a making was stored in this turn: the NOW line and the fallback read the new choice (N28). */
 export function withMaking(state, making) {
-  return { ...state, making, line: phaseOf({ ...state.facts, making }) };
+  return { ...state, making, ...nowOf(state.facts, making) };
 }
 /** The making a successful projects call stored for this project (action making), or null. */
 function madeHere(name, args, project) {
@@ -849,7 +886,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
     const call = timed(toolWaitMs);
     try {
-      r = await ask(guard, modelTools(), call.signal);
+      r = await ask(guard, modelTools(toolsFor(state.phase)), call.signal);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
