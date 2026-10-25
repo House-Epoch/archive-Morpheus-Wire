@@ -476,6 +476,9 @@ export const isYes = text => {
   if (YES_RE.test(t)) return true;
   return t.length > 0 && t.length <= 80 && YES_WORD_RE.test(t) && !NO_WORD_RE.test(t);
 };
+// N75 (ruling 1): "I already said: <text>" is the same answer as <text>. The answer and pair checks read the text after the prefix.
+const ALREADY_SAID_RE = /^\s*i already said:\s*/i;
+const answerOf = e => String(e?.display ?? e?.content ?? '').replace(ALREADY_SAID_RE, '').trim();
 export const OPENING_QUESTION = 'What should the opening moment feel like?';
 // The last fallback questions of a chat: generic story-moving questions, asked once every gap and the forward question were (N35).
 export const GENERIC_QUESTIONS = ['Which moment should we picture first?', 'Which scene should we show next?'];
@@ -768,7 +771,7 @@ export function answeredTopics(entries = [], held = [], script = '') {
   const pairs = settledPairs(entries);
   const notes = held ?? [];
   const keysOf = n => Object.keys(n?.fields ?? {});
-  const said = (entries ?? []).filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
+  const said = (entries ?? []).filter(e => e?.role === 'user' && !e.notice).map(answerOf);
   // N74 (ruling 1): a substantive answer to a question with a topic answers that topic, from the chat alone (no held note or script match needed).
   // A forward question counts too: its yes still starts the step, but a real answer to it is that topic's answer. The overall look is not
   // answered by a direct answer alone (the cn66 OVERREACH-3b fixture asks a tone question again after a tone answer); it is answered by the
@@ -1035,7 +1038,7 @@ function settledPairs(entries = []) {
   for (const e of entries ?? []) {
     if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
     else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
-      const answer = String(e.display ?? e.content ?? '').trim();
+      const answer = answerOf(e);
       const topic = asked.split(/(?<=[.!?])\s+/).pop();
       const proposal = isYes(answer) ? proposalOf(asked) : null;
       if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true });
@@ -1292,7 +1295,7 @@ const repeatsPlaceAsk = (view, entry) => {
   const r = lastIndexWhere(before, e => e?.role === 'assistant' && String(e.content ?? '').trim() !== '');
   if (r < 0 || !/\bwhich place\b/i.test(lastQuestion(before[r].content))) return false;
   const u = lastIndexWhere(before.slice(0, r), e => e?.role === 'user' && !e.notice);
-  const said = e => String(e?.display ?? e?.content ?? '').trim().toLowerCase();
+  const said = e => answerOf(e).toLowerCase();
   return u >= 0 && said(before[u]) !== '' && said(before[u]) === said(entry);
 };
 // N72 (ruling 1): a place description answers the place topic. The place it describes is the held place or script scene that shares its
@@ -1746,6 +1749,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const turnStart = arrivedAt ?? clock();
   const elapsed = () => clock() - turnStart;
   const outOfTime = () => elapsed() >= toolBudgetMs;
+  // N75: past the deadline the guards make no store or project read; they use the held notes and script this turn already read (known).
+  const late = () => elapsed() >= DEADLINE_MS;
+  const known = { held: null, script: null };
   // A model call's signal: the person's abort, and a timer that ends the call at endsBy ms from the message (timedOut() tells the timer from the abort).
   const timed = endsBy => {
     const timer = new AbortController();
@@ -1832,8 +1838,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // for another call; every try is logged as a retry with its code (N43).
   const ask = async (extra, tools, sig = signal, stream = true, endsBy = DEADLINE_MS) => {
     partial = '';
-    let heldNotes = [];
-    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    const heldNotes = await heldOf();
     const answered = answeredNote(heldNotes, entries);
     const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
@@ -1934,7 +1939,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const notes = rows.filter(e => e.role === 'tool' && isNoteCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
     const noteOk = notes.some(landedRow), noteFailed = notes.some(e => !landedRow(e));
     let makingSet = true;
-    if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
+    // N75: past the deadline the making is the one this turn already read (no project read).
+    if (!wrote && MAKING_CLAIM_RE.test(reply)) { if (late()) makingSet = MAKING.includes(state.making); else try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
     // A write in this turn or a stored earlier one backs a save (N40). The Complete step is seen when this run's Complete notice is in the chat or folded in this turn.
     const allFns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     // A save that landed (N51b): a refused fill or graph_note does not back the positive half of a save sentence.
@@ -1950,9 +1956,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const run = String(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
     return notice?.step === 'complete' || carried.includes('complete') || (run !== '' && noticeSaid(entries, run + ':complete'));
   };
-  const heldOf = async () => { try { return await store.readHeld(user, project); } catch { return []; } };
+  const heldOf = async () => {
+    if (late()) return known.held ?? [];
+    try { return known.held = await store.readHeld(user, project); } catch { return []; }
+  };
   // The attached script's text (N60): a deferral reads its place names from it.
-  const scriptText = async () => { try { return (await store.getSource(user, project))?.text ?? ''; } catch { return ''; } };
+  const scriptText = async () => {
+    if (late()) return known.script ?? '';
+    try { return known.script = (await store.getSource(user, project))?.text ?? ''; } catch { return ''; }
+  };
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
   // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
@@ -1969,7 +1981,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const nextQuestion = async () => (makingDue() ? MAKING_QUESTION : questionFor());
   // Whether a build is running now (N51b): the card reads running, or the latest run's started notice is stored and its Complete is not.
   const buildingNow = async () => {
-    if (await buildRunning(ctx, project)) return true;
+    if (!late() && await buildRunning(ctx, project)) return true;
     const run = String([...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
     return run !== '' && noticeSaid(entries, run + ':started') && !noticeSaid(entries, run + ':complete');
   };
@@ -2084,8 +2096,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const internal = dropInternalWrites(out);
     if (internal !== out) { fixes.push('internal_write'); out = internal; }
     if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
-    let heldNotes = [];
-    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    const heldNotes = await heldOf();
     // N58 (B16, B14, B20): a making question is not asked once the person named the form, and a "still needs" sentence about an answered topic
     // is dropped. A reply left with no question after a drop gets the next gap question.
     const answered = answeredTopics(view, heldNotes, await scriptText());
@@ -2100,7 +2111,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // The stated form (N48, #14): the person names the form and a making write succeeded, so the reply opens with its acknowledgement, and
     // its last question is not a pick between names the person never used (the making-phase forward question instead).
-    const personText = notice ? '' : String(userEntry.content ?? '');
+    const personText = notice ? '' : String(userEntry.content ?? '').replace(ALREADY_SAID_RE, '');
     const named = MAKING.find(f => new RegExp(`\\b${f}\\b`, 'i').test(personText)) ?? null;
     if (named && madeNow) {
       // The reply already says the form when it says "a storyboard it is" or "we're making a storyboard": no second acknowledgement.
@@ -2156,12 +2167,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       if (gap) { out = replaceLastQuestion(out, gap === 'form' ? MAKING_QUESTION : innerQuestion(gap, heldNotes)); fixes.push('storyboard_gap'); }
     }
     // N69 (L30-A8, A9, B13): while a gap is open, a production step question is not asked. The earliest open gap is asked instead (the cast looks,
-    // then the places). A place described again with no held place gets the plain place question (A8), before the forward order.
-    // No held place: a place answered by a settled pair alone is still asked again when the person repeats the description.
+    // then the places). No held place: a place answered by a settled pair alone is still asked again when the person repeats the description.
     const heldPlace = (heldNotes ?? []).some(n => n?.name && (isPlaceName(n.name) || Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))));
-    const placeAgain = !notice && !heldPlace && repeatsPlaceAsk(view, userEntry);
+    // N75: the canonical pass does not add a second place line: the part that answered the description already said it (N69, canonical reads the
+    // question rules only).
+    const placeAgain = path !== 'canonical' && !notice && !heldPlace && repeatsPlaceAsk(view, userEntry);
     // N72 (ruling 1): a repeated place description answers the place topic. The reply says which place it is in one plain line and asks the next gap;
-    // the place question is never asked again after one description (N69 reversed).
+    // the place question is never asked again after one description (N69 reversed, N75: no path re-asks it).
     if (placeAgain) {
       const place = matchPlace(personText, heldNotes, await scriptText());
       const lead = dropSentences(out, s => isInterrogative(s)).trim();
@@ -2257,7 +2269,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N73 (rulings 1, 3): the reply's last question is replaced by the earliest open gap when it asks an age the script or a held note already states,
     // or, while no form is chosen, a production step or the storyboard forward question. Once Complete is seen with no form, the making question leads.
     const stepNow = lastQuestion(out);
-    const formNotSet = !MAKING.includes(madeNow ?? state.making);
+    // N75: a form the person already named in the chat is set, even when the making is not read yet (the graph is not finished): the making question
+    // is not asked again (the same rule as fallbackQuestion's making gap).
+    const formNotSet = !MAKING.includes(madeNow ?? state.making) && !answered.form;
     // The form choice ("a comic, a storyboard or a video?") names two forms: it is the making question, not a storyboard step.
     const formChoice = MAKING.filter(f => new RegExp(`\\b${f}\\b`, 'i').test(stepNow)).length > 1;
     const prodStep = formNotSet && !formChoice && Boolean(stepNow) && (OPEN_STEP_Q_RE.test(stepNow) || stepNow === OPENING_QUESTION || isStoryboardQ(stepNow));
