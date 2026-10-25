@@ -38,9 +38,9 @@ import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
-import { recordEvent, seenList } from './pregraph-record.mjs';
-import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
-import { approveRun, resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { recordEvent } from './pregraph-record.mjs';
+import { canResume, createRunJournal, throttle } from './run-journal.mjs';
+import { approveRun, resumeBlock, resumeDecision, resumeState, runView } from './pregraph-resume.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -447,16 +447,13 @@ function resumePregraph(person, id, { approved = true } = {}) {
   return { id: state.id, project: state.project, status: state.status };
 }
 /**
- * A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped).
- * Resume: `resumable` (its status can resume), `resumed_at` (each resume's time), `steps_done` (the checkpoint keys set, in
- * order of the run's steps; the values are not shown) and `stage1_done` (Stage 1 finished or was skipped).
+ * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
+ * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
  */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, seen: _seen, checkpoint: _checkpoint, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen),
-    resumable: RESUMABLE.has(state.status), resumed_at: state.resumed_at ?? [], steps_done: Object.keys(state.checkpoint ?? {}), stage1_done: Boolean(state.stage1_done) };
+  return runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);

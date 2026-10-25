@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
+import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, buildPhaseOf, buildCardOf, type SeenKey, type TickerState } from './build-ticker.ts';
 import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
@@ -388,4 +388,50 @@ test('a resumed run seeded with the saved stage: Learning done, Relating active,
   assert.deepEqual(states([], 'running'), [UP, UP, UP, UP]);
   assert.deepEqual(tickerOf([], 'running', seeded).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
   assert.equal(tickerOf([], 'running', seeded).started, true);
+});
+
+// An operator restart leaves a run without a process: it reads as interrupted, with the steps it reached kept (the server's seen keys).
+test('an interrupted run keeps the steps it reached and turns the active one red', () => {
+  const seen: SeenKey[] = [{ key: 'stage1_done', first: 1, last: 1 }, { key: 'stage2_mode', first: 2, last: 2 }];
+  assert.deepEqual(tickerOf([], 'interrupted', seen).steps.map(s => s.state), ['done', 'failed', 'upcoming', 'upcoming']);
+});
+
+test('the card phase: a stopped or interrupted run is failed (Try again), a running one with events is building', () => {
+  assert.equal(buildPhaseOf('interrupted', [{ type: 'stage2_mode' }]), 'failed');
+  assert.equal(buildPhaseOf('interrupted', []), 'failed');
+  assert.equal(buildPhaseOf('running', [{ type: 'stage2_mode' }]), 'building');
+  assert.equal(buildPhaseOf('running', []), null);
+});
+
+test('the card phase: a held build waits for the press, even with events an earlier attempt left', () => {
+  assert.equal(buildPhaseOf('awaiting_approval', [{ type: 'stage2_mode' }]), 'waiting');
+  assert.equal(buildPhaseOf('awaiting_approval', []), 'waiting');
+});
+
+test('the card phase: done, first part done and declined keep their phases', () => {
+  assert.equal(buildPhaseOf('done', []), 'done');
+  assert.equal(buildPhaseOf('stage1_done', []), 'partial');
+  assert.equal(buildPhaseOf('declined', []), 'declined');
+});
+
+test('a build_graph resume result puts a card in the chat, labelled Continue building (offer)', () => {
+  const resume = { name: 'build_graph', structured: { run_id: 'pg_1', project_id: 'project_x', status: 'awaiting_approval', resume: true } };
+  assert.deepEqual(buildCardOf(resume), { run: 'pg_1', status: 'awaiting_approval', offer: true });
+});
+
+test('a first build result puts a card in the chat as Approve (no offer)', () => {
+  const first = { name: 'build_graph', structured: { run_id: 'pg_2', status: 'awaiting_approval' } };
+  assert.deepEqual(buildCardOf(first), { run: 'pg_2', status: 'awaiting_approval', offer: false });
+});
+
+test('a build already running answers with the live run: the card follows it as running', () => {
+  const again = { name: 'build_graph', structured: { run_id: 'pg_3', status: 'already_building' } };
+  assert.deepEqual(buildCardOf(again), { run: 'pg_3', status: 'running', offer: false });
+});
+
+test('no card for another tool, a result with no run, or a busy answer', () => {
+  assert.equal(buildCardOf({ name: 'build_graph_status', structured: { run_id: 'pg_4' } }), null);
+  assert.equal(buildCardOf({ name: 'build_graph', structured: { status: 'needs_treatment' } }), null);
+  assert.equal(buildCardOf({ name: 'build_graph', structured: { status: 'busy' } }), null);
+  assert.equal(buildCardOf({ name: 'build_graph', structured: null }), null);
 });

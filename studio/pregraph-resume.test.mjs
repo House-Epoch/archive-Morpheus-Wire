@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approveRun, resumeBlock, resumeDecision, primedSeen, resumeState } from './pregraph-resume.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { approveRun, resumeBlock, resumeDecision, primedSeen, resumeState, runView } from './pregraph-resume.mjs';
 import { seenList, seenKey } from './pregraph-record.mjs';
+import { createRunJournal } from './run-journal.mjs';
 
 const P = 'project_julie_opening';
 const live = { run_id: 'pg_live', project: P, status: 'running' };
@@ -121,4 +125,30 @@ test('approveRun: a run awaiting approval with no launch function (lost on resta
   const state = resumeState({ id: 'pg_x', user: 'u1', project: P, timePoints: 40, approved: false });
   assert.deepEqual(approveRun(state), { error: 'not_awaiting_approval' });
   assert.equal(state.status, 'awaiting_approval');
+});
+
+// The run view: a run the journal restored after an operator restart has no process (no `stop`), so it reads as interrupted.
+test('a journal-restored run with no process reads as interrupted, with its seen keys and events kept', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pg-view-'));
+  try {
+    const id = 'pg_0000aaaa-1111-2222-3333-444444444444';
+    const journal = createRunJournal({ dir });
+    const seen = { stage1_done: { first: 1, last: 1 }, stage2_mode: { first: 2, last: 2 } };
+    await journal.save({ id, user: 'u1', project: P, status: 'running', requested: '2026-10-24T10:00:00.000Z', started: '2026-10-24T10:00:01.000Z', events: [{ type: 'stage1_done' }, { type: 'stage2_mode' }], seen, eventCount: 2, checkpoint: { stage1: 1 } });
+    const [restored] = createRunJournal({ dir }).load();
+    const view = runView(restored);
+    assert.equal(view.status, 'interrupted');
+    assert.equal(view.resumable, true);
+    assert.deepEqual(view.seen, seenList(seen));
+    assert.equal(view.events.length, 2);
+    assert.deepEqual(view.steps_done, ['stage1']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a run with a live process (its abort handle) still reads as running, and a held run as awaiting approval', () => {
+  const base = { id: 'pg_live', user: 'u1', project: P, events: [], seen: {}, checkpoint: {} };
+  assert.equal(runView({ ...base, status: 'running', stop: new AbortController() }).status, 'running');
+  assert.equal(runView({ ...base, status: 'awaiting_approval' }).status, 'awaiting_approval');
 });
