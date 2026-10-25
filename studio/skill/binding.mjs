@@ -15,6 +15,7 @@ import { mentionClass as mentionClassOf } from './mentions.mjs';
 import { bestName, bestMember, shortFormGroups } from './names.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
+import { planPools, joinGroups, partNote, BLOCK_KINDS, NEAR_CAP } from './prefilter.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -521,7 +522,7 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
-async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null, tools = null, listNodes = [] }) {
+async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null, tools = null, listNodes = [], listHeader = null, listNote = '' }) {
   const { config, ask, record, project, signal, context = null } = ctx;
   const defs = ctx.defs ??= await loadDefs();
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
@@ -529,7 +530,8 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, format = snap.format(callType);
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
-    ? contextBlock(context) + fullListBlock(tools, listNodes) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+    ? contextBlock(context) + fullListBlock(tools, listNodes, listHeader ? { header: listHeader } : undefined) + (listNote ? '\n\n' + listNote : '')
+      + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
     : contextBlock(context) + JSON.stringify(body);
   // the tie-break input is kept so it can be shown afterwards (names only: Nik, pronouns vs names)
   if (variant === 'tiebreak') try { await record?.({ kind: 'binding_tiebreak_input', project, call_type: callType, job, body: JSON.stringify(body).slice(0, 20000) }); } catch { /* recording never blocks */ }
@@ -612,7 +614,7 @@ async function resolveDoubled(ctx, o) {
   });
   // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
   const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
-  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
+  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, tools: o.tools ?? null, listNodes: o.listNodes ?? [], listHeader: o.listHeader ?? null, listNote: o.listNote ?? '' });
   if (!doubledOn(ctx)) {
     // Nik (FINAL): one call per row or chunk, no doubled pair and no tie-break; the second full pass is the check.
     const S = norm(await call(o.job, o.body));
@@ -657,12 +659,52 @@ async function resolveDoubled(ctx, o) {
 }
 
 // ---------------------------------------------------------------- round 1: identity groups per kind
+/**
+ * EXP-001: one call per pre-filter part, all in parallel. A part's call lists its own nodes (the full list form) and, after them,
+ * its reference nodes (id | name). Groups may hold reference ids; a group with no own member is dropped (two references are
+ * decided in their own parts). Parents and other per-node items count only for the part's own nodes. The parts' groups are
+ * joined where they share a member, and the joined group's canonical is the strongest member name (names.mjs).
+ */
+async function runParts(ctx, g, ev, { round, kind, parts, rowSpec, itemKeys, nameOf }) {
+  const results = await Promise.all(parts.map((part, i) => {
+    const all = [...part.own, ...part.refs];
+    const spec = rowSpec(all, i);
+    return resolveDoubled(ctx, {
+      round, kind, job: `${kind}_part${i + 1}`,
+      body: spec.body, valid: new Set(all.map(n => n.id)), nameOf, evidenceOf: ev,
+      groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
+      tools: g, listNodes: part.own, personas: false,
+      listHeader: `PART LIST (${part.own.length} nodes, this part's own ${kind}, one line each):`,
+      listNote: partNote(kind, i, parts.length, part.refs),
+    });
+  }));
+  const owns = parts.map(p => new Set(p.own.map(n => n.id)));
+  const ownItems = (list, i) => (list ?? []).filter(e => owns[i].has(e?.node));
+  const items = {};
+  for (const k of itemKeys) items[k] = results.flatMap((r, i) => ownItems(r.merged[k], i));
+  const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap((r, i) => ownItems(r.raw?.[k], i))]));
+  let dropped = 0;
+  const partGroups = results.flatMap((r, i) => (r.merged.groups ?? []).filter(gr => (gr.members.some(m => owns[i].has(m)) ? true : (dropped++, false))));
+  const groups = joinGroups(partGroups, (names, members) => {
+    const counts = new Map(members.map(m => [nameOf(m), g.nodes.get(m)?.time_points?.length ?? 0]));
+    return String(bestName([...names, ...members.map(nameOf)], counts) ?? '').trim();
+  });
+  const stats = {
+    chunks: parts.length, parts: parts.length, disputed: results.reduce((n, r) => n + r.disputed, 0), tiebreaks: results.filter(r => r.tiebreak).length,
+    failed_parts: results.filter(r => r.failed).length, part_groups: partGroups.length, joined_groups: groups.length, reference_only_groups_dropped: dropped,
+  };
+  return { groups, personas: [], items, raw, stats };
+}
+
 /** Chunk a row in story order (<= CHUNK), doubled calls per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
-async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
+async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [], parts: planned = null }) {
   if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0, disputed: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
   // round 1 characters, locations and props: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
   const whole = FULL_LIST_KINDS.has(kind);
+  // EXP-001 (config.bindingBlocks): the pre-filter's parts, each with its own nodes and its reference pool, in parallel (prefilter.mjs)
+  const parts = whole && Array.isArray(planned) && planned.length > 1 ? planned : null;
+  if (parts) return runParts(ctx, g, ev, { round, kind, parts, rowSpec, itemKeys, nameOf });
   const chunks = whole ? [nodes] : chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
@@ -718,8 +760,13 @@ const kindRow = async (ctx, g, ev, kind) => {
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
+  const ordered = kind === 'locations' ? smallestFirst(listed) : listed;
+  // EXP-001: places and props split into parallel parts with candidate pools (off unless config.bindingBlocks / BINDING_BLOCKS=1)
+  const plan = ctx.config?.bindingBlocks === true && BLOCK_KINDS.has(kind)
+    ? planPools(g, ordered, { max: ctx.config?.bindingBlockMax, ...(kind === 'locations' ? { isAnchor: n => mentionClassOf(n.name) === null, nearCap: NEAR_CAP } : {}) })
+    : null;
   const row = await runChunkedRow(ctx, g, ev, {
-    round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
+    round: 1, kind, nodes: ordered, parts: plan?.parts ?? null,
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
       return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
@@ -727,6 +774,7 @@ const kindRow = async (ctx, g, ev, kind) => {
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
   const groups = [...fam.groups, ...row.groups];
+  if (plan) row.stats = { ...row.stats, prefilter: plan.stats };
   return { ...row, groups: kind === 'characters' ? splitPersonas(groups, row.personas ?? []) : groups };
 };
 
@@ -1150,7 +1198,7 @@ const headOf = name => canonicalKey(name).split(' ').at(-1) ?? '';
 export const SUB_PLACE_WORDS = new Set(['booth', 'booths', 'counter', 'kitchen', 'stairs', 'steps', 'sidewalk', 'sidewalks', 'doorway', 'door', 'window',
   'aisle', 'stockroom', 'table', 'landing', 'bathroom', 'bedroom', 'attic', 'porch', 'corner', 'room', 'hallway', 'hall', 'garden', 'stoop', 'lobby',
   'alley', 'patio', 'balcony', 'stool', 'stools', 'outside']);
-const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
+export const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
 /**
  * True when a is a part of b: b's name is named in a's slash or possessive name ('THE LAST LIGHT / SIDE STAIRS' inside THE LAST LIGHT BAR),
  * or a is a part word (booth, kitchen, stairs, sidewalk) and b is not. Word overlap alone is never enough ('JULIE APARTMENT' and 'APARTMENT').

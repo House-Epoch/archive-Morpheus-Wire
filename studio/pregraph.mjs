@@ -35,6 +35,9 @@ export const CONFIG = {
   // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk, no tie-break.
   bindingPasses: num(env.BINDING_PASSES, 2),
   bindingDoubled: env.BINDING_DOUBLED === '1',
+  // EXP-001 binding pre-filter: Round 1 places and props in parallel parts with candidate pools (studio/skill/prefilter.mjs). Off by default.
+  bindingBlocks: env.BINDING_BLOCKS === '1',
+  bindingBlockMax: env.BINDING_BLOCK_MAX ? num(env.BINDING_BLOCK_MAX, 30) : undefined,
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

@@ -74,9 +74,9 @@ export function sliceText(g, args = {}, { maxTps = 60, maxWords = 4000 } = {}) {
 }
 
 /** Full list of every node of one type, one line per node, in the order given. */
-export function fullListBlock(g, nodes, { contextWords = 16 } = {}) {
+export function fullListBlock(g, nodes, { contextWords = 16, header = null } = {}) {
   const list = (nodes ?? []).map(n => (typeof n === 'string' ? g.nodes.get(n) : n)).filter(Boolean);
-  const lines = [`FULL LIST (${list.length} nodes, every node of this type, never split):`];
+  const lines = [header ? String(header) : `FULL LIST (${list.length} nodes, every node of this type, never split):`];
   for (const n of list) {
     const tps = n.time_points ?? [];
     const first = tps[0] ?? '-';
