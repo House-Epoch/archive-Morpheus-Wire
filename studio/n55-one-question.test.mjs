@@ -33,7 +33,8 @@ const assistantOf = async store => (await store.readChat(U, P)).filter(e => e.ro
 const turnParts = async store => {
   const all = await store.readChat(U, P);
   const at = all.findIndex(e => e.role === 'user');
-  return all.slice(at + 1).filter(e => e.role === 'assistant' && e.content?.trim());
+  // The canonical part of the turn (N69) repeats the parts it supersedes, so it is not read as a part of its own.
+  return all.slice(at + 1).filter(e => e.role === 'assistant' && e.content?.trim() && !Array.isArray(e.supersedes));
 };
 const questionsIn = text => (String(text).match(/\?/g) ?? []).length;
 

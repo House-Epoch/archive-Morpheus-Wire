@@ -20,7 +20,8 @@ const counting = text => {
   const calls = { n: 0 };
   return { calls, callModel: async () => { calls.n++; return { text, calls: [], usage: {} }; } };
 };
-const assistants = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant' && e.content.trim());
+// The canonical part of a turn (N69) repeats the parts it supersedes, so it is not counted as a reply of its own.
+const assistants = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant' && e.content.trim() && !Array.isArray(e.supersedes));
 const notice = (run, step) => ({ key: `${run}:${step}`, step });
 const sendNotice = (store, gate, key, n, callModel) => runChatTurn({ person, project: P, text: '', notice: n, store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
 
