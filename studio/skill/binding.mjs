@@ -12,7 +12,8 @@ import {
 } from './schema.mjs';
 // mentions.mjs imports this module too (a cycle with no top-level use on either side): mentionClass judges a name as a mention or a place
 import { mentionClass as mentionClassOf } from './mentions.mjs';
-import { bestName, bestMember, shortFormGroups } from './names.mjs';
+import { bestName, bestMember, shortFormGroups, nameTier } from './names.mjs';
+import { surnameMerges, placeMerges, joinMerges } from './merge-rules.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 
@@ -38,7 +39,8 @@ const ONE = { characters: 'person', locations: 'place', props: 'object', wardrob
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
 // callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
-// | binding_mentions_<kind> (Round 1 mention calls, directive 53 / OVERRIDE 8: characters, locations; studio/skill/mentions.mjs).
+// | binding_mentions_<kind> (Round 1 mention calls, directive 53 / OVERRIDE 8: characters, locations; studio/skill/mentions.mjs)
+// | binding_mergecheck_<kind> (EXP-004: the agents' check of the code merges before Round 1: characters, locations).
 const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
 const SCHEMA_OPTS = {
   characters: { kinds: ['characters'], relations: [] },
@@ -51,6 +53,7 @@ const SCHEMA_OPTS = {
 };
 // Round 1 mention calls (directive 53 / OVERRIDE 8): pronouns and vague mentions resolved per time point (refers_to), in the Round 1 wave.
 export const MENTION_KINDS = ['characters', 'locations'];
+export const MERGECHECK_KINDS = ['characters', 'locations'];
 const MENTION_SCHEMA = {
   characters: { kinds: ['characters'], relations: ['refers_to'] },
   locations: { kinds: ['locations'], relations: ['refers_to'] },
@@ -60,8 +63,8 @@ export const PARENT_DESC = 'the place this one sits inside: the id of an existin
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile|mentions)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(tiebreak|reconcile|mentions|mergecheck)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -88,6 +91,10 @@ export function answerFormat(defs, callType, ids = null) {
     evidence: S.str('the exact source words that show it sits inside that place, or the name part (name_evidence) when the parent is one of its name matches; empty when none'), time_point: tp('time point id where the evidence is'),
   });
   if (variant === 'reconcile') return S.obj({ groups: groups() });
+  if (variant === 'mergecheck') return S.obj({
+    splits: S.arr(S.obj({ node: own(), evidence: S.str('the exact source words that show this member is a different one'), why: S.str('one short line') }),
+      'SPLITS: one entry per member that is not the same as the rest of its merge; [] when every merge holds'),
+  });
   if (variant === 'mentions') return S.obj({
     mentions: S.arr(S.obj({
       node: S.str('the mention id (node) from the input'), time_point: tp('time point id of this mention'),
@@ -141,6 +148,7 @@ const callTypesOf = () => [
   ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
   ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
+  ...MERGECHECK_KINDS.map(kind => `binding_mergecheck_${kind}`),
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -714,7 +722,7 @@ const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
-  const fam = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
+  const fam = await codeMerges(ctx, g, ev, kind);
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
@@ -727,8 +735,48 @@ const kindRow = async (ctx, g, ev, kind) => {
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
   const groups = [...fam.groups, ...row.groups];
+  if (fam.stats) row.stats = { ...row.stats, code_merges: fam.stats };
   return { ...row, groups: kind === 'characters' ? splitPersonas(groups, row.personas ?? []) : groups };
 };
+
+/**
+ * EXP-004 (config.bindingMergeRules / BINDING_MERGE_RULES=1): deterministic merges first (Nik 2026-10-25), checked by the agents.
+ * Today's code families (shortFormFamilies / nameFamilies) plus merge-rules.mjs (surnames; named place fragments) are joined, then ONE
+ * mergecheck call sees every merge with each member's evidence and may split a member out (never add). Confirmed members leave the
+ * row's list (the call sees one node per merge); a split member goes back on the list for the agents. Off: today's families exactly.
+ */
+async function codeMerges(ctx, g, ev, kind) {
+  const base = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
+  if (ctx.config?.bindingMergeRules !== true || !MERGECHECK_KINDS.includes(kind)) return { ...base, stats: null };
+  const extra = kind === 'characters'
+    ? surnameMerges(g.byKind('characters').filter(n => !castMention(n.name)), n => nameTier(n) <= 3)
+    : placeMerges(g.byKind('locations').filter(n => !headingOnly(n.name)), { isVague: n => mentionClassOf(n) !== null, isPart: isSubPlaceName, keyOf: canonicalKey });
+  const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra]);
+  let splits = [], failed = false;
+  if (joined.length) {
+    const body = { merges: joined.map((m, i) => {
+      const { names, counts } = namesOf(g.nodes, m.members);
+      return { merge: `merge_${i + 1}`, canonical: bestName(names, counts), rules: m.rules, why: m.why.filter(Boolean).slice(0, 4), members: m.members.map(id => ev(id)) };
+    }) };
+    const d = await callBinding(ctx, { round: 1, kind, job: `${kind}_mergecheck`, variant: 'mergecheck', body });
+    if (!d) failed = true;   // no answer: the merges stand, as today's families always did
+    const valid = new Set(joined.flatMap(m => m.members));
+    splits = (Array.isArray(d?.splits) ? d.splits : []).filter(s => typeof s?.node === 'string' && valid.has(s.node));
+  }
+  const out = new Set(splits.map(s => s.node));
+  const groups = [], drop = new Set();
+  for (const m of joined) {
+    const members = m.members.filter(id => !out.has(id));
+    if (members.length < 2) continue;
+    const { names, counts } = namesOf(g.nodes, members);
+    const canonical = bestName(names, counts);
+    groups.push({ canonical, members, evidence: `code merge (${m.rules.join(', ')}), kept by the merge check` });
+    const keep = pickCanonical({ canonical, members }, g.nodes);
+    for (const id of members) if (id !== keep) drop.add(id);
+  }
+  return { groups, drop, stats: { merges: joined.length, from_rules: extra.length, split: out.size, groups: groups.length, dropped: drop.size, check_failed: failed,
+    splits: splits.slice(0, 10).map(s => ({ node: s.node, name: g.nodes.get(s.node)?.name, why: String(s.why ?? '').slice(0, 160) })) } };
+}
 
 /** Personas: each pair of a persona answer is written as a notes line on BOTH nodes (Story Atom has no persona relation). */
 async function writePersonas(ctx, tally, personas, g) {
@@ -1150,7 +1198,7 @@ const headOf = name => canonicalKey(name).split(' ').at(-1) ?? '';
 export const SUB_PLACE_WORDS = new Set(['booth', 'booths', 'counter', 'kitchen', 'stairs', 'steps', 'sidewalk', 'sidewalks', 'doorway', 'door', 'window',
   'aisle', 'stockroom', 'table', 'landing', 'bathroom', 'bedroom', 'attic', 'porch', 'corner', 'room', 'hallway', 'hall', 'garden', 'stoop', 'lobby',
   'alley', 'patio', 'balcony', 'stool', 'stools', 'outside']);
-const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
+export const isSubPlaceName = name => SUB_PLACE_WORDS.has(headOf(name));
 /**
  * True when a is a part of b: b's name is named in a's slash or possessive name ('THE LAST LIGHT / SIDE STAIRS' inside THE LAST LIGHT BAR),
  * or a is a part word (booth, kitchen, stairs, sidewalk) and b is not. Word overlap alone is never enough ('JULIE APARTMENT' and 'APARTMENT').

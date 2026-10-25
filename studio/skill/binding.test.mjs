@@ -564,9 +564,10 @@ test('pickCanonical and canonicalMap', () => {
 
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
-  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls (characters, locations)
-  assert.equal(Object.keys(p).length, 20);
+  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls + 2 merge checks (characters, locations; EXP-004)
+  assert.equal(Object.keys(p).length, 22);
   assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
+  assert.ok(p.binding_mergecheck_characters.includes('"splits"') && p.binding_mergecheck_locations.includes('merge check'));
   assert.deepEqual(p, bindingTier1s(defs));
   for (const [name, text] of Object.entries(p)) {
     assert.ok(!text.includes('{{'), name);
