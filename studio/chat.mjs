@@ -344,8 +344,8 @@ export function withStepLines(reply, steps) {
   const lines = NOTICE_STEPS.filter(s => steps.includes(s) && !STEP_STATED[s].test(said)).map(s => NOTICE_LEAD[s]);
   return lines.length ? [...lines, said.trim()].filter(Boolean).join(' ') : said;
 }
-/** The last sentence of a model reply that asks (ends with "?"), or '' (N33). */
-const lastQuestion = text => String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(s => s.endsWith('?')).pop() ?? '';
+/** The last sentence of a model reply that asks (ends with "?"), or '' (N33). A line break ends a sentence too (N49): a question under a bullet list is its own line. */
+const lastQuestion = text => String(text ?? '').split(/\n+/).flatMap(line => line.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/)).filter(s => s.endsWith('?')).pop() ?? '';
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
 export function sameReply(a, b) {
@@ -888,6 +888,8 @@ export function passiveQuestion(text, entries = []) {
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
   return said ? lastQuestion(said.content) || null : null;
 }
+/** A yes/no proposal question: "Save X now?", "Shall we ...?", "Should I ...?" (N49). A deferral to it is a yes to the proposal. */
+export const isYesNoAsk = q => /^(save|shall (we|i)|should (we|i)|want me to)\b/i.test(String(q ?? '').trim());
 /** True when the person hands the choice back ("your call", "suggest one"): a short message with a deferral phrase (N35, N41). */
 export function isDeferral(text) {
   const t = String(text ?? '').trim();
@@ -948,6 +950,10 @@ export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
 // A sentence about a check of the chat's own work that did not work ("that check didn't work", "the lookup failed") (N48, #17).
 const FAILED_CHECK_RE = /\b(check|lookup|look-up|search|retry)\s+(didn['’]t work|did not work|failed|has failed|didn['’]t go through)\b/i;
 export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE.test(s));
+// Sentences about our own writes or processing (N49, #5): "before the write stopped", "the save failed", "I could not pin which one". A sentence
+// with a question is kept, so the question the person is asked stays.
+const INTERNAL_WRITE_RE = /\b(before|until|as) the (write|save)\b|\b(the|a|our) (write|save|lookup|check|pass) (stopped|failed|didn['’]t work|did not work|didn['’]t go through|did not go through|didn['’]t land|did not land)\b|\bI (could not|couldn['’]t|did not|didn['’]t) pin\b/i;
+export const dropInternalWrites = text => dropSentences(text, s => INTERNAL_WRITE_RE.test(s) && !s.includes('?'));
 // A final question about our own work (N48, #17): it is replaced by the next gap question, never asked of the person.
 const INTERNAL_Q_RE = /\b(try (that|the check|it|this) again|try again|retry|run (that|it|this|the check) again|look (it|that|this) up again|should i (check|retry|run|search|look)|(do you )?want me to (search|check|retry|run|try|look))\b/i;
 export const isInternalQuestion = q => INTERNAL_Q_RE.test(String(q ?? ''));
@@ -1039,7 +1045,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
   // The step is the stored `forward` of the reply, or (N45) the forward question the reply text ends with when the stored field is missing.
   const prevReply = [...stored].reverse().find(e => e?.role === 'assistant');
-  const yesStep = !notice && isYes(text) ? (prevReply?.forward ?? forwardStep(prevReply?.content) ?? null) : null;
+  // A deferral ("your call") to a yes/no proposal question is a yes to it (N49): the same step rule applies, and the reply's confirm is not asked again.
+  const askedYesNo = !notice && isDeferral(text) && isYesNoAsk(lastQuestion(prevReply?.content)) ? lastQuestion(prevReply?.content) : '';
+  const yesStep = !notice && (isYes(text) || askedYesNo) ? (prevReply?.forward ?? forwardStep(prevReply?.content) ?? null) : null;
   let startStep = null, waitFor = null;
   if (yesStep && !acceptedSteps(stored).includes(yesStep)) {
     let heldNotes = [];
@@ -1194,6 +1202,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (soft !== out) { fixes.push('soft_save'); out = soft; }
     const failed = dropFailedChecks(out);
     if (failed !== out) { fixes.push('failed_check'); out = failed; }
+    const internal = dropInternalWrites(out);
+    if (internal !== out) { fixes.push('internal_write'); out = internal; }
     if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
@@ -1282,7 +1292,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // A deferral (N41: "your call", "suggest one"): when the reply proposes one option, its final question is the confirm of that option
     // ("Shall we go with the diner?"), so the open question is never asked again. No model call.
-    const subject = deferred ? proposalSubject(proposalOf(r.text ?? '') ?? '') : null;
+    // The person's deferral answered a yes/no proposal (N49): that proposal is accepted, so a reply that asks it again (the same question, or a
+    // save confirm) is replaced by the next question. The N41 confirm rewrite below does not apply to it.
+    if (askedYesNo) {
+      const again = lastQuestion(r.text ?? '');
+      if (again && isYesNoAsk(again) && (questionKey(again) === questionKey(askedYesNo) || /\bsave\b/i.test(again))) {
+        const kept = replaceLastQuestion(r.text ?? '', await questionFor());
+        await safeRecord({ kind: 'deferred_yes_fix', ok: true });
+        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+      }
+    }
+    const subject = deferred && !askedYesNo ? proposalSubject(proposalOf(r.text ?? '') ?? '') : null;
     const confirm = subject ? `Shall we go with ${subject}?` : null;
     const kept = confirm ? replaceLastQuestion(r.text ?? '', confirm) : (r.text ?? '');
     const confirmed = kept !== (r.text ?? '');
