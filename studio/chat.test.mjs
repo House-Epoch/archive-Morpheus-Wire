@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, CONSISTENT_FIX, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, INVENTED_GUARD, NEXT_QUESTION, ONE_QUESTION_FIX, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, WORDS_FIX, contradicts, inventedClaim, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, inventedClaim, localQuestion, localWords, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -121,9 +121,9 @@ async function budgetRun({ modelMs, toolMs, perRound = 1 }) {
   return { store, calls, finals, r };
 }
 
-test('turn budget: a model that always calls tools stops after 4 rounds, and the reply comes within 45 s with one question', async () => {
+test('turn budget: a model that always calls tools stops after 3 rounds, and the reply comes within 45 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 1000 });
-  assert.equal(calls.length, 4, 'four rounds with tools');
+  assert.equal(calls.length, 3, 'three rounds with tools');
   assert.equal(finals.length, 1, 'one no-tools call writes the reply');
   assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
@@ -131,23 +131,95 @@ test('turn budget: a model that always calls tools stops after 4 rounds, and the
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('turn budget: past 35 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
+test('turn budget: past 20 s of the turn, no new round starts; the reply comes within 45 s with one question', async () => {
   const { store, calls, finals } = await budgetRun({ modelMs: 3000, toolMs: 10000 });
-  assert.equal(calls.length, 3, 'three rounds fit in 35 s');
+  assert.equal(calls.length, 2, 'two rounds start before 20 s');
   assert.ok(finals[0] <= 45000, 'reply at ' + finals[0]);
   const last = (await store.readChat('u1', P)).at(-1);
   assert.ok(oneQuestion(last.content), last.content);
 });
 
 test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
-  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 12000, perRound: 2 });
+  const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 9000, perRound: 3 });
   const entries = await store.readChat('u1', P);
   const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
-  assert.equal(notRun.length, 1, 'the second call of the last round was not run');
+  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 20 s budget)');
   assert.equal(finals.length, 1);
-  assert.equal(r.turns, 3, 'two rounds with tools, then the no-tools reply');
+  assert.equal(r.turns, 2, 'one round with tools, then the no-tools reply');
   const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
-  assert.ok(toolRuns.length >= 3, 'the calls before the cut ran');
+  assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
+});
+
+// The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs.
+// noTools holds every call with no tools (the final reply, then any rewrite); a rewrite gets rewriteText.
+async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 10000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
+  const store = createMemoryStore();
+  const clock = { t: 0 };
+  const base = mkCtx(store);
+  const ctx = { ...base, sa: async (name, args) => { if (args?.action !== 'list') return base.sa(name, args); clock.t += 10000; return tool(name, args); } };
+  const noTools = [];
+  const callModel = async ({ messages, tools }) => {
+    if (tools?.length) { clock.t += 10000; return { text: '', calls: [toolCall('c' + clock.t, 'projects', { action: 'list' })], usage: {} }; }
+    clock.t += finalMs;
+    noTools.push({ system: messages[0].content, messages });
+    return { text: noTools.length === 1 ? finalText : rewriteText, calls: [], usage: {} };
+  };
+  const r = await runChatTurn({ person, project: P, text: 'go', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t, toolWaitMs });
+  return { store, clock, noTools, r };
+}
+
+test('deadline: a model that takes 10 s a call and calls a tool every round stores the reply by 45 s, with one question and no internal word', async () => {
+  const { store, clock, noTools } = await slowRun({ finalText: 'The graph is up. Which part should I do next? Or which look?' });
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal(noTools.length, 2, 'the final reply, then one rewrite');
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.ok(oneQuestion(last.content), last.content);
+  assert.ok(!WORDS_RE.test(last.content), last.content);
+});
+
+test('deadline: every final-reply guard flagged at once gets one rewrite call, and that rewrite carries all of them', async () => {
+  const flagged = 'The graph is ready. Julie didn\'t land yet. Julie is noted. We are making a comic, about five minutes long. Which look fits Julie? Or which style?';
+  const rewritten = 'The story is ready. Julie is not saved yet. Which look fits Julie?';
+  const { store, clock, noTools } = await slowRun({ finalText: flagged, rewriteText: rewritten });
+  assert.equal(noTools.length, 2, 'one final reply and exactly one rewrite call');
+  for (const line of [/plain story words/, /exactly one specific question/, /Say as saved only/, /a choice or a time/]) assert.match(noTools[1].system, line);
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal((await store.readChat('u1', P)).at(-1).content, rewritten);
+});
+
+test('deadline: with less than 12 s left, the fixes are local and no rewrite call is made', async () => {
+  const { store, clock, noTools } = await slowRun({ finalText: 'The graph is ready. Which part? Which look?', finalMs: 14000 });
+  assert.equal(noTools.length, 1, 'no rewrite call');
+  assert.ok(clock.t <= 45000, 'the turn ended at ' + clock.t);
+  assert.equal((await store.readChat('u1', P)).at(-1).content, 'The story is ready. Which part. Which look?');
+});
+
+test('deadline: a tool call still running at the tool wait is not awaited; the reply sees the placeholder, and the result is stored when it lands', async () => {
+  let land;
+  const pending = () => new Promise(resolve => { land = resolve; });
+  const { store, noTools } = await slowRun({ finalText: 'Your story is being set up. Which look fits?', toolWaitMs: 0, tool: pending });
+  assert.equal(typeof land, 'function', 'the tool was called');
+  assert.match(JSON.stringify(noTools[0].messages), /Still running/, 'the reply is written from the placeholder');
+  let rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].ok, false);
+  land(ok({ projects: [] }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
+  assert.equal(rows.length, 2, 'the placeholder, then the landed result');
+  assert.equal(rows[1].tool_call_id, rows[0].tool_call_id);
+  assert.equal(rows[1].ok, true);
+});
+
+test('local fixes: internal words become story words, and only the last "?" stays a question', () => {
+  assert.equal(localWords('The Graph is ready. Node two is held, on my side.'), 'The Story is ready. Part two is noted, for now.');
+  assert.equal(localWords('Next gap is the look. The pipeline is up.'), 'Next question is the look. The process is up.');
+  assert.equal(localWords('Held, and it holds.'), 'Noted, and it keeps.');
+  assert.equal(localQuestion('Which? Pick one? Tell me?'), 'Which. Pick one. Tell me?');
+  assert.equal(localQuestion('Done.'), 'Done.\n\n' + NEXT_QUESTION);
+  assert.equal(localQuestion(''), NEXT_QUESTION);
+  for (const t of ['The graph is ready.', 'Node two.', 'Held.', 'it holds', 'on my side', 'noting the rest']) assert.ok(!WORDS_RE.test(localWords(t)), t);
 });
 
 test('SYSTEM batches story details into one graph_note call, and stays under the cap at every NOW state', () => {
@@ -594,7 +666,7 @@ test('question guard (on in the server): a reply that breaks the one-question ru
   const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
   await runChatTurn({ person, project: P, text: 'A music video, no story yet.', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
   assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].messages[0], { role: 'system', content: ONE_QUESTION_FIX });
+  assert.match(seen[1].messages[0].content, /exactly one specific question as the last line/);
   assert.equal(seen[1].tools, undefined, 'the rewrite call has no tools');
   assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: 'What is the song? Which of these fits?\n- dark\n- bright', text: 'Some moods:\n- dark\n- bright\n\nWhich mood fits the song?' }]);
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
@@ -887,19 +959,19 @@ test('inventedClaim: a making choice or a time must be backed by the chat (perso
   assert.equal(inventedClaim('Which look do you want?', 'the bakery'), null);
 });
 
-test('invented choice guard: a reply that sets a making choice nobody said gets one correction call, never persisted', async () => {
+test('invented choice: a reply that sets a making choice nobody said gets one rewrite call, its instruction is never persisted', async () => {
   const store = createMemoryStore();
-  const recorded = [], seen = [];
+  const seen = [];
   const script = [
     { text: 'Noted. Storyboard it is. Which look do you want?', calls: [], usage: {} },
     { text: 'Which way should we go: a comic, a storyboard or a video?', calls: [], usage: {} },
   ];
-  await runChatTurn({ person, project: P, text: 'you pick', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', record: async r => recorded.push(r) });
+  await runChatTurn({ person, project: P, text: 'you pick', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
   assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].at(-1), { role: 'system', content: INVENTED_GUARD });
-  assert.equal(recorded.filter(r => r.kind === 'invented_guard').length, 1);
+  assert.match(seen[1][0].content, /Do not state a choice or a time the person did not say/);
   const stored = await store.readChat('u1', P);
-  assert.ok(!stored.some(e => String(e.content).includes(INVENTED_GUARD)), 'the guard message is never persisted');
+  assert.equal(stored.at(-1).content, 'Which way should we go: a comic, a storyboard or a video?');
+  assert.ok(!stored.some(e => String(e.content).includes('Rewrite the reply below')), 'the rewrite instruction is never persisted');
 });
 
 test('stale Approve: a reply that says press Approve while the build runs gets one correction call; not while it waits for Approve', async () => {
@@ -973,21 +1045,21 @@ for (const [quote, fixed] of [
     const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
     await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
     assert.equal(seen.length, 2, 'one rewrite call, no question call');
-    assert.deepEqual(seen[1].messages[0], { role: 'system', content: WORDS_FIX });
+    assert.match(seen[1].messages[0].content, /Use plain story words/);
     assert.equal(seen[1].tools, undefined);
     assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed + '\n\nWhat tone fits it?' }]);
     assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed + '\n\nWhat tone fits it?');
   });
 }
 
-test('N13 words guard: a failed rewrite keeps the reply as it was; a clean reply costs no extra call', async () => {
+test('N13 words guard: a failed rewrite keeps the reply with its internal words fixed locally; a clean reply costs no extra call', async () => {
   const store = createMemoryStore();
   const reply = 'The graph is ready, so I\'ll write that style in now.\n\nWhat tone fits it?';
   const script = [{ text: reply, calls: [], usage: {} }, new Error('down')];
   let n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; const s = script.shift(); if (s instanceof Error) throw s; return s; }, model: 'm', questionGuard: true });
   assert.equal(n, 2);
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, reply);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'The story is ready, so I\'ll write that style in now.\n\nWhat tone fits it?');
   n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; return { text: 'Story is ready.\n\nWhat tone fits it?', calls: [], usage: {} }; }, model: 'm', questionGuard: true });
   assert.equal(n, 1);
@@ -1028,7 +1100,7 @@ test('N15 contradiction: "did not land" and "are noted" for the same names gets 
   const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
   assert.equal(seen.length, 2, 'one rewrite call, no question call');
-  assert.ok(seen[1][0].content.startsWith(CONSISTENT_FIX));
+  assert.match(seen[1][0].content, /Say as saved only what the tool results show as saved/);
   assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: reply, text: fixed }]);
   assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed);
 });
