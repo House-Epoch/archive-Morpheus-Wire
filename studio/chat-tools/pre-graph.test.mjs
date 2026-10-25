@@ -11,12 +11,13 @@ const TREATMENT = 'Julie waits in the kitchen while the rain keeps falling. '.re
 const IDEA = 'A woman waits for someone who never comes. It rains all night.';
 
 /** A fake chat ctx: records the calls the tools make and returns canned Story Atom-side answers. */
-function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume } = {}) {
+function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume, message } = {}) {
   const calls = { start: [], view: [], sa: [], resume: [], resumeRun: [] };
   return {
     calls,
     person: { id: 'person_1', email: 'nik@example.test' },
     project,
+    message,
     store: { async getSource(personId, projectId) { return source && projectId === project ? source : null; } },
     async sa(name, args) {
       calls.sa.push({ name, args });
@@ -437,4 +438,63 @@ test('no tell the person can see says "graph" or carries a digit, whatever the s
     assert.doesNotMatch(tell, /\d/, tell);
   }
   assert.ok(tells.filter(Boolean).length >= 15);
+});
+
+test('from_message: the pasted script of this message builds exactly as text would, lead-in cut', async () => {
+  const ctx = fakeCtx({ message: `Here's my script, build it: ${TREATMENT}` });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', from_message: true });
+  assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: TREATMENT }]);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.run_id, 'run_abc');
+});
+
+test('from_message: an open empty project takes the message script as its source, like text', async () => {
+  const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 0 } }, message: TREATMENT });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', from_message: true });
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', text: TREATMENT, name: 'Mara and Tom' }]);
+  assert.equal(out.project_id, 'project_open');
+});
+
+test('from_message: a short pasted message gets the same needs_treatment answer, no run', async () => {
+  const ctx = fakeCtx({ message: `Here's my script, build it: ${IDEA}` });
+  const out = await tool('build_graph').handler(ctx, { name: 'Rain', from_message: true });
+  assert.deepEqual(out, {
+    status: 'needs_treatment',
+    tell: null,
+    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
+  });
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('from_message: a bare lead-in with no script is too short, not built', async () => {
+  const ctx = fakeCtx({ message: "Here's my script, build it:" });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', from_message: true });
+  assert.equal(out.status, 'needs_treatment');
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('from_message: a lead-in is cut only when it is clearly one; other opening words stay in the script', async () => {
+  const words = Array.from({ length: 150 }, (_, i) => 'word' + i).join(' ');
+  const ctx = fakeCtx({ message: `Scene one begins now: ${words}` });
+  await tool('build_graph').handler(ctx, { name: 'Edge', from_message: true });
+  assert.equal(ctx.calls.start[0].text, `Scene one begins now: ${words}`);
+});
+
+test('from_message: no message text in this turn is refused before any run starts', async () => {
+  const ctx = fakeCtx();
+  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', from_message: true }), /message_text_required/);
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('text still works when from_message is absent, even with a message in the turn', async () => {
+  const ctx = fakeCtx({ message: 'something else entirely' });
+  await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: TREATMENT }]);
+});
+
+test('the build_graph tool JSON stays under the 13000-char cap with from_message', async () => {
+  const { modelTools } = await import('../tools.mjs');
+  const json = JSON.stringify(modelTools());
+  assert.ok(json.length < 13000, 'tool JSON length ' + json.length);
+  assert.match(json, /from_message: true for a script pasted in this message/);
 });

@@ -20,7 +20,7 @@ function progress(status) {
   const settled = Boolean(s.settled);
   let tell = 'The story is up to date.';
   if (!s.started) tell = 'The story update has not started yet.';
-  else if (!settled || waiting > 0) tell = `Still working on the story: ${waiting} of your notes waiting, ${applied} applied.`;
+  else if (!settled || waiting > 0) tell = 'Your notes are being worked into the story.';
   if (failed > 0) tell += ' Some of your notes did not land yet.';
   return { started: Boolean(s.started), running: Boolean(s.running), settled, notes_waiting: waiting, notes_applied: applied, notes_failed: failed, tell };
 }
@@ -100,7 +100,7 @@ export const TOOLS = [
       return {
         accepted,
         note_id: out?.id ?? null,
-        tell: accepted ? 'Sent.' : "That didn't land. Do you want me to send it again?",
+        tell: accepted ? 'Noted.' : "That didn't land. Do you want me to send it again?",
       };
     },
   },

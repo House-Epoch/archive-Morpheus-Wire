@@ -80,7 +80,8 @@ async function readFrames(url: string, init: RequestInit & { token: string }, on
 }
 
 export type StudioProject = { project_id: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean; added_rank?: number; created_at?: string | null; opened_at?: string | null };
-export type ChatTool = { id: string; name: string; state: 'ok' | 'failed'; text?: string; structured?: Record<string, unknown> | null };
+/** `args` is the call's JSON arguments as sent (the chip reads its action, e.g. projects "making" is a save; N45). */
+export type ChatTool = { id: string; name: string; state: 'ok' | 'failed' | 'skipped'; text?: string; structured?: Record<string, unknown> | null; args?: string };
 export type ChatSegment = { text: string; tools?: undefined } | { tools: string[]; text?: undefined };
 /** An uploaded chat file (POST /studio-api/attachments); the id is what the chat call sends. */
 export type ChatFile = { id: string; name: string; type: string; size: number; kind: string };

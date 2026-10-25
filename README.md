@@ -27,7 +27,7 @@ flowchart LR
   mw --> db
   studio --> db
   web --> db
-  studio --> llm([OpenAI / xAI])
+  studio --> llm([OpenAI gpt-6-luna])
   studio --> hf([Higgsfield])
   cli[cli-route<br/>local provider CLI router]
   classDef here fill:#ffe9a8,stroke:#b8860b,stroke-width:2px;
@@ -108,7 +108,7 @@ Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M
   `STORY_ATOM_ORIGIN`, `STORY_ATOM_INTERNAL_URL`, `MORPHEUS_CLOUD_ORIGIN`, `MORPHEUS_SDK_ORIGIN`, `STUDIO_INTERNAL_URL`,
   `CHATGPT_PLUGIN_ORIGIN`, `TERMS_VERSION`, `FILE_DIR`, `RELEASE_FILE_NAME`, `RELEASE_VERSION`, `DOWNLOAD_LINK_SECRET`,
   `ADMIN_UPLOAD_TOKEN`, `NODE_ENV`.
-- **morpheus-studio:** `OPENAI_API_KEY`, `XAI_API_KEY`, `XAI_MODEL`, `HIGGSFIELD_API_KEY`, `PREGRAPH_PROVIDER`,
+- **morpheus-studio:** `OPENAI_API_KEY`, `CHAT_MODEL` (default `gpt-6-luna`), `CHAT_EFFORT` (default `medium`), `HIGGSFIELD_API_KEY`, `PREGRAPH_PROVIDER`,
   `PREGRAPH_STAGE1_MODEL`, `PREGRAPH_STAGE1_EFFORT`, `PREGRAPH_STAGE1_BATCH`, `PREGRAPH_STAGE1_SAVE_MAX`, `PREGRAPH_REPAIR_MODEL`
   (Binding model), `PREGRAPH_REPAIR_EFFORT`, `BINDING_PASSES`, `STORY_ATOM_ORIGIN`, `STORY_ATOM_INTERNAL_URL`,
   `MORPHEUS_CLOUD_ORIGIN`, `MORPHEUS_SDK_ORIGIN`, `STUDIO_HOMEPAGE_ORIGIN`, `STUDIO_PORT`, `STUDIO_STORE`, `STUDIO_PREGRAPH_USERS`,

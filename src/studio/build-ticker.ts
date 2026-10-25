@@ -33,7 +33,8 @@ const STEP_OF_KEY = new Map<string, number>([
 const STOPS = new Set(['blocked', 'windows_failed']);
 // Run statuses that end without a finished graph: the active step turns red, unless the run is done. stage1_done is not here:
 // it is the normal end of a stage-1-only run, and the card reads it as the first part done (see FIRST_PART_DONE).
-export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'expired'];
+// interrupted: the operator stopped while the run was going (studio/pregraph-resume.mjs runView); its reached steps stay.
+export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'expired', 'interrupted'];
 // The stage-1-only end (studio/pregraph.mjs): Learning reads done and nothing is active.
 const FIRST_PART_DONE = 'stage1_done';
 
@@ -129,4 +130,40 @@ export function tickerOf(events: readonly unknown[], status: string, seen?: read
     return { label, state };
   });
   return { steps, started, done };
+}
+
+/** The card's phase: the state a run's status and events read as; null while the run has no event yet (still starting). */
+export type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
+export function buildPhaseOf(status: string, events: readonly unknown[]): BuildPhase | null {
+  if (status === 'done') return 'done';
+  if (status === 'stage1_done') return 'partial';
+  if (FAILED_STATUSES.includes(status)) return 'failed';
+  if (status === 'declined') return 'declined';
+  // A held build waits for the person's press, whatever events an earlier attempt left on it.
+  if (status === 'awaiting_approval') return 'waiting';
+  return events.length > 0 ? 'building' : null;
+}
+
+// The statuses the server resumes under the same run id (studio/run-journal.mjs RESUMABLE). Other failed statuses (needs_repair,
+// expired) have no run to continue, so their Try again starts from the project as before.
+const RESUMABLE_STATUSES = ['interrupted', 'failed', 'stopped', 'blocked'];
+/**
+ * Which resume call the card's Try again makes. A run that can resume goes to its own route, so the same run id, journal and
+ * steps continue; otherwise (no run id, or a status with no run to continue) the project route starts a resume from the project.
+ */
+export function resumeCall({ run, project, status }: { run: string; project: string; status: string }): { url: string; body?: { project: string } } {
+  if (run && RESUMABLE_STATUSES.includes(status)) return { url: '/studio-api/pregraph/' + encodeURIComponent(run) + '/resume' };
+  return { url: '/studio-api/pregraph/resume', body: { project } };
+}
+
+/**
+ * The card a chat tool result puts in the chat: a build_graph result that names a run. `offer` is a cut-off build the chat
+ * offered to continue (its press reads Continue building). A result that says the project is already building carries the
+ * live run's id, so the card follows that run as building.
+ */
+export function buildCardOf(tool: { name: string; structured?: Record<string, unknown> | null }): { run: string; status: string; offer: boolean } | null {
+  const st = tool.structured;
+  if (tool.name !== 'build_graph' || typeof st?.run_id !== 'string') return null;
+  const status = st.status === 'already_building' ? 'running' : String(st.status ?? '');
+  return { run: st.run_id, status, offer: st.resume === true };
 }

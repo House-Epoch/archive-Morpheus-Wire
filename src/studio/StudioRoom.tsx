@@ -11,8 +11,10 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { BEFORE_RUN, FAILED_STATUSES, newlyDone, tickerOf, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
+import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
+import { reconcileReplies } from './chat-reconcile';
+import { catchUpSteps } from './catch-up';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
@@ -166,20 +168,11 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
  * The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. After Approve the card
  * follows the build to its end (starting, building, then ready or didn't finish), so there is no silent gap.
  */
-// 'partial': a stage-1-only run ended normally (its first part is done); it is not a failure and is not red.
-type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
+// The phases (build-ticker.ts buildPhaseOf): 'partial' is a stage-1-only run that ended normally, not a failure and not red.
 const DIDNT_FINISH = "This didn't finish.";
 const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
-/** The phase a run's status and events read as; null while the run has no event yet (still starting). */
-function phaseOf(status: string, events: unknown[]): BuildPhase | null {
-  if (status === 'done') return 'done';
-  if (status === 'stage1_done') return 'partial';
-  if (FAILED_STATUSES.includes(status)) return 'failed';
-  if (status === 'declined') return 'declined';
-  return events.length > 0 ? 'building' : null;
-}
 /** The phase a card starts in, from the status stored with its message (a running build starts in building). */
-const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : phaseOf(status, []) ?? 'waiting');
+const startPhase = (status: string): BuildPhase => (status === 'running' ? 'building' : buildPhaseOf(status, []) ?? 'waiting');
 type RunSnapshot = { status: string; events: unknown[]; seen?: SeenKey[] };
 // The run's keys as the server sends them; a run view without them (an older server) leaves the ticker to the events.
 const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
@@ -188,10 +181,12 @@ const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
 const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [], seen: seenOfView(v.seen) });
 
 // A build notice for the chat: the Approve press ('started'), then each ticker step that turns green. The room sends it as a hidden turn.
-type Notice = { run: string; step: 'started' | NoticeStep };
+type Notice = { run: string; step: 'started' | NoticeStep | 'open' };
+// This page load: a project opened here asks the chat once for its rundown (where we left off, what is still needed).
+const PAGE_ID = Math.random().toString(36).slice(2, 10);
 
 // offer: a cut-off build the chat offered to continue (build_graph resume: true); its press is the same approve call, labelled Continue building.
-function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
+function ApproveRun({ token, run, project, status, offer, catchUp, onOpen, onNotice }: { token: string; run: string; project: string; status: string; offer: boolean; catchUp: boolean; onOpen: (id: string) => void; onNotice: (n: Notice) => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
   // The run the card follows: the one the build started with, or the run a Try again resumed (it replaces this one).
   const [runId, setRunId] = useState(run);
@@ -204,8 +199,9 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
   const [elsewhere, setElsewhere] = useState<string | null>(null);
 
   // The stored status is the one from the build_graph result, so a card reloaded before its approval may be stale: read the run once.
+  // A held build is read for its press; a stopped one is read for the steps it reached (its seen keys), so the ticker shows them.
   useEffect(() => {
-    if (status !== 'awaiting_approval') return;
+    if (status !== 'awaiting_approval' && !FAILED_STATUSES.includes(status)) return;
     let alive = true;
     fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
       .then((r): Promise<{ status?: unknown; events?: unknown } | null> => (r.ok ? r.json() : Promise.resolve(null)))
@@ -213,8 +209,26 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
         if (!alive || !v) return;
         const read = snapshotOf(v);
         setSnap(read);
-        const next = read.status === 'running' ? 'building' : phaseOf(read.status, read.events);
+        const next = read.status === 'running' ? 'building' : buildPhaseOf(read.status, read.events);
         if (next === 'building') { setPhase('building'); setPolling(true); } else if (next) setPhase(next);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  // The chat's latest run, read once on the page's first load: the start and the steps already green are announced, because the
+  // page may have been closed while they turned green (N52). A run with no event in the last 30 minutes is left alone. The room
+  // dedupes per page, and the server skips a notice it already stored, so a repeat is harmless.
+  useEffect(() => {
+    if (!catchUp) return;
+    let alive = true;
+    fetch(runUrl(runId), { headers: { Authorization: 'Bearer ' + token } })
+      .then((r): Promise<unknown> => (r.ok ? r.json() : Promise.resolve(null)))
+      .then(v => {
+        if (!alive || !v || typeof v !== 'object') return;
+        const read = snapshotOf(v as { status?: unknown; events?: unknown; seen?: unknown });
+        const ticker = tickerOf(read.events, read.status, read.seen);
+        for (const step of catchUpSteps({ run: runId, ticker, events: read.events, now: Date.now() })) onNotice({ run: runId, step });
       })
       .catch(() => undefined);
     return () => { alive = false; };
@@ -233,7 +247,7 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
           if (!r.ok) return null;
           const read = snapshotOf(await r.json().catch(() => ({})) as { status?: unknown; events?: unknown });
           setSnap(read);
-          return phaseOf(read.status, read.events);
+          return buildPhaseOf(read.status, read.events);
         })
         .then(next => {
           if (!alive) return;
@@ -250,8 +264,9 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
   // Try again resumes this project's build from its saved stage: one call, no approval and no chat round trip. The run it
   // answers with (or the live run of this project, on a 409) is the one the card follows; the ticker starts from its seeded keys.
   const resume = () => {
+    const call = resumeCall({ run: runId, project, status: snap.status });
     setPhase('starting');
-    fetch('/studio-api/pregraph/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project }) })
+    fetch(call.url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: call.body ? JSON.stringify(call.body) : undefined })
       .then(async r => {
         const b = await r.json().catch(() => ({})) as { id?: unknown };
         if (typeof b.id !== 'string' || (!r.ok && r.status !== 409)) throw Error('resume');
@@ -259,13 +274,15 @@ function ApproveRun({ token, run, project, status, offer, onOpen, onNotice }: { 
       })
       .then(id => {
         // A resumed run is a new run: its seeded steps are already green, so the notice baseline is taken from its first read.
+        // The steps the run reached are kept on the card until its first read, so the ticker does not blank out.
         lastTicker.current = null;
         setRunId(id);
         onNotice({ run: id, step: 'started' });
-        setSnap({ status: 'running', events: [] });
+        setSnap(s => ({ status: 'running', events: [], seen: s.seen }));
         setPolling(true);
       })
-      .catch(() => { setSnap({ status: 'running', events: [] }); setPhase('failed'); });
+      // A failed resume keeps the run's last read (its steps and status), so the card reads its stopped line and Try again.
+      .catch(() => setPhase('failed'));
   };
   const approve = () => {
     // The buttons leave in this same render, before the call answers.
@@ -394,6 +411,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => cancelAnimationFrame(f);
   }, [graphShown]);
   const [messages, setMessages] = useState<Message[]>([]);
+  // The run of the chat's latest build card, set on the page's first load (its card catches up on the steps it missed, N52).
+  const [catchUp, setCatchUp] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -415,6 +434,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const [scrolled, setScrolled] = useState(false);
   const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
+  // The busy flag as the callbacks see it right away (state updates land on the next render). A reconcile never touches an open reply.
+  const busyNow = useRef(false);
+  const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
+  // Bumped on each project switch, so a late server read never lands in another project's chat.
+  const epoch = useRef(0);
   // Build notices wait here while a person turn runs; one is sent at a time. Each run and step is queued once per page.
   const [notices, setNotices] = useState<(Notice & { project: string })[]>([]);
   const noticed = useRef(new Set<string>());
@@ -443,13 +467,21 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   }, []);
   useEffect(() => {
     let live = true;
-    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
+    epoch.current++;
+    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
     uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
       .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
     studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
-      .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
+      .then(r => {
+        if (!live) return;
+        const list = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
+        setMessages(list);
+        queueNotice({ run: ('open-' + PAGE_ID + '-' + project).replace(/[^\w-]/g, '').slice(0, 80), step: 'open' });
+        // The newest build card of the chat names the run to catch up (the last one, not the first).
+        setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
+      })
       .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; uploads.current.forEach(c => c.abort()); uploads.current.clear(); };
@@ -566,8 +598,24 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     t.abort(); turn.current = null;
     setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content.trim() ? all.slice(0, -1)
       : all.map((m, i) => i === all.length - 1 ? { ...m, tools: m.tools.map(x => x.state === 'running' ? { ...x, state: 'failed' as const } : x) } : m));
-    setBusy(false);
+    setTurnBusy(false);
   };
+  // Takes the server's stored chat and shows any reply the page is missing (N38). Skipped while a turn runs, and for a read that
+  // answers after the project changed. Each stored reply is shown once: reconcileReplies matches by text, never by position.
+  const reconcile = () => {
+    if (busyNow.current || loading) return;
+    const e = epoch.current;
+    studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
+      .then(r => { if (e === epoch.current) setMessages(all => busyNow.current ? all : reconcileReplies(all, r.messages ?? [])); })
+      .catch(() => undefined);
+  };
+  const reconcileNow = useRef(reconcile);
+  reconcileNow.current = reconcile;
+  // Safety net: while the page is idle it checks the stored chat every 10 s, so a reply that never reached the page is shown.
+  useEffect(() => {
+    const t = setInterval(() => reconcileNow.current(), 10000);
+    return () => clearInterval(t);
+  }, []);
   // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
   const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
     const shown = text || (source ? 'Here is my script.' : '');
@@ -575,7 +623,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const history = notice ? prior : [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
     stick.current = true;
-    setBusy(true); setError('');
+    setTurnBusy(true); setError('');
     if (!notice) { setDraft(''); setAttached(null); if (box.current) box.current.style.height = ''; }
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
@@ -590,12 +638,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
-      const d = data as { delta?: string; from?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
+      const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
       else if (event === 'replace') update(m => replaceText(m, d.from ?? '', d.text ?? ''));
-      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
-      else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
+      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running', args: d.args }));
+      else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.skipped ? 'skipped' : d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') { gone = true; fail(); }
+      // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes (only if it is still there).
+      else if (event === 'folded') setMessages(all => { const last = all[all.length - 1]; return last && last.role === 'assistant' && !last.content && !last.tools.length ? all.slice(0, -1) : all; });
     }, stop.signal)
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
@@ -604,7 +654,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
-      .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
+      // The turn is over, however it ended: the page takes the stored chat now, and once more after a moment in case the server saved
+      // its reply after the stream closed (an aborted or folded turn).
+      .finally(() => {
+        if (!stop.signal.aborted) setTurnBusy(false);
+        if (turn.current === stop) turn.current = null;
+        reconcileNow.current();
+        window.setTimeout(() => reconcileNow.current(), 2000);
+      });
   };
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
   // A notice for a project that is no longer open is dropped: it belongs to that project's chat, not this one.
@@ -640,7 +697,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} offer={t.structured?.resume === true} onOpen={onOpen} onNotice={queueNotice} />)}
+              {m.tools.map(t => { const card = buildCardOf(t);
+                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={queueNotice} /> : null; })}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}

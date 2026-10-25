@@ -26,7 +26,7 @@ const pdfBytes = async text => {
 async function turn(store, { text, files = [], script = [{ text: 'Got it.', calls: [] }] }) {
   const seen = [];
   const callModel = async ({ messages }) => { seen.push(messages); return script.shift() || { text: '', calls: [] }; };
-  await runChatTurn({ person, project: P, store, ctx: {}, text, files, callModel, model: 'grok-test', record: async () => undefined });
+  await runChatTurn({ person, project: P, store, ctx: {}, text, files, callModel, model: 'luna-test', record: async () => undefined });
   return seen;
 }
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';

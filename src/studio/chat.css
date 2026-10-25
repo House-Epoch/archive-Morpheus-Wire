@@ -42,6 +42,7 @@
 .st-msg .st-tool.is-running .st-tool-ico { border: 1.5px solid rgba(141, 240, 255, 0.28); border-top-color: #8df0ff; border-radius: 50%; animation: st-chat-spin 0.8s linear infinite; }
 .st-msg .st-tool.is-ok { color: #b5f1d1; }
 .st-msg .st-tool.is-failed { color: #ffd58a; border-color: rgba(255, 213, 138, 0.35); }
+.st-msg .st-tool.is-skipped { color: rgba(200, 210, 240, 0.5); }
 @keyframes st-chat-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .st-tool.is-running .st-tool-ico { animation-duration: 2.4s; } }
 
@@ -65,7 +66,11 @@
 .st-room .st-messages.is-above-end { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%); }
 .st-room .st-messages.is-scrolled.is-above-end { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 28px), transparent 100%); }
 
-/* Copy action and failed-send bubble. */
+/* Copy action and failed-send bubble. A reply's copy is the bare icon under it: no pill, no word. */
+.st-msg .st-copy-icon { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 4px 0 0 -3px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0.45; cursor: pointer; }
+.st-msg .st-copy-icon:hover, .st-msg .st-copy-icon:focus-visible { opacity: 0.9; }
+.st-msg .st-copy-icon:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.st-copy-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .st-msg .st-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 32px; min-height: 0; margin: 6px 0 0; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
 .st-copy svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .st-msg.st-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 16px 16px 16px 4px; border: 1px solid rgba(255, 159, 159, 0.3); background: rgba(255, 159, 159, 0.08); color: #ffd0d0; }

@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AssistantText, UserText } from './ChatText';
 import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
+import { chipLabel, isActionTool, LABELS } from './chat-labels';
 import './chat.css';
+import { addText, addTool, replaceText } from './chat-segments';
+
+export { addText, addTool, replaceText };
 
 /** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
 export function Countdown({ at }: { at: number }) {
@@ -16,76 +20,29 @@ export function Countdown({ at }: { at: number }) {
   return <p className="st-retry-line" aria-hidden="true">Trying again in {n} {n === 1 ? 'second' : 'seconds'}…</p>;
 }
 
-export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
+export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' | 'skipped' };
 export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 
-const LABELS: Record<string, [string, string]> = {
-  projects: ['Checking your projects', 'Checked your projects'],
-  add_source: ['Working on your scene', 'Worked on your scene'],
-  graph_note: ['Working on your note', 'Noted'],
-  graph_find: ['Looking through your story', 'Read your story'],
-  graph_node: ['Looking through your story', 'Read part of your story'],
-  graph_window: ['Looking through your story', 'Read part of your story'],
-  graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
-  build_graph: ['Getting ready', 'Ready to approve'],
-  build_graph_status: ['Checking the build', 'Checked the build'],
-  workspace: ['Checking what you have made', 'Checked what you have made'],
-  media: ['Checking your images and video', 'Checked your images and video'],
-  wave: ['Working out the cost', 'Worked out the cost'],
-  generate_image: ['Getting your image ready', 'Image ready to approve'],
-};
-const FAILED: Record<string, string> = {
-  add_source: "Couldn't work on your scene", graph_note: "Couldn't work on your note", build_graph: "Couldn't prepare your story graph",
-  wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
-};
-const chipText = (t: ToolChip) => {
-  const [running, done] = LABELS[t.name] ?? ['Working on it', 'Done'];
-  return t.state === 'running' ? running + '…' : t.state === 'ok' ? done : FAILED[t.name] ?? "Couldn't finish that";
-};
 
 /** One small status pill for a card or a tool: tone sets the colour, the label says the state in plain words. */
 export function StateBadge({ tone, label }: { tone: 'amber' | 'cyan' | 'mint' | 'red' | 'muted'; label: string }) {
   return <span className={'st-badge is-' + tone} data-state={tone}>{label}</span>;
 }
 
-/** The text and tool events of a streaming reply, kept in the order they arrived. */
-export function addText(m: Message, delta: string): Message {
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && typeof last.text === 'string') segments[segments.length - 1] = { text: last.text + delta };
-  else segments.push({ text: delta });
-  return { ...m, content: m.content + delta, segments };
-}
-/** Swaps the streamed end of the reply (`from`) for the server's checked text; nothing changes when the reply does not end with it. */
-export function replaceText(m: Message, from: string, to: string): Message {
-  if (!from || !m.content.endsWith(from)) return m;
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && typeof last.text === 'string' && last.text.endsWith(from)) segments[segments.length - 1] = { text: last.text.slice(0, last.text.length - from.length) + to };
-  return { ...m, content: m.content.slice(0, m.content.length - from.length) + to, segments };
-}
-export function addTool(m: Message, tool: ToolChip): Message {
-  const segments = [...(m.segments ?? [])];
-  const last = segments[segments.length - 1];
-  if (last && last.tools) segments[segments.length - 1] = { tools: [...last.tools, tool.id] };
-  else segments.push({ tools: [tool.id] });
-  return { ...m, tools: [...m.tools, tool], segments };
-}
 
-const name_is_action = (n: string) => n in FAILED;
 /** Tools whose result is shown as a card are never shown as chips. */
 const hasCardResult = (t: ToolChip) => {
   const st = t.structured;
   if (!st || typeof st !== 'object') return false;
   return (t.name === 'generate_image' && typeof st.image_id === 'string') || (!!st.approve && typeof st.approve === 'object') || (t.name === 'build_graph' && st.status === 'awaiting_approval');
 };
-const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.state !== 'failed' || name_is_action(t.name) : t.state === 'running');
+const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.state !== 'failed' || isActionTool(t.name) : t.state === 'running');
 
 function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 'failed' | 'rest' }) {
   const shown = ids.map(id => tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && (only === 'failed' ? t.state === 'failed' : only === 'rest' ? t.state !== 'failed' : true));
   const groups: { text: string; state: ToolChip['state'] }[] = [];
   for (const t of shown) {
-    const text = chipText(t);
+    const text = chipLabel(t);
     const g = groups.find(x => x.text === text);
     if (!g) groups.push({ text, state: t.state });
     else if (t.state === 'running') g.state = 'running';
@@ -95,7 +52,7 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
     <div className="st-tools">
       {groups.map(g => (
         <span key={g.text} className={'st-tool is-' + g.state} title="">
-          <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : ''}</i>
+          <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : g.state === 'skipped' ? '–' : ''}</i>
           {g.text}
         </span>
       ))}
@@ -104,7 +61,8 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
 }
 
 /** A quiet action that copies a reply's plain text and says "Copied" for a moment. */
-export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { text: string; label?: string; word?: string }) {
+// bare: the reply's copy action is the icon alone, under the reply (Nik 2026-10-25: no pill, smallest footprint).
+export function CopyReply({ text, label = 'Copy this reply', word = 'Copy', bare = false }: { text: string; label?: string; word?: string; bare?: boolean }) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -112,6 +70,8 @@ export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { 
     const ok = () => { setDone(true); clearTimeout(timer.current); timer.current = setTimeout(() => setDone(false), 1500); };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => undefined);
   };
+  if (bare) return <button type="button" className="st-copy-icon" onClick={copy} aria-label={done ? 'Copied' : label} title={done ? 'Copied' : 'Copy'}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">{done ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>}</svg></button>;
   return <button type="button" className="cc-btn-quiet st-copy" onClick={copy} aria-label={label}>
     <svg viewBox="0 0 24 24" aria-hidden="true">{done ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>}</svg>
     <span aria-live="polite">{done ? 'Copied' : word}</span></button>;
@@ -160,8 +120,8 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
   const counted = toolIds.map(id => m.tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && t.state !== 'failed');
   const firstFold = segments.findIndex((s, i) => !!s.tools || isLead(s, i));
   const fold = finished && firstFold >= 0;
-  const action = [...counted].reverse().find(t => name_is_action(t.name));
-  const summary = action ? chipText(action) : 'Read your story';
+  const action = [...counted].reverse().find(t => isActionTool(t.name));
+  const summary = action ? chipLabel(action) : 'Read your story';
   const answerText = plain(segments.filter((s, i) => typeof s.text === 'string' && !isLead(s, i)).map(s => s.text).join('\n\n'));
   const answer = (s: ChatSegment, i: number) => (
     <div key={i} className={'st-answer' + (lastText > 0 && segments.slice(0, i).some(x => typeof x.text === 'string' && x.text.trim()) ? ' is-after-lead' : '')}><AssistantText text={s.text ?? ''} projectId={projectId} projectName={projectName} /></div>
@@ -199,7 +159,7 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
           : answer(s, i);
       })}
       {children}
-      {finished && answerText ? <CopyReply text={answerText} /> : null}
+      {finished && answerText ? <CopyReply text={answerText} bare /> : null}
     </>
   );
 }

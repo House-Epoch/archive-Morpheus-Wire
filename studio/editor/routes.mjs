@@ -25,7 +25,7 @@ export function cleanName(raw) {
 }
 
 export function registerEditor(app, { personFor, mcp, recordCost, route, fail, env = process.env, dataDir, deps = {} }) {
-  const store = deps.store ?? createEditorStore(dataDir);
+  const store = deps.store ?? createEditorStore(dataDir, { env });
   const links = deps.links ?? createLinks({});
   const localOn = () => env.STUDIO_EDITOR_LOCAL_MEDIA !== '0' && env.NODE_ENV !== 'production';
   const note = entry => Promise.resolve().then(() => recordCost(entry)).catch(() => undefined); // telemetry never breaks a result

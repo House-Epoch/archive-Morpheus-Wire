@@ -10,8 +10,8 @@ type Catalog = { mcpUrl: string; instruction: string; hosts: Host[]; tools: { re
 type Connection = { id: string; client_name: string; scopes: string[]; created_at: string; revoked_at: string | null; service: 'sdk' | 'mcp' };
 export type Services = { mcp: CloudService; sdk: CloudService | null; storyAtom: CloudService | null };
 
-const ORDER = ['chatgpt', 'claude', 'gemini', 'grok', 'kimi', 'grokbot'];
-const SETUP_NAME: Record<string, string> = { chatgpt: 'ChatGPT plugins', claude: 'Claude, form filled in', gemini: 'Gemini apps', grok: 'Grok connectors', kimi: 'Kimi plugins' };
+const ORDER = ['chatgpt', 'claude', 'gemini', 'kimi'];
+const SETUP_NAME: Record<string, string> = { chatgpt: 'ChatGPT plugins', claude: 'Claude, form filled in', gemini: 'Gemini apps', kimi: 'Kimi plugins' };
 
 /** A grid of agents and media providers. Connect copies the link and opens that agent's steps in a pop-up. */
 export function CloudConnectors({ services, token, initialTab, notice }: {

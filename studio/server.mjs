@@ -1,7 +1,7 @@
 // Studio operator: the web Studio's chat and project calls, run as the signed-in person against the live cloud services.
 //   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3106; Vite proxies /studio-api here)
 // The person's homepage session is verified with Supabase, exchanged at the homepage's /oauth/session for a Story Atom
-// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Grok (xAI) is the chat operator; it uses the Studio's
+// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Luna (OpenAI gpt-6-luna) is the chat operator; it uses the Studio's
 // own tool registry (studio/tools.mjs) and a compact prompt, and loads the services' skills on demand (read_skill).
 // Every model call and tool call is appended to the job cost log (FILE_DIR/studio-costs.jsonl).
 //
@@ -14,7 +14,7 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
-import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -23,29 +23,38 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
-import { createFileStore } from './store.mjs';
+import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
+import { createDrain } from './shutdown.mjs';
+import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
-import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
-import { createImages, sendImageFile } from './images.mjs';
-import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
+import { createMoney } from './money.mjs';
+import { createRest, studioBackend, studioClient } from './db/client.mjs';
+import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
+import { exploreFile, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
-import { approveRun, resumeBlock, resumeDecision, resumeState } from './pregraph-resume.mjs';
+import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
+import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
-const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
-const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
+// The chat agent (Nik 2026-10-25): Luna on OpenAI, gpt-6-luna at medium reasoning effort. The question dispatch and the opening message
+// use the same model at a low effort (TASK-215), so they come back in seconds.
+const OPENAI_URL = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+const CHAT_MODEL = env.CHAT_MODEL || 'gpt-6-luna';
+const CHAT_EFFORT = env.CHAT_EFFORT || 'medium';
+const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
@@ -69,20 +78,26 @@ const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === '
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+// The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
+const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
+// SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
+const STORE = studioBackend(env);
+const money = createMoney({
+  backend: STORE, dir: path.dirname(COSTS),
+  rest: STORE === 'supabase' ? createRest({ client: studioDb }) : null,
+});
 
 /** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
 async function recordCost(entry) {
-  await mkdir(path.dirname(COSTS), { recursive: true });
-  await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  await money.costs.record(entry);
 }
 
 // Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
-const ANSWERS = path.join(path.dirname(COSTS), 'answers.jsonl');
 CONFIG.onAnswer = entry => {
-  mkdir(path.dirname(ANSWERS), { recursive: true })
-    .then(() => appendFile(ANSWERS, JSON.stringify(entry) + '\n'))
-    .catch(() => {});
+  money.answers.record(entry).catch(() => {});
 };
 
 // Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
@@ -179,8 +194,8 @@ const route = handler => async (req, res) => {
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
 };
 
-app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: XAI_MODEL, xai: Boolean(env.XAI_API_KEY),
-  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: 'file' } }));
+app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
+  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
 
 // The services' own tools, as the person sees them.
 app.get('/studio-api/tools', route(async (req, res) => {
@@ -271,14 +286,15 @@ const pregraphActive = new Set();
 const samplesActive = new Set();
 // Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
 // second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
-const journal = createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
+const journal = studioDb ? createSupabaseRunJournal({ client: studioDb }) : createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
 const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
 const eventSaves = new Map();
 function persistEventsSoon(state) {
   if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
   eventSaves.get(state.id)();
 }
-for (const state of journal.load()) { pregraphs.set(state.id, state); persistRun(state); }
+const restored = await Promise.resolve().then(() => journal.load()).catch(error => { logLine({ kind: 'pregraph_journal_load_failed', error: safeText(error.message) }); return []; });
+for (const state of restored) { pregraphs.set(state.id, state); persistRun(state); }
 setInterval(() => {
   for (const [id, st] of pregraphs) {
     // An unapproved run lapses after 30 minutes and frees the person's slot.
@@ -386,7 +402,7 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
 function launchPregraph(person, state) {
-  state.status = 'running'; state.started = new Date().toISOString(); state.finished = null; delete state.launch;
+  Object.assign(state, startedFields()); delete state.launch;
   persistRun(state);
   const stop = new AbortController();
   state.stop = stop;
@@ -426,35 +442,38 @@ function holdForApproval(state, launch) {
  * approved: false (the chat) holds the run for the card's press instead of launching it at once.
  */
 function resumePregraph(person, id, { approved = true } = {}) {
-  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  const ready = providerReady();
-  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-  const state = pregraphs.get(id);
-  const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
-  if (blocked === 'not_found') throw fail(404, 'not_found');
-  if (blocked) throw fail(409, blocked);
-  pregraphActive.add(person.id);
-  const from_status = state.status;
-  const steps_done = Object.keys(state.checkpoint ?? {});
-  const launch = () => {
-    state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
-    recordEvent(state, { type: 'resumed', from_status, steps_done });
-    launchPregraph(person, state);
-  };
-  if (approved) launch(); else holdForApproval(state, launch);
-  return { id: state.id, project: state.project, status: state.status };
+  try {
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    const state = pregraphs.get(id);
+    const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
+    if (blocked === 'not_found') throw fail(404, 'not_found');
+    if (blocked) throw fail(409, blocked);
+    pregraphActive.add(person.id);
+    const from_status = state.status;
+    const steps_done = Object.keys(state.checkpoint ?? {});
+    const launch = () => {
+      state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
+      recordEvent(state, { type: 'resumed', from_status, steps_done });
+      launchPregraph(person, state);
+    };
+    if (approved) launch(); else holdForApproval(state, launch);
+    logLine({ kind: 'pregraph_resume', by: 'run', project: state.project, user: person.id, run_id: id, from_status, steps_done, approved });
+    return { id: state.id, project: state.project, status: state.status };
+  } catch (error) {
+    logLine({ kind: 'pregraph_resume_failed', by: 'run', status: error.status, error: safeText(error.message), body: errorBody(error), run_id: id, user: person.id });
+    throw error;
+  }
 }
 /**
- * A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped).
- * Resume: `resumable` (its status can resume), `resumed_at` (each resume's time), `steps_done` (the checkpoint keys set, in
- * order of the run's steps; the values are not shown) and `stage1_done` (Stage 1 finished or was skipped).
+ * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
+ * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
  */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, seen: _seen, checkpoint: _checkpoint, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen),
-    resumable: RESUMABLE.has(state.status), resumed_at: state.resumed_at ?? [], steps_done: Object.keys(state.checkpoint ?? {}), stage1_done: Boolean(state.stage1_done) };
+  return runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -487,15 +506,22 @@ app.get('/studio-api/pregraph/:id', route(async (req, res) => {
 // Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
 // approved: false (the chat) holds the new run for the card's Continue building press; Try again (the default) launches it.
 async function resumeRun(person, project, { approved = true } = {}) {
-  const ready = providerReady();
-  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
-  const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: activeBuildOf(pregraphs, person.id), project });
-  if (blocked) return { blocked };
-  // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
-  pregraphActive.add(person.id);
+  // reserved: this call holds the person's slot (released on a failure here; a launched run releases it when it ends).
+  let reserved = false;
   try {
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
+    // A held run restored from the journal (no launch function) cannot be approved, so it does not count as the person's build.
+    const active = activeBuildOf(pregraphs, person.id);
+    const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: active && holdsBuild(pregraphs.get(active.run_id)) ? active : null, project });
+    if (blocked) {
+      logLine({ kind: 'pregraph_resume_failed', by: 'project', error: blocked.error, run_id: blocked.id ?? null, project, user: person.id });
+      return { blocked };
+    }
+    // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
+    pregraphActive.add(person.id); reserved = true;
     const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!overview.project_id) throw fail(404, 'not_found');
     const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
@@ -503,13 +529,13 @@ async function resumeRun(person, project, { approved = true } = {}) {
     const id = 'pg_' + randomUUID();
     const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
     pregraphs.set(id, state);
-    logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
+    logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
     const launch = () => launchPregraph(person, state);
     if (approved) launch(); else holdForApproval(state, launch);
     return { run: { id, project, status: state.status } };
   } catch (error) {
-    pregraphActive.delete(person.id);
-    logLine({ kind: 'pregraph_resume_failed', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
+    if (reserved) pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_resume_failed', by: 'project', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
     throw error;
   }
 }
@@ -541,7 +567,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -576,10 +602,12 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
   res.json(skillOps.addSourceCancel(await personFor(req), req.params.project));
 }));
 
-// The chat: Grok with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
+// The chat: Luna (gpt-6-luna) with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
-const store = createFileStore(path.dirname(COSTS));
+const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
+const gate = turnGate();
+const drain = createDrain({ turns: chatBusy, log: turnLog });
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
 function chatCtx(person, project) {
   const media = mediaTools(person, mcp);
@@ -607,9 +635,9 @@ function chatCtx(person, project) {
       }
     },
     idempotencyKey: () => 'studio_' + randomUUID(),
-    requestImage: args => images.request(person.id, args),
+    requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
-    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
   };
 }
 
@@ -642,8 +670,9 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
 }));
 
 app.post('/studio-api/chat', route(async (req, res) => {
+  if (drain.draining) throw fail(503, 'studio_draining');
   const person = await personFor(req);
-  if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
+  if (!env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
   const body = req.body || {};
   // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
   let text = body.text;
@@ -659,33 +688,47 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
-  const files = [];
-  for (const id of new Set(fileIds)) {
-    const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
-    if (!file) throw fail(400, 'attachment_missing');
-    files.push({ id, ...file });
-  }
-  // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
-  const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
-  text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
   const key = person.id + ':' + project;
-  if (chatBusy.has(key)) throw fail(409, 'chat_busy');
-  const stop = new AbortController();
-  chatBusy.set(key, stop);
+  // The admission runs here, before any await, so a request in the same tick as another sees its claim (N31). A build step that
+  // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
+  // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
+  const arrivedAt = Date.now();
+  let admission = admitTurn({ gate, busy: chatBusy, key, notice });
+  if (admission.state === 'wait') {
+    await gate.waitForNotice(key, NOTICE_WAIT_MS);
+    admission = admitTurn({ gate, busy: chatBusy, key, notice, waited: true });
+  }
+  if (admission.state === 'fold') {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write('event: folded\ndata: {}\n\n');
+    res.end();
+    return;
+  }
+  if (admission.state === 'busy') throw fail(409, 'chat_busy');
+  const stop = admission.stop;
   try {
+    const files = [];
+    for (const id of new Set(fileIds)) {
+      const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+      if (!file) throw fail(400, 'attachment_missing');
+      files.push({ id, ...file });
+    }
+    // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
+    const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+    text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();
-    // The page leaving ends the turn: no more model or tool calls for a reply nobody will read.
-    res.on('close', () => { if (!res.writableEnded) stop.abort(); });
-    const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
+    // The page leaving does not end the turn (N44): the reply is stored, and the page reads it from the chat when it comes back (N38).
+    // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
+    const { send, end } = streamWriter(res, stop.signal);
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
-      callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true, dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL }, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
-    if (!stop.signal.aborted) res.end();
-  } finally { chatBusy.delete(key); }
+    end();
+  } finally { chatBusy.delete(key); gate.finish(key); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
@@ -759,15 +802,15 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
   } catch { if (!res.headersSent) res.json({ url: null }); }
 }));
 
-registerComic(app, { personFor, mcp, recordCost, route, fail, env, store });
+registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
 // Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
 registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
 
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
 const DATA = path.dirname(COSTS);
-const wallet = createFileWallet(DATA);
-const prefs = createPrefs(DATA);
+const wallet = money.wallet;
+const prefs = money.prefs;
 app.get('/studio-api/wallet', route(async (req, res) => {
   const person = await personFor(req);
   const s = await wallet.summary(person.id);
@@ -791,6 +834,24 @@ async function providersCall(person, method, pathname) {
   if (!r.ok) throw fail(502, 'providers_unavailable');
   return data;
 }
+// The person's own Higgsfield account, called by Morpheus Wire with their grant (higgsfieldAccount in studio/higgsfield.mjs).
+// Not connected -> 409 payer_not_connected, which never reaches Higgsfield. Morpheus failures -> 502 providers_unavailable,
+// retryable for 5xx, 408 and 429 so an image submit can retry with its idempotency key.
+async function higgsfieldAccountCall(person, method, pathname, { body = null, idempotencyKey = null } = {}) {
+  const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
+    method, signal: AbortSignal.timeout(60000),
+    headers: {
+      Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE,
+      ...(body ? { 'Content-Type': 'application/json' } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 404 && data?.error === 'provider_not_connected') throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
+  if (!r.ok) throw Object.assign(fail(502, 'providers_unavailable'), { retryable: r.status >= 500 || r.status === 408 || r.status === 429 });
+  return data;
+}
+const higgsfieldAccountClient = higgsfieldAccount({ call: higgsfieldAccountCall });
 const higgsfieldStatus = async person => {
   const [list, pref] = await Promise.all([providersCall(person, 'GET', '/connections'), prefs.get(person.id)]);
   const hf = (list.providers || []).find(p => p.id === 'higgsfield');
@@ -848,16 +909,29 @@ app.post('/studio-api/providers/payer', route(async (req, res) => {
   if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
   res.json(await prefs.set(person.id, { payer }));
 }));
-// Credits for one provider, { credits, reason? }: null with a reason until the provider documents a balance endpoint.
+// Credits for one provider, { credits, reason? }. Higgsfield's live credits come through Morpheus Wire with the person's own
+// grant; null with a reason when they are not connected or Morpheus is unavailable. Runway has no balance endpoint.
 app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
-  await personFor(req);
+  const person = await personFor(req);
   if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
-  res.json(await providerBalance(req.params.id, { key: env.HIGGSFIELD_API_KEY }));
+  const status = req.params.id === 'higgsfield' ? await higgsfieldStatusSafe(person) : null;
+  res.json(await providerBalance(req.params.id, {
+    connected: Boolean(status?.connected), available: status ? status.available : true, account: higgsfieldAccountClient, person,
+  }));
 }));
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
 // only from the person's own click on the chat card. The chat model has no path to these routes.
-const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
+// A wave is priced and billed by Morpheus Wire on the person's own connections, so a saved Higgsfield choice must still be
+// connected here, and a Runway choice has no wave path to bill. The chosen payer is sent to Morpheus with the wave (waves.mjs);
+// the wallet choice is passed through unchanged (see the wave DECISION).
+const wavePayer = async person => {
+  const { payer } = await prefs.get(person.id);
+  if (payer === 'runway') throw fail(501, 'runway_not_supported_yet');
+  if (payer === 'higgsfield' && !(await higgsfieldStatus(person)).connected) throw fail(409, 'payer_not_connected');
+  return payer;
+};
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)), payerCheck: wavePayer });
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
@@ -869,38 +943,61 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   res.json(out);
 }));
 
-// Chat images (studio/images.mjs): GPT Image 2.5 Flare on the Studio's Higgsfield key, held and settled in the wallet.
-// The chat only creates a pending request; hold and submit happen on the person's Approve press.
+// Chat images (studio/images.mjs): GPT Image 2.5 Flare. The saved payer decides the billing and the account: the wallet is
+// held and settled on the Studio's business key, or the person's own Higgsfield account is charged through Morpheus Wire with
+// no wallet debit and no business key. The chat only creates a pending
+// request; the payer is read again, and any hold made, on the person's Approve press.
 const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async media_id => {
   const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
   const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
   if (!url) throw fail(502, 'reference_unavailable');
   return url;
 }));
+// The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
+// connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
+const imagePayer = async (user, person) => {
+  const { payer } = await prefs.get(user);
+  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
+  return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
+};
 const images = createImages({
-  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
+  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
+  mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
+  jobRoute: jobRouteFrom(env),
+  // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
+  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
   res.json(await images.get((await personFor(req)).id, req.params.id));
 }));
 app.post('/studio-api/images/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
-  if (!env.HIGGSFIELD_API_KEY) throw fail(503, 'images_unavailable');
-  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
+  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person), manifest_hash: req.body?.manifest_hash }));
 }));
 app.post('/studio-api/images/:id/decline', route(async (req, res) => {
-  res.json(await images.decline((await personFor(req)).id, req.params.id));
+  const person = await personFor(req);
+  res.json(await images.decline(person.id, req.params.id, { person: livePerson(person) }));
 }));
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
   await sendImageFile(res, file);
 }));
 app.get('/studio-api/explore/:id', route(async (req, res) => {
-  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  const file = await exploreFile({ person: (await personFor(req)).id, id: req.params.id, store: money.explore });
   if (!file) throw fail(404, 'not_found');
-  await sendImageFile(res, { path: file, contentType: 'image/png' });
+  await sendImageFile(res, file);
 }));
 
-app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
+const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT })));
+
+// A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
+let shuttingDown = false;
+process.on('SIGTERM', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  drain.drain().finally(() => { server.close(); process.exit(0); });
+});

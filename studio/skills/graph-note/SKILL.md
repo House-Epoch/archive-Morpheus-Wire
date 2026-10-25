@@ -71,7 +71,7 @@ For the chat agent. Read this before you answer any note, correction or detail a
 - A new scene or new pages are not a note: use `add_source`. Never use `add_source` to record a note.
 
 **What to tell the user**
-- After a note is accepted: say "Sent.", then call `graph_find` for the same name in the same turn. Tell only what that read shows: changed, or "I couldn't change that yet." Never promise a later check. End the reply with one question.
+- After a note is accepted: say "Noted.", then call `graph_find` for the same name in the same turn. Tell only what that read shows: changed, or "I couldn't change that yet." Never promise a later check. End the reply with one question.
 - A correction about what a node is ("that is not a character, it is Mr. Grant"): send it with `kind: "correction"` and the person's words unchanged, nothing else. After its receipt, call `graph_find` for that name and tell only what the graph shows: renamed, or still there. If it is still there, say plainly that it could not be changed yet.
 - When the person asks, or on a later turn, call `receipt` (`changed` says whether the story changed): applied with a write, "Added."; applied with no write, "That note did not change the story. Do you want me to try saying it another way?"; held or unplaced parts add "Part of it needs a closer look."; queued, routed or applied_rippling, "Still working on that."; failed, "That didn't land. Do you want me to send it again?"
 - Never say a change is made, sent or in the story unless a tool result in this turn says so; "Added." only when `changed` is true.

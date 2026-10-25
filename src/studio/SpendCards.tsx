@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { studio } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
+import { PAYER_NAMES, type PayerId } from './payer-status';
 
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
-  state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null;
+  state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null; payer?: PayerId;
   items: { label: string; credits: number }[]; can_approve: boolean; expires_at: number | null;
   outcome?: 'approved' | 'unconfirmed' | 'stale' | 'not_pending';
 };
@@ -86,6 +87,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
       {!view && !failed ? <p role="status">Loading the estimate…</p> : null}
       {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label} · {credits(it.credits)}</li>)}</ul> : null}
       {view && typeof view.estimate_credits === 'number' ? <p>Estimate: {credits(view.estimate_credits)}</p> : null}
+      {view?.payer ? <p data-testid="wave-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
       {showButtons ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={busy} onClick={() => setLocal('declined')}>Not yet</button>
@@ -105,7 +107,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
 type ImageView = {
   image_id: string; status: 'awaiting_approval' | 'running' | 'done' | 'failed' | 'unconfirmed' | 'declined';
   prompt: string; aspect_ratio?: string; resolution?: string; quality?: string; estimate_credits?: number | null;
-  credits_spent: number | null; error: string | null; has_file: boolean;
+  payer?: PayerId; manifest_hash?: string | null; credits_spent: number | null; error: string | null; has_file: boolean;
 };
 
 /** One image the agent proposed: approve it, wait while it is made, then see it. */
@@ -147,7 +149,9 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   const approve = () => {
     if (sent.current) return;
     sent.current = true; setBusy(true); setMessage('');
-    studio<ImageView>(token, path + '/approve', { method: 'POST' })
+    // A Higgsfield card's press carries the manifest hash the person was shown; the server refuses any other.
+    const body = view?.manifest_hash ? JSON.stringify({ manifest_hash: view.manifest_hash }) : undefined;
+    studio<ImageView>(token, path + '/approve', { method: 'POST', body })
       .then(v => { setView(v); refreshWallet(); })
       .catch(e => {
         setMessage(e instanceof Error && e.message === 'insufficient_credits' ? 'Not enough credits.' : 'That did not go through. Check again before trying anything else.');
@@ -172,6 +176,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
           <p className="st-clamp">{view.prompt}</p>
           {view.resolution || view.quality ? <p>Size: {[view.resolution, view.quality].filter(Boolean).join(' · ')}</p> : null}
           {typeof view.estimate_credits === 'number' ? <p>Cost: about {credits(view.estimate_credits)}</p> : null}
+          {view.payer ? <p data-testid="image-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
           <small>Nothing is spent until you approve.</small>
           <div className="cc-actions">
             <button type="button" className="cc-btn-quiet" disabled={busy} onClick={decline}>Not yet</button>

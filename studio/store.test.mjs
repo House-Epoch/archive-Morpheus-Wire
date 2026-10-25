@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, appendFile, readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createFileStore, createMemoryStore } from './store.mjs';
+import { createFileStore, createMemoryStore, createSupabaseStore, createMemoryDb, createStudioStore } from './store.mjs';
+import { studioBackend } from './db/client.mjs';
 
 const P = 'project_julie_opening';
 const withStores = async fn => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-store-'));
   try { await fn(createFileStore(dir), dir); } finally { await rm(dir, { recursive: true, force: true }); }
 };
+// The three backends share these tests: the file store (dev), the in-memory store, and the Supabase store over the in-memory db.
+const BACKENDS = ['file', 'memory', 'supabase'];
+const withBackend = async (kind, fn) => {
+  if (kind === 'file') return withStores(fn);
+  return fn(kind === 'memory' ? createMemoryStore() : createSupabaseStore({ db: createMemoryDb() }));
+};
 
-for (const kind of ['file', 'memory']) {
+for (const kind of BACKENDS) {
   test(kind + ' store: append, read, clear', async () => {
     const run = async s => {
       assert.deepEqual(await s.readChat('u1', P), []);
@@ -22,7 +29,7 @@ for (const kind of ['file', 'memory']) {
       await s.clearChat('u1', P);
       assert.deepEqual(await s.readChat('u1', P), []);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 
   test(kind + ' store: validation rejects traversal', async () => {
@@ -33,7 +40,7 @@ for (const kind of ['file', 'memory']) {
       }
       await assert.rejects(() => s.setProject('u1', '../x', { name: 'n' }), e => e.status === 400);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 
   test(kind + ' store: project rename, archive, clear name', async () => {
@@ -56,7 +63,7 @@ for (const kind of ['file', 'memory']) {
       await assert.rejects(() => s.setProject('u1', P, { name: 'x'.repeat(121) }), e => e.status === 400);
       assert.deepEqual(await s.getProjects('u2'), {});
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 }
 
@@ -73,7 +80,7 @@ test('file store: corrupt or partial last line is tolerated; writes serialize', 
   });
 });
 
-for (const kind of ['file', 'memory']) {
+for (const kind of BACKENDS) {
   test(`${kind} store: making is comic, storyboard or video, and null clears it`, async () => {
     const run = async s => {
       assert.equal((await s.setProject('u1', P, { making: 'storyboard' })).making, 'storyboard');
@@ -82,7 +89,7 @@ for (const kind of ['file', 'memory']) {
       assert.equal((await s.getProjects('u1'))[P].making, 'storyboard', 'a refused value keeps the old one');
       assert.equal((await s.setProject('u1', P, { making: null })).making, undefined);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 
   test(`${kind} store: created_at/opened_at are validated ISO strings`, async () => {
@@ -96,7 +103,7 @@ for (const kind of ['file', 'memory']) {
       await assert.rejects(() => s.setProject('u1', P, { opened_at: 'nope' }), x => x.status === 400);
       await assert.rejects(() => s.setProject('u1', P, { created_at: 5 }), x => x.status === 400);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 
   test(`${kind} store: comic order round-trip and validation`, async () => {
@@ -120,13 +127,13 @@ for (const kind of ['file', 'memory']) {
       await assert.rejects(() => s.getComicOrder('u1', P, 'nope'), e => e.status === 400);
       await s.setComicOrder('u1', P, W, Array.from({ length: 300 }, (_, i) => 'm' + i));
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 }
 
 const HELD_NOTE = (n, name = 'Julie') => ({ id: 'held_' + n, name, fields: { age: 'early 30s' }, text: 'She is in her early 30s.', at: '2026-10-24T10:00:00.000Z' });
 
-for (const kind of ['file', 'memory']) {
+for (const kind of BACKENDS) {
   test(kind + ' store: held notes read empty, write whole, read back', async () => {
     const run = async s => {
       assert.deepEqual(await s.readHeld('u1', P), []);
@@ -138,7 +145,7 @@ for (const kind of ['file', 'memory']) {
       await s.writeHeld('u1', P, []);
       assert.deepEqual(await s.readHeld('u1', P), []);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 
   test(kind + ' store: held notes refuse bad ids, too many notes, and bad user or project', async () => {
@@ -151,7 +158,7 @@ for (const kind of ['file', 'memory']) {
       await assert.rejects(s.writeHeld('u1', '../x', []), /invalid_project/);
       assert.equal((await s.writeHeld('u1', P, Array.from({ length: 100 }, (_, i) => HELD_NOTE(i + 1)))).length, 100);
     };
-    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+    await withBackend(kind, run);
   });
 }
 
