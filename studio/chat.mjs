@@ -833,6 +833,9 @@ const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a
 export function isAnsweredQuestion(question, entries = [], held = [], script = '') {
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
+  // N72 (B1): "How does <Name> look?" for a script cue name that no held note or look pair carries is open, though its topic (the overall look) is answered.
+  const cue = /^How does ([A-Z][\p{L}' ]*?) look\?$/u.exec(String(question))?.[1];
+  if (cue && castCues(script).includes(cue) && !(held ?? []).some(n => n?.name === cue) && !settledPairs(entries).some(p => p.topic.includes(cue))) return false;
   const a = answeredTopics(entries, held, script);
   // N64 (A5, A8): a cover question is answered by a yes to the cover, or by an approved age of the character it names.
   return keys.every(k => (k === 'cover' ? a.cover || a.ageNames.some(n => String(question).includes(n)) : answeredKey(k, a)));
@@ -1262,6 +1265,40 @@ const repeatsPlaceAsk = (view, entry) => {
   const said = e => String(e?.display ?? e?.content ?? '').trim().toLowerCase();
   return u >= 0 && said(before[u]) !== '' && said(before[u]) === said(entry);
 };
+// N72 (ruling 1): a place description answers the place topic. The place it describes is the held place or script scene that shares its
+// words; with none, the cue words name the place (ruling: "lighthouse", "lamp", "windows" -> the lighthouse).
+const PLACE_CUES = [[/\b(lighthouse|lamp|windows?)\b/i, 'lighthouse']];
+const PLACE_Q_ASK_RE = /\bwhich place\b/i;
+const matchPlace = (description, held = [], script = '') => {
+  const words = s => new Set(String(s ?? '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length > 3));
+  const said = words(description);
+  const placeNotes = (held ?? []).filter(n => n?.name && (isPlaceName(n.name) || Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))));
+  const named = [
+    ...placeNotes.map(n => ({ name: n.name, text: `${n.name} ${Object.values(n.fields ?? {}).join(' ')}` })),
+    ...sceneNames(script).map(s => ({ name: s, text: s })),
+  ];
+  let best = null;
+  let score = 0;
+  for (const c of named) {
+    const hits = [...words(c.text)].filter(w => said.has(w)).length;
+    if (hits > score) { best = c.name; score = hits; }
+  }
+  return best ?? PLACE_CUES.find(([re]) => re.test(String(description)))?.[1] ?? null;
+};
+// N72 (ruling 2): a question about a detail the person gave in this message shares a two-word phrase with it ("warm lamp"). Names do not count.
+const GIVEN_STOP = new Set(['the', 'and', 'with', 'that', 'this', 'for', 'from', 'into', 'should', 'what', 'which', 'does', 'stay', 'look', 'your', 'you', 'are', 'was', 'has', 'have', 'its', 'one', 'not', 'but', 'how', 'who', 'when', 'where', 'about']);
+const givenDetail = (question, said, held = []) => {
+  if (!String(question ?? '').trim() || !said) return false;
+  const names = new Set((held ?? []).flatMap(n => String(n?.name ?? '').toLowerCase().split(/\s+/)));
+  const words = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean);
+  const phrases = w => {
+    const out = [];
+    for (let i = 0; i < w.length - 1; i++) if (w.slice(i, i + 2).every(x => x.length >= 3 && !GIVEN_STOP.has(x) && !names.has(x))) out.push(`${w[i]} ${w[i + 1]}`);
+    return out;
+  };
+  const given = new Set(phrases(words(said)));
+  return phrases(words(question)).some(p => given.has(p));
+};
 // The questions a production reply's last question is replaced by the next production step (N65): the step, moment, look-over and ready
 // questions, the forward and gap questions, the generic gates and the change question. A question about a character or a place is not one.
 const PRODUCTION_Q_RE = /^(shall we (start|lay out|picture|go with|look over|pin down)|which moment comes next|which (frame|page|shot) should|which (place|look|scene)\b|what should the opening|anything you want to change)|\bwhat would you like to change or add next\b|\bwhat next\b|\banything else\b|\bchange or add\b/i;
@@ -1282,6 +1319,10 @@ const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 
 // `avoidSameTopic` (N58, B10) is set by the repeat guard: the pick is then never on the topic the previous reply asked.
 export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
+  // N72 (ruling 2, B1): a character the script's cast cues name, with no held note and no settled look, is still to look at: "How does Julie look?".
+  const heldNames = new Set((held ?? []).map(n => n?.name));
+  const lookedIn = settledPairs(entries).filter(p => /\blook\b/i.test(p.topic)).map(p => p.topic);
+  const cueLookless = castCues(script).filter(c => !heldNames.has(c) && !lookedIn.some(t => t.includes(c))).map(name => ({ name }));
   // N64 (item 1): the concrete steps for the form (never a generic gate); the last of them is the fallback when every other pick is used up.
   const concrete = stepQuestions({ making, held, entries, script });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
@@ -1301,7 +1342,7 @@ export function fallbackQuestion({ finished = false, making = null, building = f
     inner && !drop(inner) ? inner : null,
     finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
-    ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
+    ...(looked ? [...lookless, ...cueLookless].map(n => `How does ${n.name} look?`) : []),
     !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
     forward,
     // With no form yet, the form gap keeps its own generic ladder (N35, B14); the concrete steps follow once the form is set.
@@ -1325,7 +1366,9 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const turned = Array.from({ length: n }, (_, k) => rotation[(at + 1 + k + n) % n]).find(q => questionKey(q) !== last && !blocked(q) && !drop(q) && !isAnsweredQuestion(q, entries, held));
   // N58: a pick is never answered already. The repeat guard (avoidSameTopic) also keeps a pick off the topic the previous reply asked (B2, B10).
   const prior = avoidSameTopic ? prevAsk(entries) : '';
-  const fresh = q => !asked.includes(q) && questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held));
+  // N72 (B1): a script cue's look question is open until it is asked (its topic is the overall look, which is answered).
+  const cueQs = cueLookless.map(n => `How does ${n.name} look?`);
+  const fresh = q => !asked.includes(q) && questionKey(q) !== last && (cueQs.includes(q) || !isAnsweredQuestion(q, entries, held)) && !(prior && sameTopic(q, prior, held));
   if (!MAKING.includes(making)) return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? (deferred || asked.includes(CHANGE_QUESTION) || !asked.includes(MAKING_QUESTION) ? MAKING_QUESTION : CHANGE_QUESTION);
   // N64 (item 1): with every other pick used up, the concrete step question is the answer (repeated only when no other step is left).
   // N65: once every gap is answered, the first open production step leads (the opening question never leads a set form).
@@ -1423,6 +1466,7 @@ const SAVING_CLAIM_RE = /\bI(?:['’]m| am) saving\b|\bI (?:will|['’]ll) save\
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
   return dropSentences(text, s => (SAVING_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
+    || (!wrote && !s.includes('?') && STAYS_CLAIM_RE.test(s))
     || (!NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld))));
 }
 // N51: a plain save claim ("The look is saved.", "Julie's look is locked", "I set the age") is backed by a save write that landed in the turn,
@@ -1505,7 +1549,12 @@ export function dropMadeUpAttribution(text, personText = '') {
   return start.replace(ATTRIB_MID_RE, (m, _phrase, at, whole) => (backed(whole.slice(0, at).split(/[.!?\n]/).pop()) ? m : ''));
 }
 // A final question about our own work (N48, #17): it is replaced by the next gap question, never asked of the person.
-const INTERNAL_Q_RE = /\b(try (that|the check|it|this) again|try again|retry|run (that|it|this|the check) again|look (it|that|this) up again|should i (check|retry|run|search|look)|(do you )?want me to (search|check|retry|run|try|look))\b/i;
+const INTERNAL_Q_RE = /\b(try (that|the check|it|this) again|try again|retry|run (that|it|this|the check) again|look (it|that|this) up again|should i (check|retry|run|search|look|try)|try saving|(do you )?want me to (search|check|retry|run|try|look))\b/i;
+// N72 (ruling 5, 6): a sentence about a check or save that "did not finish" is dropped, and so is a self-contradicting save ("only noted, not noted").
+const UNFINISHED_CHECK_RE = /\b(check|checks|save|saves|lookup)\b[^.!?\n]*\b(did not|didn['’]t) finish\b/i;
+const SELF_CONTRA_RE = /\b(noted|saved|recorded|locked), not (noted|saved|recorded|locked)\b/i;
+// N72 (ruling 6): "<X> stays as you described it" claims a save that no write backs.
+const STAYS_CLAIM_RE = /\bstays as (you|we) (described|set|said)\b/i;
 export const isInternalQuestion = q => INTERNAL_Q_RE.test(String(q ?? ''));
 // A question that picks between names (N48, #14): "or" with a capitalised name the person never used and no held note names (the question word is not a name).
 export const isNamePick = (q, known = new Set()) => /\bor\b/i.test(q) && [...capNames(String(q).replace(/^\S+/, ''))].some(w => !known.has(w.toLowerCase()));
@@ -1923,6 +1972,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N63 (A8, A10): a sentence about the chat's own tool work ("timed out", "the save goes through", "the write") is dropped; a question is kept.
     const techFree = dropSentences(out, s => TECH_TALK_RE.test(s) && !s.includes('?'));
     if (techFree !== out) { fixes.push('tech_talk'); out = techFree; }
+    // N72 (ruling 5, 6): a sentence about a check or save that did not finish, and a self-contradicting save ("only noted, not noted"), are dropped.
+    const contraFree = dropSentences(out, s => !s.includes('?') && (UNFINISHED_CHECK_RE.test(s) || SELF_CONTRA_RE.test(s)));
+    if (contraFree !== out) { fixes.push('check_claim'); out = contraFree; }
     // N71 (L31-B11, B12, B13): a review step is never asked, since no frame exists yet. Its sentences are dropped; a reply left without a question,
     // or one that ended on the review question, gets the earliest open gap (the last scene step once every gap is answered).
     const reviewFree = dropSentences(out, s => REVIEW_KIND_RE.test(s));
@@ -1957,6 +2009,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (sentenceParts(out).some(unheldClaim)) {
       out = replaceLastQuestion(out.replace(/[^.!?\n]*\bis the [a-z' ]+? itself[.!?]?/gi, s => (unheldClaim(s) ? 'That is a description of a place. No place is held for it yet.' : s)), PLACE_QUESTION);
       fixes.push('unheld_place_claim');
+    }
+    // N72 (ruling 4): a question whose answer the same reply just stated ("We will start with Julie" + "Who should we picture first?") is replaced by
+    // the next gap, and the option bullets that belong to it are dropped.
+    if (CHARACTER_Q_RE.test(lastQuestion(out)) && /\b(we will|we['’]ll|let['’]s|I would|I['’]d) (start|begin) with \*{0,2}[A-Z]/i.test(out)) {
+      out = replaceLastQuestion(dropSentences(out, s => /^\s*[-*•]\s/.test(s)), await repeatFreeQuestion());
+      fixes.push('stated_answer');
     }
     if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
     const once = oneLast(out);
@@ -2063,7 +2121,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // No held place: a place answered by a settled pair alone is still asked again when the person repeats the description.
     const heldPlace = (heldNotes ?? []).some(n => n?.name && (isPlaceName(n.name) || Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))));
     const placeAgain = !notice && !heldPlace && repeatsPlaceAsk(view, userEntry);
-    if (placeAgain) { out = replaceLastQuestion(out, PLACE_QUESTION); fixes.push('place_again'); }
+    // N72 (ruling 1): a repeated place description answers the place topic. The reply says which place it is in one plain line and asks the next gap;
+    // the place question is never asked again after one description (N69 reversed).
+    if (placeAgain) {
+      const place = matchPlace(personText, heldNotes, await scriptText());
+      const lead = dropSentences(out, s => isInterrogative(s)).trim();
+      const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !PLACE_Q_ASK_RE.test(q)) ?? innerQuestion('cast_looks', heldNotes);
+      out = [lead, place ? `That is the ${place}.` : null, gap].filter(Boolean).join('\n\n');
+      fixes.push('place_again');
+    }
     else if ((!answered.place || !answered.look || answered.lookless.length > 0) && OPEN_STEP_Q_RE.test(lastQuestion(out))) {
       const castOpen = answered.lookless.length > 0 || !answered.look;
       const gap = castOpen ? innerQuestion('cast_looks', heldNotes) : !answered.place ? PLACE_QUESTION : null;
@@ -2092,18 +2158,24 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // asked), and once the form is set (item 1): the concrete step replaces it. Right after Verifying, before a form, it may still appear once.
     const gate = lastQuestion(out);
     const changeAgain = gate === CHANGE_QUESTION && (MAKING.includes(state.making) || view.some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)));
-    if (gate && (GENERIC_GATE_RE.test(gate) || (gate === CHANGE_QUESTION && (deferred || changeAgain)))) {
+    // N72 (A2): the change gate is generic while a held character still has no look; the named gap replaces it.
+    const castOpenNow = answered.lookless.length > 0;
+    if (gate && (GENERIC_GATE_RE.test(gate) || (gate === CHANGE_QUESTION && (deferred || changeAgain || castOpenNow)))) {
       // N65 (B11): no named gap left means a concrete story question, never the generic gate as the whole reply.
       const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION)
         ?? GENERIC_QUESTIONS.find(q => !assistantText(view).includes(q)) ?? GENERIC_QUESTIONS[0];
       if (gap) { out = replaceLastQuestion(out, gap); fixes.push('generic_gate'); }
     }
+    // N72 (ruling 2): a question about a detail the person gave in this same message is replaced by the open gap.
+    if (!notice && givenDetail(lastQuestion(out), personText, heldNotes)) { out = replaceLastQuestion(out, await repeatFreeQuestion()); fixes.push('given_detail'); }
     // N64 (item 1): once the form is set, the open opening question is replaced by the concrete step: the start question, then the moments. The
     // storyboard's forward question keeps its wording (the N45 yes-to-step contract reads it), and a step that started on this yes keeps its inner
     // question (N45); the step is the first one this chat has not asked.
     const lastAsk = lastQuestion(out);
     // N69: the topic repeat is checked by the part that asked (N40); the canonical pass keeps the question that part chose.
-    if (!placeAgain && lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, view, heldNotes)) {
+    // N72 (ruling 3): the overall look also answers "What should the opening moment feel like?" (the opening question is answered by the look).
+    const lookAnswersOpening = topicKeys(lastAsk).includes('opening') && settledPairs(view).some(p => /\blook\b/i.test(p.topic));
+    if (!placeAgain && lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && (lookAnswersOpening || isAnsweredQuestion(lastAsk, view, heldNotes, await scriptText()))) {
       out = replaceLastQuestion(out, await repeatFreeQuestion());
       fixes.push('answered_question');
     } else if (path !== 'canonical' && !placeAgain && lastAsk && !startStep && !isConfirm(lastAsk) && sameTopic(lastAsk, prevAsk(view), heldNotes) && questionKey(lastAsk) !== questionKey(prevAsk(view))) {
