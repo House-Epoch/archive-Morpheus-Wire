@@ -53,11 +53,12 @@ export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['
 /** A reply that claims a save, hold or update (checked with PROMISE_RE when the last tool call failed). */
 export const CLAIM_RE = /\b(saved|held|updated|added|now on record|is now (called|inside|linked|retired|folded|merged|renamed|moved|recorded|with|no longer)|(has|have) been (changed|merged|retired|renamed|moved|folded|updated)|i['’]?ve (changed|merged|folded|moved|renamed|retired|updated)|is recorded as|already set|is set)\b/i;
 // N62: the quoted spans of a text ("...", “...”, '...' and *italic*). A "?" inside one is story dialogue, not the reply's question.
-const QUOTED_RE = /"[^"\n]*"|“[^”\n]*”|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])|(?<![*\w])\*(?![\s*])[^*\n]+(?<![\s*])\*(?![*\w])/gu;
+// N63 (T20f): curly single quotes ‘…’ and ’…’ too; the apostrophe of a word ("Julie’s") is not an opening quote (a letter before it).
+const QUOTED_RE = /"[^"\n]*"|“[^”\n]*”|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])[‘’][^‘’\n]*’(?![\p{L}\p{N}])|(?<![*\w])\*(?![\s*])[^*\n]+(?<![\s*])\*(?![*\w])/gu;
 /** The text with the "?" of each quoted span blanked (same length), so only the reply's own question marks are counted (N62). */
 const unquoted = text => String(text ?? '').replace(QUOTED_RE, m => m.replace(/\?/g, '_'));
 /** A sentence that is only a quoted question ("Which place should we picture first?") is dialogue, not a question of ours (N62). */
-const wholeQuote = s => { const t = String(s ?? '').trim(); return /^(?:"[^"\n]*"|“[^”\n]*”|'[^'\n]*')[.!?]*$/u.test(t) && t.includes('?'); };
+const wholeQuote = s => { const t = String(s ?? '').trim(); return /^(?:"[^"\n]*"|“[^”\n]*”|'[^'\n]*'|‘[^‘’\n]*’)[.!?]*$/u.test(t) && t.includes('?'); };
 /** After a drop (N62): empty quote pairs are removed, doubled spaces and blank lines are collapsed. */
 const tidyDrop = text => String(text ?? '').replace(/""|''|“”/g, '').replace(/([^\s]) {2,}/g, '$1 ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
 /** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). Quoted "?" do not count (N62). */
@@ -457,6 +458,10 @@ export const CAST_FORWARD = 'Shall we pin down how each main character looks nex
 export const WORLD_FORWARD = 'Shall we picture the main places next?';
 // The last question of the fallback rotation, once the ladder is used up (N43): cast looks, places, storyboard, then this.
 export const CHANGE_QUESTION = 'Anything you want to change before we go on?';
+// N63 (B12, B15): the generic change gates ("What would you like to change or add next?", "anything else", "what next"). They are replaced by a named gap.
+const GENERIC_GATE_RE = /\bwhat would you like to change or add next\b|\banything else\b|\bwhat next\b|\bchange or add\b/i;
+// N63 (A8, A10): the chat's own tool talk that reaches a reply ("timed out", "the save goes through", "the write"). A sentence with a question is kept.
+const TECH_TALK_RE = /\b(timed out|time out|the save goes through|the right place to write|write the|the write)\b/i;
 const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'storyboard' };
 // The pictures a waiting step names to the reply (the example in the per-turn line).
 const WAIT_HINT = { cast_looks: 'cast pictures', world: 'place pictures' };
@@ -865,12 +870,58 @@ const replyOption = (reply = '') => {
   return DETERMINER_RE.test(subject) ? subject.replace(DETERMINER_RE, (w, d) => `${d.toLowerCase()} `) : subject;
 };
 const nameOption = texts => [...(texts ?? [])].flatMap(t => questionNames(t))[0] ?? null;
+// N63 (A4, A10): an option is never a greeting or filler word, nor a word of the person's opener unless the script or a held note names it.
+const FILLER_OPTION_RE = /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|sure|please|good|great|fine)$/i;
+const AGE_WORDS = 'thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
+const AGE_RE = new RegExp(`\\d|\\b(${AGE_WORDS}|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|something)\\b`, 'i');
+const AGE_Q_RE = /\b(how old|age)\b/i;
+const openerWordsOf = said => new Set(String(said?.[0] ?? '').toLowerCase().match(/[\p{L}']+/gu) ?? []);
+const backedBy = (word, script, held) => new RegExp(`\\b${word.replace(/[^\p{L}]/gu, '')}\\b`, 'iu').test(String(script ?? '')) || (held ?? []).some(n => String(n?.name ?? '').toLowerCase() === word.toLowerCase());
+const usableOption = (option, { said = [], script = '', held = [] } = {}) => {
+  if (!option || FILLER_OPTION_RE.test(option)) return null;
+  const words = option.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+  const opener = openerWordsOf(said);
+  return words.some(w => opener.has(w) && !backedBy(w, script, held)) ? null : option;
+};
+// The age an age question's option names (N63): the held note's age, the script's age for that name, the reply's own age ("at 38"), else a range.
+const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
+  const name = questionNames(question)[0] ?? null;
+  const heldAge = (held ?? []).find(n => n?.name && n.name === name)?.fields?.age;
+  if (heldAge) return String(heldAge);
+  const scripted = name ? new RegExp(`\\b${name}\\b[^.\\n]{0,40}?\\b(${AGE_WORDS}|\\d{1,3})\\b`, 'i').exec(String(script ?? ''))?.[1] : null;
+  if (scripted) return scripted.toLowerCase();
+  return /\b(?:at|aged?)\s+(\d{1,3})\b/i.exec(String(reply ?? ''))?.[1] ?? 'thirty-something';
+};
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
-export const deferralOption = (question, { held = [], reply = '', script = '', said = [] } = {}) =>
-  optionFor(question, held)
-  ?? (questionTopics(question, held).includes('place') ? sceneName(script) : null)
-  ?? replyOption(reply)
-  ?? nameOption([script, ...said]);
+export const deferralOption = (question, { held = [], reply = '', script = '', said = [] } = {}) => {
+  if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
+  const candidates = [optionFor(question, held), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
+  return candidates.find(o => usableOption(o, { said, script, held })) ?? null;
+};
+/**
+ * The proposal of a deferral reply, fixed to an option that answers the open question (N63, A4, A10): a proposal whose option is a filler word,
+ * an opener word, or (for an age question) not an age is rewritten to the option deferralOption gives; with none, the proposal is taken out and
+ * the open question asked again.
+ */
+export function optionRepair(text, question, ctx = {}) {
+  const src = String(text ?? '');
+  const proposal = proposalOf(src);
+  if (!proposal || !question) return src;
+  const current = proposalSubject(proposal);
+  const isAge = AGE_Q_RE.test(question);
+  const bad = o => !usableOption(o, ctx) || (isAge && !AGE_RE.test(o));
+  if (!current || !bad(current)) return src;
+  const option = deferralOption(question, ctx);
+  const badWord = new RegExp(`\\b${current.replace(/[^\p{L}\d]/gu, '')}\\b`, 'iu');
+  return src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
+    if (!current || !badWord.test(s)) return s;
+    const tail = (s.match(/[ \t]*$/) ?? [''])[0];
+    const sentence = s.trim();
+    if (sentence.endsWith('?')) return (option ? `Shall we go with ${option}?` : question) + tail;
+    if (PROPOSE_RE.test(sentence)) return option ? `I'd go with ${option}.${tail}` : '';
+    return s;
+  }).replace(/[ \t]+(\n|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
@@ -1138,7 +1189,8 @@ export function dropStartClaims(text, worked = false) {
 // Soft save claims (N48, #3 and #5): "X is noted", "going in with", "is added" and the like say a save. A sentence like that is dropped
 // when no write succeeded in the turn; "noted for when the story is ready" is kept only when a cover hold succeeded (N39). A negated
 // sentence ("not saved yet") is never dropped here: it is the true half.
-const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b/i;
+// N63 (B5, B9): "stays with the story", "is with the story", "I'm saving that", "I'll save that now", "goes into the story", "is kept".
+const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
 const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
@@ -1540,6 +1592,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A made-up attribution ("just as you said") is dropped unless the person's own messages back it (N56, B16).
     const attributed = dropMadeUpAttribution(out, entries.filter(e => e?.role === 'user').map(e => String(e.content ?? '')).join(' '));
     if (attributed !== out) { fixes.push('attribution'); out = attributed; }
+    // N63 (A8, A10): a sentence about the chat's own tool work ("timed out", "the save goes through", "the write") is dropped; a question is kept.
+    const techFree = dropSentences(out, s => TECH_TALK_RE.test(s) && !s.includes('?'));
+    if (techFree !== out) { fixes.push('tech_talk'); out = techFree; }
+    // N63 (A4, A10): a deferral's proposal names an option that answers the open question (the question asked before the person's deferral).
+    const deferredQ = !notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(entries.slice(0, Math.max(0, entries.indexOf(userEntry)))) : '';
+    if (deferredQ) {
+      const said = entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
+      const fixed = optionRepair(out, deferredQ, { held: await heldOf(), reply: out, script: await scriptText(), said });
+      if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
+    }
     const once = oneLast(out);
     if (once !== out) { fixes.push('one_question'); out = once; }
     const rows = entries.slice(entries.indexOf(userEntry));
@@ -1645,6 +1707,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N58 (B11, B2, B10): a last question on a topic the person already answered is replaced by the next gap question, and so is one on the same
     // open topic as the previous reply's last question (compared by topic, not only by text).
     // A yes that started a step (N59, O5): its inner question follows the forward question on the same topic, so it is not a repeat.
+    // N63 (B12, B15): a generic change gate ("What would you like to change or add next?") is replaced by the next named gap, never by a generic one.
+    // CHANGE_QUESTION is not replaced here (it may appear once, right after Verifying).
+    const gate = lastQuestion(out);
+    if (gate && GENERIC_GATE_RE.test(gate) && gate !== CHANGE_QUESTION) {
+      const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION);
+      if (gap) { out = replaceLastQuestion(out, gap); fixes.push('generic_gate'); }
+    }
     const lastAsk = lastQuestion(out);
     if (lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
       out = replaceLastQuestion(out, await repeatFreeQuestion());
