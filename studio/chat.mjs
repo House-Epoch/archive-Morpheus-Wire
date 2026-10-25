@@ -34,6 +34,8 @@ export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it 
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
 /** The lead of a reply the final model call could not finish by the deadline (the gap question is added after it). Says nothing about time or saving. */
 export const TIMEOUT_LEAD = 'Got it.';
+/** The lead of a timed-out notice turn: its step line, plain, with no build words (N23). */
+export const NOTICE_LEAD = { started: 'Your story is being made now.', learning: 'The first step is done.', relating: 'The second step is done.', verifying: 'The third step is done.', complete: 'Your story is complete.' };
 
 /** A final reply that promises or claims a story change (checked only when no tool ran in the turn). */
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
@@ -45,7 +47,7 @@ export function oneQuestion(text) {
   return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
 }
 /** Internal words that must never reach a reply (the person hears story words). */
-export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build|write (it|that|this|those|them) (down|in)|written (down|in|into|onto)|status check|last write|last check|ran out of time)\b/i;
+export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build|write (it|that|this|those|them) (down|in)|written (down|in|into|onto)|status check|last write|last check|ran out of time|didn['’]t stick|did not stick|holding (it|that) again|doesn['’]t slip|the last save|opening the project|the cover check)\b/i;
 // The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
@@ -53,7 +55,7 @@ export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, o
 export const STALE_APPROVE_GUARD = 'The build is already approved and running: do not tell the person to press Approve. Say the story is being built, then ask one question.';
 // The final-reply fixes, one line each. A rewrite call gets the lines of the problems that were flagged, all in one call.
 const FIX_LINES = {
-  words: 'Use plain story words: no graph, node, pipeline, next gap, held, holds, "on my side", "noting the rest", "the build" or "cover check".',
+  words: 'Use plain story words: no graph, node, pipeline, next gap, held, holds, "on my side", "noting the rest", "the build" or "cover check". Do not talk about the chat\'s own saving steps: no "didn\'t stick", "holding it again", "the last save" or "opening the project".',
   question: 'End with exactly one specific question as the last line; turn every other question into a statement; use one "?" only.',
   consistent: 'Say as saved only what the tool results show as saved, and say the rest is not saved yet; no name is both not saved and noted.',
   claim: 'Say a look, age or other detail is in, saved, locked or set, and say we are making a form, only when a tool result this turn shows it; otherwise say it is noted for the story and not saved yet.',
@@ -62,10 +64,10 @@ const FIX_LINES = {
 const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
 // Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
 const WORD_MAP = [[/\bi['’]?ll write (it|that|this|those|them) (down|in)( now)?\b/gi, "I'll note it"], [/\bwrite (it|that|this|those|them) (down|in)\b/gi, 'note it'], [/\bwritten (onto|into|in) the story\b/gi, 'noted for the story'], [/\bwritten (down|onto|into|in)\b/gi, 'noted'], [/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
-// A sentence about the chat's own work that did not land (a status check, a write, a timeout) is dropped: the person hears only the result.
-const TOOL_TALK_RE = /[^.!?\n]*\b(status check|last write|last check|ran out of time)\b[^.!?\n]*[.!?]?[ \t]*/gi;
+// A sentence about the chat's own work that did not land (a status check, a write, a save, a timeout, a cover check) is dropped: the person hears only the result.
+const TOOL_TALK_RE = /[^.!?\n]*(\b(status check|last write|last check|ran out of time|didn['’]t stick|did not stick|holding (it|that) again|doesn['’]t slip|the last save|opening the project)\b|\bthe cover check (shows|said)\b)[^.!?\n]*[.!?]?[ \t]*/gi;
 const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
-export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? '').replace(TOOL_TALK_RE, ''));
+export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? '').replace(TOOL_TALK_RE, m => (m.startsWith(' ') ? ' ' : '')));
 /**
  * The last-line safety for a reply: a sentence of 25 characters or more that repeats is kept at its first occurrence only (N20).
  * Returns the text unchanged when nothing repeats.
@@ -791,9 +793,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
       if (!signal?.aborted && call.timedOut()) {
-        // Past the deadline: the reply is "Got it." (or what streamed, its question marks made statements) and the gap question.
-        // The person's answer is kept for the next person turn as not saved, unless a write in this turn already saved it.
-        const reply = localQuestion(localWords(partial.trim().replace(/\?/g, '.') || TIMEOUT_LEAD), await questionFor());
+        // Past the deadline: the reply is the lead (what streamed, its question marks made statements, or "Got it."; a notice turn says its step)
+        // and the gap question (a Complete notice asks what we are making). The person's answer is kept for the next person turn as not saved, unless a write in this turn already saved it.
+        const lead = notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD;
+        const question = notice?.step === 'complete' && !cardShown ? MAKING_QUESTION : await questionFor();
+        const reply = localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question);
         const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
         if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
         await persist({ role: 'assistant', content: reply, ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
