@@ -37,8 +37,8 @@ export function oneQuestion(text) {
 // The one-question guard: a finished reply that breaks the rule is rewritten once by the model (no tools), then saved and swapped in the page.
 export const ONE_QUESTION_FIX = 'Rewrite the reply below so it ends with exactly one specific question as its last line. Keep every fact, name and option; options stay above the question as a short list. Turn every other question into a statement. Use one "?" only. Return only the rewritten reply.';
 /** Internal words that must never reach a reply (the person hears story words). */
-export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds)\b/i;
-export const WORDS_FIX = 'Rewrite the reply below in plain story words: remove graph, node, pipeline, next gap, held and holds. Keep every fact, name, option and the closing question. Return only the rewritten reply.';
+export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest)\b/i;
+export const WORDS_FIX = 'Rewrite the reply below in plain story words: remove graph, node, pipeline, next gap, held, holds, "on my side" and "noting the rest". Keep every fact, name, option and the closing question. Return only the rewritten reply.';
 // The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
@@ -47,6 +47,22 @@ export const INVENTED_GUARD = 'Your reply states a choice or a time the person d
 export const STALE_APPROVE_GUARD = 'The build is already approved and running: do not tell the person to press Approve. Say the story is being built, then ask one question.';
 /** A reply that tells the person to press Approve (or Continue building) on the card. */
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
+/** The sentence that replaces the stale Approve line when the build is already running (no model call). */
+export const BUILDING_NOW = 'Your story is being built now.';
+// A reply that says something did not land or is not saved, and in the same reply says the same names are noted or saved.
+const NO_LAND_RE = /\b(didn['’]t|did not|hasn['’]t|has not|haven['’]t|have not|not yet|not) (yet )?(land|landed|save|saved|go through|gone through)\b|\bnot (yet )?(saved|landed)\b/i;
+const YES_LAND_RE = /\b(noted|saved|landed)\b/i;
+const NOT_NAMES = new Set(['I', 'The', 'It', 'Your', 'My', 'A', 'And', 'Yes', 'No', 'Next', 'Which', 'What', 'So', 'Still', 'Now', 'Done', 'Got', 'This', 'That', 'Here', 'Okay']);
+const capNames = s => new Set([...s.matchAll(/\b[A-Z][a-z]+\b/g)].map(m => m[0]).filter(w => !NOT_NAMES.has(w)));
+export function contradicts(reply) {
+  const sentences = String(reply ?? '').split(/(?<=[.!?])\s+/);
+  const no = sentences.filter(s => NO_LAND_RE.test(s));
+  const yes = sentences.filter(s => YES_LAND_RE.test(s) && !NO_LAND_RE.test(s));
+  if (!no.length || !yes.length) return false;
+  const noted = new Set(yes.flatMap(s => [...capNames(s)]));
+  return no.some(s => [...capNames(s)].some(n => noted.has(n)));
+}
+export const CONSISTENT_FIX = 'The reply below says something did not land or is not saved, and in the same reply says the same names are noted or saved. Rewrite it as one consistent statement that matches the tool results below: name as saved only what the tool results show as saved, and say the rest is not saved yet. Keep every other fact and the one closing question. Return only the rewritten reply.';
 const CHOICE_RE = /\b(we['’]re making|we are making|set (this|it|that) as|(comic|storyboard|video) it is|so i set|i set (this|it)|i['’]ll make (it|this) a)\b/i;
 const FORM_RE = /\b(comic|storyboard|video)\b/gi;
 const TIME_RE = /\b(about|around|roughly|in about|within|under) (a few|a couple of|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|\d+) (seconds?|minutes?|hours?)\b/i;
@@ -87,7 +103,7 @@ export function noticeOf(raw) {
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
 
-export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say it is not saved yet ("I\'ll finish noting the rest next."). End with exactly one specific question as the last line.';
+export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
 const ROLE_LINE = 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.';
 const PERSONA = [
@@ -399,8 +415,28 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     send('replace', { from: reply, text: fixed });
     r.text = fixed;
   };
-  // Both final-reply rewrites, in order: story words, then the one question.
-  const fixReply = async r => { await fixWords(r); await fixQuestion(r); };
+  // A final reply that still says press Approve after the person pressed it: the run is read again now, and the line is replaced once, with no model call.
+  const fixStale = async r => {
+    const reply = r.text ?? '';
+    if (!questionGuard || !APPROVE_TELL_RE.test(reply) || signal?.aborted || !(await buildRunning(ctx, project))) return;
+    const fixed = reply.replace(/[^.!?\n]*\bpress (approve|continue building)\b[^.!?\n]*[.!?]?/gi, line => (line.startsWith(' ') ? ' ' : '') + BUILDING_NOW);
+    await safeRecord({ kind: 'stale_approve_fix' });
+    send('replace', { from: reply, text: fixed });
+    r.text = fixed;
+  };
+  // A final reply that says a thing did not land and, in the same reply, that the same names are noted: one rewrite from the tool results of this turn.
+  const fixConsistent = async r => {
+    const reply = r.text ?? '';
+    if (!questionGuard || signal?.aborted || !contradicts(reply)) return;
+    const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
+    const fixed = await rewrite(CONSISTENT_FIX + '\n\nTool results this turn:\n' + facts, reply);
+    await safeRecord({ kind: 'consistency_guard', ok: Boolean(fixed) });
+    if (!fixed) return;
+    send('replace', { from: reply, text: fixed });
+    r.text = fixed;
+  };
+  // Final-reply rewrites, in order: the stale Approve line, the consistent statement, story words, then the one question.
+  const fixReply = async r => { await fixStale(r); await fixConsistent(r); await fixWords(r); await fixQuestion(r); };
   const fixQuestion = async r => {
     const reply = r.text ?? '';
     if (!questionGuard || oneQuestion(reply) || signal?.aborted) return;
