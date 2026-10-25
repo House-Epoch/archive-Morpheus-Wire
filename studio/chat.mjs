@@ -1279,6 +1279,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const hasQ = Boolean(lastQuestion(kept));
     return hasQ && !askBuild ? kept : hasQ ? replaceLastQuestion(kept, gap) : [kept, gap].filter(Boolean).join('\n\n');
   };
+  // The question this turn already stored (N55): the last question of its earlier parts, or '' when none. The store is append-only, so a
+  // stored part is never rewritten; the one-question rule below reads this to leave the later parts without a question.
+  const turnAsked = () => entries.slice(entries.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => lastQuestion(e.content)).filter(Boolean).at(-1) ?? '';
   // THE store-time guard (N47): every assistant reply of this turn is stored through storeReply, on every path, and its text is fixed here
   // first. In order: a "Starting X" sentence stays only when a tool that did the work succeeded in the turn (A13); a yes that starts a step
   // never ends on that step's forward question, its inner question leads (a, N45/N47); a later step's forward question is not asked while an
@@ -1286,6 +1289,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const guardReply = async (text, path) => {
     const fixes = [];
     let out = String(text ?? '');
+    // A turn that already stored a question (N55) gets no gap question from this part: the turn ends with the one it has.
+    const asked = Boolean(turnAsked());
     const rows = entries.slice(entries.indexOf(userEntry));
     const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
@@ -1329,10 +1334,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         fixes.push('form_pick');
       }
     }
+    // One question per turn (N55): a part's question is taken out when an earlier part of this turn already asks. The later checks below then
+    // read the turn's final question (none here), so none of them adds a question back.
+    if (asked && lastQuestion(out)) { out = dropSentences(out, s => s.includes('?')); fixes.push('turn_question'); }
     // A bullet list the previous two replies already showed is dropped (N48, observation); a question is asked when the list was the reply's last part.
     const prior = entries.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
     const bulleted = dropRepeatedBullets(out, prior);
-    if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, await questionFor()].filter(Boolean).join('\n\n'); }
+    if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, asked ? null : await questionFor()].filter(Boolean).join('\n\n'); }
     const lastQ = () => questionKey(lastQuestion(out));
     if (startStep && lastQ() && forwardTexts(startStep).some(q => questionKey(q) === lastQ())) {
       out = replaceLastQuestion(out, innerQuestion(startStep, heldNotes));
@@ -1368,6 +1376,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The reply that says folded steps carries their notice keys (N53); transcript() does not show them.
     const noticeKeys = [...new Set(folds.map(f => f.noticeKey).filter(Boolean))];
     const folded = noticeKeys.length && !entry.interrupted && text.trim() ? { notice_keys: noticeKeys } : {};
+    // A reply the one-question rule left with no text (N55) is not stored, unless it carries tool calls, an unsaved answer or folded steps.
+    if (!text.trim() && !entry.tool_calls && !entry.unsaved && !noticeKeys.length) return text;
     await persist({ ...entry, content: text, ...(entry.interrupted ? {} : forwardField(text)), ...folded });
     return text;
   };
@@ -1382,7 +1392,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const standInReply = async (lead, path) => {
     const question = await nextQuestion();
-    const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFoldedNow()));
+    // A stand-in after a question this turn already stored (N55) says only its step lines: the stored question stays the turn's one question.
+    const steps = carried.concat(takeFoldedNow());
+    const reply = withStepLines(turnAsked() ? '' : localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), steps);
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
     // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
     if (partial.trim()) await keepSuperseded();
@@ -1511,7 +1523,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const reply = r.text ?? '';
     const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
     if (!reply.trim() || !prev || !(Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS) || !sameReply(reply, prev.content)) return false;
-    const ack = !notice && String(text ?? '').trim() ? withStepLines(`${TIMEOUT_LEAD} ${await questionFor()}`, carried) : '';
+    // After a question this turn already stored (N55) the ack is the step lines only, so "Got it." does not repeat the question.
+    const ack = !notice && String(text ?? '').trim() ? withStepLines(turnAsked() ? '' : `${TIMEOUT_LEAD} ${await questionFor()}`, carried) : '';
     send('replace', { from: reply, text: ack });
     await safeRecord({ kind: 'repeat_guard', ack: Boolean(ack) });
     r.text = ack;
