@@ -52,9 +52,17 @@ const errorCode = error => String(error?.message ?? '').match(/^xAI ([^:]+):/)?.
 export const PROMISE_RE = /\b(i['’]?ll fix|i['’]?ll update|i will update|i['’]?ve (changed|fixed|updated)|i fixed|updated the|renamed|removed|merged|corrected|i['’]?ll change)\b/i;
 /** A reply that claims a save, hold or update (checked with PROMISE_RE when the last tool call failed). */
 export const CLAIM_RE = /\b(saved|held|updated|added|now on record|is now (called|inside|linked|retired|folded|merged|renamed|moved|recorded|with|no longer)|(has|have) been (changed|merged|retired|renamed|moved|folded|updated)|i['’]?ve (changed|merged|folded|moved|renamed|retired|updated)|is recorded as|already set|is set)\b/i;
-/** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). */
+// N62: the quoted spans of a text ("...", “...”, '...' and *italic*). A "?" inside one is story dialogue, not the reply's question.
+const QUOTED_RE = /"[^"\n]*"|“[^”\n]*”|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])|(?<![*\w])\*(?![\s*])[^*\n]+(?<![\s*])\*(?![*\w])/gu;
+/** The text with the "?" of each quoted span blanked (same length), so only the reply's own question marks are counted (N62). */
+const unquoted = text => String(text ?? '').replace(QUOTED_RE, m => m.replace(/\?/g, '_'));
+/** A sentence that is only a quoted question ("Which place should we picture first?") is dialogue, not a question of ours (N62). */
+const wholeQuote = s => { const t = String(s ?? '').trim(); return /^(?:"[^"\n]*"|“[^”\n]*”|'[^'\n]*')[.!?]*$/u.test(t) && t.includes('?'); };
+/** After a drop (N62): empty quote pairs are removed, doubled spaces and blank lines are collapsed. */
+const tidyDrop = text => String(text ?? '').replace(/""|''|“”/g, '').replace(/([^\s]) {2,}/g, '$1 ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
+/** A reply that ends with one specific question: exactly one "?" and the text ends with it (closing marks allowed). Quoted "?" do not count (N62). */
 export function oneQuestion(text) {
-  const t = String(text ?? '').trim();
+  const t = unquoted(String(text ?? '').trim());
   return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
 }
 /** Internal words that must never reach a reply (the person hears story words). */
@@ -85,7 +93,7 @@ const TALK_RE = /\b(i['’]ll|i will|let me|i['’]m (going to|about to)|i am (g
 const dropSentences = (text, drop) => {
   const src = String(text ?? '');
   const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (drop(s) ? (s.startsWith(' ') ? ' ' : '') : s));
-  return out === src ? src : out.replace(/^\s+/, '');
+  return out === src ? src : tidyDrop(out).replace(/^\s+/, '');
 };
 const talkSentence = s => TALK_RE.test(s) && !s.includes('?') && s.trim() !== BUILDING_NOW;
 export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), dropSentences(String(text ?? '').replace(TOOL_TALK_RE, m => (m.startsWith(' ') ? ' ' : '')), talkSentence));
@@ -115,7 +123,7 @@ export function dropMakingAsk(text, making = null) {
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
 // N57: a sentence that asks is a sentence that ends with "?" (closing marks allowed). No question word or auxiliary makes a question.
-const isInterrogative = s => /\?["'”’*_)\s]*$/.test(String(s ?? '').trim());
+const isInterrogative = s => /\?["'”’*_)\s]*$/.test(unquoted(String(s ?? '')).trim()) || wholeQuote(s);
 // The sentence parts of a reply with their trailing space; a line break is its own part.
 const sentenceParts = text => String(text ?? '').match(/[^.!?\n]+[.!?]*["'”’*_)]*[ \t]*|\n+|[.!?]+[ \t]*/g) ?? [];
 /**
@@ -127,19 +135,23 @@ export function lastQuestionOnly(text) {
   const parts = sentenceParts(src);
   const asks = parts.flatMap((p, i) => (isInterrogative(p) && p.trim() ? [i] : []));
   if (!asks.length) return src;
+  // N62 (T21): a sentence that is only a quoted question is story dialogue, not the reply's question: it is taken out, and the rest is read again.
+  const stray = asks.filter(i => wholeQuote(parts[i]));
+  if (stray.length) return lastQuestionOnly(tidyDrop(parts.filter((_, i) => !stray.includes(i)).join('')));
   const keep = asks.at(-1);
   const asked = parts[keep].trim();
   const tail = parts.slice(keep + 1).every(p => !p.trim());
   if (tail && asks.length === 1) return src;
-  if (tail) return (parts.slice(0, keep).filter((_, i) => !asks.includes(i)).join('') + asked).replace(/[ \t]+(\n|$)/g, '$1').replace(/^\s+/, '');
-  const body = parts.filter((_, i) => !asks.includes(i)).join('').replace(/[ \t]+(\n|$)/g, '$1').trim();
+  if (tail) return tidyDrop((parts.slice(0, keep).filter((_, i) => !asks.includes(i)).join('') + asked).replace(/[ \t]+(\n|$)/g, '$1')).replace(/^\s+/, '');
+  const body = tidyDrop(parts.filter((_, i) => !asks.includes(i)).join('').replace(/[ \t]+(\n|$)/g, '$1')).trim();
   return [body, asked].filter(Boolean).join('\n\n');
 }
-/** The reply with one question (N56): the last question kept and moved last, or `question` added when the reply asks none. */
+/** The reply with one question (N56): the last question kept and moved last, or `question` added when the reply asks none (N62: or only quoted). */
 export function localQuestion(text, question = NEXT_QUESTION) {
   const t = String(text ?? '').trimEnd();
   if (!t.trim()) return question;
-  return sentenceParts(t).some(p => isInterrogative(p) && p.trim()) ? lastQuestionOnly(t) : [t, question].join('\n\n');
+  const once = sentenceParts(t).some(p => isInterrogative(p) && p.trim()) ? lastQuestionOnly(t) : t;
+  return sentenceParts(once).some(p => isInterrogative(p) && p.trim()) ? once : [once.trim(), question].filter(Boolean).join('\n\n');
 }
 // Claims a turn must back: a look, age or other detail said to be in, locked, set, saved or recorded, and "we're making <form>".
 // A sentence with a negation is not a claim. Nothing is a claim when a write tool succeeded in the turn; a making claim also needs the project's making empty.
@@ -409,7 +421,7 @@ const sentenceLines = text => {
   return out;
 };
 /** The last sentence of a model reply that asks (ends with "?"), or '' (N33). A question under a bullet list or a bold label is its own line (N49, N50). */
-const lastQuestion = text => sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).filter(s => s.endsWith('?')).pop() ?? '';
+const lastQuestion = text => sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).filter(s => unquoted(s).endsWith('?')).pop() ?? '';
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
 export function sameReply(a, b) {
@@ -1423,7 +1435,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // question: no second "?" is added to it.
   const endQuestion = async () => {
     const visible = entries.slice(entries.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => e.content).join('\n\n');
-    if (/\?["'”’*_)\s]*$/.test(visible.trim()) || visible.includes('?')) return;
+    // N62: a "?" inside quoted story dialogue is not the turn's question, so the turn then gets one.
+    const asks = unquoted(visible.trim());
+    if (/\?["'”’*_)\s]*$/.test(asks) || asks.includes('?')) return;
     const question = (await nextQuestion()) || NEXT_QUESTION;
     send('text', { delta: (visible.trim() ? '\n\n' : '') + question });
     await persist({ role: 'assistant', content: question, at: new Date().toISOString() });
@@ -1583,6 +1597,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         fixes.push('form_pick');
       }
     }
+    // N62 (T16): a question about the form ("could it be a comic?") is answered. While the form is unanswered, the reply acknowledges it ("A comic
+    // works.") and asks the making question as a choice; once the making is set, it says what we are making and asks the next gap.
+    let formAsked = false;
+    if (!notice && named && !madeNow && personText.includes('?')) {
+      const making = MAKING.includes(state.making) ? state.making : null;
+      if (making) { out = `We're making a ${making}.\n\n${await questionFor()}`; fixes.push('form_answer'); }
+      else if (!answered.form) { const [a, b] = MAKING.filter(f => f !== named); out = `A ${named} works.\n\nShall we make it a ${named}, or a ${a} or a ${b}?`; fixes.push('form_answer'); formAsked = true; }
+    }
     // One question per turn (N55): a part's question is taken out when an earlier part of this turn already asks. The later checks below then
     // read the turn's final question (none here), so none of them adds a question back.
     if (asked && sentenceParts(out).some(p => isInterrogative(p) && p.trim())) { out = dropSentences(out, s => isInterrogative(s)); fixes.push('turn_question'); }
@@ -1606,7 +1628,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // A storyboard question waits for the open gaps (N56, A6, B14): the form when the making is not set or the reply says it is not saved, then the
     // cast looks, then the places. It runs before the forward order below, so the form is asked before the cast looks.
-    if (isStoryboardQ(lastQuestion(out))) {
+    // The form choice written above (N62) names a storyboard too: it is the making question, not a storyboard question.
+    if (!formAsked && isStoryboardQ(lastQuestion(out))) {
       const gap = storyGap(out, madeNow ?? state.making, forwardState({ held: heldNotes, entries, making: state.making }).phases);
       if (gap) { out = replaceLastQuestion(out, gap === 'form' ? MAKING_QUESTION : innerQuestion(gap, heldNotes)); fixes.push('storyboard_gap'); }
     }
