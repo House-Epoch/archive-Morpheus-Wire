@@ -112,6 +112,7 @@ test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn 
   gate.finish(key);
   const texts = await assistantTexts(store);
   assert.equal(texts.length, 1, 'exactly one reply for both steps');
-  assert.ok(texts[0].startsWith('The second step is done. '), texts[0]);
+  // N33: a notice turn's reply is its step lines (in step order) and one question; the model's statement is left out.
+  assert.equal(texts[0], 'The first step is done. The second step is done. Which look fits Julie?');
   assert.ok(oneQuestion(texts[0]), texts[0]);
 });

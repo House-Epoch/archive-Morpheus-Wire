@@ -196,6 +196,8 @@ const NOTICE_LINES = {
 const NOTICE_FACT = { started: 'The build has started', learning: 'The Learning step just finished', relating: 'The Relating step just finished', verifying: 'The Verifying step just finished', complete: 'The build is complete' };
 /** How long a person message waits for a running notice turn before it gets chat_busy as before. */
 export const NOTICE_WAIT_MS = 60000;
+/** A build notice's whole turn ends by this time (N33): one model call, no tools; past it the step line and the fallback question are the reply. */
+export const NOTICE_MS = 15000;
 /**
  * One turn at a time per person and project. A build notice that comes while a person turn runs is folded into that turn: its fact is
  * read on the turn's next model call, so the step gets no reply of its own. A person message that comes while a notice turn runs waits
@@ -259,6 +261,8 @@ export function withStepLines(reply, steps) {
   const lines = NOTICE_STEPS.filter(s => steps.includes(s) && !STEP_STATED[s].test(said)).map(s => NOTICE_LEAD[s]);
   return lines.length ? [...lines, said.trim()].filter(Boolean).join(' ') : said;
 }
+/** The last sentence of a model reply that asks (ends with "?"), or '' (N33). */
+const lastQuestion = text => String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(s => s.endsWith('?')).pop() ?? '';
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
 export function sameReply(a, b) {
@@ -778,7 +782,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let partial = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
-  const ask = async (extra, tools, sig = signal) => {
+  const ask = async (extra, tools, sig = signal, stream = true) => {
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
@@ -788,7 +792,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const taken = takeFolded();
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
-    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; send('text', { delta: d }); } });
+    return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra], tools, signal: sig, onText: d => { partial += d; if (stream) send('text', { delta: d }); } });
   };
   // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
   const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
@@ -906,6 +910,48 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const data = dataObject(res.data);
     return { clean, data, row: { role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() } };
   };
+
+  // A build notice (N33): no tool call and one model call, which ends by NOTICE_MS. The reply is the step's plain line (and any folded step's),
+  // then one question: the model's own question when it answers in time and asks one, else the gap question. No rewrite call.
+  if (notice) {
+    const started = Date.now();
+    const call = timed(NOTICE_MS);
+    let r = null;
+    try { r = await ask([], [], call.signal, false); }
+    catch (error) {
+      if (signal?.aborted) {
+        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });
+        await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+        return finish();
+      }
+      if (!call.timedOut()) {
+        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'failed' });
+        failed = true;
+        send('error', { message: String(error?.message || error).slice(0, 300) });
+        return finish();
+      }
+    } finally { call.done(); }
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: r ? 'ok' : 'timeout' });
+    if (r) {
+      turns++;
+      await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
+    }
+    carried.push(...takeFolded());
+    const said = r ? lastQuestion(r.text) : '';
+    const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
+    const question = usable ? said : notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor();
+    const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
+    const reply = [...lead, question].join(' ');
+    // The question a previous reply asked within REPEAT_WINDOW_MS is not asked again: the notice then has no reply of its own (N25).
+    const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
+    if (prev && Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS && sameReply(question, lastQuestion(prev.content) || prev.content)) {
+      await safeRecord({ kind: 'repeat_guard', ack: false });
+      return finish();
+    }
+    send('text', { delta: reply });
+    await persist({ role: 'assistant', content: reply, ...forwardField(reply), at: new Date().toISOString() });
+    return finish();
+  }
 
   for (; turn < maxTurns; turn++) {
     if (signal?.aborted) break;
