@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { noticeOf, runChatTurn, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, noticeOf, runChatTurn, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
@@ -685,31 +685,32 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
-  const files = [];
-  for (const id of new Set(fileIds)) {
-    const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
-    if (!file) throw fail(400, 'attachment_missing');
-    files.push({ id, ...file });
-  }
-  // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
-  const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
-  text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
   const key = person.id + ':' + project;
-  // A build step that finishes while a turn runs (a person turn or another notice turn) is folded into it: its plain line starts that turn's reply, so the step gets no reply of its own, and the page drops its placeholder (N25).
-  if (notice && gate.running(key)) {
-    gate.fold(key, notice.step);
+  // The admission runs here, before any await, so a request in the same tick as another sees its claim (N31). A build step that
+  // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
+  let admission = admitTurn({ gate, busy: chatBusy, key, notice });
+  if (admission.state === 'wait') {
+    await gate.waitForNotice(key, NOTICE_WAIT_MS);
+    admission = admitTurn({ gate, busy: chatBusy, key, notice, waited: true });
+  }
+  if (admission.state === 'fold') {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write('event: folded\ndata: {}\n\n');
     res.end();
     return;
   }
-  // A person message waits for a running notice turn, so the notice's reply comes first and this turn answers only the person.
-  if (!notice) await gate.waitForNotice(key, NOTICE_WAIT_MS);
-  if (chatBusy.has(key)) throw fail(409, 'chat_busy');
-  const stop = new AbortController();
-  chatBusy.set(key, stop);
-  gate.start(key, Boolean(notice));
+  if (admission.state === 'busy') throw fail(409, 'chat_busy');
+  const stop = admission.stop;
   try {
+    const files = [];
+    for (const id of new Set(fileIds)) {
+      const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+      if (!file) throw fail(400, 'attachment_missing');
+      files.push({ id, ...file });
+    }
+    // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
+    const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+    text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();
     // The page leaving ends the turn: no more model or tool calls for a reply nobody will read.

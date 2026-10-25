@@ -231,6 +231,24 @@ export function turnGate() {
     },
   };
 }
+/**
+ * The admission of one request for a person and project (N31). It is synchronous: the caller runs it before any await, so two requests
+ * in the same tick are decided one after the other, never both before either has registered. Returns:
+ *  - { state: 'fold' }: a notice that came while a turn runs; folded into it (N19).
+ *  - { state: 'wait' }: a person message while a notice turn runs; the caller awaits gate.waitForNotice, then calls again with `waited`.
+ *  - { state: 'busy' }: a turn already runs (after the wait, a notice turn that is still running too); the caller answers chat_busy.
+ *  - { state: 'run', stop }: the turn is claimed (busy and the gate both set); the caller releases it with busy.delete and gate.finish.
+ */
+export function admitTurn({ gate, busy, key, notice, waited = false }) {
+  const turn = gate.running(key);
+  if (notice && turn) { gate.fold(key, notice.step); return { state: 'fold' }; }
+  if (!notice && turn?.notice && !waited) return { state: 'wait' };
+  if (turn || busy.has(key)) return { state: 'busy' };
+  const stop = new AbortController();
+  busy.set(key, stop);
+  gate.start(key, Boolean(notice));
+  return { state: 'run', stop };
+}
 /** The step facts folded into a person turn, as the lines the model reads before its next call (drained by the caller). */
 export const foldedLines = steps => steps.map(s => `${NOTICE_FACT[s] ?? 'A build step just finished'} - mention it in one short line.`);
 // A reply that already says a step is not given that step's plain line again (a simple check on the step's words).
