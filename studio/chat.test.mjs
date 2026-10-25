@@ -917,6 +917,11 @@ test('fallback question: an answered topic is skipped (place, look, each charact
   assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: [...all, ...answer('How does Evan look?', 'Older, grey coat.')] }), OPENING_QUESTION);
   // A place note is not a character: no "How does ... look" for it.
   assert.equal(fallbackQuestion({ cover: true, held: [JULIE, { name: 'Docks', fields: { lighting: 'night' } }], entries: LOOK_ANSWERED }), OPENING_QUESTION);
+  // A style note named for the story look is not a character: Julie is asked, the look note is not.
+  const JULIE_BARE = { name: 'Julie', fields: { role: 'lead' } };
+  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'the story look', fields: {} }, JULIE_BARE], entries: LOOK_ANSWERED }), 'How does Julie look?');
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'the story look', fields: {} }], entries: LOOK_ANSWERED }), /How does .* look\?/);
+  assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Style', fields: {} }, { name: 'Palette', fields: {} }], entries: LOOK_ANSWERED }), /How does .* look\?/);
 });
 
 test('fallback question: during a build with every gap answered, the opening-moment question; a repeat of the forward question is not sent again', () => {

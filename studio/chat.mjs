@@ -523,6 +523,8 @@ export function dropForward(text, step) {
 const LOOK_KEY_RE = /look|appearance/i;
 const PLACE_KEY_RE = /^(lighting|interior_exterior)$/;
 const PROP_KEY_RE = /^(material|details)$/;
+// A note named for the look of the whole story (style, palette, tone, genre), not a character: never asked "How does ... look?".
+const STYLE_NAME_RE = /\b(style|look|looks|palette|tone|genre|mood)\b/i;
 // The steps a forward step waits for: the storyboard needs the cast looks and the places first.
 const FORWARD_NEEDS = { storyboard: ['cast_looks', 'world'] };
 /**
@@ -537,8 +539,8 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
   const keysOf = n => Object.keys(n?.fields ?? {});
   const looked = notes.some(n => keysOf(n).some(k => LOOK_KEY_RE.test(k))) || asked(/\blook\b/i);
   const placed = notes.some(n => keysOf(n).some(k => PLACE_KEY_RE.test(k))) || asked(/\bplace\b/i);
-  // A character: a named held note that is not a place or prop; its look is settled by a look field or an answer about how it looks.
-  const lookless = notes.filter(n => n?.name && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
+  // A character: a named held note that is not a place, prop or style note; its look is settled by a look field or an answer about how it looks.
+  const lookless = notes.filter(n => n?.name && !STYLE_NAME_RE.test(n.name) && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
     && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
   const accepted = acceptedSteps(entries);
   const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
