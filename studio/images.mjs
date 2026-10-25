@@ -279,10 +279,7 @@ export function createImages({
     try {
       const url = deliveryUrl(await mw(person, 'get_media_delivery', { project_id: rec.project_id, media_id }));
       const got = await download(url);
-      const file = path.join(userDir(rec.user), rec.id + got.ext);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file + '.tmp', got.bytes);
-      await rename(file + '.tmp', file);
+      await store.saveFile(rec.user, rec.id, got.ext, got.bytes, got.type);
       saved = got;
     } catch { saved = null; }
     await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, payer: 'higgsfield' });
