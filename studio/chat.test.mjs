@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, dropForward, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -1402,4 +1402,59 @@ test('a person message that is not a yes gets no step line', async () => {
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
   await runChatTurn({ person, project: P, text: 'The docks are wet.', store, ctx, callModel, model: 'm', questionGuard: true });
   assert.ok(seen[1].every(m => !String(m.content).includes('The person said yes to')), 'not a yes: no line');
+});
+
+test('accepted steps: the storyboard waits for the cast looks and the places; each accepted step moves the picker on', () => {
+  const accept = step => ({ role: 'user', content: 'Yes, go ahead.', accepted: step });
+  const fin = { finished: true, making: 'storyboard', held: [], entries: [] };
+  assert.equal(forwardState(fin).phases[2].ready, false, 'the storyboard is not ready with both gaps open');
+  assert.equal(fallbackQuestion(fin), CAST_FORWARD);
+  assert.equal(fallbackQuestion({ ...fin, entries: [accept('cast_looks')] }), WORLD_FORWARD);
+  // Only places accepted: the storyboard still waits for the cast looks.
+  assert.equal(fallbackQuestion({ ...fin, entries: [accept('world')] }), CAST_FORWARD);
+  assert.equal(fallbackQuestion({ ...fin, entries: [accept('cast_looks'), accept('world')] }), FORWARD_QUESTION.storyboard);
+  assert.deepEqual(acceptedSteps([accept('world'), accept('world'), { role: 'user', content: 'Hi' }]), ['world']);
+});
+
+test('accepted steps: a yes to the storyboard starts it once; the storyboard is not offered again in that chat', async () => {
+  const { store, ctx } = await forwardStore();
+  const replies = [
+    { text: 'Your story is finished.', calls: [], usage: {} },
+    { text: 'Starting the storyboard now.', calls: [], usage: {} },
+    { text: 'Noted, the docks are wet.', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => {
+    if (String(messages[0].content).startsWith('Rewrite the reply')) return { text: '', calls: [], usage: {} };
+    return replies.shift();
+  };
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
+  await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const yes = (await store.readChat('u1', P)).find(e => e.role === 'user' && e.content === 'Yes, go ahead.');
+  assert.equal(yes.accepted, 'storyboard', 'the yes is kept as the accepted step');
+  await runChatTurn({ person, project: P, text: 'The docks are wet.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const last = (await store.readChat('u1', P)).at(-1);
+  assert.ok(!last.content.includes(FORWARD_QUESTION.storyboard), 'the accepted storyboard is not offered again');
+  assert.equal(last.forward, undefined);
+});
+
+test('accepted steps: a yes to a step that is not ready names the step that comes first, and is not accepted', async () => {
+  const { store, ctx } = await forwardStore();
+  await store.writeHeld('u1', P, []);
+  // The reply before the yes asked the storyboard step (its stored step); the cast looks are still open.
+  await store.appendChat('u1', P, [{ role: 'assistant', content: 'Your story is finished. ' + FORWARD_QUESTION.storyboard, forward: 'storyboard', at: 'x' }]);
+  const seen = [];
+  const replies = [{ text: 'Let me check the cast.', calls: [], usage: {} }];
+  const callModel = async ({ messages }) => {
+    if (String(messages[0].content).startsWith('Rewrite the reply')) return { text: '', calls: [], usage: {} };
+    seen.push(messages);
+    return replies.shift();
+  };
+  await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const line = seen[0].filter(m => m.role === 'system' && String(m.content).startsWith('The person said yes to storyboard, but'));
+  assert.equal(line.length, 1, 'the context line is in the model call');
+  assert.equal(line[0].content, 'The person said yes to storyboard, but storyboard needs cast looks first: offer that now (e.g. the cast pictures), do not start storyboard yet.');
+  const entries = await store.readChat('u1', P);
+  assert.equal(entries.find(e => e.role === 'user' && e.content === 'Yes, go ahead.').accepted, undefined, 'a step that did not start is not accepted');
+  // The look gap comes before the forward steps in the ladder, so the reply asks the look and not the storyboard.
+  assert.equal(entries.at(-1).content, 'Let me check the cast.\n\n' + LOOK_QUESTION, 'the storyboard is not offered');
 });

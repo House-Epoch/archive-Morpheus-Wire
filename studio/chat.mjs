@@ -248,6 +248,8 @@ export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard wit
 export const CAST_FORWARD = 'Shall we pin down how each main character looks next?';
 export const WORLD_FORWARD = 'Shall we picture the main places next?';
 const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'storyboard' };
+// The pictures a waiting step names to the reply (the example in the per-turn line).
+const WAIT_HINT = { cast_looks: 'cast pictures', world: 'place pictures' };
 // A short yes to the forward question: the step it offered starts now (see the per-turn line in runTurn).
 export const YES_RE = /^(yes|yes,? go ahead|go ahead|sure|ok|okay|do it|sounds good)[.!]?$/i;
 export const OPENING_QUESTION = 'What should the opening moment feel like?';
@@ -503,6 +505,8 @@ export function forwardStep(text) {
   if (last === WORLD_FORWARD) return 'world';
   return Object.values(FORWARD_QUESTION).includes(last) ? 'storyboard' : null;
 }
+// The forward steps the person accepted in this chat: each yes that started a step is kept on its person entry (`accepted`), so it is never offered again.
+export const acceptedSteps = (entries = []) => [...new Set((entries ?? []).filter(e => e?.role === 'user' && e.accepted).map(e => e.accepted))];
 // The forward question(s) of one step, as written: taken out of a reply that answers a yes to that step.
 const forwardTexts = step => (step === 'cast_looks' ? [CAST_FORWARD] : step === 'world' ? [WORLD_FORWARD] : Object.values(FORWARD_QUESTION));
 // The forward step stored on a reply that ends by asking one (its `forward` field), or nothing.
@@ -519,7 +523,14 @@ export function dropForward(text, step) {
 const LOOK_KEY_RE = /look|appearance/i;
 const PLACE_KEY_RE = /^(lighting|interior_exterior)$/;
 const PROP_KEY_RE = /^(material|details)$/;
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null } = {}) {
+// The steps a forward step waits for: the storyboard needs the cast looks and the places first.
+const FORWARD_NEEDS = { storyboard: ['cast_looks', 'world'] };
+/**
+ * The forward phases of a finished project, in order (cast looks, places, storyboard worded for the making), and what the gaps are.
+ * A phase is open while its gap is unanswered; it is accepted once the person said yes to it (acceptedSteps). `missing` lists the
+ * needed steps still open and not accepted; `ready` is true when none is missing.
+ */
+export function forwardState({ held = [], entries = [], making = null } = {}) {
   const notes = held ?? [];
   const pairs = settledPairs(entries);
   const asked = re => pairs.some(p => re.test(p.topic));
@@ -529,15 +540,25 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // A character: a named held note that is not a place or prop; its look is settled by a look field or an answer about how it looks.
   const lookless = notes.filter(n => n?.name && !keysOf(n).some(k => PLACE_KEY_RE.test(k) || PROP_KEY_RE.test(k)) && !keysOf(n).some(k => LOOK_KEY_RE.test(k))
     && !pairs.some(p => p.topic.includes(n.name) && /\blook\b/i.test(p.topic)));
-  // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
-  // asked while open: the first open phase, never the step the person just said yes to (after); none left: the opening question.
-  const forwardMode = finished && Boolean(FORWARD_QUESTION[making]) && !building;
+  const accepted = acceptedSteps(entries);
+  const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
   const phases = [
-    { step: 'cast_looks', question: CAST_FORWARD, open: lookless.length > 0 || !looked },
-    { step: 'world', question: WORLD_FORWARD, open: !placed },
-    { step: 'storyboard', question: FORWARD_QUESTION[making], open: true },
-  ];
-  const phase = forwardMode ? phases.find(p => p.step !== after && p.open) : null;
+    { step: 'cast_looks', question: CAST_FORWARD },
+    { step: 'world', question: WORLD_FORWARD },
+    { step: 'storyboard', question: FORWARD_QUESTION[making] },
+  ].map(p => {
+    const missing = (FORWARD_NEEDS[p.step] ?? []).filter(n => open[n] && !accepted.includes(n));
+    return { ...p, open: open[p.step], accepted: accepted.includes(p.step), missing, ready: missing.length === 0 };
+  });
+  return { phases, looked, placed, lookless };
+}
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null } = {}) {
+  const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
+  // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
+  // asked while open and not accepted, and the storyboard only once it is ready: the first such phase, never the step the person just
+  // said yes to (after); none left: the opening question.
+  const forwardMode = finished && Boolean(FORWARD_QUESTION[making]) && !building;
+  const phase = forwardMode ? phases.find(p => p.step !== after && p.open && !p.accepted && p.ready) : null;
   const forward = phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION, OPENING_QUESTION_2];
   const ladder = [
     finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
@@ -604,6 +625,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const stored = await store.readChat(user, project);
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
   if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
+  // A short yes to the forward question the previous reply asked (its stored step). A step not yet accepted starts now when it is ready
+  // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
+  const yesStep = !notice && YES_RE.test(String(text ?? '').trim()) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
+  let startStep = null, waitFor = null;
+  if (yesStep && !acceptedSteps(stored).includes(yesStep)) {
+    let heldNotes = [];
+    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    const phase = forwardState({ held: heldNotes, entries: stored }).phases.find(p => p.step === yesStep);
+    if (phase.ready) startStep = yesStep;
+    else waitFor = phase.missing[0];
+  }
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
   const held = attachment ? await store.getSource(user, project) : null;
   const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
@@ -611,7 +643,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // A notice is the Studio speaking: its entry is marked, so the transcript and the person-turn counts skip it.
   const userEntry = notice
     ? { role: 'user', notice: true, notice_key: notice.key, content: NOTICE_PREFIX + NOTICE_LINES[notice.step], at: new Date().toISOString() }
-    : { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
+    : { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), ...(startStep ? { accepted: startStep } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
@@ -619,9 +651,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
   const state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop
   const now = state.line;
-  // A short yes to the forward question the previous reply asked (its stored step): that step starts now, once per turn, and is not offered again.
-  const yesStep = !notice && YES_RE.test(String(text ?? '').trim()) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
-  const yesNote = yesStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[yesStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }] : [];
+  // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
+  // what comes first, so the reply offers that step instead of looping.
+  const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
+    : waitFor ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[yesStep]}, but ${STEP_LABEL[yesStep]} needs ${STEP_LABEL[waitFor]} first: offer that now (e.g. the ${WAIT_HINT[waitFor]}), do not start ${STEP_LABEL[yesStep]} yet.` }] : [];
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
