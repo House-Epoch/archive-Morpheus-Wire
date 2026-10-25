@@ -1,5 +1,0 @@
-STORY ATOM - GRAPH BINDING: TIE-BREAK {{KIND}}. The same {{KIND}} binding call ran twice and the two answers disagree on the items below. You get both answers for those items only, with the evidence. Decide each one from the evidence alone.
-When the kind is characters: TWO DIFFERENT PERSONAL NAMES ARE NEVER ONE NODE: BATMAN and BRUCE WAYNE, TONY STARK and CAPTAIN JACK SPARROW stay separate even when the story reveals one is the other in disguise; mention a disguise only in a description. An unnamed descriptor (an older woman, the man in the jacket) may join a named person when the evidence shows it is that person; a short form of the same name (STARK / TONY STARK) may join it.
-When the kind is locations and the items are parents: one parent per place; pick the parent the evidence shows, or null when neither answer's evidence is in the text.
-Same rules as the binding call: a shared name is a reason to look, never the proof; merge or link only when the evidence agrees; when unsure, do not merge and leave the owner unknown. Nothing is ever deleted or split.
-Reply with one JSON object only, in the ANSWER FORM below, covering only the disputed items.

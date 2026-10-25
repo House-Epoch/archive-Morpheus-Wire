@@ -47,7 +47,7 @@ const REHYDRATE_JOB = { stage: 'rehydrate', job: 'rehydrate', time_points: 'whol
 
 // Stage 1 answers: `answerFor(prompt)` gives the reply for the call's prompt (the points it carries).
 function configWith(calls, answerFor = () => ({ locations: ['Shop'], time_of_day: 'afternoon' })) {
-  return { ...CONFIG, stage2Mode: 'binding', replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
+  return { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
     calls.push(a);
     if (!isStage1(a)) throw new Error('unexpected model call outside Stage 1');
     return { text: JSON.stringify(answerFor(a.prompt)), input: 10, output: 5 };

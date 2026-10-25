@@ -1,5 +1,0 @@
-STORY ATOM — SPEAKERS. You get a stretch of the source in order (each line starts with its [time_point id]), the dialogue nodes in that stretch (id, version, exact text, the time points where it is) and the characters (id, name). Do only one thing:
-For every dialogue node whose speaker the source shows, write one semantic fact {node: dialogue id, expected_version: its version, relation: "spoken_by", target: character id, time_points: the dialogue node's own `at`}.
-How to find the speaker: in a screenplay the speaker's name (the cue, in capitals, sometimes with (V.O.), (O.S.) or (CONT'D)) stands on the line just above the speech, possibly with a parenthetical in between. A cue can sit at the end of the previous time point. In prose, use the dialogue tag ("she said"). Pick the character node whose name is that cue; when several nodes name the same person, pick the fullest name (an identity parent where there is one).
-Narration, titles, credits, on-screen text and lines with no shown speaker get no fact. Unknown stays unknown; never guess.
-REPLY SHAPE: {"forms": {"semantic_relation": [entries]}}. Go through every dialogue node before you answer.

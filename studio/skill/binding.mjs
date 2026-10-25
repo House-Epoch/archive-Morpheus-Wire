@@ -1,8 +1,9 @@
-// Graph Binding, rounds 1 and 2 (stage2 mode 'binding').
-// Round 1 binds identities inside a kind (characters, locations, props, time of day); round 2 binds the nodes that point at
-// them (dialogue, action, wardrobe). Every model call is a DIRECT call (no Story Atom job loop); every binding call runs twice
-// with identical input and a third tie-break call settles only what the two answers disagree on. Everything is written through
-// story_atom_change. Nothing is ever retired, deleted, renamed or split: identities are expressed as born_from (characters) and
+// Graph Binding (Stage 2 of the pregraph): Binding v2 "Clean Gold" (2026-10-25; EXP-004 + EXP-008, proven on test five).
+// Round 1 binds identities inside a kind (characters, locations, time of day): names first (code merges, checked by one
+// agent call), then one whole-list call per kind (places carry the code's evidence and read the source for at most two
+// rounds), with the mention calls in the same wave. Props are not bound: they keep the Time Graph's nodes and links.
+// Round 2 binds the nodes that point at identities (dialogue, action, wardrobe). Every model call is a DIRECT call, one per
+// row or chunk; two full passes (R1 -> R2 -> R1 -> R2) are the check. Everything is written through story_atom_change. Nothing is ever retired, deleted, renamed or split: identities are expressed as born_from (characters) and
 // same_as (every other kind), owners as spoken_by / done_by / involves / worn_by.
 import { contextBlock } from './context-block.mjs';
 import { answerOf } from '../pregraph.mjs';
@@ -25,7 +26,7 @@ export const TOD_CHUNK = 200;       // time point writes per story_atom_change
 export const EVIDENCE_WORDS = 150;  // word budget of one node's evidence (about 200 tokens)
 export const SLICE_LOG_CAP = 50;    // read_slices arguments kept on one model row
 // round 1 kinds sent as ONE call holding the whole list (never chunked); the model reads the source through read_slices
-const FULL_LIST_KINDS = new Set(['characters', 'locations', 'props']);
+const FULL_LIST_KINDS = new Set(['characters', 'locations']);
 export const READINGS = ['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night'];
 // Add Source (directive 62): with ctx.scope (a Set of time point ids) Binding works on those time points only. The rest of the
 // graph stays as read-only context (candidates, rosters, identities); groups, readings, stretches and mentions outside it are not written.
@@ -35,17 +36,17 @@ const touchesScope = (ctx, g, id) => !ctx.scope || (g.nodes.get(id)?.time_points
 const scopedGroups = (ctx, g, groups) => ctx.scope ? groups.filter(gr => gr.members.some(m => touchesScope(ctx, g, m))) : groups;
 const ATTEMPTS = 3;
 const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'continuous', 'v', 'o', 's', 'cont', 'd']);
-const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
+const ONE = { characters: 'person', locations: 'place', wardrobe: 'outfit' };
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
-// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
+// callType = binding_<kind> | binding_reconcile_wardrobe (joins the wardrobe chunks; characters and locations are one whole-list call)
 // | binding_mentions_<kind> (Round 1 mention calls, directive 53 / OVERRIDE 8: characters, locations; studio/skill/mentions.mjs)
 // | binding_mergecheck_<kind> (EXP-004: the agents' check of the code merges before Round 1: characters, locations).
-const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
+const BASE_KINDS = ['characters', 'locations', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
+const RECONCILE_KINDS = ['wardrobe'];
 const SCHEMA_OPTS = {
   characters: { kinds: ['characters'], relations: [] },
   locations: { kinds: ['locations'], relations: ['same_as'] },
-  props: { kinds: ['props'], relations: ['same_as'] },
   time_of_day: { kinds: ['time_of_day'], relations: ['same_as'], timePoint: true },
   dialogue: { kinds: ['dialogue', 'characters'], relations: ['spoken_by', 'same_as'] },
   action: { kinds: ['action', 'characters', 'props', 'locations'], relations: ['done_by', 'involves', 'same_as'] },
@@ -63,8 +64,8 @@ export const PARENT_DESC = 'the place this one sits inside: the id of an existin
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile|mentions|mergecheck)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(reconcile|mentions|mergecheck)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'reconcile' && !RECONCILE_KINDS.includes(m[2])) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -111,12 +112,9 @@ export function answerFormat(defs, callType, ids = null) {
       groups: groups(),
       personas: S.arr(S.obj({ a: own(), b: own(), evidence: S.str('the exact source words that show the two names are one person in two personas; empty when none') })),
     });
-    case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
       const reading = () => S.enum(defs.timeOfDay, 'time of day reading');
-      return variant === 'tiebreak'
-        ? S.obj({ readings: S.arr(S.obj({ time_point: tp('time point id'), reading: reading() })), groups: groups(false) })
-        : S.obj({ changes: S.arr(S.obj({ from: tp('time point id where this reading starts'), reading: reading(), evidence: S.str('the exact source words that signal it') })), groups: groups(false) });
+      return S.obj({ changes: S.arr(S.obj({ from: tp('time point id where this reading starts'), reading: reading(), evidence: S.str('the exact source words that signal it') })), groups: groups(false) });
     }
     case 'dialogue': return S.obj({
       lines: S.arr(S.obj({ node: own(), speaker: id(['characters'], 'canonical character id', true), off_screen: S.bool(), evidence: evidence() })), continuations: continuations(),
@@ -145,8 +143,8 @@ export function tier1For(defs, callType) {
 }
 
 const callTypesOf = () => [
-  ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
-  ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
+  ...BASE_KINDS.map(kind => `binding_${kind}`),
+  ...RECONCILE_KINDS.map(kind => `binding_reconcile_${kind}`),
   ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
   ...MERGECHECK_KINDS.map(kind => `binding_mergecheck_${kind}`),
 ];
@@ -249,34 +247,6 @@ export function normItems(list, valid) {
   const out = new Map();
   for (const e of Array.isArray(list) ? list : []) if (e && typeof e === 'object' && typeof e.node === 'string' && valid.has(e.node) && !out.has(e.node)) out.set(e.node, e);
   return out;
-}
-
-/**
- * Partition comparison of two group lists, restricted to nodes either grouped. A node is AGREED when its set of co-members is
- * identical in both answers, DISPUTED otherwise. Agreed groups keep the fuller canonical of the two.
- */
-export function compareGroups(a, b) {
-  const key = g => [...g.members].sort().join('\u0001');
-  const co = list => { const m = new Map(); for (const g of list) { const k = key(g); for (const id of g.members) m.set(id, k); } return m; };
-  const ca = co(a), cb = co(b), disputed = new Set();
-  for (const id of new Set([...ca.keys(), ...cb.keys()])) if ((ca.get(id) ?? id) !== (cb.get(id) ?? id)) disputed.add(id);
-  const agreed = a.filter(g => g.members.every(id => !disputed.has(id))).map(g => {
-    const other = b.find(h => key(h) === key(g));
-    return { ...g, canonical: bestName([g.canonical, other?.canonical]) };
-  });
-  return { agreed, disputed };
-}
-
-/** Per-item comparison: an item is agreed when both answers give the same owner signature (sig(undefined) = no owner) or one of them gives none. */
-export function compareItems(a, b, sig) {
-  const agreed = [], disputed = new Set();
-  for (const id of new Set([...a.keys(), ...b.keys()])) {
-    const sa = a.has(id) ? sig(a.get(id)) : '', sb = b.has(id) ? sig(b.get(id)) : '';
-    // A missing answer is not a disagreement: when one side gives an owner and the other leaves it out, the given one stands.
-    if (sa !== sb && sa !== '' && sb !== '') disputed.add(id);
-    else if (sa !== '' || sb !== '') agreed.push(sa !== '' ? a.get(id) : b.get(id));
-  }
-  return { agreed, disputed };
 }
 
 export function normReading(r) {
@@ -525,7 +495,7 @@ async function recordWrite(ctx, round, name, tally, decision) {
 
 /**
  * One direct tiered model call, up to 3 attempts while the answer does not parse to an object.
- * variant: '' | 'tiebreak' | 'reconcile'. Tier 1 = schema + instructions + answer form (static per call type), Tier 2 = the round's
+ * variant: '' | 'reconcile' | 'mentions' | 'mergecheck'. Tier 1 = schema + instructions + answer form (static per call type), Tier 2 = the round's
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
@@ -537,10 +507,8 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, format = snap.format(callType);
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
-    ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(config, kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+    ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
     : contextBlock(context) + JSON.stringify(body);
-  // the tie-break input is kept so it can be shown afterwards (names only: Nik, pronouns vs names)
-  if (variant === 'tiebreak') try { await record?.({ kind: 'binding_tiebreak_input', project, call_type: callType, job, body: JSON.stringify(body).slice(0, 20000) }); } catch { /* recording never blocks */ }
   const effort = config.bindingEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
@@ -553,7 +521,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     try {
       if (tools) {
         const loop = await toolLoop(ask, {
-          callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, g: tools, maxRounds: toolRoundsOf(config, kind),
+          callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, g: tools, maxRounds: toolRoundsOf(kind),
           onTool: ({ name, args }) => { if (name === 'read_slices' && readSlices.length < SLICE_LOG_CAP) readSlices.push(args); },
         });
         toolRounds += loop.rounds;
@@ -589,17 +557,17 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
 }
 
 /**
- * EXP-008 (config.bindingListEvidence / BINDING_LIST_EVIDENCE=1): the whole-list call also carries the evidence the code already builds for
- * every node (rowSpec's body.nodes: locationEvidence for places), which the tool mode used to drop; the model reads source only for what
- * that evidence does not settle. Off: the list alone, exactly as before.
+ * EXP-008: the places whole-list call also carries the evidence the code builds for every place (rowSpec's body.nodes:
+ * locationEvidence); the model reads source only for what that evidence does not settle. Characters get the list alone.
  */
-function listEvidence(config, kind, body) {
-  if (config?.bindingListEvidence !== true || kind !== 'locations' || !Array.isArray(body?.nodes) || !body.nodes.length) return '';   // places only (Nik: places are the problem)
+function listEvidence(kind, body) {
+  if (kind !== 'locations' || !Array.isArray(body?.nodes) || !body.nodes.length) return '';   // places only (Nik: places are the problem)
   return '\n\nEVIDENCE (loaded by the code, one entry per listed node: the verbatim source around its moments, its name evidence, the places and characters present, and a wider window where no other place is named). Decide from this evidence; call read_slices only for a node it does not settle.\n'
     + JSON.stringify(body.nodes);
 }
-/** EXP-008: rounds of the whole-list tool loop (config.bindingToolRounds / BINDING_TOOL_ROUNDS, default 8 as before; 1 = one call, no tools). */
-const toolRoundsOf = (config, kind) => (kind === 'locations' ? Math.max(1, Math.floor(Number(config?.bindingToolRounds ?? 8)) || 8) : 8);
+/** EXP-008: read_slices rounds of a whole-list call: places 2 (their evidence is already in the body), characters 8. */
+const TOOL_ROUNDS = { locations: 2, characters: 8 };
+const toolRoundsOf = kind => TOOL_ROUNDS[kind] ?? 8;
 
 async function guard(ctx, label, fn, fallback) {
   try { return await fn(); } catch (error) {
@@ -608,89 +576,42 @@ async function guard(ctx, label, fn, fallback) {
   }
 }
 
-// ---------------------------------------------------------------- doubled call + tie-break
-// Off by default (Nik, FINAL: no tie-break step, two full passes instead); config.bindingDoubled / BINDING_DOUBLED=1 restores it.
-const doubledOn = ctx => ctx.config?.bindingDoubled === true;
+// ---------------------------------------------------------------- one call per row or chunk
+// Nik (FINAL): one call per row or chunk; the second full pass is the check (config.bindingPasses / BINDING_PASSES).
 const passesOf = ctx => Math.max(1, Math.floor(Number(ctx.config?.bindingPasses ?? 2)) || 2);
 /**
- * Run one binding call twice with identical input, compare, tie-break only what differs.
- * o: {round, kind, job, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra}
- * Returns {merged: {<groupKey>: [...], <itemKey>: [...]}, disputed, tiebreak, doubled}.
+ * One binding call, its answer normalised to the row's ids.
+ * o: {round, kind, job, body, valid:Set, nameOf, groupKeys:[], itemKeys:[], personas, tools, listNodes}
+ * Returns {merged: {<groupKey>: [...], <itemKey>: [...], personas?}, raw: {<itemKey>: [...]}, failed?}.
  */
-async function resolveDoubled(ctx, o) {
-  const groupKeys = o.groupKeys ?? [], itemSpecs = o.itemSpecs ?? {};
-  const norm = d => {
-    if (!d) return null;
-    return {
-      groups: Object.fromEntries(groupKeys.map(k => [k, normGroups(d[k], o.valid, o.nameOf)])),
-      items: Object.fromEntries(Object.keys(itemSpecs).map(k => [k, normItems(d[k], o.valid)])),
-      personas: normPersonas(d.personas, o.valid),
-    };
+async function resolveOnce(ctx, o) {
+  const groupKeys = o.groupKeys ?? [], itemKeys = o.itemKeys ?? [];
+  const d = await callBinding(ctx, { round: o.round, kind: o.kind, job: o.job, body: o.body, tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
+  const a = d ?? {};
+  const merged = {
+    ...Object.fromEntries(groupKeys.map(k => [k, normGroups(a[k], o.valid, o.nameOf)])),
+    ...Object.fromEntries(itemKeys.map(k => [k, [...normItems(a[k], o.valid).values()]])),
+    ...(o.personas ? { personas: normPersonas(a.personas, o.valid) } : {}),
   };
-  const emit = n => ({
-    ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])),
-    ...(o.personas ? { personas: n.personas } : {}),
-  });
-  // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
-  const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
-  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, variant: o.variant ?? '', tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
-  if (!doubledOn(ctx)) {
-    // Nik (FINAL): one call per row or chunk, no doubled pair and no tie-break; the second full pass is the check.
-    const S = norm(await call(o.job, o.body));
-    return S ? { merged: emit(S), raw: allRaw(S), disputed: 0, tiebreak: false, doubled: false }
-      : { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
-  }
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => call(`${o.job}_${s}`, o.body)))).map(norm);
-  if (!A && !B) return { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
-  if (!A || !B) return { merged: emit(A ?? B), raw: allRaw(A ?? B), disputed: 0, tiebreak: false, doubled: false };
-
-  const disputed = new Set(), agreedNodes = {}, merged = {};
-  for (const k of groupKeys) {
-    const c = compareGroups(A.groups[k], B.groups[k]);
-    c.disputed.forEach(id => disputed.add(id));
-    merged[k] = c.agreed;
-    agreedNodes[k] = new Set(c.agreed.flatMap(g => g.members));
-  }
-  for (const [k, sig] of Object.entries(itemSpecs)) {
-    const c = compareItems(A.items[k], B.items[k], sig);
-    c.disputed.forEach(id => disputed.add(id));
-    merged[k] = c.agreed;
-  }
-  // personas are links, not votes: both passes' pairs are kept (one entry per pair)
-  if (o.personas) merged.personas = normPersonas([...A.personas, ...B.personas], o.valid);
-  if (!disputed.size) return { merged, raw: allRaw(A, B), disputed: 0, tiebreak: false, doubled: true };
-
-  const touching = (n) => ({
-    ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k].filter(g => g.members.some(id => disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence }))])),
-    ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()].filter(e => disputed.has(e.node))])),
-  });
-  const ids = [...disputed];
-  const decision = await callBinding(ctx, {
-    round: o.round, kind: o.kind, job: `${o.job}_tiebreak`, variant: 'tiebreak',
-    body: { disputed: ids.map(id => o.evidenceOf(id)), answer_a: touching(A), answer_b: touching(B), ...(o.extra ?? {}) },
-  });
-  const T = norm(decision);
-  if (T) {
-    for (const k of groupKeys) merged[k] = [...merged[k], ...T.groups[k].filter(g => !g.members.some(id => agreedNodes[k].has(id)))];
-    for (const k of Object.keys(itemSpecs)) merged[k] = [...merged[k], ...[...T.items[k].values()].filter(e => disputed.has(e.node))];
-  }
-  return { merged, raw: allRaw(A, B, T), disputed: disputed.size, tiebreak: true, doubled: true };
+  // the answer's entries for the item keys (directive 59: every parent candidate counts as a vote)
+  const raw = Object.fromEntries(itemKeys.map(k => [k, merged[k]]));
+  return d ? { merged, raw } : { merged, raw, failed: true };
 }
 
 // ---------------------------------------------------------------- round 1: identity groups per kind
-/** Chunk a row in story order (<= CHUNK), doubled calls per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
+/** Chunk a row in story order (<= CHUNK), one call per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
 async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
-  if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0, disputed: 0 } };
+  if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  // round 1 characters, locations and props: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
+  // round 1 characters and locations: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
   const whole = FULL_LIST_KINDS.has(kind);
   const chunks = whole ? [nodes] : chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
-    return resolveDoubled(ctx, {
+    return resolveOnce(ctx, {
       round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
-      body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf, evidenceOf: ev,
-      groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
+      body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf,
+      groupKeys: ['groups'], itemKeys: spec.itemKeys ?? [],
       tools: whole ? g : null, listNodes: chunk, personas: kind === 'characters',
     });
   }));
@@ -699,10 +620,10 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
   const personas = results.flatMap(r => r.merged.personas ?? []);
-  const stats = { chunks: chunks.length, disputed: results.reduce((n, r) => n + r.disputed, 0), tiebreaks: results.filter(r => r.tiebreak).length };
+  const stats = { chunks: chunks.length };
   if (chunks.length === 1) return { groups: chunkGroups[0], personas, items, raw, stats };
 
-  // ONE reconcile over the chunk results (not doubled)
+  // ONE reconcile over the chunk results
   const rItems = [], grouped = new Set(), byId = new Map();
   chunkGroups.forEach((groups, i) => groups.forEach((gr, j) => {
     const id = `group_${i + 1}_${j + 1}`;
@@ -730,8 +651,6 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   return { groups, items, raw, stats };
 }
 
-// directive 59: a location's parent is compared like an owner (the normalised parent text); disputed ones go to the one tie-break
-const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
@@ -739,13 +658,11 @@ const kindRow = async (ctx, g, ev, kind) => {
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
-  // Clean Gold (Nik 2026-10-25 03:12): "props can stay exactly where props are ... we don't even have to waste a call or an agent to even reconcile"
-  if (kind === 'props' && ctx.config?.bindingSkipProps === true) return { groups: [], personas: [], items: {}, raw: {}, stats: { skipped: true } };
   const row = await runChunkedRow(ctx, g, ev, {
     round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
-      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
+      return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemKeys: ['parents'] } : {}) };
     },
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
@@ -755,14 +672,14 @@ const kindRow = async (ctx, g, ev, kind) => {
 };
 
 /**
- * EXP-004 (config.bindingMergeRules / BINDING_MERGE_RULES=1): deterministic merges first (Nik 2026-10-25), checked by the agents.
+ * EXP-004: deterministic merges first (Nik 2026-10-25), checked by the agents.
  * Today's code families (shortFormFamilies / nameFamilies) plus merge-rules.mjs (surnames; named place fragments) are joined, then ONE
  * mergecheck call sees every merge with each member's evidence and may split a member out (never add). Confirmed members leave the
- * row's list (the call sees one node per merge); a split member goes back on the list for the agents. Off: today's families exactly.
+ * row's list (the call sees one node per merge); a split member goes back on the list for the agents.
  */
 async function codeMerges(ctx, g, ev, kind) {
   const base = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
-  if (ctx.config?.bindingMergeRules !== true || !MERGECHECK_KINDS.includes(kind)) return { ...base, stats: null };
+  if (!MERGECHECK_KINDS.includes(kind)) return { ...base, stats: null };
   const extra = kind === 'characters'
     ? surnameMerges(g.byKind('characters').filter(n => !castMention(n.name)), n => nameTier(n) <= 3)
     : placeMerges(g.byKind('locations').filter(n => !headingOnly(n.name)), { isVague: n => mentionClassOf(n) !== null, isPart: isSubPlaceName, keyOf: canonicalKey });
@@ -805,7 +722,7 @@ async function writePersonas(ctx, tally, personas, g) {
   await writeNotes(ctx, tally, lines);
 }
 
-/** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
+/** time_of_day: one call; its changes are expanded to one reading per time point. */
 async function todRow(ctx, g, ev) {
   const nodes = g.byKind('time_of_day');
   const tps = scopedTps(ctx, g);
@@ -817,46 +734,8 @@ async function todRow(ctx, g, ev) {
   const body = { time_points: tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
   const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = tps.map(t => t.id);
   const read = d => (d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
-  if (!doubledOn(ctx)) {
-    const S = read(await callBinding(ctx, { round: 1, kind: 'time_of_day', job: 'time_of_day', body }));
-    return S ? { readings: S.readings, groups: S.groups, stats: { doubled: false } } : { readings: new Map(), groups: [], stats: { failed: true } };
-  }
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(read);
-  if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true } };
-  if (!A || !B) { const S = A ?? B; return { readings: S.readings, groups: S.groups, stats: { doubled: false } }; }
-
-  const readings = new Map(), disputedTps = [];
-  for (const id of tpIds) {
-    const a = A.readings.get(id), b = B.readings.get(id);
-    if (a === b) { if (a) readings.set(id, a); } else disputedTps.push(id);
-  }
-  const cg = compareGroups(A.groups, B.groups);
-  let groups = cg.agreed;
-  const stats = { disputed_time_points: disputedTps.length, disputed_nodes: cg.disputed.size, tiebreak: false };
-  if (disputedTps.length || cg.disputed.size) {
-    stats.tiebreak = true;
-    const answer = S => ({
-      readings: disputedTps.filter(id => S.readings.has(id)).map(id => ({ time_point: id, reading: S.readings.get(id) })),
-      groups: S.groups.filter(gr => gr.members.some(id => cg.disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence })),
-    });
-    const decision = await callBinding(ctx, {
-      round: 1, kind: 'time_of_day', job: 'time_of_day_tiebreak', variant: 'tiebreak',
-      body: {
-        disputed_time_points: disputedTps.map(id => tpView(g.tps[g.tpIdx.get(id)])),
-        disputed_nodes: [...cg.disputed].map(id => ev(id)),
-        answer_a: answer(A), answer_b: answer(B),
-      },
-    });
-    if (decision) {
-      const dset = new Set(disputedTps), agreedNodes = new Set(groups.flatMap(x => x.members));
-      for (const r of Array.isArray(decision.readings) ? decision.readings : []) {
-        const reading = normReading(r?.reading);
-        if (reading && dset.has(r.time_point)) readings.set(r.time_point, reading);
-      }
-      groups = [...groups, ...normGroups(decision.groups, valid, nameOf).filter(x => !x.members.some(id => agreedNodes.has(id)))];
-    }
-  }
-  return { readings, groups, stats };
+  const S = read(await callBinding(ctx, { round: 1, kind: 'time_of_day', job: 'time_of_day', body }));
+  return S ? { readings: S.readings, groups: S.groups, stats: {} } : { readings: new Map(), groups: [], stats: { failed: true } };
 }
 
 // ---------------------------------------------------------------- writes
@@ -1594,7 +1473,7 @@ async function markDone(ctx, key, result) {
 async function runRound1(ctx, pass) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
-  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including tie-breaks and reconciles)
+  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including the mention and merge check calls)
   const ev = makeEvidence(g);
   const M = await import('./mentions.mjs');
   const out = {};
@@ -1603,22 +1482,21 @@ async function runRound1(ctx, pass) {
   const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
     chars: () => guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
     locs: () => guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
-    props: () => guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
     tod: () => guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
     charMentions: () => guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
     locMentions: () => guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   });
   if (!wv) return out;
   if (wv.failed.length) return { ...out, incomplete: wv.failed };
-  const { chars, locs, props, tod, charMentions, locMentions } = wv.rows;
-  for (const row of [chars, locs, props, tod]) row.groups = scopedGroups(ctx, g, row.groups);
+  const { chars, locs, tod, charMentions, locMentions } = wv.rows;
+  for (const row of [chars, locs, tod]) row.groups = scopedGroups(ctx, g, row.groups);
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
   // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
   const sub = splitSubPlaces(g, locs.groups, ev, canonicalMap(g));
   locs.groups = sub.groups;
   out.name_families = familyStats(g);
   out.sub_places = sub.parents.length;
-  // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
+  // directive 59: every parent candidate of the wave (grouping answers, location mention answers, same_as-to-part_of)
   const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
 
   const w = tail => rkey(pass, 1, 'w.' + tail);
@@ -1628,12 +1506,10 @@ async function runRound1(ctx, pass) {
   if (wrote !== SKIPPED || wrotePersonas !== SKIPPED) await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), personas: chars.personas?.length ?? 0, stats: chars.stats });
   out.characters = { groups: chars.groups.length, personas: chars.personas?.length ?? 0, written: t.written, rejected: t.rejected, stats: chars.stats };
 
-  for (const [kind, row] of [['locations', locs], ['props', props]]) {
-    t = newTally(`binding_1_${kind}`);
-    const wroteFacts = await step(ctx, w(kind), 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups)));
-    if (wroteFacts !== SKIPPED) await recordWrite(ctx, 1, kind, t, { groups: brief(row.groups), stats: row.stats });
-    out[kind] = { groups: row.groups.length, written: t.written, rejected: t.rejected, stats: row.stats };
-  }
+  t = newTally('binding_1_locations');
+  const wroteLocs = await step(ctx, w('locations'), 'write locations', () => writeFacts(ctx, t, gg => sameAsFacts(gg, locs.groups)));
+  if (wroteLocs !== SKIPPED) await recordWrite(ctx, 1, 'locations', t, { groups: brief(locs.groups), stats: locs.stats });
+  out.locations = { groups: locs.groups.length, written: t.written, rejected: t.rejected, stats: locs.stats };
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
@@ -1712,15 +1588,11 @@ function ownerResolver(g, canon, entities, rosterSet) {
   return owners;
 }
 
-const sortedJoin = list => uniq(list).sort().join(',');
-// An answer whose owners ALL fail to resolve must not vanish as "no owner": its signature is the owner text as written, so the answer
-// survives the doubled-call comparison and is written as `<relation>: <text>` in notes.
-const rawSig = raws => { const t = uniq((Array.isArray(raws) ? raws : [raws]).filter(x => x !== undefined && x !== null && String(x).trim() !== '').map(x => normName(typeof x === 'string' ? x : JSON.stringify(x)))); return t.length ? 'raw:' + t.sort().join(',') : ''; };
 
-/** Dialogue / action: stretches of 40 time points, doubled + tie-break per stretch. Returns facts and counts. */
+/** Dialogue / action: stretches of 40 time points, one call per stretch. Returns facts and counts. */
 async function stretchRow(ctx, g, ev, canon, cfg) {
   const nodes = g.byKind(cfg.kind);
-  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, noted: 0, lines: 0, inherited: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
+  const facts = new Map(), stats = { stretches: 0, unresolved: 0, noted: 0, lines: 0, inherited: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   if (!nodes.length) return { facts, stats };
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
@@ -1734,19 +1606,17 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     const roster = rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
     const rosterSet = new Set(roster.map(r => r.node));
     const owners = ownerResolver(g, canon, entities, rosterSet);
-    const sig = cfg.sig(owners);
-    const res = await resolveDoubled(ctx, {
+    const res = await resolveOnce(ctx, {
       round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
       valid: new Set(inside.map(n => n.id)), nameOf,
-      evidenceOf: id => { const n = g.nodes.get(id); return { node: id, text: n.name, at: atOf(n), source: atOf(n).map(t => ({ id: t, text: g.tps[g.tpIdx.get(t)].text })) }; },
-      groupKeys: ['continuations'], itemSpecs: { [cfg.itemKey]: sig }, extra: { [cfg.rosterKey]: roster },
+      groupKeys: ['continuations'], itemKeys: [cfg.itemKey],
     });
     return { res, owners };
   }));
   const taken = new Map(), seenSame = new Set();
   for (const { res, owners } of results) {
-    stats.stretches++; stats.disputed += res.disputed;
+    stats.stretches++;
     for (const e of res.merged[cfg.itemKey] ?? []) {
       for (const f of cfg.facts(e, owners, why => { stats.noted++; const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
         const textOnly = f.text_only !== undefined;
@@ -1788,7 +1658,6 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
 
 const DIALOGUE = {
   kind: 'dialogue', inherit: ['spoken_by'], rosterKinds: ['characters'], rosterKey: 'characters', bodyKey: 'dialogue', itemKey: 'lines',
-  sig: owners => e => { const o = owners([e?.speaker]); return o.length ? `${o[0]}|${e.off_screen === true}` : rawSig(e?.speaker); },
   facts: (e, owners, miss) => {
     if (e.speaker === undefined || e.speaker === null || e.speaker === '') return [];
     const o = owners([e.speaker]);
@@ -1798,7 +1667,6 @@ const DIALOGUE = {
 };
 const ACTION = {
   kind: 'action', inherit: ['done_by'], rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
-  sig: owners => e => { const d = owners(e?.done_by), i = owners(e?.involves); return d.length || i.length ? `${sortedJoin(d)}|${sortedJoin(i)}` : rawSig([...(Array.isArray(e?.done_by) ? e.done_by : []), ...(Array.isArray(e?.involves) ? e.involves : [])]); },
   facts: (e, owners, miss) => {
     const out = [];
     for (const [key, relation] of [['done_by', 'done_by'], ['involves', 'involves']]) {
@@ -1813,7 +1681,7 @@ const ACTION = {
 
 const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 'string' ? x : x?.id ?? x?.node)).filter(Boolean);
 
-/** Wardrobe: chunked like round 1, doubled; worn_by (level) per node, groups (same_as) after. */
+/** Wardrobe: chunked like round 1, one call per chunk; worn_by (level) per node, groups (same_as) after. */
 async function wardrobeRow(ctx, g, ev, canon) {
   const nodes = g.byKind('wardrobe').filter(n => touchesScope(ctx, g, n.id));
   const entities = canonicalEntities(g, canon, ['characters']);
@@ -1830,7 +1698,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
       rosters.set(i, set);
       const owners = ownerResolver(g, canon, entities, set);
       chunk.forEach(n => rosters.set(n.id, { set, owners }));
-      return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemSpecs: { wardrobe: e => sortedJoin(owners(e?.worn_by)) || rawSig(e?.worn_by) }, extra: { characters: roster } };
+      return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemKeys: ['wardrobe'] };
     },
   });
   const updates = [];
@@ -1850,7 +1718,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
 async function runRound2(ctx, pass) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
-  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
+  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including the wardrobe reconcile)
   const ev = makeEvidence(g), canon = canonicalMap(g);
   const out = {};
   const wv = await wave(ctx, rkey(pass, 2, 'answers'), {
@@ -1939,7 +1807,7 @@ export async function runBinding(input) {
   }
   const final = prev?.row ?? null;
   const done = {
-    project: ctx.project, r1_loops: passes, r2_loops: passes, passes, doubled: doubledOn(ctx), marked: round1.marked?.marked ?? 0,
+    project: ctx.project, r1_loops: passes, r2_loops: passes, passes, marked: round1.marked?.marked ?? 0,
     unresolved_extras: final?.unresolved_extras ?? [], unresolved_locations: final?.unresolved_locations ?? [], at: new Date().toISOString(),
   };
   ctx.report({ type: 'binding_loops_done', ...done });

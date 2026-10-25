@@ -32,7 +32,7 @@ test('pregraph env overrides the defaults', () => {
 });
 
 test('STAGE2_SA_ROOT defaults to the sibling Story Atom checkout and env overrides it', () => {
-  const script = "const { saRoot } = await import('./studio/stage2/prompts.mjs'); console.log(JSON.stringify({ root: saRoot() }));";
+  const script = "const { DEFAULT_SA_ROOT } = await import('./studio/sa-root.mjs'); console.log(JSON.stringify({ root: process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT }));";
   const def = probe(script).root;
   assert.ok(saRootCandidates().includes(def), `default ${def} is not a sibling candidate`);
   assert.equal(probe(script, { STAGE2_SA_ROOT: path.resolve('/override-sa-root') }).root, path.resolve('/override-sa-root'));

@@ -80,7 +80,7 @@ function fakeSA(tps, nodes) {
   } } };
 }
 
-test('runBinding with bindingMergeRules: the code merges go to one check; a split member returns to the characters list', async () => {
+test('runBinding: the code merges go to one check; a split member returns to the characters list', async () => {
   const tps = ['TONY STARK enters. Tony smiles.', 'Mr. Stark, said the guard.', 'PEPPER POTTS waves.', 'Pepper laughs.', 'STARK nods.'];
   const sa = fakeSA(tps, [
     { id: 'c_tony', kind: 'characters', name: 'Tony Stark', time_points: [tp(0)] },
@@ -103,7 +103,7 @@ test('runBinding with bindingMergeRules: the code merges go to one check; a spli
   };
   const records = [];
   await runBinding({ client: sa.client, project: 'p1', ask, record: async r => { records.push(r); }, report: () => {},
-    config: { provider: 'test', repairModel: 'm', repairEffort: 'low', repairMaxTokens: 1000, bindingPasses: 1, bindingMergeRules: true } });
+    config: { provider: 'test', repairModel: 'm', repairEffort: 'low', repairMaxTokens: 1000, bindingPasses: 1 } });
   assert.equal(seen.check.length, 1);
   const body = JSON.parse(seen.check[0]);
   assert.deepEqual(body.merges.map(m => m.members.map(x => x.node).sort()), [['c_mr', 'c_s', 'c_t', 'c_tony'], ['c_p', 'c_pep']]);
@@ -120,12 +120,3 @@ test('runBinding with bindingMergeRules: the code merges go to one check; a spli
   assert.ok(row);
 });
 
-test('runBinding with the switch off: no merge check call (today exactly)', async () => {
-  const sa = fakeSA(['TONY STARK enters.', 'Tony smiles.'], [
-    { id: 'c_tony', kind: 'characters', name: 'Tony Stark', time_points: [tp(0)] }, { id: 'c_t', kind: 'characters', name: 'Tony', time_points: [tp(1)] }]);
-  const types = [];
-  const ask = async ({ cacheKey }) => { types.push(cacheKey); return { text: JSON.stringify(cacheKey.startsWith('binding_mentions') ? { mentions: [] } : cacheKey.startsWith('binding_time_of_day') ? { changes: [], groups: [] } : { groups: [], personas: [] }), input: 1, output: 1, reasoning: 0, cached: 0, format: 'json_schema', cache_key: cacheKey }; };
-  await runBinding({ client: sa.client, project: 'p1', ask, record: async () => {}, report: () => {}, config: { provider: 'test', repairModel: 'm', repairEffort: 'low', repairMaxTokens: 1000, bindingPasses: 1 } });
-  assert.ok(!types.some(t => t.startsWith('binding_mergecheck')));
-  assert.deepEqual(sa.st.parents.c_t, ['c_tony']);   // today's first-name family still merges in code
-});

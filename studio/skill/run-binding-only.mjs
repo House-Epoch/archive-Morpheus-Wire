@@ -20,7 +20,7 @@ const imp = rel => import(pathToFileURL(path.join(SA, rel)).href);
 const { createStore } = await imp('service/sa/store/index.mjs');
 const { callTool } = await imp('service/sa/tools.mjs');
 const { CONFIG, callModel, providerReady } = await import('../pregraph.mjs');
-const { runStage2Mode } = await import('../stage2-modes.mjs');
+const { runBinding } = await import('./binding.mjs');
 
 // The server's own store factory (commit store on by default, as in the gold build), limited to THIS project so this process
 // never applies another instance's records; recover() is never called here.
@@ -41,7 +41,7 @@ const client = {
 };
 const config = { ...CONFIG };
 const ready = providerReady(config);
-const brief = { project: P, provider: config.provider, model: config.repairModel, effort: config.bindingEffort ?? 'high', passes: config.bindingPasses, doubled: config.bindingDoubled,
+const brief = { project: P, provider: config.provider, model: config.repairModel, effort: config.bindingEffort ?? 'high', passes: config.bindingPasses,
   blocks: config.bindingBlocks === true, block_max: config.bindingBlockMax ?? 'default', provider_ready: ready.ok, out: OUT, store: store.kind ?? 'supabase', transaction: !!store.transaction };
 console.log('binding-only', JSON.stringify(brief));
 if (!ready.ok) throw new Error('model provider not ready: missing ' + ready.missing_key_name);
@@ -68,7 +68,7 @@ const report = ev => {
 };
 await record({ kind: 'binding_only_start', ...brief });
 try {
-  await runStage2Mode({ mode: 'binding', client, project: P, ask: config.callModel ?? callModel, config, record, report });
+  await runBinding({ client, project: P, ask: config.callModel ?? callModel, config, record, report });
   await record({ kind: 'stage2_mode_done', mode: 'binding', ms: Date.now() - t0 });
   console.log(`DONE binding in ${((Date.now() - t0) / 60000).toFixed(2)} min`);
 } catch (e) {

@@ -1,18 +1,14 @@
-// The Story Atom pregraph, unchanged, plus ONE addition: Stage 1 fan-out. The Morpheus agent (the Studio's Grok chat)
-// launches it and Story Atom's own cloud operations run exactly as for any host. Story Atom owns segmentation (25-word
-// time points), job order, ids, graph writes, validator and cursor. This file supplies only the answers.
-//   Stage 1 (Cloud lean fan-out): Story Atom's extract jobs are one time point each. Every pending time point is one
-//   tiny model call (STAGE1_PROMPT + "[time_point_id] text", no history), all in parallel (a bounded pool). The answers
-//   are written to Story Atom as extract forms STRICTLY in Story Atom's job order, whatever order the calls finish in.
-//   Values go through exactly as the model wrote them (Nik 20:56, 21:00): no checks, no filters, no dropped items.
-//   Then Story Atom's own remaining jobs in its own order (cleanup, l5_pass, living_stage / rehydrate, anything else):
-//   each job is ONE call carrying Story Atom's job exactly as returned (instructions, time points, source, forms,
-//   option lists), at high effort, and its answer is submitted as given. Rejected entries are Story Atom flags and the
-//   cursor moves on; a refused submit (wrong job, graph done, malformed forms) is recorded as given and the run stops
-//   blocked. Nothing is ever re-submitted or swapped for an empty answer (13d).
-// No repair rounds, no validator gating, no retries, no stall logic (Nik 20:17, 20:18): the model's answer is trusted, a
-// failed call or a refused write is logged, and whatever Story Atom's validator reports at the end is information only
-// (Nik 21:01). Every model call is recorded with its measured tokens.
+// The Studio's pregraph: builds a project's graph in Story Atom from its source. The chat (studio/skills/pre-graph)
+// launches it. Story Atom owns segmentation (25-word time points), job order, ids, graph writes, validator and cursor.
+//   Stage 1 (Time Graph): every time point is answered by a small model call (stage1Batch points per call, all in one
+//   parallel wave); the answers are saved to Story Atom in story order as batches (batch_time_points), or per extract
+//   job on an older Story Atom. Values go through exactly as the model wrote them (Nik 20:56, 21:00). Owners and
+//   presence the answers name are written after the wave (time-graph-owners.mjs).
+//   Stage 2 (Graph Binding, studio/skill/binding.mjs): identities, mentions, places and owners, written through
+//   story_atom_change. Then the cursor is walked to the end with empty submits.
+// No validator gating and no repair rounds: a failed call or a refused write is logged, a refused submit blocks the run,
+// and Story Atom's validator report at the end is information only (Nik 21:01). Every model call is recorded with its
+// measured tokens.
 import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
@@ -21,34 +17,17 @@ import { headingOnly } from './skill/places.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
-// an on/off env switch with a default: '1' on, '0' off, unset -> the default
-const flag = (v, d) => (v === undefined || v === '' ? d : v === '1');
-// Binding v2 "Clean Gold" (2026-10-25; EXP-004 + EXP-008, proven on test five against gold): the default binding profile.
-// BINDING_PROFILE=classic restores the binding as it was before (every switch below off, 8 read rounds).
-const CLEAN_GOLD = env.BINDING_PROFILE !== 'classic';
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
-  // Directive 8: gpt-6-luna for both. repairModel / repairEffort keep their old names (the server reports them) but
-  // mean Story Atom's remaining jobs after Stage 1 (cleanup, l5_pass, living stage), at high effort.
+  // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
+  // Railway variables use them) and mean the Graph Binding calls.
   stage1Model: env.PREGRAPH_STAGE1_MODEL || 'gpt-6-luna',
   repairModel: env.PREGRAPH_REPAIR_MODEL || 'gpt-6-luna',
   // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
-  // Stage 2 mode after Stage 1 (DEFAULT 'binding': Time Graph -> Graph Binding R1 + R2 = MVG, Lead decision). Others: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
-  stage2Mode: env.PREGRAPH_STAGE2_MODE || 'binding',
-  // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk, no tie-break.
+  // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk.
   bindingPasses: num(env.BINDING_PASSES, 2),
-  bindingDoubled: env.BINDING_DOUBLED === '1',
-  // Binding v2 "Clean Gold" switches (each can be set alone with its env var):
-  //   names first: deterministic merges (studio/skill/merge-rules.mjs: surnames, named place fragments and their chain) checked by one agent call
-  //   no props call: props keep the Time Graph's nodes and nearby links
-  //   places evidence: the places list call carries the code's per-place evidence (locationEvidence), reading capped at 2 rounds
-  bindingProfile: CLEAN_GOLD ? 'clean-gold' : 'classic',
-  bindingMergeRules: flag(env.BINDING_MERGE_RULES, CLEAN_GOLD),
-  bindingSkipProps: flag(env.BINDING_SKIP_PROPS, CLEAN_GOLD),
-  bindingListEvidence: flag(env.BINDING_LIST_EVIDENCE, CLEAN_GOLD),
-  bindingToolRounds: env.BINDING_TOOL_ROUNDS ? num(env.BINDING_TOOL_ROUNDS, 8) : (CLEAN_GOLD ? 2 : undefined),
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
@@ -130,11 +109,6 @@ async function defsFor(config, given) {
   if (config.defs !== undefined) return config.defs;
   try { return await loadDefs(); } catch (e) { console.warn('time graph: Story Atom definitions unavailable, using the legacy prompt: ' + e.message); return null; }
 }
-
-// Story Atom's own jobs after Stage 1: one call each.
-// The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
-// instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
-export const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -353,43 +327,8 @@ export const rangeIn = (range, order) => {
   return a < 0 || b < a ? [] : order.slice(a, b + 1);
 };
 
-// An entry shaped to its form: Story Atom's rules say "at" for time points and describe appearance as an object,
-// while the forms take time_points and text. Fields a form doesn't have are NOT dropped: they ride as text lines `field: value`
-// in the entry's notes (a node form); the time point form has no notes field, so its entries keep every key (Story Atom notes them).
 const asText = v => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(asText).join(', ') : Object.entries(v).filter(([, x]) => x != null && x !== '').map(([k, x]) => k + ': ' + asText(x)).join('; ')) : v;
 const filled = v => !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length));
-// node + expected_version are not form fields but the keys that make an entry CHANGE a known node; dropping them turned
-// every change into a new (or nameless, rejected) node (RC1). Merges are updates and depend on them.
-// time_point is the time point form's own key (not listed among its fields); dropping it made every entry "time_point undefined".
-const UPDATE_KEYS = new Set(['node', 'expected_version', 'time_point']);
-export function fit(entry, fields) {
-  if (!entry || typeof entry !== 'object' || !fields) return entry;
-  const e = { ...entry }, lines = [], nodeForm = !!(fields.description || fields.notes);
-  if (e.at !== undefined && fields.time_points) e.time_points = [...new Set([...(e.time_points || []), ...[].concat(e.at)])];
-  delete e.at;
-  for (const [k, v] of Object.entries(e)) {
-    if (UPDATE_KEYS.has(k) || k === 'notes') continue;
-    if (!fields[k]) { if (nodeForm) { delete e[k]; if (filled(v)) lines.push(`${k}: ${asText(v)}`); } continue; }   // a form with no notes (time point form) keeps the key: Story Atom notes it
-    if (fields[k].type === 'text' && typeof v === 'object' && v !== null) e[k] = asText(v);
-    else if (nodeForm && fields[k].type === 'enum' && Array.isArray(fields[k].enum) && typeof v === 'string' && v !== '' && !fields[k].enum.includes(v)) { delete e[k]; lines.push(`${k}: ${v}`); }
-  }
-  if (lines.length) e.notes = [typeof e.notes === 'string' ? e.notes : null, ...lines].filter(Boolean).join('\n');
-  return e;
-}
-
-/**
- * A model's forms with kinds mapped to the job's (a kind in the other number is the same kind), entries fitted. Nothing is dropped:
- * a kind the job does not list is sent under its own name (Story Atom keeps an unknown kind as a free-text node, fields as notes).
- * `dropped` is kept for callers and is always [].
- */
-export function normaliseForms(forms, allowedForms) {
-  const allowed = Object.keys(allowedForms || {});
-  const kindOf = k => allowed.includes(k) ? k : allowed.find(a => a === k + 's' || a + 's' === k) ?? k;
-  const kept = {};
-  for (const k of Object.keys(forms || {})) kept[kindOf(k)] = [...(kept[kindOf(k)] || []), ...(Array.isArray(forms[k]) ? forms[k] : forms[k] == null ? [] : [forms[k]])];
-  for (const kind of Object.keys(kept)) if (allowedForms?.[kind]?.fields) kept[kind] = kept[kind].map(e => fit(e, allowedForms[kind].fields));
-  return { kept, dropped: [], unattached: [] };
-}
 
 // Stage 1 entries against the job's own fields (job.forms[kind].fields): a key the form does not have, or an enum value it does not
 // list, is not sent as a field (Story Atom would refuse the whole entry) but as a text line in the entry's notes.
@@ -648,12 +587,12 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
 }
 
 /**
- * Runs a project's pregraph. `client.call(name, args)` calls Story Atom as the person. `report(event)` gets progress;
- * `record(entry)` gets every model call for the cost log. Ends `done` once Story Atom's pass is through its living
- * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
- * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
+ * Runs a project's pregraph: Stage 1 (Time Graph) then Stage 2 (Graph Binding), then the empty close-out submits.
+ * `client.call(name, args)` calls Story Atom as the person. `report(event)` gets progress; `record(entry)` gets every
+ * model call for the cost log. Story Atom's validator findings at the end are returned as information (`validator`),
+ * never acted on. The time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null, checkpoint }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, replicateToken, config: given, context = null, checkpoint }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -881,54 +820,23 @@ export async function runPregraph({ client, project, report = () => {}, record =
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true, ...placeOf(place) }, summary); }
 
-  const mode = stage2Mode ?? config.stage2Mode ?? 'binding';
-  if (mode !== 'cloud' && !done(job)) {
-    const { runStage2Mode } = await import('./stage2-modes.mjs');
+  // ---- Stage 2: Graph Binding (studio/skill/binding.mjs) --------------------------------------------------------------
+  if (!done(job)) {
+    const { runBinding } = await import('./skill/binding.mjs');
     const t2 = Date.now();
-    report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
-    await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
-    // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
+    // 'stage2_mode' is the event Binding starts with (the Studio's progress and resume key on it)
+    report({ type: 'stage2_mode', mode: 'binding' });
+    await runBinding({ client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
+    await record({ kind: 'stage2_mode_done', mode: 'binding', project, ms: Date.now() - t2 });
+    // Close-out: Binding writes through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
     while (!done(job) && job.stage !== 'repair') {
       if (aborted()) return result({ stopped: true }, summary);
       const { reply, recovered, moved } = await submit(job, {});
-      await record({ kind: 'stage2_closeout', job: job.job, stage: job.stage, project, ...(refused(reply) ? { refused: true } : {}) });
+      await record({ kind: 'stage2_closeout', job: job.job, stage: job.stage, project, ...(refused(reply) ? { refused: true, refusal: textOf(reply).slice(0, 600) } : {}), ...(recovered ? { recovered: true } : {}) });
       if (refused(reply)) return blockedBy(job, reply, summary);
       job = recovered ? moved : await after(reply);
     }
-  }
-
-  // ---- Story Atom's remaining jobs, in its order: one call each ------------------------------------------------------
-  while (!done(job) && job.stage !== 'repair') {
-    if (aborted()) return result({ stopped: true }, summary);
-    const prompt = JSON.stringify({ stage: job.stage, job: job.job, instructions: job.instructions, time_points: job.time_points, source: job.source, forms: job.forms, option_lists: job.option_lists });
-    const row = { kind: 'model', stage: job.stage, job: job.job, provider: config.provider, model: config.repairModel, effort: config.repairEffort, project };
-    let forms = {}, out = null;
-    const t0 = Date.now();
-    try {
-      out = await ask({ model: config.repairModel, system: JOB_SYSTEM, prompt, effort: config.repairEffort, maxTokens: config.repairMaxTokens, signal, config });
-      const input = out.input ?? countTokens(JOB_SYSTEM) + countTokens(prompt), output = out.output ?? countTokens(out.text);
-      Object.assign(row, { input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms: Date.now() - t0 });
-      try {
-        const norm = normaliseForms((a => a.forms ?? a)(answerOf(out.text)), job.forms);
-        forms = norm.kept;
-        row.outcome = 'answered'; row.entries = Object.values(forms).reduce((n, v) => n + v.length, 0);
-      } catch (error) { row.outcome = 'unparsed'; row.reason = error.message.slice(0, 300); }
-    } catch (error) { row.outcome = 'failed'; row.reason = error.message.slice(0, 300); row.ms = Date.now() - t0; }
-    const { reply, recovered, moved } = await submit(job, forms);
-    if (recovered) row.recovered = true;
-    if (refused(reply)) { row.refused = true; row.refusal = textOf(reply).slice(0, 600); }
-    row.written = receiptOf(reply).written; row.rejected = countOf(reply);
-    row.sent = Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length]));
-    row.offered = Object.keys(job.forms || {});
-    row.rejected_list = jsonSafe(receiptOf(reply).rejected ?? []);
-    row.raw = String(out?.text ?? '').slice(0, 4000);
-    await record(row);
-    if (refused(reply)) return blockedBy(job, reply, summary);
-    tally.jobs++; tally.flagged += countOf(reply);
-    report({ type: 'progress', job: job.job, stage: job.stage, ...tally });
-    job = recovered ? moved : await after(reply);
   }
 
   // Story Atom ends either done:true (stage 'satisfied', validation problems as information) or the old 'repair' stop.
