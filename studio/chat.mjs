@@ -45,7 +45,7 @@ export function oneQuestion(text) {
   return (t.match(/\?/g) || []).length === 1 && /\?["'”’*_)\s]*$/.test(t);
 }
 /** Internal words that must never reach a reply (the person hears story words). */
-export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest)\b/i;
+export const WORDS_RE = /\b(graph|node|nodes|pipeline|next gap|held|holds|on my side|noting the rest|cover check|the build)\b/i;
 // The one extra message each guard adds to the next model call. It is never persisted or shown.
 export const PROMISE_GUARD = 'You promised a story change without calling a tool. Call graph_note now with the person\'s words (kind correction if the graph is wrong), or say plainly that you cannot make that change yet.';
 export const CHECK_GUARD = 'You sent a correction. Call graph_find for the name now and tell only what the graph shows, then ask one question.';
@@ -53,14 +53,15 @@ export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, o
 export const STALE_APPROVE_GUARD = 'The build is already approved and running: do not tell the person to press Approve. Say the story is being built, then ask one question.';
 // The final-reply fixes, one line each. A rewrite call gets the lines of the problems that were flagged, all in one call.
 const FIX_LINES = {
-  words: 'Use plain story words: no graph, node, pipeline, next gap, held, holds, "on my side" or "noting the rest".',
+  words: 'Use plain story words: no graph, node, pipeline, next gap, held, holds, "on my side", "noting the rest", "the build" or "cover check".',
   question: 'End with exactly one specific question as the last line; turn every other question into a statement; use one "?" only.',
   consistent: 'Say as saved only what the tool results show as saved, and say the rest is not saved yet; no name is both not saved and noted.',
+  claim: 'Say a look, age or other detail is in, saved, locked or set, and say we are making a form, only when a tool result this turn shows it; otherwise say it is noted for the story and not saved yet.',
   invented: 'Do not state a choice or a time the person did not say; ask the person to confirm one proposed default instead, and do not say it is set or noted.',
 };
 const combinedFix = flags => 'Rewrite the reply below in one pass. Fix every point listed, keep every other fact, name, option and the closing question, and return only the rewritten reply.\n' + Object.keys(FIX_LINES).filter(k => flags[k]).map(k => '- ' + FIX_LINES[k]).join('\n');
 // Local fixes, with no model call: the internal words in story words, and one question (the last "?" kept, the others become ".").
-const WORD_MAP = [[/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
+const WORD_MAP = [[/\bthe cover check\b/gi, 'the cover'], [/\bcover check\b/gi, 'cover'], [/\bthe build has finished\b/gi, 'your story is ready'], [/\bbuild has finished\b/gi, 'your story is ready'], [/\bthe build\b/gi, 'your story'], [/\bnodes\b/gi, 'parts'], [/\bnode\b/gi, 'part'], [/\bgraph\b/gi, 'story'], [/\bpipeline\b/gi, 'process'], [/\bnext gap\b/gi, 'next question'], [/\bheld\b/gi, 'noted'], [/\bholds\b/gi, 'keeps'], [/\bon my side\b/gi, 'for now'], [/\bnoting the rest\b/gi, 'taking note of the rest']];
 const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
 export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? ''));
 export function localQuestion(text, question = NEXT_QUESTION) {
@@ -69,6 +70,35 @@ export function localQuestion(text, question = NEXT_QUESTION) {
   const last = t.lastIndexOf('?');
   if (last >= 0 && /\?["'”’*_)\s]*$/.test(t)) return t.slice(0, last).replace(/\?/g, '.') + t.slice(last);
   return t.replace(/\?/g, '.') + '\n\n' + question;
+}
+// Claims a turn must back: a look, age or other detail said to be in, locked, set, saved or recorded, and "we're making <form>".
+// A sentence with a negation is not a claim. Nothing is a claim when a write tool succeeded in the turn; a making claim also needs the project's making empty.
+const SAVE_CLAIM_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/i;
+const SAVE_PHRASE_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/gi;
+const MAKING_CLAIM_RE = /\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b/i;
+const CLAIM_NOUN_RE = /\b(look|looks|making|cover|style|outfit|hair|age|tone|cast|film)\b/i;
+const NEGATED_RE = /\b(not|no|yet)\b|n['’]t\b/i;
+// Tools that only read (a lookup, or a list/open/status action): a turn with only these backs no claim.
+const READ_TOOLS = new Set(['graph_find', 'graph_node', 'graph_window', 'graph_flags', 'read_skill', 'image_status']);
+const READ_ACTIONS = new Set(['list', 'open', 'get', 'read', 'status', 'find', 'show']);
+export function readOnlyCall(name, args) {
+  if (READ_TOOLS.has(name)) return true;
+  try { return READ_ACTIONS.has(JSON.parse(args || '{}')?.action); } catch { return false; }
+}
+/** True when a sentence of the text claims a save or a making choice that the turn does not back ({ wrote, makingSet } from the turn). */
+export function unsavedClaim(text, { wrote = false, makingSet = true } = {}) {
+  if (wrote) return false;
+  return (String(text ?? '').match(/[^.!?\n]+/g) || []).some(s => {
+    if (NEGATED_RE.test(s)) return false;
+    if (MAKING_CLAIM_RE.test(s)) return !makingSet;
+    return SAVE_CLAIM_RE.test(s) && (CLAIM_NOUN_RE.test(s) || capNames(s).size > 0);
+  });
+}
+/** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
+export function localClaims(text, ctx = {}) {
+  return String(text ?? '')
+    .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
+    .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
 }
 /** A reply that tells the person to press Approve (or Continue building) on the card. */
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
@@ -458,31 +488,53 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The final reply's problems, all at once: internal words, not one question, a contradiction, a choice or time nobody said.
   // With REWRITE_MS or more left, one rewrite call fixes every flagged point; the local fixes then apply to what is left (or alone, when
   // there is no time or the rewrite fails). A reply that is not flagged is not touched.
+  // What the turn backs: a write tool that succeeded in it (a read does not count), and for a making claim the project's stored making.
+  // The making is read only when the reply names a making and no write ran.
+  const claimCtx = async reply => {
+    const rows = entries.slice(entries.indexOf(userEntry));
+    const fns = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
+    const wrote = rows.some(e => e.role === 'tool' && e.ok && !readOnlyCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
+    let makingSet = true;
+    if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
+    return { wrote, makingSet };
+  };
   const fixReply = async r => {
     await fixStale(r);
     const reply = r.text ?? '';
     if (!questionGuard || signal?.aborted) return;
-    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null };
+    const cctx = await claimCtx(reply);
+    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx) };
     if (!Object.values(flags).some(Boolean)) return;
     let text = reply, rewritten = null;
     if (reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
       const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
-      rewritten = await rewrite(combinedFix(flags) + (flags.consistent ? '\n\nTool results this turn:\n' + facts : ''), reply);
+      rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim) ? '\n\nTool results this turn:\n' + facts : ''), reply);
       if (rewritten) text = rewritten;
     }
     // A rewrite is kept only when it still passes the one-question rule (when that was flagged); otherwise the reply's own text is fixed locally.
     const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
     if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
     else text = reply;
-    text = localWords(text);
+    text = localClaims(localWords(text), cctx);
     if (!oneQuestion(text)) text = localQuestion(text, cardShown ? CARD_QUESTION : NEXT_QUESTION);
     if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
+    if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
     if (flags.consistent) await safeRecord({ kind: 'consistency_guard', ok: Boolean(rewritten) });
     if (flags.question) await safeRecord({ kind: 'question_guard', ok: fixedQuestion, ...(fixedQuestion ? {} : { fallback: true }) });
     if (text === reply) return;
     // The page swaps the streamed text for the fixed one; an empty reply has nothing to swap, so the text is added as new text.
     if (reply.trim()) send('replace', { from: reply, text });
     else send('text', { delta: text });
+    r.text = text;
+  };
+  // A reply that a guard retry follows is stored and shown too: its own words, claims and extra "?" marks are fixed here, with no model call.
+  const localOnly = async r => {
+    await fixStale(r);
+    const reply = r.text ?? '';
+    if (!questionGuard || signal?.aborted || !reply.trim()) return;
+    const text = localClaims(localWords(reply), await claimCtx(reply)).replace(/\?(?=[\s\S]*\?)/g, '.');
+    if (text === reply) return;
+    send('replace', { from: reply, text });
     r.text = text;
   };
 
@@ -535,6 +587,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const last = !calls.length && !(promiseNow || checkNow || failNow || staleNow);
     // An empty final message is not fixed here: the turn's last call below writes the reply from the tool results, then fixes it.
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
+    else if (questionGuard && !calls.length) await localOnly(r);
     lastText = r.text || '';
     await persist({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
     if (!calls.length) {

@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, inventedClaim, localQuestion, localWords, oneQuestion, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -1145,4 +1145,91 @@ test('runChatTurn: held notes are presented as settled before each model call, n
   const seen2 = [];
   await runChatTurn({ person, project: other, text: 'Hello.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen2.push(messages); return { text: 'Hi.', calls: [], usage: {} }; }, model: 'm' });
   assert.ok(seen2[0].every(m => !String(m.content).includes('Already answered in this chat')), 'no held notes and no answered question: no message');
+});
+
+// N17: a save or a making choice is claimed only when a write tool succeeded in the turn; the live quotes of loop 5 are caught.
+for (const quote of [
+  'The look is in. I\'ll lock that grainy 90s film feel. That look isn\'t saved yet.',
+  'Julie\'s look is already in: seventeen, thin, dark hair.',
+  'We\'re making a storyboard.',
+]) {
+  test(`N17 claim: "${quote.slice(0, 40)}..." with no write this turn is an unsaved claim`, () => {
+    assert.equal(unsavedClaim(quote, { makingSet: false }), true);
+  });
+}
+test('N17 claim: "We\'re making a storyboard." is not a claim once the project has a making', () => {
+  assert.equal(unsavedClaim('We\'re making a storyboard.', { makingSet: true }), false);
+});
+test('N17 claim: a write that succeeded in the turn backs the claims (true-claim cases)', () => {
+  assert.equal(unsavedClaim('The look is in. Julie\'s look is already in: seventeen.', { wrote: true }), false);
+  assert.equal(unsavedClaim('We\'re making a storyboard.', { wrote: true, makingSet: false }), false);
+});
+test('N17 claim: negated sentences and "is in" about a person are not claims', () => {
+  assert.equal(unsavedClaim('That look isn\'t saved yet.'), false);
+  assert.equal(unsavedClaim('Julie\'s look is not saved yet.'), false);
+  assert.equal(unsavedClaim('Aunt Mary is in her sixties.'), false);
+  assert.equal(unsavedClaim('Which one is in the kitchen?'), false);
+});
+test('N17 claim local fix: a save becomes "noted for your story, not saved yet"; a making sentence is dropped', () => {
+  assert.equal(localClaims('The look is in. Which look fits Julie?'), 'The look is noted for your story, not saved yet. Which look fits Julie?');
+  assert.equal(localClaims('Julie\'s look is already in: seventeen.'), 'Julie\'s look is noted for your story, not saved yet: seventeen.');
+  assert.equal(localClaims('Done. We\'re making a storyboard. Which look?', { makingSet: false }), 'Done. Which look?');
+  assert.equal(localClaims('We\'re making a storyboard. Which look?', { makingSet: true }), 'We\'re making a storyboard. Which look?');
+  assert.equal(localClaims('Julie is noted. Which look?'), 'Julie is noted. Which look?');
+});
+test('N17 claim: a read is not a write (lookups and list/open actions back nothing)', () => {
+  assert.equal(readOnlyCall('graph_find', '{}'), true);
+  assert.equal(readOnlyCall('projects', '{"action":"list"}'), true);
+  assert.equal(readOnlyCall('projects', '{"action":"making"}'), false);
+  assert.equal(readOnlyCall('states', '{"action":"set"}'), false);
+});
+
+// N17 word map: "cover check" and "the build" are story words, locally and in the rewrite (WORDS_RE).
+test('N17 word map: "cover check" and "the build" become story words', () => {
+  assert.equal(localWords('The cover check did not finish either.'), 'The cover did not finish either.');
+  assert.equal(localWords('I\'ll check whether the build has finished so we can keep going on looks.'), 'I\'ll check whether your story is ready so we can keep going on looks.');
+  assert.equal(localWords('The build is running.'), 'Your story is running.');
+  assert.equal(localWords('Run a cover check first.'), 'Run a cover first.');
+  for (const t of ['The cover check did not finish either.', 'the build is running']) assert.ok(WORDS_RE.test(t), t);
+  for (const t of ['The cover did not finish either.', 'Your story is running.', 'I\'ll check whether your story is ready.']) assert.ok(!WORDS_RE.test(t), t);
+});
+
+// N17 turn guards: a claim is fixed in the final reply; a true claim costs no call; a guard retry's reply is fixed too.
+test('N17 claim: a final reply that says the look is in, with no write, is fixed locally when the rewrite still says it', async () => {
+  const store = createMemoryStore();
+  const seen = [];
+  const reply = 'The look is in. Which look fits Julie?';
+  const script = [{ text: reply, calls: [], usage: {} }, { text: reply, calls: [], usage: {} }];
+  await runChatTurn({ person, project: P, text: 'grainy 90s film', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
+  assert.equal(seen.length, 2, 'one rewrite call');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'The look is noted for your story, not saved yet. Which look fits Julie?');
+});
+test('N17 claim: a making said after a successful write in the turn costs no extra call and is kept', async () => {
+  const store = createMemoryStore();
+  let calls = 0;
+  const script = [
+    { text: 'Setting it.', calls: [toolCall('c1', 'projects', { action: 'making', project_id: P, making: 'storyboard' })], usage: {} },
+    { text: 'We\'re making a storyboard. Which look fits Julie?', calls: [], usage: {} },
+  ];
+  await runChatTurn({ person, project: P, text: 'a storyboard', store, ctx: mkCtx(store), callModel: async () => { calls++; return script.shift(); }, model: 'm', questionGuard: true });
+  assert.equal(calls, 2, 'the tool call and the reply, no guard call');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'tool').at(-1).ok, true, 'the making write succeeded');
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'We\'re making a storyboard. Which look fits Julie?');
+});
+test('N17 opener (B1 text): a stale-Approve reply with three questions, followed by a guard retry, is stored with one question and no Approve line', async () => {
+  const store = createMemoryStore();
+  let running = false;
+  const ctx = { ...mkCtx(store), activeBuild: async () => ({ project: P, status: running ? 'running' : 'awaiting_approval' }) };
+  const b1 = 'Your story is ready. Press Approve on the card to build it. Which tone should the pictures carry? Which of those is closest? Which of those should the pictures follow?';
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
+    { text: b1, calls: [], usage: {} },
+    { text: 'Your story is ready. Which look fits Julie?', calls: [], usage: {} },
+  ];
+  const callModel = async () => { if (script.length === 2) running = true; return script.shift(); };
+  await runChatTurn({ person, project: P, text: 'here is my script', store, ctx, callModel, model: 'm', questionGuard: true });
+  const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
+  assert.equal(stored[1].content, 'Your story is ready. ' + BUILDING_NOW + ' Which tone should the pictures carry. Which of those is closest. Which of those should the pictures follow?');
+  assert.ok(oneQuestion(stored[1].content));
+  assert.ok(!APPROVE_TELL_RE.test(stored[1].content));
 });
