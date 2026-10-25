@@ -114,12 +114,37 @@ export function dropMakingAsk(text, making = null) {
   const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (MAKING_ASK_RE.test(s) && (/what are we making/i.test(s) || s.includes('?')) ? (s.startsWith(' ') ? ' ' : '') : s));
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
+// N56: a sentence that asks. It ends with "?", or it starts with a question word or an auxiliary and ends with "." (a swapped "?" still reads as a question).
+const QUESTION_START_RE = /^(what|which|who|where|when|how|why|is|are|do|does|should|shall|can|could|would|will)\b/i;
+const isInterrogative = s => {
+  const t = String(s ?? '').trim();
+  return /\?["'”’*_)\s]*$/.test(t) || (QUESTION_START_RE.test(t.replace(/^[*_"'“(\-•\s]+/, '')) && /[.!?]["'”’*_)\s]*$/.test(t));
+};
+// The sentence parts of a reply with their trailing space; a line break is its own part.
+const sentenceParts = text => String(text ?? '').match(/[^.!?\n]+[.!?]*["'”’*_)]*[ \t]*|\n+|[.!?]+[ \t]*/g) ?? [];
+/**
+ * One question per reply, last (N56): every interrogative sentence but the last is dropped (a statement stays), and the last one moves to the
+ * end of the reply, asked with "?". A reply with no question is returned as it is.
+ */
+export function lastQuestionOnly(text) {
+  const src = String(text ?? '');
+  const parts = sentenceParts(src);
+  const asks = parts.flatMap((p, i) => (isInterrogative(p) && p.trim() ? [i] : []));
+  if (!asks.length) return src;
+  const keep = asks.at(-1);
+  // The kept question is asked with "?" (a swapped "." becomes "?" again).
+  const asked = parts[keep].trim().replace(/\.(["'”’*_)]*)$/, '?$1');
+  const tail = parts.slice(keep + 1).every(p => !p.trim());
+  if (tail && asks.length === 1 && asked === parts[keep].trim()) return src;
+  if (tail) return (parts.slice(0, keep).filter((_, i) => !asks.includes(i)).join('') + asked).replace(/[ \t]+(\n|$)/g, '$1').replace(/^\s+/, '');
+  const body = parts.filter((_, i) => !asks.includes(i)).join('').replace(/[ \t]+(\n|$)/g, '$1').trim();
+  return [body, asked].filter(Boolean).join('\n\n');
+}
+/** The reply with one question (N56): the last question kept and moved last, or `question` added when the reply asks none. */
 export function localQuestion(text, question = NEXT_QUESTION) {
   const t = String(text ?? '').trimEnd();
   if (!t.trim()) return question;
-  const last = t.lastIndexOf('?');
-  if (last >= 0 && /\?["'”’*_)\s]*$/.test(t)) return t.slice(0, last).replace(/\?/g, '.') + t.slice(last);
-  return t.replace(/\?/g, '.') + '\n\n' + question;
+  return sentenceParts(t).some(p => isInterrogative(p) && p.trim()) ? lastQuestionOnly(t) : [t, question].join('\n\n');
 }
 // Claims a turn must back: a look, age or other detail said to be in, locked, set, saved or recorded, and "we're making <form>".
 // A sentence with a negation is not a claim. Nothing is a claim when a write tool succeeded in the turn; a making claim also needs the project's making empty.
@@ -1008,7 +1033,14 @@ export function savedArgs(entries = []) {
   return entries.filter(e => landedRow(e) && isSaveWrite(calls.get(e.tool_call_id)?.name ?? e.name, calls.get(e.tool_call_id)?.arguments)).map(e => String(calls.get(e.tool_call_id)?.arguments ?? '').toLowerCase());
 }
 /** True when the sentence names someone or something that an earlier save (savedArgs) names (N51). */
-const savedBefore = (sentence, earlier = []) => [...capNames(sentence)].some(n => earlier.some(a => a.includes(n.toLowerCase())));
+// N56 (B11): an earlier save backs a sentence only when it names the same subject as a whole word ("Old" is not in "cold") and also carries
+// the sentence's detail words ("outside view" needs a save that has "outside" and "view"). A new detail with no landed write is not backed.
+const SAVE_DETAIL_STOP = new Set(['that', 'this', 'with', 'from', 'into', 'your', 'their', 'them', 'they', 'have', 'been', 'also', 'just', 'yet', 'already', 'story', 'look', 'looks', 'saved', 'save', 'locked', 'recorded', 'updated', 'noted', 'still', 'being', 'there', 'here', 'then', 'than', 'only', 'will', 'would', 'should', 'could', 'about', 'which', 'while', 'when', 'what', 'where', 'some', 'more', 'part', 'set', 'made', 'make', 'sent', 'said']);
+const savedBefore = (sentence, earlier = []) => {
+  const names = [...capNames(sentence)].map(n => n.toLowerCase());
+  const detail = [...new Set((String(sentence).toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(w => !SAVE_DETAIL_STOP.has(w) && !names.includes(w)))];
+  return names.some(n => earlier.some(a => new RegExp(`\\b${n}\\b`).test(a) && detail.every(w => a.includes(w))));
+};
 /** True when a sentence claims a save that the turn does not back (N51): a save-state sentence with no landed save write (wrote) and no earlier save of its name. A question or a negated sentence is not a claim. */
 export function unbackedSave(sentence, { wrote = false, earlier = [] } = {}) {
   const s = String(sentence ?? '');
@@ -1022,6 +1054,21 @@ export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE
 // with a question is kept, so the question the person is asked stays.
 const INTERNAL_WRITE_RE = /\b(before|until|as) the (write|save)\b|\b(the|a|our) (write|save|lookup|check|pass) (stopped|failed|didn['’]t work|did not work|didn['’]t go through|did not go through|didn['’]t land|did not land)\b|\bI (could not|couldn['’]t|did not|didn['’]t) pin\b/i;
 export const dropInternalWrites = text => dropSentences(text, s => INTERNAL_WRITE_RE.test(s) && !s.includes('?'));
+// N56 (B16): "just as you said", "as you asked" and the like are made-up attribution unless the person's own messages contain the thing
+// attributed (every word of 4+ letters of that thing is in them). Only the phrase is dropped; the sentence stays.
+const ATTRIB_WORDS = 'just as you said|as you said|as you asked|like you wanted|as you mentioned';
+const ATTRIB_START_RE = new RegExp(`(^|[.!?]\\s+|\\n[ \\t]*)(${ATTRIB_WORDS}),?[ \\t]+(\\S)`, 'gi');
+const ATTRIB_MID_RE = new RegExp(`,?[ \\t]*\\b(${ATTRIB_WORDS})\\b`, 'gi');
+export function dropMadeUpAttribution(text, personText = '') {
+  const src = String(text ?? '');
+  if (!new RegExp(ATTRIB_WORDS, 'i').test(src)) return src;
+  const said = new Set(String(personText ?? '').toLowerCase().match(/[a-z]{4,}/g) ?? []);
+  const backed = thing => { const w = thing.toLowerCase().match(/[a-z]{4,}/g) ?? []; return w.length > 0 && w.every(x => said.has(x)); };
+  // A phrase that starts a sentence: the rest of that sentence is the thing attributed.
+  const start = src.replace(ATTRIB_START_RE, (m, pre, _phrase, ch, at) => (backed(src.slice(at + m.length).split(/[.!?\n]/)[0]) ? m : pre + ch.toUpperCase()));
+  // A phrase inside a sentence: the sentence before it is the thing attributed.
+  return start.replace(ATTRIB_MID_RE, (m, _phrase, at, whole) => (backed(whole.slice(0, at).split(/[.!?\n]/).pop()) ? m : ''));
+}
 // A final question about our own work (N48, #17): it is replaced by the next gap question, never asked of the person.
 const INTERNAL_Q_RE = /\b(try (that|the check|it|this) again|try again|retry|run (that|it|this|the check) again|look (it|that|this) up again|should i (check|retry|run|search|look)|(do you )?want me to (search|check|retry|run|try|look))\b/i;
 export const isInternalQuestion = q => INTERNAL_Q_RE.test(String(q ?? ''));
@@ -1054,6 +1101,19 @@ export function dropRepeatedBullets(text, previous = []) {
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
 // A reply that says no places are on file (or yet) keeps the places open, whatever the held notes say (A12).
 const NO_PLACES_RE = /\bno places?\b[^.!?\n]*\b(?:on file|yet)\b/i;
+// N56 (A6, B14): a storyboard question (not the making question) waits for the open gaps: the form, then the cast looks, then the places.
+const isStoryboardQ = q => Boolean(q) && !MAKING_ASK_RE.test(q) && (/\bstoryboard\b/i.test(q) || Object.values(FORWARD_QUESTION).includes(q));
+const NOT_SAVED_RE = /\b(not (yet )?(saved|set|on the page|in the story|recorded|noted|opened)|isn['’]t (yet )?(saved|set|on the page|in the story)|aren['’]t (yet )?(saved|set|on the page)|(were|was|are|is) not (yet )?(opened|on the page|saved|set))\b/i;
+const GAP_WORDS = { form: /\b(form|making|comic|storyboard|video)\b/i, cast_looks: /\b(looks?|cast|outfits?|hair|age|appearance)\b/i, world: /\b(places?|locations?|settings?)\b/i };
+// A gap the reply itself shows open: a sentence that says the gap's subject is not saved, on the page or opened (and no question).
+const replyShowsGap = (text, step) => String(text ?? '').split(/(?<=[.!?])\s+|\n/).some(s => NOT_SAVED_RE.test(s) && GAP_WORDS[step].test(s) && !s.includes('?'));
+// The earliest open gap ('form' | 'cast_looks' | 'world') or null: the form when the making is not set, then the cast looks and the places, open by the held data or by the reply.
+const storyGap = (text, making, phases) => {
+  if (!MAKING.includes(making) || replyShowsGap(text, 'form')) return 'form';
+  // The places are also open when the reply says no places are on file (A12, NO_PLACES_RE), as the forward order reads it.
+  const shows = step => replyShowsGap(text, step) || (step === 'world' && NO_PLACES_RE.test(text));
+  return ['cast_looks', 'world'].find(step => { const p = phases.find(x => x.step === step); return (p?.open && !p.accepted) || shows(step); }) ?? null;
+};
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
 async function buildRunning(ctx, project) {
@@ -1291,6 +1351,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let out = String(text ?? '');
     // A turn that already stored a question (N55) gets no gap question from this part: the turn ends with the one it has.
     const asked = Boolean(turnAsked());
+    // One question, last (N56, B1 B3 B4 A12): the other questions are dropped and the last one moves to the end. Read again at the end.
+    const oneLast = text => (asked ? dropSentences(text, s => isInterrogative(s)) : lastQuestionOnly(text));
+    // A made-up attribution ("just as you said") is dropped unless the person's own messages back it (N56, B16).
+    const attributed = dropMadeUpAttribution(out, entries.filter(e => e?.role === 'user').map(e => String(e.content ?? '')).join(' '));
+    if (attributed !== out) { fixes.push('attribution'); out = attributed; }
+    const once = oneLast(out);
+    if (once !== out) { fixes.push('one_question'); out = once; }
     const rows = entries.slice(entries.indexOf(userEntry));
     const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
@@ -1336,7 +1403,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // One question per turn (N55): a part's question is taken out when an earlier part of this turn already asks. The later checks below then
     // read the turn's final question (none here), so none of them adds a question back.
-    if (asked && lastQuestion(out)) { out = dropSentences(out, s => s.includes('?')); fixes.push('turn_question'); }
+    if (asked && sentenceParts(out).some(p => isInterrogative(p) && p.trim())) { out = dropSentences(out, s => isInterrogative(s)); fixes.push('turn_question'); }
     // A bullet list the previous two replies already showed is dropped (N48, observation); a question is asked when the list was the reply's last part.
     const prior = entries.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
     const bulleted = dropRepeatedBullets(out, prior);
@@ -1346,6 +1413,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       out = replaceLastQuestion(out, innerQuestion(startStep, heldNotes));
       fixes.push('accepted_step');
       log({ event: 'accepted_step', turn_id: turnId, path, step: startStep });
+    }
+    // A storyboard question waits for the open gaps (N56, A6, B14): the form when the making is not set or the reply says it is not saved, then the
+    // cast looks, then the places. It runs before the forward order below, so the form is asked before the cast looks.
+    if (isStoryboardQ(lastQuestion(out))) {
+      const gap = storyGap(out, madeNow ?? state.making, forwardState({ held: heldNotes, entries, making: state.making }).phases);
+      if (gap) { out = replaceLastQuestion(out, gap === 'form' ? MAKING_QUESTION : innerQuestion(gap, heldNotes)); fixes.push('storyboard_gap'); }
     }
     const step = forwardStep(out) ?? (lastQ() === questionKey(OPENING_QUESTION) ? 'storyboard' : null);
     if (step && FORWARD_ORDER.indexOf(step) > 0) {
@@ -1362,6 +1435,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       fixes.push('repeat_guard');
       log({ event: 'repeat_guard', turn_id: turnId, path });
     }
+    // The last check of the one-question rule (N56): the steps above may have added or moved a question.
+    const oneEnd = oneLast(out);
+    if (oneEnd !== out) { fixes.push('one_question'); out = oneEnd; }
     return { text: out, fixes };
   };
   // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for
@@ -1394,7 +1470,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const question = await nextQuestion();
     // A stand-in after a question this turn already stored (N55) says only its step lines: the stored question stays the turn's one question.
     const steps = carried.concat(takeFoldedNow());
-    const reply = withStepLines(turnAsked() ? '' : localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), steps);
+    const reply = withStepLines(turnAsked() ? '' : localQuestion(localWords(partial.trim() || lead), question), steps);
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
     // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
     if (partial.trim()) await keepSuperseded();
@@ -1606,8 +1682,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       r.text = fixed;
       await safeRecord({ kind: 'words_guard', ok: true, intermediate: true });
     }
-    if (questionGuard && calls.length && String(r.text ?? '').includes('?')) {
-      const plain = r.text.replace(/\?/g, '.');
+    // N56: its questions are dropped (not swapped to statements); the final message asks the turn's one question.
+    if (questionGuard && calls.length && sentenceParts(r.text).some(p => isInterrogative(p) && p.trim())) {
+      const plain = dropSentences(r.text, s => isInterrogative(s));
       send('replace', { from: r.text, text: plain });
       r.text = plain;
       await safeRecord({ kind: 'question_guard', ok: true, intermediate: true });

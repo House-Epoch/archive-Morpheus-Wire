@@ -93,7 +93,8 @@ test('N47 A12 replay: "No places are on file to picture yet. Shall we start the 
   const stored = await lastAssistant(store);
   assert.equal(lastQ(stored), PLACE_QUESTION, stored);
   assert.ok(!stored.includes(FORWARD_QUESTION.storyboard), stored);
-  assert.ok(guardEvents(events).some(e => e.fixes.includes('forward_order')), JSON.stringify(guardEvents(events)));
+  // The places gap is the one asked: by the storyboard gap step (N56), which runs before the forward order.
+  assert.ok(guardEvents(events).some(e => e.fixes.includes('forward_order') || e.fixes.includes('storyboard_gap')), JSON.stringify(guardEvents(events)));
 });
 
 // A13 replay: "Starting the storyboard." with the skill and graph calls skipped is a false claim, so the sentence is dropped. The sentence that

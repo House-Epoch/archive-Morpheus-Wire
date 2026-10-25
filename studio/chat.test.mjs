@@ -195,7 +195,7 @@ test('deadline: with less than 12 s left, the fixes are local and no rewrite cal
   const { store, clock, noTools } = await slowRun({ finalText: 'The graph is ready. Which part? Which look?', finalMs: 14000 });
   assert.equal(noTools.length, 1, 'no rewrite call');
   assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
-  assert.equal((await store.readChat('u1', P)).at(-1).content, 'Which part. Which look?');
+  assert.equal((await store.readChat('u1', P)).at(-1).content, 'Which look?');
 });
 
 test('deadline: a tool call still running at the tool wait is not awaited; the reply sees the placeholder, and the result is stored when it lands', async () => {
@@ -219,7 +219,7 @@ test('local fixes: internal words become story words, and only the last "?" stay
   assert.equal(localWords('The Graph is ready. Node two is held, on my side.'), 'The Story is ready. Part two is noted, for now.');
   assert.equal(localWords('Next gap is the look. The pipeline is up.'), 'Next question is the look. The process is up.');
   assert.equal(localWords('Held, and it holds.'), 'Noted, and it keeps.');
-  assert.equal(localQuestion('Which? Pick one? Tell me?'), 'Which. Pick one. Tell me?');
+  assert.equal(localQuestion('Which? Pick one? Tell me?'), 'Tell me?');
   assert.equal(localQuestion('Done.'), 'Done.\n\n' + NEXT_QUESTION);
   assert.equal(localQuestion(''), NEXT_QUESTION);
   for (const t of ['The graph is ready.', 'Node two.', 'Held.', 'it holds', 'on my side', 'noting the rest']) assert.ok(!WORDS_RE.test(localWords(t)), t);
@@ -875,7 +875,7 @@ test('question guard: the fallback keeps the reply\'s own facts and drops its st
   const store = createMemoryStore();
   const replies = [{ text: 'Which look? Julie is tall.', calls: [], usage: {} }, { text: 'Still asking? Yes.', calls: [], usage: {} }];
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => replies.shift(), model: 'm', questionGuard: true });
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + PLACE_QUESTION);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Julie is tall.\n\nWhich look?');
 });
 
 test('fallback question: each NOW state gets its own question, and a repeat of the previous reply moves to the next item', () => {
@@ -1113,8 +1113,10 @@ test('N13 question guard: a question in a message that also calls tools becomes 
   const script = [{ text: intermediate, calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} }, { text: final, calls: [], usage: {} }];
   await runChatTurn({ person, project: P, text: 'Grainy 90s film, cold blue, a quiet mystery with dread underneath.', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
-  assert.equal(stored[0].content, intermediate.replace(/\?/g, '.'));
-  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: intermediate, text: intermediate.replace(/\?/g, '.') }]);
+  // N56: the message's question is dropped (not swapped to a statement); its statements stay.
+  const dropped = intermediate.replace('\n\nWhich, or describe him?', '');
+  assert.equal(stored[0].content.trim(), dropped);
+  assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: intermediate, text: stored[0].content }]);
   const all = stored.map(e => e.content).join('\n');
   assert.equal((all.match(/\?/g) || []).length, 1, all);
   assert.ok(oneQuestion(stored.at(-1).content));
