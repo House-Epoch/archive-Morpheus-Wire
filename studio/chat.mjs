@@ -158,7 +158,7 @@ export const NOTICE_WAIT_MS = 60000;
  */
 export function turnGate() {
   const running = new Map(); // key -> { notice, done, release }
-  const folded = new Map(); // key -> [step, ...]
+  const folded = new Map(); // key -> Set of step names (at most one per step, so a repeated notice adds nothing)
   return {
     running: key => running.get(key) ?? null,
     start(key, notice) {
@@ -171,9 +171,9 @@ export function turnGate() {
       running.delete(key);
       turn?.release();
     },
-    fold(key, step) { folded.set(key, [...(folded.get(key) ?? []), step]); },
+    fold(key, step) { folded.set(key, (folded.get(key) ?? new Set()).add(step)); },
     takeFolded(key) {
-      const steps = folded.get(key) ?? [];
+      const steps = [...(folded.get(key) ?? [])];
       folded.delete(key);
       return steps;
     },

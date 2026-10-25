@@ -85,6 +85,10 @@ test('turnGate: a step folds into a running person turn and is taken once; a not
   assert.equal(gate.running('k').notice, false);
   assert.deepEqual(gate.takeFolded('k'), ['learning']);
   assert.deepEqual(gate.takeFolded('k'), [], 'taken once');
+  gate.start('k', false);
+  for (let i = 0; i < 50; i++) gate.fold('k', 'relating');
+  assert.deepEqual(gate.takeFolded('k'), ['relating'], 'a repeated step is one fact, not a growing list');
+  gate.finish('k');
   gate.finish('k');
   assert.equal(gate.running('k'), null);
 
