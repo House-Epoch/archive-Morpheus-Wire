@@ -311,7 +311,8 @@ export const isYes = text => {
   return t.length > 0 && t.length <= 80 && YES_WORD_RE.test(t) && !NO_WORD_RE.test(t);
 };
 export const OPENING_QUESTION = 'What should the opening moment feel like?';
-export const OPENING_QUESTION_2 = 'How should the opening moment feel?';
+// The last fallback questions of a chat: generic story-moving questions, asked once every gap and the forward question were (N35).
+export const GENERIC_QUESTIONS = ['Which moment should we picture first?', 'Which scene should we show next?'];
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
@@ -684,6 +685,10 @@ export function forwardState({ held = [], entries = [], making = null } = {}) {
   });
   return { phases, looked, placed, lookless };
 }
+// Every fallback question with a fixed wording (the "How does <name> look?" ones are built from the held notes).
+const FIXED_FALLBACKS = [MAKING_QUESTION, LOOK_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, OPENING_QUESTION, ...GENERIC_QUESTIONS];
+// The text of every reply the assistant wrote in this chat: a fallback question found there was already asked (N35).
+const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 'assistant').map(e => String(e.content ?? '')).join('\n');
 export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
@@ -691,17 +696,47 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // said yes to (after); none left: the opening question.
   const forwardMode = finished && Boolean(FORWARD_QUESTION[making]) && !building;
   const phase = forwardMode ? phases.find(p => p.step !== after && p.open && !p.accepted && p.ready) : null;
-  const forward = phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION, OPENING_QUESTION_2];
+  const forward = phase ? [phase.question, OPENING_QUESTION] : [OPENING_QUESTION];
   const ladder = [
     finished && !MAKING.includes(making) ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
     !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
     forward,
+    GENERIC_QUESTIONS,
   ].flat().filter(Boolean);
-  const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
-  const prev = said ? String(said.content) : '';
-  return ladder.find(q => !prev.includes(q)) ?? ladder.at(-1);
+  // A question the assistant already wrote anywhere in this chat is never appended again (N35); the last item is the final resort.
+  const asked = assistantText(entries);
+  return ladder.find(q => !asked.includes(q)) ?? ladder.at(-1);
+}
+/** The fixed fallback questions this chat already asked, taken out of a reply that repeats one (N35). The gap question follows when none is left. */
+export function dropAskedFallback(text, entries = []) {
+  const src = String(text ?? '');
+  const asked = assistantText(entries);
+  let out = src;
+  for (const q of FIXED_FALLBACKS) if (asked.includes(q)) out = out.split(q).join('');
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
+// A passive answer (N35): the person hands the choice back ("your call", "suggest one"). Short messages only, so a real answer is not one.
+const PASSIVE_RE = /\b(your call|you decide|you choose|you pick|suggest one|suggest something|whatever works|whatever you think|i don'?t know|up to you|surprise me)\b/i;
+const PASSIVE_WORDS = 12;
+// The topic each fixed fallback question asks the person to choose, for the per-turn line of a passive answer (N35).
+const FALLBACK_TOPIC = new Map([[MAKING_QUESTION, 'what we are making'], [LOOK_QUESTION, 'the look of the pictures'], [PLACE_QUESTION, 'the place to picture first'], [PLACE_QUESTION_2, 'the place to picture first'], [OPENING_QUESTION, 'the opening moment'], [GENERIC_QUESTIONS[0], 'the moment to picture first'], [GENERIC_QUESTIONS[1], 'the scene to show next']]);
+/**
+ * The topic of the fallback question the previous assistant reply asked, when the person's text is a passive answer to it; else null (N35).
+ * The last fallback question in that reply is the one answered.
+ */
+export function passiveTopic(text, entries = []) {
+  const t = String(text ?? '').trim();
+  if (!t || t.split(/\s+/).length > PASSIVE_WORDS || !PASSIVE_RE.test(t)) return null;
+  const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
+  if (!said) return null;
+  const reply = String(said.content);
+  const hits = [...FIXED_FALLBACKS.filter(q => reply.includes(q)), ...(reply.match(/How does .+? look\?/g) ?? [])];
+  const last = hits.sort((a, b) => reply.lastIndexOf(b) - reply.lastIndexOf(a))[0];
+  if (!last) return null;
+  const how = /^How does (.+) look\?$/.exec(last);
+  return how ? `how ${how[1]} looks` : FALLBACK_TOPIC.get(last) ?? null;
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
@@ -787,6 +822,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
     : waitFor ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[yesStep]}, but ${STEP_LABEL[yesStep]} needs ${STEP_LABEL[waitFor]} first: offer that now (e.g. the ${WAIT_HINT[waitFor]}), do not start ${STEP_LABEL[yesStep]} yet.` }] : [];
+  // A passive answer to a fallback question (N35): this turn's reply proposes one option for that topic and asks the person to confirm it.
+  const passive = notice ? null : passiveTopic(text, stored);
+  const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose ${passive}: propose one concrete option and ask them to confirm it.` }] : [];
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
@@ -806,7 +844,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     const answered = answeredNote(heldNotes, entries);
-    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote];
+    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const taken = takeFolded();
     carried.push(...taken);
@@ -859,6 +897,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (yesStep) {
       const cut = dropForward(r.text ?? '', yesStep);
       if (cut !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: cut }); r.text = cut; }
+    }
+    // A fallback question the chat already asked is not asked again (N35): it is taken out, and the next gap question follows when none is left.
+    // A verbatim repeat of the previous reply is the repeat guard's case (N25), so it is left as it is here.
+    const prevSaid = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
+    const verbatim = Boolean(prevSaid) && sameReply(r.text ?? '', prevSaid.content);
+    const repeat = verbatim ? (r.text ?? '') : dropAskedFallback(r.text ?? '', entries);
+    if (repeat !== (r.text ?? '')) {
+      const kept = repeat.includes('?') ? repeat : [repeat.trim(), await questionFor()].filter(Boolean).join('\n\n');
+      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
     }
     await fixStale(r);
     // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
