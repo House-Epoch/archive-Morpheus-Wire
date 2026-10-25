@@ -27,6 +27,8 @@ import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { createDrain } from './shutdown.mjs';
+import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
@@ -591,6 +593,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
 const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
+const drain = createDrain({ turns: chatBusy, log: turnLog });
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
 function chatCtx(person, project) {
   const media = mediaTools(person, mcp);
@@ -653,6 +656,7 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
 }));
 
 app.post('/studio-api/chat', route(async (req, res) => {
+  if (drain.draining) throw fail(503, 'studio_draining');
   const person = await personFor(req);
   if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
   const body = req.body || {};
@@ -914,4 +918,12 @@ app.get('/studio-api/explore/:id', route(async (req, res) => {
   await sendImageFile(res, file);
 }));
 
-app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
+const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
+
+// A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
+let shuttingDown = false;
+process.on('SIGTERM', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  drain.drain().finally(() => { server.close(); process.exit(0); });
+});

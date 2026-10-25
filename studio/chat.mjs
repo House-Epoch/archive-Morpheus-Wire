@@ -5,6 +5,7 @@ import path from 'node:path';
 import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
+import { turnLog } from './turn-log.mjs';
 
 /** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name, YAML frontmatter removed. A missing folder adds nothing. */
 export function loadSkillNotes(dir) {
@@ -182,7 +183,8 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
     }
     if (e.role === 'tool') continue; // an orphan tool result is dropped; matched ones are emitted with their call
     const calls = Array.isArray(e.tool_calls) ? e.tool_calls : [];
-    if (!calls.length) { out.push({ role: 'assistant', content: String(e.content ?? '') }); continue; }
+    // A reply cut before any text is only a marker in the store; it is not shown to the model.
+    if (!calls.length) { if (e.interrupted && !e.content) continue; out.push({ role: 'assistant', content: String(e.content ?? '') }); continue; }
     out.push({ role: 'assistant', content: e.content || null, tool_calls: calls });
     const results = new Map();
     let j = i + 1;
@@ -244,13 +246,29 @@ function isCorrectionNote(args) {
 
 /**
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
- * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
+ * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened. Logs turn_start and turn_end
+ * (ids, status, timing only; see turn-log.mjs).
  */
-export async function runChatTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn(options) {
+  const { person, project, model, log = event => turnLog(event) } = options;
+  const turnId = randomUUID();
+  const started = Date.now();
+  log({ event: 'turn_start', turn_id: turnId, person: person.id, project });
+  let result;
+  try { result = await runTurn({ ...options, turnId, log }); }
+  catch (error) {
+    log({ event: 'turn_end', turn_id: turnId, status: 'failed', ms: Date.now() - started });
+    throw error;
+  }
+  log({ event: 'turn_end', turn_id: turnId, status: result.status, ms: Date.now() - started });
+  return result;
+}
+
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, questionGuard = false, skillNames = Object.keys(SKILLS), turnId, log }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
-  if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true };
+  if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
   const held = attachment ? await store.getSource(user, project) : null;
   const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
@@ -270,8 +288,12 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
   let lastText = '', failed = false, turn = 0;
+  // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
+  let partial = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
-  const ask = (extra, tools) => callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...extra], tools, signal, onText: d => send('text', { delta: d }) });
+  const ask = (extra, tools) => { partial = ''; return callModel({ messages: [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...extra], tools, signal, onText: d => { partial += d; send('text', { delta: d }); } }); };
+  // How the turn ended: interrupted (the signal aborted, e.g. the page left or the Studio is draining), failed, or completed.
+  const finish = () => ({ turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' });
   // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
   // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
   // the card question when a card is shown this turn. A reply with no text at all gets that question alone (nothing to rewrite).
@@ -303,12 +325,16 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
     try {
       r = await ask(guard, modelTools());
     } catch (error) {
+      // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : 'failed' });
+      await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
       if (signal?.aborted) break;
       failed = true;
       send('error', { message: String(error?.message || error).slice(0, 300) });
       break;
     }
     turns++;
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
     // A final reply can trigger one guard call (promise, unchecked correction, failed tool). Such a reply is not the last one: the guard's retry is.
@@ -351,6 +377,7 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
       send('tool', { id: c.id, name: c.name, args: c.args });
       const toolStarted = Date.now();
       const res = await runTool(ctx, c.name, c.args);
+      log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: res.ok === false ? 'failed' : 'ok', ms: Date.now() - toolStarted });
       lastFailed = res.ok === false;
       if (res.ok && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
@@ -369,15 +396,18 @@ export async function runChatTurn({ person, project, text, attachment = null, fi
     let r;
     try { r = await ask([{ role: 'system', content: FINAL_REPLY }], []); }
     catch (error) {
-      if (!signal?.aborted) send('error', { message: String(error?.message || error).slice(0, 300) });
-      return { turns, aborted: Boolean(signal?.aborted) };
+      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : 'failed' });
+      await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+      if (!signal?.aborted) { failed = true; send('error', { message: String(error?.message || error).slice(0, 300) }); }
+      return finish();
     }
     turns++;
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
     await safeRecord({ kind: 'model', provider: 'xai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     await fixQuestion(r);
     await persist({ role: 'assistant', content: r.text || '', at: new Date().toISOString() });
   }
-  return { turns, aborted: Boolean(signal?.aborted) };
+  return finish();
 }
 
 /** Stored entries -> UI messages. A build_graph card's status always comes from the live run, so a reload never shows a stale Approve. */
@@ -393,6 +423,7 @@ export function transcript(entries, { runStatus } = {}) {
     }
     if (e?.role === 'assistant') {
       if (!current) { current = { role: 'assistant', content: '', tools: [], segments: [] }; out.push(current); }
+      if (e.interrupted) current.interrupted = true;
       if (e.content) { current.content += (current.content ? '\n\n' : '') + e.content; current.segments.push({ text: e.content }); }
       for (const c of e.tool_calls || []) {
         current.tools.push({ id: c.id, name: c.function?.name, state: 'failed', text: 'interrupted', structured: null });
