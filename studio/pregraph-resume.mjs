@@ -37,12 +37,25 @@ export function primedSeen(timePoints) {
   return Object.fromEntries(types.map((type, i) => [seenKey({ type }), { first: i + 1, last: i + 1 }]));
 }
 
-/** The new run's state, as launchPregraph expects it: the same shape startPregraph builds for an existing project. */
-export function resumeState({ id, user, project, name, timePoints, now = new Date().toISOString() }) {
+/**
+ * The new run's state, as launchPregraph expects it: the same shape startPregraph builds for an existing project.
+ * approved: false (the chat's offer) leaves it awaiting the person's press; the approve route then launches it.
+ */
+export function resumeState({ id, user, project, name, timePoints, approved = true, now = new Date().toISOString() }) {
   const seen = primedSeen(timePoints);
   return {
     id, user, project, source: null, source_hash: null, stage1_only: false, stage2_mode: 'binding', name: name ?? null, sample: null,
-    words: (Number(timePoints) || 0) * 25, status: 'running', requested: now, started: null, events: [], seen, eventCount: Object.keys(seen).length,
+    words: (Number(timePoints) || 0) * 25, status: approved ? 'running' : 'awaiting_approval', requested: now, started: null, events: [], seen, eventCount: Object.keys(seen).length,
     result: null, stage1: null, resumed: true,
   };
+}
+
+/**
+ * The approve press for a run: { ok: true } after its launch runs, or the refusal when the run is not awaiting approval
+ * (or has no launch function to run). Only the person's press reaches this (POST /studio-api/pregraph/:id/approve).
+ */
+export function approveRun(state) {
+  if (state?.status !== 'awaiting_approval' || typeof state.launch !== 'function') return { error: 'not_awaiting_approval' };
+  state.launch();
+  return { ok: true };
 }

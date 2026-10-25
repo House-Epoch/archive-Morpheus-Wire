@@ -117,7 +117,8 @@ async function hold(ctx, project, a) {
   if (held.length >= HELD_MAX) throw new Error(`held_limit: ${HELD_MAX} notes for this project`);
   const note = { id: nextId(held), name, fields, text, at: new Date().toISOString() };
   await ctx.store.writeHeld(ctx.person.id, project, [...held, note]);
-  return { held: true, id: note.id, count: held.length + 1, tell: null };
+  // A held answer is not set or saved yet: the tell says so, so the reply cannot call it done.
+  return { held: true, id: note.id, count: held.length + 1, tell: 'Noted for when your story is ready.' };
 }
 
 async function listHeld(ctx, project) {
@@ -223,7 +224,7 @@ async function match(ctx, project, a) {
   const names = [...new Set(written.map(w => w.name))];
   const parts = [];
   if (names.length) parts.push(`Saved what you told me about ${words(names)}.`);
-  if (waiting.length) parts.push('The story\'s look is held, not saved yet; the graph has no place for it yet.');
+  if (waiting.length) parts.push('The story\'s look is noted, not saved yet; it waits for your story to be ready.');
   if (ask.length) parts.push(askTell(ask[0]));
   else if (failed.length) parts.push(`Some of it did not land yet: ${words([...new Set(failed.map(f => f.name))])}. Want me to send it again?`);
   return { written, ask, missing, failed, refused, waiting, tell: parts.length ? parts.join(' ') : null };
