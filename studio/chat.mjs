@@ -194,6 +194,9 @@ export function localSaid(text, ctx = {}) {
 export const APPROVE_TELL_RE = /\bpress (approve|continue building)\b/i;
 /** The sentence that replaces the stale Approve line when the build is already running (no model call). */
 export const BUILDING_NOW = 'Your story is being built now.';
+// While a build runs (N51b), a question that asks to make, start, approve or build the story is not asked, and a sentence that offers to start is dropped.
+export const BUILD_ASK_RE = /\b(shall|should|want me to|do you want me to|would you like me to|can i|may i|ready to|approve)\b[^.!?\n]*\b(make|start|build|approve|begin)\b|\b(make|start|build|approve)\s+(it|this|that|the story|the build)\b[^.!?\n]*\?/i;
+export const BUILD_OFFER_RE = /\b(i can|i could|i['’]ll|i will|i['’]m ready to|say the word and i['’]ll)\s+(start|make|build|begin|approve)\b/i;
 // A reply that says something did not land or is not saved, and in the same reply says the same names are noted or saved.
 const NO_LAND_RE = /\b(didn['’]t|did not|hasn['’]t|has not|haven['’]t|have not|not yet|not) (yet )?(land|landed|save|saved|go through|gone through)\b|\bnot (yet )?(saved|landed)\b/i;
 const YES_LAND_RE = /\b(noted|saved|landed)\b/i;
@@ -1204,26 +1207,47 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const earlier = savedArgs(entries.slice(0, Math.max(0, entries.indexOf(userEntry))));
     // The note, hold and fill calls of the turn (N39): a note claim needs one that worked.
     const notes = rows.filter(e => e.role === 'tool' && isNoteCall(fns.get(e.tool_call_id)?.name ?? e.name, fns.get(e.tool_call_id)?.arguments));
-    const noteOk = notes.some(e => e.ok), noteFailed = notes.some(e => !e.ok);
+    const noteOk = notes.some(landedRow), noteFailed = notes.some(e => !landedRow(e));
     let makingSet = true;
     if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
     // A write in this turn or a stored earlier one backs a save (N40). The Complete step is seen when this run's Complete notice is in the chat or folded in this turn.
     const allFns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
-    const savedEver = entries.some(e => e.role === 'tool' && e.ok && !readOnlyCall(allFns.get(e.tool_call_id)?.name ?? e.name, allFns.get(e.tool_call_id)?.arguments));
+    // A save that landed (N51b): a refused fill or graph_note does not back the positive half of a save sentence.
+    const savedEver = entries.some(e => landedRow(e) && isSaveWrite(allFns.get(e.tool_call_id)?.name ?? e.name, allFns.get(e.tool_call_id)?.arguments));
     const runOf = key => String(key ?? '').split(':')[0];
     const run = runOf(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key);
     const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && entries.some(e => e?.notice_key === run + ':complete'));
     return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen, earlier };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
-  const questionFor = async () => {
-    if (cardShown) return CARD_QUESTION;
+  const questionFor = async () => (cardShown ? CARD_QUESTION : gapQuestion());
+  // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
+  const gapQuestion = async () => {
     let held = [];
     try { held = await store.readHeld(user, project); } catch { held = []; }
     return fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep });
   };
   // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
   const nextQuestion = async () => (notice?.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : questionFor());
+  // Whether a build is running now (N51b): the card reads running, or the latest run's started notice is stored and its Complete is not.
+  const buildingNow = async () => {
+    if (await buildRunning(ctx, project)) return true;
+    const run = String([...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
+    return run !== '' && entries.some(e => e?.notice_key === run + ':started') && !entries.some(e => e?.notice_key === run + ':complete');
+  };
+  // While a build runs (N51b), a question that asks to make, start, approve or build the story is replaced by the next gap question, and a
+  // sentence that offers to start is dropped. Returns the text, or null when the reply has no such sentence or no build runs.
+  const buildAskFix = async text => {
+    const out = String(text ?? '');
+    const sentences = out.match(/[^.!?\n]+[.!?]?/g) ?? [];
+    const askBuild = sentences.some(s => s.includes('?') && BUILD_ASK_RE.test(s));
+    const offerBuild = sentences.some(s => !s.includes('?') && BUILD_OFFER_RE.test(s));
+    if (!(askBuild || offerBuild) || !(await buildingNow())) return null;
+    const kept = dropSentences(out, s => (s.includes('?') ? BUILD_ASK_RE.test(s) : BUILD_OFFER_RE.test(s)));
+    const gap = await gapQuestion();
+    const hasQ = Boolean(lastQuestion(kept));
+    return hasQ && !askBuild ? kept : hasQ ? replaceLastQuestion(kept, gap) : [kept, gap].filter(Boolean).join('\n\n');
+  };
   // THE store-time guard (N47): every assistant reply of this turn is stored through storeReply, on every path, and its text is fixed here
   // first. In order: a "Starting X" sentence stays only when a tool that did the work succeeded in the turn (A13); a yes that starts a step
   // never ends on that step's forward question, its inner question leads (a, N45/N47); a later step's forward question is not asked while an
@@ -1234,7 +1258,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const rows = entries.slice(entries.indexOf(userEntry));
     const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
-    const worked = rows.some(e => e.role === 'tool' && e.ok && !e.skipped && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
+    const worked = rows.some(e => landedRow(e) && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
     const started = dropStartClaims(out, worked);
     if (started !== out) { fixes.push('start_claim'); out = started; }
     // What the turn backs (N48, N51): a save write that landed (a refused fill did not), a cover hold that landed, and the making a projects call stored.
@@ -1250,6 +1274,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const earlier = savedArgs(entries.slice(0, Math.max(0, entries.indexOf(userEntry))));
     const unbacked = dropSentences(out, s => unbackedSave(s, { wrote, earlier }));
     if (unbacked !== out) { fixes.push('unbacked_save'); out = lastQuestion(unbacked) ? unbacked : [unbacked, await questionFor()].filter(Boolean).join('\n\n'); }
+    const built = await buildAskFix(out);
+    if (built !== null && built !== out) { fixes.push('build_ask'); out = built; }
     const failed = dropFailedChecks(out);
     if (failed !== out) { fixes.push('failed_check'); out = failed; }
     const internal = dropInternalWrites(out);
@@ -1335,6 +1361,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const fixReply = async r => {
     // A step folded in while this turn ran is read before the fixes, so a fix that asks for the reply's own step lines sees it (N40).
     carried.push(...takeFolded());
+    // The build-time question fix (N51b) runs first, so the one-question rule below sees the gap question, not the approval question.
+    const built = await buildAskFix(r.text ?? '');
+    if (built !== null && built !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: built }); r.text = built; }
     // After a yes, the step's own forward question is not asked again: a reply that repeats it has that question taken out.
     if (yesStep) {
       const cut = dropForward(r.text ?? '', yesStep);
@@ -1611,16 +1640,18 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         work.then(late => persist(toolRow(c, late).row)).catch(() => undefined);
         continue;
       }
-      log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: res.ok === false ? 'failed' : 'ok', ms: Date.now() - toolStarted });
-      lastFailed = res.ok === false;
-      if (res.ok && cardTool(c.name, res.data)) cardShown = true;
+      // Whether the call landed (N51b): the same test the stored row gets, so a refused write is not a success anywhere.
+      const { row, clean, data } = toolRow(c, res);
+      const landed = landedRow(row);
+      log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: landed ? 'ok' : 'failed', ms: Date.now() - toolStarted });
+      lastFailed = !landed;
+      if (landed && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
-      const { row, clean, data } = toolRow(c, res);
       // A making stored in this turn is the choice from here on: the NOW line and the fallback question read it (N28).
-      const made = res.ok ? madeHere(c.name, c.args, project) : null;
+      const made = landed ? madeHere(c.name, c.args, project) : null;
       if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
-      send('tool_result', { id: c.id, ok: res.ok, text: clean.slice(0, 4000), structured: data });
+      send('tool_result', { id: c.id, ok: landed, text: clean.slice(0, 4000), structured: data });
       await persist(row);
       await safeRecord({ kind: 'tool', service: 'studio', tool: c.name, ms: Date.now() - toolStarted });
     }
@@ -1684,8 +1715,8 @@ export function transcript(entries, { runStatus } = {}) {
     if (e?.role === 'tool' && current) {
       const t = current.tools.find(x => x.id === e.tool_call_id);
       if (!t) continue;
-      // Only a result with ok false is failed; a call the turn skipped (round cap, budget, deadline) is skipped (N41).
-      t.state = e.skipped ? 'skipped' : e.ok ? 'ok' : 'failed';
+      // A result that did not land is failed (N51b); a call the turn skipped (round cap, budget, deadline) is skipped (N41).
+      t.state = e.skipped ? 'skipped' : landedRow(e) ? 'ok' : 'failed';
       t.text = unwrapOutput(e.content).slice(0, 4000);
       t.structured = e.structured ?? null;
       if (t.name === 'build_graph' && t.structured?.run_id) {
