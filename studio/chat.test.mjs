@@ -185,14 +185,15 @@ test('deadline: every final-reply guard flagged at once gets one rewrite call, a
   assert.equal(noTools.length, 2, 'one final reply and exactly one rewrite call');
   for (const line of [/plain story words/, /exactly one specific question/, /Say as saved only/, /a choice or a time/]) assert.match(noTools[1].system, line);
   assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
-  assert.equal((await store.readChat('u1', P)).at(-1).content, rewritten);
+  // N40: the rewrite's "The story is ready." is a claim with no Complete step seen, so that sentence is dropped.
+  assert.equal((await store.readChat('u1', P)).at(-1).content, 'Julie is not saved yet. Which look fits Julie?');
 });
 
 test('deadline: with less than 12 s left, the fixes are local and no rewrite call is made', async () => {
   const { store, clock, noTools } = await slowRun({ finalText: 'The graph is ready. Which part? Which look?', finalMs: 14000 });
   assert.equal(noTools.length, 1, 'no rewrite call');
   assert.ok(clock.t <= 40000, 'the turn ended at ' + clock.t);
-  assert.equal((await store.readChat('u1', P)).at(-1).content, 'The story is ready. Which part. Which look?');
+  assert.equal((await store.readChat('u1', P)).at(-1).content, 'Which part. Which look?');
 });
 
 test('deadline: a tool call still running at the tool wait is not awaited; the reply sees the placeholder, and the result is stored when it lands', async () => {
@@ -860,7 +861,8 @@ test('question guard, card shown: a rewrite that still has no question ends the 
   ];
   const callModel = async () => replies.shift();
   await runChatTurn({ person, project: P, text: 'build it', store, ctx: { ...mkCtx(store), project: null }, callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r) });
-  const want = 'Your story is ready. Press Approve on the card.\n\n' + CARD_QUESTION;
+  // N40: no Complete step is seen, so "Your story is ready." is dropped; the card line stays.
+  const want = 'Press Approve on the card.\n\n' + CARD_QUESTION;
   assert.deepEqual(sent.find(([e]) => e === 'replace'), ['replace', { from: 'Your story is ready. Press Approve on the card.', text: want }]);
   assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, want);
   assert.ok(oneQuestion(want));
@@ -1118,7 +1120,7 @@ test('N13 question guard: a question in a message that also calls tools becomes 
 });
 
 for (const [quote, fixed] of [
-  ['The graph is ready, so I\'ll write that style in now.', 'The story is ready, so I\'ll write that style in now.'],
+  ['The graph is ready, so I\'ll write that style in now.', 'The story is clear, so I\'ll note that style now.'],
   ['Next gap is how the story opens.', 'Next, how the story opens.'],
   ['A note on my side did not save yet. I\'ll finish noting the rest next.', 'A note did not save yet. I\'ll finish that next.'],
 ]) {
@@ -1136,6 +1138,13 @@ for (const [quote, fixed] of [
     assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, fixed + '\n\nWhat tone fits it?');
   });
 }
+// N40: a rewrite that still says "the story is ready" (no Complete step seen) keeps only the question.
+test('N40 ready: a rewrite that says the story is ready, with no Complete step seen, is stored without that sentence', async () => {
+  const store = createMemoryStore();
+  const script = [{ text: 'The graph is ready, so I\'ll note that style now.\n\nWhat tone fits it?', calls: [], usage: {} }];
+  await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'What tone fits it?');
+});
 
 test('N13 words guard: a failed rewrite keeps the reply with its internal words fixed locally; a clean reply costs no extra call', async () => {
   const store = createMemoryStore();
@@ -1144,7 +1153,8 @@ test('N13 words guard: a failed rewrite keeps the reply with its internal words 
   let n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; const s = script.shift(); if (s instanceof Error) throw s; return s; }, model: 'm', questionGuard: true });
   assert.equal(n, 2);
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'The story is ready, so I\'ll write that style in now.\n\nWhat tone fits it?');
+  // N40: "The story is ready" is a claim with no Complete step seen, so only the question is stored.
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'What tone fits it?');
   n = 0;
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => { n++; return { text: 'Story is ready.\n\nWhat tone fits it?', calls: [], usage: {} }; }, model: 'm', questionGuard: true });
   assert.equal(n, 1);
@@ -1164,9 +1174,10 @@ test('N15 stale Approve: a run that flips to running mid-turn gets its Approve l
   ];
   const callModel = async ({ messages }) => { seen.push(messages); if (seen.length === 2) running = true; return script.shift(); };
   await runChatTurn({ person, project: P, text: 'go', store, ctx, callModel, model: 'm', questionGuard: true, send: (e, d) => sent.push([e, d]) });
-  const want = `Your story is ready. ${BUILDING_NOW} Which look fits Julie?`;
+  const want = `${BUILDING_NOW} Which look fits Julie?`;
   assert.equal(seen.length, 3, 'one stale-Approve guard call, then the fix');
-  assert.deepEqual(sent.filter(([e]) => e === 'replace').at(-1), ['replace', { from: stale, text: want }]);
+  // N40: the last replace swaps the intermediate text (the Approve line already replaced) for the stored one.
+  assert.deepEqual(sent.filter(([e]) => e === 'replace').at(-1), ['replace', { from: `Your story is ready. ${BUILDING_NOW} Which look fits Julie?`, text: want }]);
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
   assert.equal(stored, want);
   assert.ok(!/press approve/i.test(stored));
@@ -1368,7 +1379,7 @@ test('N17 claim: a read is not a write (lookups and list/open actions back nothi
 // N17 word map: "cover check" and "the build" are story words, locally and in the rewrite (WORDS_RE).
 test('N17 word map: "cover check" and "the build" become story words', () => {
   assert.equal(localWords('The cover check did not finish either.'), 'The cover did not finish either.');
-  assert.equal(localWords('I\'ll check whether the build has finished so we can keep going on looks.'), 'I\'ll check whether your story is ready so we can keep going on looks.');
+  assert.equal(localWords('Whether the build has finished, we can keep going on looks.'), 'Whether your story is ready, we can keep going on looks.');
   assert.equal(localWords('The build is running.'), 'Your story is running.');
   assert.equal(localWords('Run a cover check first.'), 'Run a cover first.');
   for (const t of ['The cover check did not finish either.', 'the build is running']) assert.ok(WORDS_RE.test(t), t);
@@ -1412,7 +1423,7 @@ test('N17 opener (B1 text): a stale-Approve reply with three questions, followed
   // The stale-Approve reply is withdrawn when the guard retries (N20): the store holds the retry's reply only.
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant');
   assert.equal(stored.length, 2, JSON.stringify(stored));
-  assert.equal(stored[1].content, 'Your story is ready. Which look fits Julie?');
+  assert.equal(stored[1].content, 'Which look fits Julie?');
   assert.ok(oneQuestion(stored[1].content));
   assert.ok(!APPROVE_TELL_RE.test(stored[1].content));
 });
@@ -1559,7 +1570,8 @@ test('accepted steps: a yes to a step that is not ready names the step that come
   const entries = await store.readChat('u1', P);
   assert.equal(entries.find(e => e.role === 'user' && e.content === 'Yes, go ahead.').accepted, undefined, 'a step that did not start is not accepted');
   // The look gap comes before the forward steps in the ladder, so the reply asks the look and not the storyboard.
-  assert.equal(entries.at(-1).content, 'Let me check the cast.\n\n' + LOOK_QUESTION, 'the storyboard is not offered');
+  // N40: "Let me check the cast." is pipeline narration and is dropped; the look question is the reply.
+  assert.equal(entries.at(-1).content, LOOK_QUESTION, 'the storyboard is not offered');
 });
 
 // N28 words: a line before a tool call reached the person unguarded (the word guard ran on the final reply only).

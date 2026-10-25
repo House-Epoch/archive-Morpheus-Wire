@@ -68,7 +68,16 @@ const WORD_MAP = [[/\bi['’]?ll write (it|that|this|those|them) (down|in)( now)
 // A sentence about the chat's own work that did not land (a status check, a write, a save, a timeout, a cover check) is dropped: the person hears only the result.
 const TOOL_TALK_RE = /[^.!?\n]*(\b(status check|last write|last check|ran out of time|didn['’]t stick|did not stick|holding (it|that) again|doesn['’]t slip|the last save|opening the project)\b|\bthe cover check (shows|said)\b)[^.!?\n]*[.!?]?[ \t]*/gi;
 const sameCase = (from, to) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
-export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), String(text ?? '').replace(TOOL_TALK_RE, m => (m.startsWith(' ') ? ' ' : '')));
+// Sentences that narrate the chat's own steps ("I'll load the steps...", "I'll record a storyboard...") or the sending and building (N40). A sentence with a question is kept.
+const TALK_RE = /\b(i['’]ll|i will|let me|i['’]m (going to|about to)|i am (going to|about to))\s+(load|pull|fetch|check|record|open|read|look up|look at)\b[^.!?\n]*\b(steps?|cast|places?|looks?|forms?|storyboard|comic|video|making|cover|main)\b|\bbeing built\b|\bto be built\b|\bsend(ing)? (it|this|that|the story|your story)\b[^.!?\n]*\bbuil[dt]\b/i;
+/** Drops the sentences the test picks (a sentence of the text, with its trailing space; the space before it stays when it starts one). */
+const dropSentences = (text, drop) => {
+  const src = String(text ?? '');
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (drop(s) ? (s.startsWith(' ') ? ' ' : '') : s));
+  return out === src ? src : out.replace(/^\s+/, '');
+};
+const talkSentence = s => TALK_RE.test(s) && !s.includes('?') && s.trim() !== BUILDING_NOW;
+export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), dropSentences(String(text ?? '').replace(TOOL_TALK_RE, m => (m.startsWith(' ') ? ' ' : '')), talkSentence));
 /**
  * The last-line safety for a reply: a sentence of 25 characters or more that repeats is kept at its first occurrence only (N20).
  * Returns the text unchanged when nothing repeats.
@@ -183,6 +192,44 @@ export function contradicts(reply) {
   const noted = new Set(yes.flatMap(s => [...capNames(s)]));
   return no.some(s => [...capNames(s)].some(n => noted.has(n)));
 }
+// "Is ready" is a claim only once the Complete step has been seen for this run (N40): a sentence that says it is dropped before that.
+// A condition ("when the story is ready", "once it is ready") is not a claim, so it is kept.
+const READY_RE = /\b(your |the )?story is ready\b|\bis ready\b/i;
+const CONDITION_RE = /\b(when|once|until|if|will be|be ready)\b/i;
+/** The ready sentences are left out, locally (no model call), until the Complete step is seen for the run ({ completeSeen }) (N40). */
+export function localReady(text, { completeSeen = false } = {}) {
+  return completeSeen ? String(text ?? '') : dropSentences(text, s => READY_RE.test(s) && !s.includes('?') && !CONDITION_RE.test(s));
+}
+// A save is said as positive ("already with the rest", "in the story", "saved") or as not yet saved (N40). Both in one reply cannot stay:
+// the positive one is true only when a write tool succeeded in the turn or an earlier stored turn ({ savedEver }); otherwise the not-saved one stays.
+const SAVE_NEG_RE = /\bnot (yet )?(saved|in the story|with the rest)\b/i;
+const SAVE_POS_RE = /(?<!\bnot )(?<!\bnot yet )\b(already )?(with the rest|in the story|saved)\b/i;
+const SAVE_POS_PHRASE = new RegExp(SAVE_POS_RE.source + ',?\\s*', 'gi');
+const SAVE_NEG_CLAUSE = /,?\s*\bnot (yet )?(saved|in the story|with the rest)\b[^.!?\n]*(?=[.!?]?[ \t]*$)/i;
+const SUBJECT_RE = /\b(look|looks|style|outfit|hair|age|cast|place|places|detail|tone|form|story)\b/gi;
+export function localSaves(text, { savedEver = false } = {}) {
+  const src = String(text ?? '');
+  // A sentence that says both halves keeps the true one: its positive half goes (not backed) or its not-saved clause goes (backed).
+  const resolved = [...src.matchAll(/[^.!?\n]+[.!?]?[ \t]*/g)].map(([s]) => {
+    if (!SAVE_NEG_RE.test(s) || !SAVE_POS_RE.test(s)) return s;
+    return savedEver ? s.replace(SAVE_NEG_CLAUSE, '') : s.replace(SAVE_POS_PHRASE, '');
+  });
+  // The subject is the names in the sentence, or its generic nouns (look, style, ...) when it names nobody: "Julie's look" and "Aunt Mary's look" differ.
+  const subject = s => (capNames(s).size ? capNames(s) : new Set([...s.matchAll(SUBJECT_RE)].map(m => m[0].toLowerCase())));
+  const shares = (a, b) => [...subject(a)].some(w => subject(b).has(w));
+  const isNeg = s => SAVE_NEG_RE.test(s) && !SAVE_POS_RE.test(s);
+  const isPos = s => SAVE_POS_RE.test(s) && !SAVE_NEG_RE.test(s);
+  // The false half of each pair is left out: a positive save when none is backed, a not-saved sentence when one is.
+  const dropped = savedEver ? isNeg : isPos;
+  const against = savedEver ? isPos : isNeg;
+  const cut = resolved.map((s, i) => dropped(s) && resolved.some((o, j) => j !== i && against(o) && shares(s, o)));
+  let at = -1;
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
+    at++;
+    return cut[at] ? (s.startsWith(' ') ? ' ' : '') : resolved[at];
+  });
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
 const CHOICE_RE = /\b(we['’]re making|we are making|set (this|it|that) as|(comic|storyboard|video) it is|so i set|i set (this|it)|i['’]ll make (it|this) a)\b/i;
 const FORM_RE = /\b(comic|storyboard|video)\b/gi;
 const TIME_RE = /\b(about|around|roughly|in about|within|under) (a few|a couple of|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|\d+) (seconds?|minutes?|hours?)\b/i;
@@ -273,7 +320,8 @@ export function admitTurn({ gate, busy, key, notice, waited = false }) {
 /** The step facts folded into a person turn, as the lines the model reads before its next call (drained by the caller). */
 export const foldedLines = steps => steps.map(s => `${NOTICE_FACT[s] ?? 'A build step just finished'} - mention it in one short line.`);
 // A reply that already says a step is not given that step's plain line again (a simple check on the step's words).
-const STEP_STATED = { started: /\b(started|being (made|built)|is being built)\b/i, learning: /\b(learning|first step)\b/i, relating: /\b(relating|second step)\b/i, verifying: /\b(verifying|third step)\b/i, complete: /\b(complete|completed|finished|is ready)\b/i };
+// A step counts as said only when its own sentence says it is done (N40): a reply that merely uses the word "learning" does not drop the line.
+const STEP_STATED = { started: /\b(started|being (made|built)|is being built)\b/i, learning: /\b(first|learning)\b[^.!?\n]*\b(done|finished)\b/i, relating: /\b(second|relating)\b[^.!?\n]*\b(done|finished)\b/i, verifying: /\b(third|verifying)\b[^.!?\n]*\b(done|finished)\b/i, complete: /\b(complete|completed)\b|\bis (ready|finished)\b/i };
 /** The reply with the plain line of each folded step in front, in step order (N25). A step the reply already states gets no line. */
 export function withStepLines(reply, steps) {
   const said = String(reply ?? '');
@@ -937,7 +985,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const noteOk = notes.some(e => e.ok), noteFailed = notes.some(e => !e.ok);
     let makingSet = true;
     if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
-    return { wrote, makingSet, noteOk, noteFailed };
+    // A write in this turn or a stored earlier one backs a save (N40). The Complete step is seen when this run's Complete notice is in the chat or folded in this turn.
+    const allFns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
+    const savedEver = entries.some(e => e.role === 'tool' && e.ok && !readOnlyCall(allFns.get(e.tool_call_id)?.name ?? e.name, allFns.get(e.tool_call_id)?.arguments));
+    const runOf = key => String(key ?? '').split(':')[0];
+    const run = runOf(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key);
+    const completeSeen = notice?.step === 'complete' || carried.includes('complete') || (run !== '' && entries.some(e => e?.notice_key === run + ':complete'));
+    return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
   const questionFor = async () => {
@@ -947,6 +1001,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return fallbackQuestion({ ...state, held, entries, after: yesStep });
   };
   const fixReply = async r => {
+    // A step folded in while this turn ran is read before the fixes, so a fix that asks for the reply's own step lines sees it (N40).
+    carried.push(...takeFolded());
     // After a yes, the step's own forward question is not asked again: a reply that repeats it has that question taken out.
     if (yesStep) {
       const cut = dropForward(r.text ?? '', yesStep);
@@ -998,7 +1054,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A note claim with no note that worked is fixed locally, with no rewrite call (N39).
     const noted = unbackedNote(reply, cctx);
     const flagged = Object.values(flags).some(Boolean);
-    if (!flagged && !noted) return;
+    // The local story fixes (N40: talk sentences, ready claims, a save both said and not said) need no model call, so a reply that only has them is still fixed.
+    const lctx = { savedEver: cctx.savedEver, completeSeen: cctx.completeSeen };
+    const story = t => localSaves(localReady(localWords(t), lctx), lctx);
+    if (!flagged && !noted && story(reply) === reply) return;
     let text = reply, rewritten = null;
     if (flagged && reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
       const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
@@ -1009,7 +1068,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
     if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
     else text = reply;
-    text = localSaid(localClaims(localNotes(localWords(text), cctx), cctx), saidCtx);
+    text = localSaid(localClaims(localNotes(story(text), cctx), cctx), saidCtx);
     if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
     if (noted) await safeRecord({ kind: 'note_guard', ok: true });
     if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
@@ -1080,13 +1139,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
     const question = usable ? said : notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor();
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
-    const reply = [...lead, question].join(' ');
-    // The question a previous reply asked within REPEAT_WINDOW_MS is not asked again: the notice then has no reply of its own (N25).
+    // The question a previous reply asked within REPEAT_WINDOW_MS is not asked again (N25). Only the question goes (N40): the step lines stay,
+    // with the gap question (or the making question for Complete) in its place, so a notice turn always stores its reply.
     const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
-    if (prev && Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS && sameReply(question, lastQuestion(prev.content) || prev.content)) {
-      await safeRecord({ kind: 'repeat_guard', ack: false });
-      return finish();
-    }
+    const repeated = Boolean(prev) && Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS && sameReply(question, lastQuestion(prev.content) || prev.content);
+    const asked = repeated ? (notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor()) : question;
+    if (repeated) await safeRecord({ kind: 'repeat_guard', ack: true });
+    const reply = [...lead, asked].join(' ');
     send('text', { delta: reply });
     await persist({ role: 'assistant', content: reply, ...forwardField(reply), at: new Date().toISOString() });
     return finish();
