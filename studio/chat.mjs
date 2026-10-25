@@ -973,7 +973,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
   // A short yes to the forward question the previous reply asked (its stored step). A step not yet accepted starts now when it is ready
   // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
-  const yesStep = !notice && isYes(text) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
+  // The step is the stored `forward` of the reply, or (N45) the forward question the reply text ends with when the stored field is missing.
+  const prevReply = [...stored].reverse().find(e => e?.role === 'assistant');
+  const yesStep = !notice && isYes(text) ? (prevReply?.forward ?? forwardStep(prevReply?.content) ?? null) : null;
   let startStep = null, waitFor = null;
   if (yesStep && !acceptedSteps(stored).includes(yesStep)) {
     let heldNotes = [];

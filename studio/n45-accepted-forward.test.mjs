@@ -60,6 +60,24 @@ test('N45 A9 replay: a yes to the cast forward question stores the cast-looks in
   assert.equal(user.accepted, 'cast_looks');
 });
 
+// 1b. The same replay when the reply has no stored step: the yes reads the forward question its text ends with, so the step still starts.
+test('N45 A9 replay without a stored step: the yes reads the forward question the reply ends with, and the inner question is stored', async () => {
+  const store = createMemoryStore();
+  await store.setProject(U, P, { making: 'storyboard' });
+  await store.writeHeld(U, P, HELD.map(n => ({ ...n })));
+  // The reply carries no `forward` field (as a row stored before the field existed would).
+  await store.appendChat(U, P, [
+    { role: 'user', content: 'Here is the story.', at: at() },
+    { role: 'assistant', content: 'Julie climbs the cliff road at dawn. ' + CAST_FORWARD, at: at() },
+  ]);
+  const callModel = async () => ({ text: 'Got it.', calls: [], usage: {} });
+  await turn(store, callModel);
+  const stored = await lastAssistant(store);
+  assert.equal(lastQ(stored), CAST_INNER, stored);
+  const user = (await store.readChat(U, P)).filter(e => e.role === 'user').at(-1);
+  assert.equal(user.accepted, 'cast_looks');
+});
+
 // 2. The fallback never returns the forward question of a step the person accepted, whatever the previous reply ended with (the rotation
 // used to start at the cast question for a previous reply that ended with a question outside the rotation).
 test('N45 fallback: an accepted cast step is never the fallback, even when the previous reply ends outside the rotation', () => {
