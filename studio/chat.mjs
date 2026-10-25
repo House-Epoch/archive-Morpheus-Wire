@@ -357,6 +357,8 @@ const stepLineSaid = (entries, key) => {
   }
   return false;
 };
+/** Whether a build notice (run:step) is already said for its run in the stored entries: its key, or its plain line (N54). */
+const stepSaid = (entries, key) => noticeSaid(entries, key) || stepLineSaid(entries, key);
 // A reply that already says a step is not given that step's plain line again (a simple check on the step's words).
 // A step counts as said only when its own sentence says it is done (N40): a reply that merely uses the word "learning" does not drop the line.
 const STEP_STATED = { started: /\b(started|being (made|built)|is being built)\b/i, learning: /\b(first|learning)\b[^.!?\n]*\b(done|finished)\b/i, relating: /\b(second|relating)\b[^.!?\n]*\b(done|finished)\b/i, verifying: /\b(third|verifying)\b[^.!?\n]*\b(done|finished)\b/i, complete: /\b(complete|completed)\b|\bis (ready|finished)\b/i };
@@ -1107,7 +1109,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const stored = await store.readChat(user, project);
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
   // A step folded into a reply stores its key there (notice_keys, N53); old data without keys is caught by the step line the run's replies state.
-  if (notice && (noticeSaid(stored, notice.key) || stepLineSaid(stored, notice.key))) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
+  if (notice && stepSaid(stored, notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
   // A short yes to the forward question the previous reply asked (its stored step). A step not yet accepted starts now when it is ready
   // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
   // The step is the stored `forward` of the reply, or (N45) the forward question the reply text ends with when the stored field is missing.
@@ -1157,8 +1159,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const carried = [];
   // The notices of those folded steps (N53): a reply that says a folded step stores its notice key, so a later notice for it is skipped.
   const folds = [];
+  // A folded step already said for its run (N54: its key, or its plain line in the run's replies) is dropped, so no reply restates it.
+  // Every consumer reads folded steps through here.
   const takeFoldedNow = () => {
-    const taken = takeFoldedNotices();
+    const taken = takeFoldedNotices().filter(n => !n.noticeKey || !stepSaid(entries, n.noticeKey));
     folds.push(...taken);
     return taken.map(n => n.step);
   };
