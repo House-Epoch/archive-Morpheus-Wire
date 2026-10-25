@@ -1080,9 +1080,13 @@ const isCastNote = n => !isPlaceName(n?.name) && Object.keys(n?.fields ?? {}).so
 const CUE_RE = /^[A-Z][A-Z' -]{0,28}[A-Z]$/;
 export function castCues(script = '') {
   const lines = String(script ?? '').split('\n').map(l => l.trim());
+  // The next non-empty line after each line, read in one pass from the end (a long script is not rescanned for each line).
+  const following = new Array(lines.length);
+  let after = '';
+  for (let i = lines.length - 1; i >= 0; i--) { following[i] = after; if (lines[i] !== '') after = lines[i]; }
   const names = [];
   lines.forEach((l, i) => {
-    const next = lines.slice(i + 1).find(x => x !== '');
+    const next = following[i];
     if (!CUE_RE.test(l) || l.split(/\s+/).length > 3 || /^(FADE|CUT|SMASH|DISSOLVE|TITLE|THE END|INT|EXT)\b/.test(l)) return;
     if (!next || CUE_RE.test(next) || /^(INT|EXT)\b/.test(next)) return;
     const name = l.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
