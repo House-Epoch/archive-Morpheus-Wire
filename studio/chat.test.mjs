@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, NEXT_QUESTION, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -677,7 +677,7 @@ test('question guard (on in the server): a reply that breaks the one-question ru
 test('question guard: a good reply costs no extra call; a failed rewrite ends with the next-step question; off by default', async () => {
   for (const [questionGuard, replies, calls, kept] of [
     [true, [{ text: 'Which look fits Julie?', calls: [] }], 1, 'Which look fits Julie?'],
-    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.\n\n' + NEXT_QUESTION],
+    [true, [{ text: 'Saved.', calls: [] }, { text: 'Still no question.', calls: [] }], 2, 'Saved.\n\n' + PLACE_QUESTION],
     [false, [{ text: 'Saved.', calls: [] }], 1, 'Saved.'],
   ]) {
     const store = createMemoryStore();
@@ -871,7 +871,46 @@ test('question guard: the fallback keeps the reply\'s own facts and drops its st
   const store = createMemoryStore();
   const replies = [{ text: 'Which look? Julie is tall.', calls: [], usage: {} }, { text: 'Still asking? Yes.', calls: [], usage: {} }];
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel: async () => replies.shift(), model: 'm', questionGuard: true });
-  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + NEXT_QUESTION);
+  assert.equal((await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content, 'Which look. Julie is tall.\n\n' + PLACE_QUESTION);
+});
+
+test('fallback question: each NOW state gets its own question, and a repeat of the previous reply moves to the next item', () => {
+  const asst = content => ({ role: 'assistant', content });
+  const answer = (q, a) => [asst(q), { role: 'user', content: a }];
+  // A finished graph with no making choice asks what we make; a making choice moves on to the look.
+  assert.equal(fallbackQuestion({ finished: true, making: null }), MAKING_QUESTION);
+  assert.equal(fallbackQuestion({ finished: true, making: 'comic', cover: true }), LOOK_QUESTION);
+  // Building or COVER with no look answered asks the look.
+  assert.equal(fallbackQuestion({ building: true }), LOOK_QUESTION);
+  assert.equal(fallbackQuestion({ cover: true }), LOOK_QUESTION);
+  // A look answered (in the held notes or in the chat) and a main character with no look: ask how that character looks.
+  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'Julie', fields: { appearance: 'tall' } }, { name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.') }), PLACE_QUESTION);
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), 'How does Evan look?');
+  // Nothing known: the place question.
+  assert.equal(fallbackQuestion({}), PLACE_QUESTION);
+  // A repeat is skipped: the previous reply asked the making question, so the next applicable item is taken.
+  assert.equal(fallbackQuestion({ finished: true, making: null, cover: true, entries: [asst('Saved. ' + MAKING_QUESTION)] }), LOOK_QUESTION);
+  // The last item has a second wording when the place question repeats.
+  assert.equal(fallbackQuestion({ entries: [asst('Which place should we picture first?')] }), PLACE_QUESTION_2);
+});
+
+test('fallback question: runChatTurn picks it from the NOW state, one question at the end, and a repeat is not sent twice', async () => {
+  const store = createMemoryStore();
+  const ctx = {
+    ...mkCtx(store),
+    sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 834, living_stage_complete: true }) : ok({})),
+    activeBuild: async () => null,
+  };
+  // The rewrite call (its instruction starts "Rewrite the reply") returns nothing, so the local fallback is what is tested.
+  const replies = [{ text: 'Your story is finished.', calls: [], usage: {} }, { text: 'Your story is finished, and we can go on.', calls: [], usage: {} }];
+  const callModel = async ({ messages }) => (String(messages[0].content).startsWith('Rewrite the reply') ? { text: '', calls: [], usage: {} } : replies.shift());
+  await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm', questionGuard: true });
+  await runChatTurn({ person, project: P, text: 'Keep going.', store, ctx, callModel, model: 'm', questionGuard: true });
+  const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').map(e => e.content);
+  assert.equal(said[0], 'Your story is finished.\n\n' + MAKING_QUESTION);
+  assert.equal(said[1], 'Your story is finished, and we can go on.\n\n' + LOOK_QUESTION, 'the making question is not asked twice in a row; the look is next');
+  for (const s of said) assert.equal(oneQuestion(s), true, s);
 });
 
 test('NOW line: an unfinished graph says it was cut off and names build_graph; a build for the project still wins', () => {

@@ -156,6 +156,11 @@ export function noticeOf(raw) {
 // The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
+// The fallback questions, one per NOW state (see fallbackQuestion). PLACE_QUESTION_2 is the last item's second wording, for when the first repeats.
+export const MAKING_QUESTION = 'What are we making: a comic, a storyboard or a video?';
+export const LOOK_QUESTION = 'Which look should the pictures have?';
+export const PLACE_QUESTION = 'Which place should we picture first?';
+export const PLACE_QUESTION_2 = 'Which place matters most to the story?';
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
@@ -304,8 +309,11 @@ const cardTool = (name, data) => {
   return name === 'generate_image' || d.status === 'awaiting_approval' || d.approve !== undefined;
 };
 
-/** The NOW line for this turn: the person's active build (ctx.activeBuild) and the project's time points. Any error is an unknown fact. */
-async function nowLine(ctx, project, store, user) {
+/**
+ * The NOW state for this turn: the NOW line (phaseOf) and the facts the fallback question reads (finished graph, making choice,
+ * a build running or waiting, time points past zero). Any error is an unknown fact.
+ */
+async function nowState(ctx, project, store, user) {
   let build = null, timePoints, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
@@ -318,7 +326,8 @@ async function nowLine(ctx, project, store, user) {
   }
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
-  return phaseOf({ project, timePoints, build, unfinished, finished, making });
+  const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
+  return { line: phaseOf({ project, timePoints, build, unfinished, finished, making }), finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
@@ -352,6 +361,21 @@ const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' 
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
  * -> the answer), newest first. Returns the message text, or '' when there is nothing settled yet.
  */
+// The question -> answer pairs in the chat, oldest first: the last text the assistant wrote before a person message, when it ends with a question.
+function settledPairs(entries = []) {
+  const pairs = [];
+  let asked = null;
+  for (const e of entries ?? []) {
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
+    else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
+      const topic = asked.split(/(?<=[.!?])\s+/).pop();
+      if (topic.endsWith('?')) pairs.push({ topic, answer: String(e.display ?? e.content ?? '').trim() });
+      asked = null;
+    }
+  }
+  return pairs;
+}
+
 export function answeredNote(held = [], entries = []) {
   const lines = [];
   for (const n of held ?? []) {
@@ -359,23 +383,32 @@ export function answeredNote(held = [], entries = []) {
     if (n?.text) parts.push(String(n.text));
     if (n?.name && parts.length) lines.push(clip(`- ${n.name}: ${parts.join('; ')}`, ANSWERED_LINE));
   }
-  // The last text the assistant wrote before a person message; a person answer counts only after a question.
-  const answers = [];
-  let asked = null;
-  for (const e of entries ?? []) {
-    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
-    else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
-      const topic = asked.split(/(?<=[.!?])\s+/).pop();
-      if (topic.endsWith('?')) answers.push(clip(`- Asked: "${clip(topic, 120)}" -> Answered: "${clip(String(e.display ?? e.content ?? '').trim(), 200)}"`, ANSWERED_LINE));
-      asked = null;
-    }
-  }
+  const answers = settledPairs(entries).map(p => clip(`- Asked: "${clip(p.topic, 120)}" -> Answered: "${clip(p.answer, 200)}"`, ANSWERED_LINE));
   let out = ANSWERED_HEAD;
   for (const line of [...lines, ...answers.reverse()]) {
     if ((out + '\n' + line).length > ANSWERED_CHARS) break;
     out += '\n' + line;
   }
   return out === ANSWERED_HEAD ? '' : out;
+}
+
+// The fallback question for a reply with no question of its own. The ladder keeps the items that apply to the NOW state, in order;
+// the first one that the previous assistant reply did not already ask is used, so a repeat moves on to the next item.
+const LOOK_KEY_RE = /look|appearance/i;
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [] } = {}) {
+  const notes = held ?? [];
+  const looked = notes.some(n => Object.keys(n?.fields ?? {}).some(k => LOOK_KEY_RE.test(k))) || settledPairs(entries).some(p => /\blook\b/i.test(p.topic));
+  const character = notes.find(n => n?.name && !Object.keys(n.fields ?? {}).some(k => LOOK_KEY_RE.test(k)));
+  const ladder = [
+    finished && !MAKING.includes(making) && MAKING_QUESTION,
+    (building || cover) && !looked && LOOK_QUESTION,
+    looked && character && `How does ${character.name} look?`,
+    PLACE_QUESTION,
+    PLACE_QUESTION_2,
+  ].filter(Boolean);
+  const said = [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim());
+  const prev = said ? String(said.content) : '';
+  return ladder.find(q => !prev.includes(q)) ?? PLACE_QUESTION_2;
 }
 
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
@@ -444,7 +477,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
   const safeRecord = async r => { try { await record(r); } catch { /* the cost log never breaks a turn */ } };
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
-  const now = await nowLine(ctx, project, store, user); // read once per user turn, not per model loop
+  const state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop
+  const now = state.line;
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
@@ -498,6 +532,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (!wrote && MAKING_CLAIM_RE.test(reply)) { try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
     return { wrote, makingSet };
   };
+  // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
+  const questionFor = async () => {
+    if (cardShown) return CARD_QUESTION;
+    let held = [];
+    try { held = await store.readHeld(user, project); } catch { held = []; }
+    return fallbackQuestion({ ...state, held, entries });
+  };
   const fixReply = async r => {
     await fixStale(r);
     const reply = r.text ?? '';
@@ -516,7 +557,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
     else text = reply;
     text = localClaims(localWords(text), cctx);
-    if (!oneQuestion(text)) text = localQuestion(text, cardShown ? CARD_QUESTION : NEXT_QUESTION);
+    if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
     if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
     if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
     if (flags.consistent) await safeRecord({ kind: 'consistency_guard', ok: Boolean(rewritten) });
@@ -665,7 +706,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed' });
       if (!signal?.aborted && call.timedOut()) {
         // Past the deadline: what streamed stays, and the reply says the last part is not saved yet.
-        const text = localQuestion(localWords([partial.trimEnd(), TIMEOUT_LINE].filter(Boolean).join('\n\n')));
+        const text = localQuestion(localWords([partial.trimEnd(), TIMEOUT_LINE].filter(Boolean).join('\n\n')), await questionFor());
         if (partial.trim()) send('replace', { from: partial, text }); else send('text', { delta: text });
         await persist({ role: 'assistant', content: text, at: new Date().toISOString() });
         return finish();
