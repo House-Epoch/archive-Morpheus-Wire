@@ -297,6 +297,15 @@ const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'sto
 const WAIT_HINT = { cast_looks: 'cast pictures', world: 'place pictures' };
 // A short yes to the forward question: the step it offered starts now (see the per-turn line in runTurn).
 export const YES_RE = /^(yes|yes,? go ahead|go ahead|sure|ok|okay|do it|sounds good)[.!]?$/i;
+// A short message that says yes inside a sentence ("I already said: Yes, go ahead.", "Yes please"). It must be short, hold an affirmative
+// as a whole word or phrase, and hold no negation or hedge (so "Yes but change the colour first" is not a yes).
+const YES_WORD_RE = /\b(yes|yeah|yep|go ahead|sure|ok|okay|do it|sounds good|please do|let's do it)\b/i;
+const NO_WORD_RE = /\b(no|not|don't|do not|wait|later|instead|but)\b/i;
+export const isYes = text => {
+  const t = String(text ?? '').trim();
+  if (YES_RE.test(t)) return true;
+  return t.length > 0 && t.length <= 80 && YES_WORD_RE.test(t) && !NO_WORD_RE.test(t);
+};
 export const OPENING_QUESTION = 'What should the opening moment feel like?';
 export const OPENING_QUESTION_2 = 'How should the opening moment feel?';
 
@@ -727,7 +736,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   if (notice && stored.some(e => e?.notice_key === notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
   // A short yes to the forward question the previous reply asked (its stored step). A step not yet accepted starts now when it is ready
   // (accepted on this person entry); when it is not ready, the missing step is named for the reply (yesNote). A repeat of an accepted step is a plain message.
-  const yesStep = !notice && YES_RE.test(String(text ?? '').trim()) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
+  const yesStep = !notice && isYes(text) ? ([...stored].reverse().find(e => e?.role === 'assistant')?.forward ?? null) : null;
   let startStep = null, waitFor = null;
   if (yesStep && !acceptedSteps(stored).includes(yesStep)) {
     let heldNotes = [];
