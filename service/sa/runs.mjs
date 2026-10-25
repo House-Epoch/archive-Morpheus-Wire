@@ -75,15 +75,18 @@ export async function readRun(store, id) {
   if (!row) throw new Error('NO_SUCH_RUN');
   return view(row);
 }
-// extract_window rows are the extract stage's per-window staging (pass.mjs), not runs a caller started
-export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).filter(r => r.kind !== 'extract_window').map(view);
+// extract_window rows are the extract stage's per-window staging (pass.mjs), not runs a caller started.
+// graph rows are the external graph's op runs (graph-service.mjs): their own host tools poll them, so they are not ingest work.
+const NOT_INGEST = new Set(['extract_window', 'graph']);
+export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).filter(r => !NOT_INGEST.has(r.kind)).map(view);
 
 // STARTUP SWEEP: a run still 'running' that this process is not running was cut off by a restart (or its final write
 // failed). Mark it failed with RUN_INTERRUPTED and flag it, so nothing waits on it forever. Returns the swept run ids.
+// Graph rows are skipped: the op keeps running its own pregraph run across a restart, and the host polls it.
 export async function sweepInterruptedRuns(store) {
   const swept = [];
   for (const row of await store.list('sa_runs', { status: 'running' })) {
-    if (inflight.has(row.id)) continue;
+    if (inflight.has(row.id) || row.kind === 'graph') continue;
     const r = await store.update('sa_runs', { id: row.id }, { status: 'failed', error: 'RUN_INTERRUPTED', finished_at: new Date().toISOString() }, { status: 'running' });
     if (!r) continue;
     if (row.project_id) await raiseFlag(store, { project_id: row.project_id, kind: 'run_interrupted', node: row.id,

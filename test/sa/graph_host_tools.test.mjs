@@ -6,12 +6,21 @@ import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createApp } from '../../service/app.mjs';
 import { findOrCreateUser, createProject } from '../../service/sa/projects.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
-import { listRuns } from '../../service/sa/runs.mjs';
+import { listRuns, sweepInterruptedRuns } from '../../service/sa/runs.mjs';
 import { startStoryAtom, listen, SERVICE_TOKEN } from '../helpers/sa_server.mjs';
 
 const OP = 'http://studio-op.test';
 const RUN = 'run_20261024_120000_000001';
+const ROW = 'graph_run20261024120000000001';   // sa_runs.id derived from RUN (graph-service graphRowId)
 const PROJECT = 'project_stark_tower';
+// sa_is_id and the sa_runs status check, as in supabase/migrations/20261019000100_sa_core.sql
+const SA_ID = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+const SA_RUN_STATUS = ['running', 'done', 'failed'];
+
+// a graph sa_runs row as the service writes it for a run this user started (status is the stored, schema-valid one)
+const seedRun = (store, user, status = 'running', project_id = PROJECT) =>
+  store.insert('sa_runs', { id: ROW, kind: 'graph', project_id, status, job: 0, jobs: null, error: null, finished_at: null,
+    result: { user_id: user, op_run_id: RUN, op_status: status } });
 
 // a stand-in for the Studio op's internal pregraph route: records each call, answers with the next queued answer
 function fakeOp(answers = []) {
@@ -79,8 +88,9 @@ test('story_atom_graph_build forwards body + service token to the op, returns ru
   assert.equal(op.calls[0].auth, 'Bearer ' + SERVICE_TOKEN);
   assert.deepEqual(op.calls[0].body, { user_id: tony.id, email: 'tony@example.com', name: 'Stark Tower', text: 'Tony Stark walks into the lab.' });
 
-  const row = await store.get('sa_runs', { id: RUN });
-  assert.deepEqual([row.kind, row.status, row.project_id, row.result.user_id], ['graph', 'graph_running', PROJECT, tony.id]);
+  const row = await store.get('sa_runs', { id: ROW });
+  assert.deepEqual([row.kind, row.status, row.project_id, row.result.user_id], ['graph', 'running', PROJECT, tony.id]);
+  assert.deepEqual([row.result.op_run_id, row.result.op_status], [RUN, 'running'], 'the op id is kept verbatim in the result');
   assert.equal((await listRuns(store, PROJECT)).some(r => r.status === 'running'), false,
     'a graph run must not look like ingest work to story_atom_next');
 
@@ -129,7 +139,7 @@ test('story_atom_graph_status forwards with user_id and maps running, resumable 
   const running = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
   assert.equal(running.next, 'poll again in 15 s');
   assert.equal(running.run_id, RUN);
-  assert.equal((await store.get('sa_runs', { id: RUN })).status, 'graph_running');
+  assert.equal((await store.get('sa_runs', { id: ROW })).status, 'running');
   const polled = op.calls[1];
   assert.equal(polled.method, 'GET');
   assert.equal(polled.url, `${OP}/studio-internal/pregraph/${RUN}?user_id=${tony.id}`);
@@ -137,11 +147,12 @@ test('story_atom_graph_status forwards with user_id and maps running, resumable 
 
   const resumable = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
   assert.equal(resumable.next, 'resumable: call story_atom_graph_build with run_id');
-  assert.equal((await store.get('sa_runs', { id: RUN })).status, 'interrupted');
+  assert.equal((await store.get('sa_runs', { id: ROW })).status, 'failed', 'interrupted is a resumable end state: stored failed');
+  assert.equal((await store.get('sa_runs', { id: ROW })).result.op_status, 'interrupted');
 
   const done = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
   assert.equal(done.next, 'done: read story_atom_graph');
-  assert.equal((await store.get('sa_runs', { id: RUN })).status, 'done');
+  assert.equal((await store.get('sa_runs', { id: ROW })).status, 'done');
 
   await assert.rejects(callTool({ store, ...graph }, harry.id, 'story_atom_graph_status', { run_id: RUN }), /NO_SUCH_RUN/);
   assert.equal(op.calls.length, 4, 'the foreign status read never reached the op');
@@ -153,7 +164,7 @@ test('graph host tools: service unavailable (env unset, unreachable, 5xx) is GRA
   const unset = fakeOp();
   await assert.rejects(callTool({ store, deps: { graph: { ...unset.graph, url: '', serviceToken: '' } } }, tony.id, 'story_atom_graph_build', { text: 'x' }),
     /GRAPH_SERVICE_UNAVAILABLE/);
-  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
+  await seedRun(store, tony.id);
   await assert.rejects(callTool({ store, deps: { graph: { ...unset.graph, url: '' } } }, tony.id, 'story_atom_graph_status', { run_id: RUN }), /GRAPH_SERVICE_UNAVAILABLE/);
   assert.equal(unset.calls.length, 0, 'nothing is sent when the service is not configured');
 
@@ -200,16 +211,18 @@ test('story_atom_graph_status: a run that ended without success and cannot resum
   ];
   const op = fakeOp(ended.map(v => ({ body: { run_id: RUN, project_id: PROJECT, done: false, ...v } })));
   const graph = { deps: { graph: op.graph } };
-  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
+  await seedRun(store, tony.id);
 
   const blocked = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
   assert.equal(blocked.next, 'ended: blocked (budget_cap); call story_atom_graph_build without run_id for a new run');
-  assert.equal((await store.get('sa_runs', { id: RUN })).status, 'blocked');
+  assert.equal((await store.get('sa_runs', { id: ROW })).status, 'failed');
+  assert.equal((await store.get('sa_runs', { id: ROW })).result.op_status, 'blocked');
 
   for (const v of ended.slice(1)) {
     const r = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN });
     assert.equal(r.next, `ended: ${v.status}; call story_atom_graph_build without run_id for a new run`, v.status);
-    assert.equal((await store.get('sa_runs', { id: RUN })).status, v.status);
+    assert.equal((await store.get('sa_runs', { id: ROW })).status, 'failed', v.status);
+    assert.equal((await store.get('sa_runs', { id: ROW })).result.op_status, v.status);
   }
   assert.equal(op.calls.length, ended.length);
 });
@@ -222,7 +235,7 @@ test('story_atom_graph_status: a blocked run that can resume still says resumabl
     { body: { run_id: RUN, project_id: PROJECT, status: 'interrupted', done: false, resumable: false } },
   ]);
   const graph = { deps: { graph: op.graph } };
-  await store.insert('sa_runs', { id: RUN, kind: 'graph', project_id: PROJECT, status: 'graph_running', job: 0, jobs: null, result: { user_id: tony.id }, error: null, finished_at: null });
+  await seedRun(store, tony.id);
   assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN })).next, 'resumable: call story_atom_graph_build with run_id');
   assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: RUN })).next, 'poll again in 15 s');
 });
@@ -260,4 +273,119 @@ test('story_atom_graph_build with a project_id runs outside the project transact
     assert.equal(op.calls.length, 1, 'the refused call never reached the op');
     assert.deepEqual(txs, [p.id], 'and it opened no transaction');
   } finally { await app.close(); }
+});
+
+// ---- sa_runs row shape, lookup by op id, ingest listing, startup sweep, write failure (xb-fix2) ----
+const PG = 'pg_d3923902-e08a-42d3-9906-7c04390d9912';   // the op run id from the xp2 blocker
+const graphRows = store => store.list('sa_runs', { kind: 'graph' });
+const onlyGraphRow = async store => (await graphRows(store))[0];
+
+test('every graph sa_runs row fits the schema for op ids like pg_<uuid>: id passes sa_is_id, status is running|done|failed', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const ops = [PG, 'run_20261024_120000_000001', 'PG_Mixed-Case.7'];
+  const op = fakeOp(ops.flatMap(id => [
+    { body: { run_id: id, project_id: PROJECT, status: 'running' } },
+    { body: { run_id: id, project_id: PROJECT, status: 'interrupted', done: false, resumable: true } },
+  ]));
+  const graph = { deps: { graph: op.graph } };
+  for (const id of ops) {
+    assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' })).run_id, id);
+    await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: id });
+  }
+  const rows = await graphRows(store);
+  assert.equal(rows.length, ops.length, 'one row per op run');
+  assert.equal(new Set(rows.map(r => r.id)).size, ops.length, 'row ids do not collide');
+  for (const row of rows) {
+    assert.match(row.id, SA_ID, `sa_is_id(${row.id})`);
+    assert.ok(SA_RUN_STATUS.includes(row.status), `status ${row.status}`);
+    assert.equal(row.kind, 'graph');
+    assert.ok(ops.includes(row.result.op_run_id), 'the op id is kept verbatim');
+    assert.equal(row.result.op_status, 'interrupted', 'the op status is kept verbatim');
+    assert.equal(row.status, 'failed', 'a resumable (ended) op state is stored failed');
+  }
+});
+
+test('a graph run is found by its op run id: status reads it, a resume by run_id reuses the same row, done is stored done', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const op = fakeOp([
+    { body: { run_id: PG, project_id: PROJECT, status: 'running' } },
+    { body: { run_id: PG, project_id: PROJECT, status: 'failed', done: false, resumable: true } },
+    { body: { run_id: PG, project_id: PROJECT, status: 'running' } },
+    { body: { run_id: PG, project_id: PROJECT, status: 'done', done: true, resumable: false } },
+  ]);
+  const graph = { deps: { graph: op.graph } };
+  await callTool({ store, ...graph }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' });
+  assert.equal((await onlyGraphRow(store)).result.op_run_id, PG);
+  assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: PG })).next, 'resumable: call story_atom_graph_build with run_id');
+
+  const resumed = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_build', { run_id: PG });
+  assert.equal(resumed.run_id, PG);
+  assert.equal(op.calls[2].body.run_id, PG, 'the op receives the op run id on resume');
+  assert.equal((await graphRows(store)).length, 1, 'resume reuses the row');
+  assert.equal((await onlyGraphRow(store)).status, 'running');
+
+  assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_status', { run_id: PG })).next, 'done: read story_atom_graph');
+  assert.equal((await onlyGraphRow(store)).status, 'done');
+  assert.equal((await onlyGraphRow(store)).result.op_status, 'done');
+});
+
+test('graph rows are not ingest work: the ingest listing and the startup sweep skip them, and the sweep still ends a real interrupted ingest run', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const op = fakeOp([{ body: { run_id: PG, project_id: PROJECT, status: 'running' } }]);
+  await callTool({ store, deps: { graph: op.graph } }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' });
+  assert.equal((await onlyGraphRow(store)).status, 'running', 'a running graph row exists');
+  await store.insert('sa_runs', { id: 'run_ingest_orphan', project_id: PROJECT, kind: 'ingest_source', status: 'running', job: 1, jobs: 2, result: null, error: null, finished_at: null });
+
+  assert.deepEqual((await listRuns(store, PROJECT)).map(r => r.run), ['run_ingest_orphan'], 'only the ingest run is listed as work');
+  assert.deepEqual(await sweepInterruptedRuns(store), ['run_ingest_orphan'], 'the sweep takes the ingest run and not the graph run');
+  assert.equal((await onlyGraphRow(store)).status, 'running', 'the graph row is left for the host to poll');
+  assert.equal((await onlyGraphRow(store)).error, null, 'and it is not marked RUN_INTERRUPTED');
+});
+
+test('a sa_runs write that fails after the op accepted the run returns its run_id and project_id with a warning, not a bare STORE_ERROR', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const failingInsert = { ...store, insert: async (table, row) => { if (table === 'sa_runs') throw new Error('STORE_ERROR'); return store.insert(table, row); } };
+  const op = fakeOp([{ body: { run_id: PG, project_id: PROJECT, status: 'running' } }]);
+  const out = await callTool({ store: failingInsert, deps: { graph: op.graph } }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' });
+  assert.equal(out.run_id, PG);
+  assert.equal(out.project_id, PROJECT);
+  assert.equal(out.status, 'running');
+  assert.equal(out.poll, 'story_atom_graph_status');
+  assert.equal(out.warning.code, 'RUN_NOT_RECORDED');
+  assert.equal(out.warning.store_error, 'STORE_ERROR');
+  assert.ok(out.warning.message.includes(PG));
+  assert.equal(op.calls.length, 1, 'the op was called once');
+  assert.equal((await graphRows(store)).length, 0, 'no row was written');
+
+  // the same on a status read: the view comes back with the warning instead of failing
+  await store.insert('sa_runs', { id: 'graph_pgd3923902e08a42d399067c04390d9912', kind: 'graph', project_id: PROJECT, status: 'running', job: 0, jobs: null, error: null, finished_at: null, result: { user_id: tony.id, op_run_id: PG, op_status: 'running' } });
+  const failingUpdate = { ...store, update: async (table, key, patch, opts) => { if (table === 'sa_runs') throw new Error('STORE_ERROR'); return store.update(table, key, patch, opts); } };
+  const op2 = fakeOp([{ body: { run_id: PG, project_id: PROJECT, status: 'running', done: false, resumable: false } }]);
+  const view = await callTool({ store: failingUpdate, deps: { graph: op2.graph } }, tony.id, 'story_atom_graph_status', { run_id: PG });
+  assert.equal(view.run_id, PG);
+  assert.equal(view.status, 'running');
+  assert.equal(view.warning.code, 'RUN_NOT_RECORDED');
+});
+
+test('two op run ids that derive the same row id do not overwrite each other: the second is reported with a warning, the first row is kept', async () => {
+  const store = createMemoryStore();
+  const tony = await findOrCreateUser(store, { name: 'Tony Stark', email: 'tony@example.com' });
+  const op = fakeOp([
+    { body: { run_id: PG, project_id: PROJECT, status: 'running' } },
+    { body: { run_id: PG.toUpperCase(), project_id: PROJECT, status: 'done', done: true } },
+  ]);
+  const graph = { deps: { graph: op.graph } };
+  assert.equal((await callTool({ store, ...graph }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' })).warning, undefined);
+  const second = await callTool({ store, ...graph }, tony.id, 'story_atom_graph_build', { text: 'Tony Stark builds a suit.' });
+  assert.equal(second.run_id, PG.toUpperCase());
+  assert.equal(second.warning.code, 'RUN_NOT_RECORDED');
+  assert.equal(second.warning.store_error, 'GRAPH_RUN_ID_CONFLICT');
+  const rows = await graphRows(store);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].result.op_run_id, PG, 'the first run keeps its row');
+  assert.equal(rows[0].status, 'running');
 });
