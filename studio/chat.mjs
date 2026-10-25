@@ -827,6 +827,38 @@ const optionFor = (question, held = []) => {
   if (/\bwho\b/i.test(String(question ?? ''))) return (held ?? []).find(n => n?.name && isCastNote(n))?.name ?? null;
   return null;
 };
+// N60: a deferral always names an option. The source order: (a) a held name for the open topic (optionFor), (b) the script's first scene
+// heading for a place ("EXT. CLIFF ROAD - DAY" -> "Cliff Road"), (c) the name the reply's own sentence gives, (d) the first proper name in the
+// script or the person's messages. A reply with no name at all gives null, and the question is left as written.
+const SCENE_RE = /^(?:(INT|EXT)\.?\s+)?([A-Z][A-Z' ]*[A-Z])(?:\s+[-–—].*)?$/;
+const sceneName = (script = '') => {
+  for (const line of String(script ?? '').split('\n')) {
+    const m = SCENE_RE.exec(line.trim());
+    if (m && (m[1] || m[2].includes(' '))) return m[2].toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  }
+  return null;
+};
+const DETERMINER_RE = /^(The|A|An)\s/;
+// The option a reply's own sentence names: the first bolded phrase, else a capitalised phrase that is not the sentence's first word, else the
+// subject noun phrase before "is" / "are" ("The cliff path is the first place we see." -> "the cliff path").
+const replyOption = (reply = '') => {
+  const sentence = String(reply ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).find(s => s && !s.includes('?')) ?? '';
+  if (!sentence) return null;
+  const bold = /\*\*([^*]+)\*\*/.exec(sentence)?.[1]?.trim();
+  if (bold && bold.split(/\s+/).length <= OPTION_MAX_WORDS) return bold;
+  const cap = [...sentence.slice(1).matchAll(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*/g)].map(m => m[0]).find(w => !NOT_NAMES.has(w.split(' ')[0]) && !QUESTION_WORDS.has(w.split(' ')[0]));
+  if (cap) return cap;
+  const subject = /^(.*?)\s+(?:is|are)\s/i.exec(sentence)?.[1]?.trim();
+  if (!subject || subject.split(/\s+/).length > OPTION_MAX_WORDS) return null;
+  return DETERMINER_RE.test(subject) ? subject.replace(DETERMINER_RE, (w, d) => `${d.toLowerCase()} `) : subject;
+};
+const nameOption = texts => [...(texts ?? [])].flatMap(t => questionNames(t))[0] ?? null;
+/** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
+export const deferralOption = (question, { held = [], reply = '', script = '', said = [] } = {}) =>
+  optionFor(question, held)
+  ?? (questionTopics(question, held).includes('place') ? sceneName(script) : null)
+  ?? replyOption(reply)
+  ?? nameOption([script, ...said]);
 
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
@@ -1146,6 +1178,8 @@ export const dropInternalWrites = text => dropSentences(text, s => INTERNAL_WRIT
 // list item is not a sentence and stays. "it is" / "that is" close a complete sentence ("A storyboard it is."), so they stay (N59).
 const FRAGMENT_END_RE = /\b(is|are|was|were|the|a|an|and|to)[.!]?$/i;
 const COMPLETE_IS_RE = /\b(it|that|this) is[.!]?$/i;
+// N60 (g1): "as is." / "as it is." after a noun phrase of 3+ words closes a complete sentence ("Keep the lamp as is."). "is." alone stays a fragment.
+const AS_IS_RE = /(?:\S+\s+){2,}\S+\s+as( it)? is[.!]?$/i;
 const LIST_ITEM_RE = /^\s*([-*•]|\d+[.)])\s/;
 // N59 (B16): no exemption by origin. A sentence cut short is a fragment wherever it came from, the model's own text included. A proposal
 // sentence the reply states for a deferral ("I'd go with X.") is whole by construction, so it is not cut even when X ends in "is".
@@ -1155,7 +1189,7 @@ export function dropFragments(text) {
   const out = src.replace(/[^.!?\n]+[.!?]*[ \t]*/g, s => {
     const t = s.trim();
     if (!t || t.includes('?') || LIST_ITEM_RE.test(s) || PROPOSAL_LINE_RE.test(t)) return s;
-    const fragment = FRAGMENT_END_RE.test(t) && !COMPLETE_IS_RE.test(t);
+    const fragment = FRAGMENT_END_RE.test(t) && !COMPLETE_IS_RE.test(t) && !AS_IS_RE.test(t);
     return fragment ? (s.startsWith(' ') ? ' ' : '') : s;
   });
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
@@ -1433,6 +1467,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return notice?.step === 'complete' || carried.includes('complete') || (run !== '' && noticeSaid(entries, run + ':complete'));
   };
   const heldOf = async () => { try { return await store.readHeld(user, project); } catch { return []; } };
+  // The attached script's text (N60): a deferral reads its place names from it.
+  const scriptText = async () => { try { return (await store.getSource(user, project))?.text ?? ''; } catch { return ''; } };
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow() });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
   const repeatFreeQuestion = async () => (cardShown ? CARD_QUESTION : fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true }));
@@ -1541,8 +1577,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const bulleted = dropRepeatedBullets(out, prior);
     if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, asked ? null : await questionFor()].filter(Boolean).join('\n\n'); }
     const lastQ = () => questionKey(lastQuestion(out));
-    if (startStep && lastQ() && forwardTexts(startStep).some(q => questionKey(q) === lastQ())) {
-      out = replaceLastQuestion(out, innerQuestion(startStep, heldNotes));
+    // N60 (e1): a yes that started cast looks or the places stores that step's inner question, whatever the reply asked. A reply that asks
+    // another step's forward question is left to the forward order below (N47 A12: the places gap comes first). The storyboard keeps its own
+    // rule: its forward question is the one replaced.
+    const innerNow = startStep ? innerQuestion(startStep, heldNotes) : null;
+    const ownForward = Boolean(startStep) && forwardTexts(startStep).some(q => questionKey(q) === lastQ());
+    // A tool-call message with no text is not a reply, so nothing is forced onto it.
+    const forcedInner = Boolean(innerNow) && out.trim() !== '' && (startStep === 'cast_looks' || startStep === 'world') && (ownForward || !forwardStep(out));
+    const startedQ = forcedInner ? questionKey(innerNow) : null;
+    if (innerNow && (forcedInner || ownForward) && lastQ() !== questionKey(innerNow)) {
+      out = replaceLastQuestion(out, innerNow);
       fixes.push('accepted_step');
       log({ event: 'accepted_step', turn_id: turnId, path, step: startStep });
     }
@@ -1565,7 +1609,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // open topic as the previous reply's last question (compared by topic, not only by text).
     // A yes that started a step (N59, O5): its inner question follows the forward question on the same topic, so it is not a repeat.
     const lastAsk = lastQuestion(out);
-    if (lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
+    if (lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
       out = replaceLastQuestion(out, await repeatFreeQuestion());
       fixes.push('answered_question');
     } else if (lastAsk && !startStep && !isConfirm(lastAsk) && sameTopic(lastAsk, prevAsk(entries), heldNotes) && questionKey(lastAsk) !== questionKey(prevAsk(entries))) {
@@ -1573,7 +1617,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       fixes.push('topic_repeat');
     }
     const last = endingOf(entries);
-    if (last && lastQ() && lastQ() === last) {
+    if (last && lastQ() && lastQ() === last && lastQ() !== startedQ) {
       out = replaceLastQuestion(out, await nextQuestion());
       fixes.push('repeat_guard');
       log({ event: 'repeat_guard', turn_id: turnId, path });
@@ -1656,16 +1700,21 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const confirmed = kept !== (r.text ?? '');
     if (confirmed) { deferConfirm = confirm; await safeRecord({ kind: 'proposal_confirm_fix', ok: true }); send('replace', { from: r.text ?? '', text: kept }); r.text = kept; }
     // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
+    // N60 (a1, b1): the option is named ("I'd go with X. Shall we go with X?"), never "that".
+    const optionCtx = async reply => ({ held: await heldOf(), reply, script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')) });
     if (!confirmed && passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
-      const at = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
-      const kept = (r.text ?? '').slice(0, at.index) + at[0].replace(/\S.*\?$/s, 'Shall we go with that?') + (r.text ?? '').slice(at.index + at[0].length);
-      await safeRecord({ kind: 'passive_repeat_fix', ok: true });
-      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+      const option = deferralOption(passive, await optionCtx(r.text ?? ''));
+      if (option) {
+        deferConfirm = `Shall we go with ${option}?`;
+        const kept = replaceLastQuestion(r.text ?? '', `I'd go with ${option}. ${deferConfirm}`);
+        await safeRecord({ kind: 'passive_repeat_fix', ok: true });
+        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+      }
     }
     // A deferral with no proposal (N58, B21 "your call" stall; N59, B11b, B20b, STALL-B19): the reply's last question becomes the proposal of the
     // open topic ("I'd go with X. Shall we go with X?"), which the person can confirm. No model call.
     if (deferred && !askedYesNo && passive && !proposalOf(r.text ?? '')) {
-      const option = optionFor(passive, await heldOf());
+      const option = deferralOption(passive, await optionCtx(r.text ?? ''));
       if (option) {
         deferConfirm = `Shall we go with ${option}?`;
         const kept = replaceLastQuestion(r.text ?? '', `I'd go with ${option}. ${deferConfirm}`);

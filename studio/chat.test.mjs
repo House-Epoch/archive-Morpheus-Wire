@@ -1319,7 +1319,8 @@ test('passive answer (N37): a reply that asks the same question again after "you
   await runChatTurn({ person, project: P, text: "Your call - suggest one and I'll confirm.", store, ctx, callModel, model: 'm', questionGuard: true });
   assert.equal(sent.length, 1, 'the fix is local: one model call only');
   const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
-  assert.equal(said, 'The docks at dawn, with fog. Shall we go with that?');
+  // N60: the proposal names its option ("the opening scene"), never "that".
+  assert.equal(said, "The docks at dawn, with fog. I'd go with the opening scene. Shall we go with the opening scene?");
 });
 
 test('runChatTurn: held notes are presented as settled before each model call, never persisted, absent when none', async () => {
