@@ -17,6 +17,7 @@ import { styleReference } from './media-inputs.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 import { statesAction } from './states.mjs';
+import { graphBuild, graphStatus, graphClient } from './graph-service.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
@@ -98,6 +99,13 @@ export const TOOLS = [
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
+  { name: 'story_atom_graph_build', annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
+    description: 'GRAPH A SOURCE for a host: starts one Studio pregraph run for a source (text, file or source_path), an existing project_id, or resumes a run_id. Call it once, then poll story_atom_graph_status every 15 seconds until done, then read the graph with story_atom_graph. Returns {run_id, project_id, status, poll} at once. Needs the Studio service; graph_service_unavailable is returned when it is not configured or cannot be reached.',
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name, for a new project.'), project_id: project,
+      run_id: s('A resumable run id to resume (from story_atom_graph_status).') },
+      anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }, { required: ['project_id'] }, { required: ['run_id'] }] } },
+  { name: 'story_atom_graph_status', annotations: WRITE, description: 'The Studio pregraph run started by story_atom_graph_build: its progress view and next. next is "poll again in 15 s", "done: read story_atom_graph", or "resumable: call story_atom_graph_build with run_id".',
+    inputSchema: obj({ run_id: s('Run id from story_atom_graph_build.') }, ['run_id']) },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
@@ -172,6 +180,14 @@ async function sourceInput(a, { textOnly, readFile }) {
   return { text: a.text };
 }
 
+// the same source choice as story_atom_start, read as plain text (the Studio op takes text only)
+async function sourceText(a, deps) {
+  const input = await sourceInput(a, deps);
+  if (input.text !== undefined) return input.text;
+  if (input.file) return (await deps.getDocument(input.file)).text;
+  return (await extractDocument({ file_name: input.file_name }, input.bytes)).text;
+}
+
 /**
  * Run one tool as `user`. ctx: {store, morpheus, pressSecret, deps: {getDocument, textOnly, readFile}}.
  */
@@ -231,6 +247,13 @@ export async function callTool(ctx, user, name, a = {}) {
       await ownedProject(store, user, r.project_id).catch(() => fail('NO_SUCH_RUN'));
       return r;
     }
+    case 'story_atom_graph_build': {
+      if (a.project_id) await owned();
+      const hasSource = [a.file, a.text, a.source_path].some(v => v !== undefined);
+      const text = !hasSource && (a.run_id || a.project_id) ? undefined : await sourceText(a, deps);
+      return graphBuild(store, user, a, { client: graphClient(deps), text });
+    }
+    case 'story_atom_graph_status': return graphStatus(store, user, a, { client: graphClient(deps) });
     case 'story_atom_projects': {
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({ project_id: p.id, name: p.name, cover_media_id: p.cover_media_id ?? null })) };
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }

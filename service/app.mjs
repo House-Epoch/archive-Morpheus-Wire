@@ -7,7 +7,8 @@
 import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
 import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
-import { handleInternal } from './sa/internal.mjs';
+import { handleInternal, serviceTokenMatches, USER_HEADER } from './sa/internal.mjs';
+import { isUserId } from './sa/ids.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
@@ -65,6 +66,11 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
   async function identify(req) {
     const token = bearerOf(req.headers.authorization);
     if (!token) return env.SA_DEV_USER && !env.SERVICE_TOKEN ? { user_id: env.SA_DEV_USER, scopes: [...SCOPES], dev: true } : null;
+    // a service (Studio op) acting as a user: SERVICE_TOKEN + X-User-Id. Without a valid user id the token is not a sign-in.
+    if (serviceTokenMatches(token, env.SERVICE_TOKEN)) {
+      const user = req.headers[USER_HEADER];
+      return isUserId(user) ? { user_id: user, scopes: [...SCOPES], service: true } : null;
+    }
     const v = await verifyToken(store, token);
     return v.active ? v : null;
   }
