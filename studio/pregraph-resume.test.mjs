@@ -68,7 +68,6 @@ test('resumeState: a new running run on the same project, binding mode, no sourc
   assert.equal(s.project, P);
   assert.equal(s.user, 'u1');
   assert.equal(s.status, 'running');
-  assert.equal(s.stage2_mode, 'binding');
   assert.equal(s.source, null);
   assert.equal(s.name, 'Julie');
   assert.equal(s.words, 1000);

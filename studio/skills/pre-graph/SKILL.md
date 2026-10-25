@@ -23,8 +23,8 @@ Turns a project's source text into its minimum viable graph (MVG). Step one is T
   - `project_id`: string, pattern `^project_[a-z0-9_]{1,160}$`, an existing Story Atom project.
   - `name` and `text`: a new project. `name` is 1 to 160 characters, `text` is at least 1 character.
   - `additionalProperties: false`.
-- Operator HTTP route (`POST /studio-api/pregraph`, `studio/server.mjs:351`) also takes `stage2_mode` (must be in `STAGE2_MODES`, `server.mjs:267`), `stage1_only`, and `sample` (a local sample name, only when `STUDIO_SAMPLES_DIR` is set). These are not in the chat descriptor.
-- `preGraph()` (`index.mjs:28`) also takes `client` (Story Atom MCP client acting as the person, required), `report`, `record`, `signal`, `config`, `stage1Only`, `stage2Mode` (default `'binding'`) and `run` (a test seam). `source` is passed through but ignored: the run always reads time-point text from Story Atom (`pregraph.mjs:496`).
+- Operator HTTP route (`POST /studio-api/pregraph`, `studio/server.mjs:351`) also takes `stage1_only` and `sample` (a local sample name, only when `STUDIO_SAMPLES_DIR` is set). These are not in the chat descriptor.
+- `preGraph()` (`index.mjs:28`) also takes `client` (Story Atom MCP client acting as the person, required), `report`, `record`, `signal`, `config`, `stage1Only` and `run` (a test seam). `source` is passed through but ignored: the run always reads time-point text from Story Atom (`pregraph.mjs:496`).
 
 ## Outputs
 - What changes in the graph: Time Graph writes time points, characters, locations and props through Story Atom. Binding writes:
@@ -86,10 +86,12 @@ Each step below names the model and reasoning effort it uses.
 1. **Time Graph (Stage 1).** Model `gpt-6-luna` (`CONFIG.stage1Model`, `pregraph.mjs:26`), reasoning effort `low` (`CONFIG.stage1Effort`, `pregraph.mjs:29`, env `PREGRAPH_STAGE1_EFFORT`), verbosity `low`, max tokens 700 per time point (`pregraph.mjs:39`, `stage1MaxTokens x points`, `pregraph.mjs:438-439`). Batches of 2 time points per call (`pregraph.mjs:36`). Every call runs in one wave (`parallel` 0, `pregraph.mjs:34`). A failed call gets at most 2 attempts (`stage1Call`, `pregraph.mjs:424`). Prompt `time_graph.md` when the Story Atom definitions load; otherwise the inline fallback. Presence and owners are then written by `writePresence` and `writeOwners` in `time-graph-owners.mjs` (`pregraph.mjs:636-637`), with no model call.
 
 2. **Binding Round 1 (`runRound1`, `studio/skill/binding.mjs:1329`).** One `Promise.all` wave. Every call runs at reasoning effort `high` (`binding.mjs:475`) on model `gpt-6-luna` (`CONFIG.repairModel`).
-   - **Characters, locations, props** (`runChunkedRow`, `binding.mjs:574`): chunks of 60 nodes (`CHUNK`, `binding.mjs:15`). Each chunk is asked twice and the two answers compared (`resolveDoubled`, `binding.mjs:525`). Disputed nodes get one tie-break call. More than one chunk gets one reconcile call. Prompts `binding_characters.md`, `binding_locations.md`, `binding_props.md`, with `binding_tiebreak.md` and `binding_reconcile.md`.
-   - **Time of day** (`todRow`, `binding.mjs:637`): doubled, then tie-break on disputed time points.
-   - **Mentions** (`mentionRow`, `mentions.mjs:122`): chunks of 12 (`MENTION_CHUNK`, `mentions.mjs:29`), one call per chunk, not doubled. Each mention gets a source window of 150 words (`WINDOW`, `mentions.mjs:30`). A mention is a pronoun or a vague description (`mentionClass`, `mentions.mjs:38`). Prompts `binding_mentions_characters.md` and `binding_mentions_locations.md`.
-   - **Writes after the wave**, in this order: character groups (`writeCharacterGroups`, `binding.mjs:767`), location and prop same-as facts, time-of-day readings, mention writes (`writeMentions`, `mentions.mjs:163`), location parents (`writeLocationParents`, `binding.mjs:1260`), then `markUnresolved` (`mentions.mjs:242`).
+   - **Names first** (`codeMerges`, `binding.mjs`; rules in `merge-rules.mjs`): name families, short forms, surnames and named place fragments are merged in code, then ONE merge check call per kind (characters, locations) may split a member out. Merged members leave the list. Prompt `binding_mergecheck.md`.
+   - **Characters, locations** (`runChunkedRow` with `resolveOnce`): ONE call holds the whole list; the model reads the source through `read_slices` (characters up to 8 rounds, places 2: the places call already carries each place's evidence, `listEvidence`). Prompts `binding_characters.md`, `binding_locations.md`.
+   - **Props** are not bound: they keep the Time Graph's nodes and links.
+   - **Time of day** (`todRow`): one call; each change holds until the next.
+   - **Mentions** (`mentionRow`, `mentions.mjs`): chunks of 12 (`MENTION_CHUNK`), one call per chunk. Each mention gets a source window of 150 words (`WINDOW`, `mentions.mjs:30`). A mention is a pronoun or a vague description (`mentionClass`, `mentions.mjs:38`). Prompts `binding_mentions_characters.md` and `binding_mentions_locations.md`.
+   - **Writes after the wave**, in this order: character groups (`writeCharacterGroups`, `binding.mjs:767`), location same-as facts, time-of-day readings, mention writes (`writeMentions`, `mentions.mjs:163`), location parents (`writeLocationParents`, `binding.mjs:1260`), then `markUnresolved` (`mentions.mjs:242`).
    - Row `R1` is emitted after the writes.
 
    **Location pyramid (v4b), all in the same Round 1 calls:**
@@ -101,8 +103,8 @@ Each step below names the model and reasoning effort it uses.
    - *Exactly one parent.* `planPyramid` (`binding.mjs:1112`) ranks candidates per place by votes, then evidence words. The first candidate with verbatim evidence, a resolvable parent and no cycle wins. The rest are kept as text on the node. A place that already has a parent keeps it. No self-parent or cycle (`planPyramid`, `binding.mjs:1168`). A new parent place is created only when its name is in the time-point text (`parentEnv`, `binding.mjs:1194`).
 
 3. **Binding Round 2 (`runRound2`, `binding.mjs:1578`).** One pass, also at effort `high`:
-   - *Dialogue and action* (`stretchRow`, `binding.mjs:1451`): stretches of 40 time points (`STRETCH`, `binding.mjs:16`), each doubled and tie-broken. Prompts `binding_dialogue.md` and `binding_action.md`.
-   - *Wardrobe* (`runChunkedRow`, round 2): doubled. Prompt `binding_wardrobe.md`.
+   - *Dialogue and action* (`stretchRow`, `binding.mjs:1451`): stretches of 40 time points (`STRETCH`), one call each. Prompts `binding_dialogue.md` and `binding_action.md`.
+   - *Wardrobe* (`runChunkedRow`, round 2): chunks of 60, one call each, one reconcile call when there is more than one chunk. Prompts `binding_wardrobe.md`, `binding_reconcile.md`.
    - Writes: `worn_by` levels first, then the semantic facts (`spoken_by`, `done_by`, `involves`, `worn_by`) from a fresh read.
    - Row `R2` is emitted.
 
@@ -129,11 +131,10 @@ Binding has no loops. There is one Round 1 and one Round 2. The only retry insid
 ## Errors and what they mean
 Coded errors from this skill and its route:
 - `invalid_request` (`index.mjs:29-30`): no `client`, or an empty `project`. The caller marks the run failed.
-- `invalid_request` / 400 `unknown stage2_mode` (`server.mjs:267`): the route body names a mode not in `STAGE2_MODES`.
 - 403 `pregraph_not_allowed` (`server.mjs:270`): the person is not in `STUDIO_PREGRAPH_USERS`.
 - 409 `pregraph_already_running` (`server.mjs:271`): the person has an active run.
 - 413 `source_too_long` (`server.mjs:281`, `server.mjs:288`): the source is over `STUDIO_PREGRAPH_MAX_WORDS` (default 60000) or `STUDIO_PREGRAPH_MAX_CHARS` (default 600000). An existing project is estimated at 25 words per time point.
-- Status `failed` (`server.mjs:341-342`): a thrown error that was not guarded. The first `readGraph` in Round 1 and `runStage2Mode` itself are examples.
+- Status `failed` (`server.mjs:341-342`): a thrown error that was not guarded. The first `readGraph` in Round 1 is an example.
 - Status `blocked` (`pregraph.mjs:553`, `:570`, `:595`): a Stage 1 job names unknown time points, or a submit is refused.
 - Status `expired`: an unapproved run lapsed after 30 minutes (`server.mjs:251`).
 - `binding_error` (record, `binding.mjs:512-514`): a binding step threw. The step is logged and the run continues with an empty result.

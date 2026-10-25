@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBinding } from './binding.mjs';
-import { runStage2Mode } from '../stage2-modes.mjs';
 import { loadDefs } from './schema.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,7 +71,7 @@ const changeCalls = sa => sa.calls.filter(c => c.name === 'story_atom_change').l
 // the call type is the prefix of the prompt_cache_key (callType_tier1hash_tier2hash)
 function typeOf(cacheKey) {
   const callType = cacheKey.replace(/_[0-9a-f]{8}_[0-9a-f]{8}$/, '');
-  const m = /^binding_(tiebreak|reconcile)_(.+)$/.exec(callType);
+  const m = /^binding_(reconcile)_(.+)$/.exec(callType);
   return m ? `${m[1]}:${m[2]}` : callType.replace(/^binding_/, '');
 }
 
@@ -109,7 +108,7 @@ function run(sa, ask, checkpoint, extra = {}) {
   const records = [], reports = [];
   const ctx = {
     client: sa.client, project: 'p1', ask, checkpoint,
-    config: { ...CONFIG, bindingDoubled: false, bindingPasses: 2, ...extra },
+    config: { ...CONFIG, bindingPasses: 2, ...extra },
     record: async r => { records.push(r); }, report: r => { reports.push(r); },
   };
   return { ctx, records, reports, go: () => runBinding(ctx) };
@@ -159,7 +158,6 @@ function fullRespond({ type }) {
   switch (type) {
     case 'characters': return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
     case 'locations': return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
-    case 'props': return { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] };
     case 'time_of_day': return {
       changes: [{ from: 'time_point_0001', reading: 'night', evidence: 'NIGHT' }, { from: 'time_point_0008', reading: 'morning', evidence: 'Morning' }],
       groups: [grp('LATER THAT NIGHT', ['tod1', 'tod2'])],
@@ -174,6 +172,7 @@ function fullRespond({ type }) {
     };
     case 'wardrobe': return { wardrobe: [{ node: 'w1', worn_by: ['c1'] }, { node: 'w2', worn_by: ['c5'] }], groups: [grp('HER RED COAT', ['w1', 'w2'])] };
     case 'mentions_characters': case 'mentions_locations': return { mentions: [] };
+    case 'mergecheck_characters': case 'mergecheck_locations': return { splits: [] };
     default: throw new Error('unexpected call ' + type);
   }
 }
@@ -181,7 +180,7 @@ function fullRespond({ type }) {
 // the keys of a full run with two passes, in the order they are set
 const passKeys = p => [
   `binding.p${p}.r1.answers`, `binding.p${p}.r1.w.characters`, `binding.p${p}.r1.w.personas`, `binding.p${p}.r1.w.locations`,
-  `binding.p${p}.r1.w.props`, `binding.p${p}.r1.w.time_point`, `binding.p${p}.r1.w.time_of_day`, `binding.p${p}.r1.w.mentions_characters`,
+  `binding.p${p}.r1.w.time_point`, `binding.p${p}.r1.w.time_of_day`, `binding.p${p}.r1.w.mentions_characters`,
   `binding.p${p}.r1.w.mentions_locations`, `binding.p${p}.r1.w.parents`, `binding.p${p}.r1.w.marked`, `binding.p${p}.r1.done`,
   `binding.p${p}.r2.answers`, `binding.p${p}.r2.w.levels`, `binding.p${p}.r2.w.semantic`, `binding.p${p}.r2.done`,
 ];
@@ -241,12 +240,12 @@ test('(c) checkpoint with p1 r1 answers and w.characters only: no model call for
   // model calls: pass 1 round 1 makes none (answers restored); pass 1 round 2 and pass 2 make the usual calls
   assert.equal(a.count('characters'), 1, 'characters: pass 2 only');
   assert.equal(a.count('locations'), 1, 'locations: pass 2 only');
-  assert.equal(a.count('props'), 1, 'props: pass 2 only');
+  assert.equal(a.count('mergecheck_characters'), 1, 'characters merge check: pass 2 only');
   assert.equal(a.count('time_of_day'), 1, 'time_of_day: pass 2 only');
   assert.equal(a.count('dialogue'), 2);
   assert.equal(a.count('action'), 2);
   assert.equal(a.count('wardrobe'), 2);
-  assert.equal(a.log.length, 10);
+  assert.equal(a.log.length, 11);
 
   // the characters write is skipped; every other pass 1 round 1 write runs and is set; then the rest of the run
   assert.ok(r.reports.some(e => e.type === 'step_skipped' && e.key === 'binding.p1.r1.w.characters'));
@@ -256,7 +255,7 @@ test('(c) checkpoint with p1 r1 answers and w.characters only: no model call for
   assert.equal(r.records.filter(x => x.kind === 'binding_error').length, 0);
 
   const table = callTable('(d) model-call and write-call counts, resume case (c): each row is a checkpoint key set or a step skipped', events);
-  assert.equal(table.models, 10);
+  assert.equal(table.models, 11);
   assert.ok(table.changes > 0);
 });
 
@@ -265,35 +264,28 @@ test('(d) the same counts for a full run from nothing (for comparison)', async (
   const cp = memCheckpoint(new Map(), k => events.push({ key: k, action: 'set', models: a.log.length, changes: changeCalls(sa) }));
   await run(sa, a.ask, cp).go();
   const table = callTable('(d) model-call and write-call counts, full run from nothing', events);
-  assert.equal(table.models, 14);
+  assert.equal(table.models, 16);
 });
 
-test('no checkpoint: the run is the same as today (14 model calls for two passes, no skips)', async () => {
+test('no checkpoint: the run is the same as today (16 model calls for two passes, no skips)', async () => {
   const sa = scenario(), a = fakeAsk(fullRespond);
   const r = run(sa, a.ask, undefined);
   await r.go();
-  assert.equal(a.log.length, 14);
+  assert.equal(a.log.length, 16);
   assert.equal(r.reports.filter(e => e.type === 'step_skipped').length, 0);
 });
 
-test('runStage2Mode forwards the checkpoint to runBinding', async () => {
-  const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
-  const r = run(sa, a.ask, cp, { bindingPasses: 1 });
-  await runStage2Mode({ ...r.ctx, mode: 'binding' });
-  assert.deepEqual(cp.log, [...passKeys(1), 'binding.done']);
-});
-
-// the locations row's model call is logged through record; a failing record gives that row the guard fallback (stats.error)
+// the locations list call is logged through record; a failing record gives that row the guard fallback (stats.error)
 function failLocationsCalls(r, times) {
   const base = r.ctx.record;
   let left = times;
   r.ctx.record = async rec => {
-    if (left > 0 && rec.kind === 'model' && rec.stage === 'binding_1_locations') { left--; throw new Error('record down'); }
+    if (left > 0 && rec.kind === 'model' && rec.call_type === 'binding_locations') { left--; throw new Error('record down'); }
     return base(rec);
   };
 }
 
-test('(e1) a row that fails once then succeeds: the round completes in one run with exactly one extra call for that row', async () => {
+test('(e1) a row that fails once then succeeds: the round completes in one run; only that row runs again', async () => {
   const sa = scenario(), a = fakeAsk(fullRespond), cp = memCheckpoint();
   const r = run(sa, a.ask, cp);
   failLocationsCalls(r, 1);
@@ -302,9 +294,8 @@ test('(e1) a row that fails once then succeeds: the round completes in one run w
   // locations: pass 1 twice (the failed try and its retry), pass 2 once. Every other row ran once per pass as usual.
   assert.equal(a.count('locations'), 3, 'locations: pass 1 failed try + retry, and pass 2');
   assert.equal(a.count('characters'), 2);
-  assert.equal(a.count('props'), 2);
   assert.equal(a.count('time_of_day'), 2);
-  assert.equal(a.log.length, 15, 'the 14 calls of a full run plus one extra');
+  assert.equal(a.log.length, 18, 'the 16 calls of a full run plus the retried row (its merge check and its list call)');
   assert.equal(r.records.filter(x => x.kind === 'binding_error').length, 1, 'the failed try is recorded as an error');
   assert.equal(cp.get('binding.done') !== undefined, true);
   assert.ok(changeCalls(sa) > 0);
@@ -321,7 +312,7 @@ test('(e2) a row that always fails: the round throws after 1 + 2 calls for that 
   assert.equal(changeCalls(sa), 0, 'the failed round wrote nothing');
   assert.equal(cp.get('binding.done'), undefined);
   assert.equal(cp.get('binding.p1.r1.done'), undefined);
-  assert.deepEqual(Object.keys(cp.get('binding.p1.r1.answers')).sort(), ['charMentions', 'chars', 'locMentions', 'props', 'tod']);
+  assert.deepEqual(Object.keys(cp.get('binding.p1.r1.answers')).sort(), ['charMentions', 'chars', 'locMentions', 'tod']);
 
   const a2 = fakeAsk(fullRespond), r2 = run(sa, a2.ask, cp);
   const out = await r2.go();
@@ -329,13 +320,12 @@ test('(e2) a row that always fails: the round throws after 1 + 2 calls for that 
   // pass 1 round 1: locations is the only missing row; the stored rows are reused. pass 2 and pass 1 round 2 run as usual.
   assert.equal(a2.count('locations'), 2, 'locations: pass 1 (missing row) and pass 2');
   assert.equal(a2.count('characters'), 1, 'characters: pass 2 only');
-  assert.equal(a2.count('props'), 1, 'props: pass 2 only');
   assert.equal(a2.count('time_of_day'), 1, 'time_of_day: pass 2 only');
   assert.equal(a2.count('dialogue'), 2);
   assert.equal(a2.count('action'), 2);
   assert.equal(a2.count('wardrobe'), 2);
-  assert.equal(a2.log.length, 11);
-  assert.ok(r2.reports.some(e => e.type === 'step_skipped' && e.key === 'binding.p1.r1.answers' && e.rows.length === 5));
+  assert.equal(a2.log.length, 13);
+  assert.ok(r2.reports.some(e => e.type === 'step_skipped' && e.key === 'binding.p1.r1.answers' && e.rows.length === 4));
   assert.equal(r2.records.filter(x => x.kind === 'binding_error').length, 0);
   assert.equal(cp.get('binding.done') !== undefined, true);
 });

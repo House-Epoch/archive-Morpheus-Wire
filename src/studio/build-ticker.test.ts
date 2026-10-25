@@ -130,7 +130,7 @@ test('a reload whose window holds only Relating and Verifying events still shows
 });
 
 test('the event names the ticker reads are emitted by the pipeline sources', () => {
-  const sources = ['../../studio/pregraph.mjs', '../../studio/stage2-modes.mjs', '../../studio/skill/binding.mjs',
+  const sources = ['../../studio/pregraph.mjs', '../../studio/skill/binding.mjs',
     '../../studio/skill/mentions.mjs', '../../studio/time-graph-owners.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
   const names = ['stage1', 'windows_done', 'stage1_wave_done', 'stage1_batch_saved', 'progress', 'place', 'stage1_done',
     'stage2_mode', 'binding_write', 'binding_loop', 'binding_loops_done', 'mvg', 'done', 'blocked', 'windows_failed',
@@ -242,7 +242,7 @@ test('the ticker keys match the server recorder key rule for every event kind', 
 });
 
 // Binding pass 1 (Relating) and pass 2 (Verifying) stage names on a progress event (studio/skill/binding.mjs, mentions.mjs).
-const PASS_1_STAGES = ['binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
+const PASS_1_STAGES = ['binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_time_of_day',
   'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved'];
 const PASS_2_STAGES = ['binding_2_levels', 'binding_2_semantic'];
 
@@ -291,7 +291,7 @@ test('the binding stage names the ticker reads are the names the binding sources
     assert.ok(src.includes(`'${literal}'`), literal);
   }
   // The template names: the kinds the sources loop over.
-  assert.ok(src.includes("[['locations', locs], ['props', props]]") && src.includes('`binding_1_${kind}`'), 'locations and props');
+  assert.ok(src.includes("newTally('binding_1_locations')"), 'locations');
   assert.ok(src.includes("for (const kind of ['characters', 'locations'])") && src.includes('`binding_1_mentions_${kind}`'), 'mentions');
 });
 

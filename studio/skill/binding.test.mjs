@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
+  runBinding, bindingPrompts, bindingTier1s, candidatesOf, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
   canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
@@ -12,7 +12,6 @@ import {
 } from './binding.mjs';
 import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { bestName } from './names.mjs';
-import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
 import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +22,7 @@ if (!process.env.STAGE2_SA_ROOT) {
 const defs = await loadDefs();
 
 const CONFIG = { provider: 'test', repairModel: 'm-test', repairEffort: 'low', repairMaxTokens: 1000 };
-const SAME_KIND = ['locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
+const SAME_KIND = ['locations', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
 
 // ---- in-memory Story Atom: story_atom_graph + story_atom_change, versions enforced
 function fakeSA({ tps, nodes, parents = {} }) {
@@ -80,9 +79,13 @@ function fakeSA({ tps, nodes, parents = {} }) {
 // the call type is the prefix of the prompt_cache_key (callType_tier1hash_tier2hash)
 function typeOf(cacheKey) {
   const callType = cacheKey.replace(/_[0-9a-f]{8}_[0-9a-f]{8}$/, '');
-  const m = /^binding_(tiebreak|reconcile)_(.+)$/.exec(callType);
+  const m = /^binding_(reconcile)_(.+)$/.exec(callType);
   return m ? `${m[1]}:${m[2]}` : callType.replace(/^binding_/, '');
 }
+
+// The names-first merge check (EXP-004), answered as an agent reading the scenario would: bare MERCER is Evan ("EVAN MERCER
+// enters"), so it is split out of a merge into JULIE MERCER. A test that answers the merge check itself keeps its answer.
+const agentMergeCheck = body => ({ splits: (body?.merges ?? []).flatMap(m => m.members.filter(x => x.name === 'MERCER' && /JULIE/.test(m.canonical)).map(x => ({ node: x.node, evidence: 'EVAN MERCER enters', why: 'Evan' }))) });
 
 /** Fake ask: respond({type, body, system, n}) returns an object (JSON) or string. n counts calls of that type. */
 function fakeAsk(respond) {
@@ -95,7 +98,8 @@ function fakeAsk(respond) {
     let body = { text: content };
     try { body = JSON.parse(content); } catch { /* plain text */ }
     log.push({ type, body, system, messages, responseFormat, cacheKey, prompt, effort, model, tools });
-    const out = respond({ type, body, system, n });
+    let out = respond({ type, body, system, n });
+    if (type.startsWith('mergecheck_') && !Array.isArray(out?.splits)) out = agentMergeCheck(body);
     return { text: typeof out === 'string' ? out : JSON.stringify(out ?? {}), input: 10, output: 5, reasoning: 1, cached: 4, format: 'json_schema', cache_key: cacheKey };
   };
   return { ask, log, count: t => log.filter(l => l.type === t).length };
@@ -103,8 +107,8 @@ function fakeAsk(respond) {
 
 function run(sa, ask, extra = {}) {
   const records = [], reports = [];
-  // the tests below pin the earlier single-pass doubled mode unless they ask otherwise (the default is 2 passes, single calls)
-  const ctx = { client: sa.client, project: 'p1', ask, config: { ...CONFIG, bindingDoubled: true, bindingPasses: 1, ...extra }, record: async r => { records.push(r); }, report: r => { reports.push(r); } };
+  // one pass unless a test asks otherwise (the default is 2 passes)
+  const ctx = { client: sa.client, project: 'p1', ask, config: { ...CONFIG, bindingPasses: 1, ...extra }, record: async r => { records.push(r); }, report: r => { reports.push(r); } };
   return { ctx, records, reports, go: () => runBinding(ctx) };
 }
 
@@ -154,7 +158,6 @@ function fullRespond({ type, body }) {
   switch (type) {
     case 'characters': return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
     case 'locations': return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
-    case 'props': return { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] };
     case 'time_of_day': return {
       changes: [{ from: 'time_point_0001', reading: 'night', evidence: 'NIGHT' }, { from: 'time_point_0008', reading: 'morning', evidence: 'Morning' }],
       groups: [grp('LATER THAT NIGHT', ['tod1', 'tod2'])],
@@ -171,16 +174,16 @@ function fullRespond({ type, body }) {
     case 'wardrobe': return { wardrobe: [{ node: 'w1', worn_by: ['c1'] }, { node: 'w2', worn_by: ['c5'] }], groups: [grp('HER RED COAT', ['w1', 'w2'])] };
     // Round 1 mention calls (studio/skill/mentions.mjs): asked only when a mention node exists
     case 'mentions_characters': case 'mentions_locations': return { mentions: [] };
+    case 'mergecheck_characters': case 'mergecheck_locations': return agentMergeCheck(body);
     default: throw new Error('unexpected call ' + type);
   }
 }
 
-test('mode is registered and routed', async () => {
-  assert.ok(STAGE2_MODES.includes('binding'));
+test('runBinding on a graph with no nodes returns both rounds and the MVG time', async () => {
   const sa = fakeSA({ tps: ['x'], nodes: [] });
   const a = fakeAsk(() => ({}));
   const r = run(sa, a.ask);
-  const result = await runStage2Mode({ ...r.ctx, mode: 'binding' });
+  const result = await r.go();
   assert.ok('round1' in result && 'round2' in result && typeof result.mvg_ms === 'number');
 });
 
@@ -197,16 +200,6 @@ test('candidates: shared token, fragments, shared time point + containment; stop
   assert.ok(!has('6', '7'));            // int/day are stopwords
   assert.ok(!c.some(g => g.includes('5') || g.includes('10')));
   assert.ok(c.every(g => g.length >= 2));
-});
-
-test('compareGroups: agreed vs disputed nodes by co-member sets', () => {
-  const A = [grp('X', ['a', 'b']), grp('Y', ['c', 'd'])];
-  const B = [grp('X Y', ['a', 'b']), grp('Y', ['c', 'd', 'e'])];
-  const r = compareGroups(A, B);
-  assert.deepEqual([...r.disputed].sort(), ['c', 'd', 'e']);
-  assert.equal(r.agreed.length, 1);
-  assert.equal(r.agreed[0].canonical, 'X Y');   // the stronger name of the two (names.mjs hierarchy: a full name over a single word)
-  assert.deepEqual(compareItems(new Map([['a', { node: 'a', s: '1' }]]), new Map([['a', { node: 'a', s: '2' }]]), e => e.s).disputed, new Set(['a']));
 });
 
 test('normGroups drops unknown ids and reused ids; expandReadings fills to the next change', () => {
@@ -230,19 +223,18 @@ test('evidence: first, middle, last with neighbours, trimmed', () => {
   assert.ok(e.evidence.reduce((n, x) => n + x.text.split(' ').length, 0) <= 160);
 });
 
-test('full run: doubled calls, characters parent reuse, same_as, time of day, dialogue/action owners, wardrobe order, no retire', async () => {
+test('full run: one call per kind, characters parent reuse, same_as, time of day, dialogue/action owners, wardrobe order, no retire', async () => {
   const sa = scenario();
   const a = fakeAsk(fullRespond);
   const r = run(sa, a.ask);
   const nodeCount = sa.st.nodes.size;
   const out = await r.go();
 
-  // doubled: every binding call ran twice with identical input and no tie-break was needed
-  // one Round 1, one Round 2 (OVERRIDE 8): 2 calls per kind, no loop re-asks
-  for (const t of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(t), 2, t);
-  assert.equal([...a.log].filter(l => l.type.startsWith('tiebreak')).length, 0);
+  // one Round 1, one Round 2 (OVERRIDE 8): one call per kind, no loop re-asks; props are not bound (no props call)
+  for (const t of ['characters', 'locations', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(t), 1, t);
+  assert.equal(a.count('props'), 0);
+  assert.equal(a.count('mergecheck_characters'), 1, 'names first: the code merges get one agent check');
   const chars = a.log.filter(l => l.type === 'characters');
-  assert.deepEqual(chars[0].body, chars[1].body);
   assert.equal(chars[0].effort, 'high');
   assert.equal(chars[0].model, 'm-test');
   assert.match(chars[0].body.text, /CANDIDATES \(hints only\): .*"c1","c3"/);
@@ -254,10 +246,10 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   assert.equal(sa.st.parents.c3, undefined);
   assert.equal([...sa.st.nodes.values()].filter(n => n.kind === 'characters').length, 5);
 
-  // locations / props same_as to the canonical (name match for locations, props: JULIE'S PHONE)
+  // locations same_as to the canonical (name match); props keep the Time Graph's nodes (no same_as written for them)
   const same = sa.st.semantic.filter(s => s.relation === 'same_as');
   assert.ok(same.some(s => s.node === 'l2' && s.target === 'l1' && s.time_points.length === 1));
-  assert.ok(same.some(s => s.node === 'p1' && s.target === 'p2'));
+  assert.ok(!same.some(s => s.node === 'p1' || s.node === 'p2'));
   // names.mjs reads THAT as a clause word, so 'LATER THAT NIGHT' is tier 6 and the single word NIGHT is the canonical (tod2 joins tod1)
   assert.ok(same.some(s => s.node === 'tod2' && s.target === 'tod1'));
   assert.ok(same.some(s => s.node === 'w1' && s.target === 'w2'));
@@ -272,10 +264,10 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   assert.equal(spoken.filter(s => s.node === 'd1').length, 1);
   assert.ok(same.some(s => s.node === 'd3' && s.target === 'd2'));
 
-  // action: done_by canonical, involves props canonical (p1 -> p2), ghost doer is not a node: written as text in the action's notes
+  // action: done_by canonical, involves the prop as the Time Graph left it (p1), ghost doer is not a node: written as text in the action's notes
   const sem = sa.st.semantic;
   assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c3'));
-  assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'involves' && s.target === 'p2'));
+  assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'involves' && s.target === 'p1'));
   assert.ok(sem.some(s => s.node === 'a2' && s.relation === 'done_by' && s.target === 'c4'));
   assert.ok(!sem.some(s => s.target === 'ghost'));
   const semRow = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_2_semantic');
@@ -298,8 +290,8 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   // records: model rows, write rows, mvg
   const model = r.records.filter(x => x.kind === 'model');
   assert.ok(model.every(m => m.stage.startsWith('binding_') && m.tokens !== null && m.attempts >= 1 && m.decision && typeof m.raw === 'string'));
-  assert.ok(model.some(m => m.stage === 'binding_1_characters' && m.job === 'characters_a'));
-  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 10);   // Round 1: 4 kinds + 2 mention kinds + parents + mark unresolved; Round 2: levels + semantic
+  assert.ok(model.some(m => m.stage === 'binding_1_characters' && m.job === 'characters'));
+  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 9);   // Round 1: 3 kinds + 2 mention kinds + parents + mark unresolved; Round 2: levels + semantic
   assert.ok(r.records.some(x => x.kind === 'mvg' && x.ms_total >= 0));
   assert.ok(r.reports.some(x => x.type === 'mvg'));
   assert.equal(typeof out.mvg_ms, 'number');
@@ -336,48 +328,12 @@ test('a member keeps its non-character parents when attached under an identity',
   assert.deepEqual(sa.st.parents.c1, ['x1', 'c3']);
 });
 
-test('disagreement: only disputed nodes go to ONE tie-break; its answer replaces them, agreed groups stay', async () => {
-  const sa = scenario();
-  const tbBodies = [];
-  const a = fakeAsk(({ type, body, n }) => {
-    if (type === 'props') return n === 1 ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : { groups: [] };
-    if (type === 'locations') return { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] };
-    if (type === 'tiebreak:props') { tbBodies.push(body); return { groups: [grp('PHONE', ['p1', 'p2'])] }; }
-    return {};
-  });
-  const r = run(sa, a.ask);
-  await r.go();
-  assert.equal(a.count('tiebreak:props'), 1);
-  assert.equal(a.count('tiebreak:locations'), 0);
-  assert.deepEqual(tbBodies[0].disputed.map(d => d.node).sort(), ['p1', 'p2']);
-  assert.equal(tbBodies[0].answer_a.groups.length, 1);
-  assert.equal(tbBodies[0].answer_b.groups.length, 0);
-  assert.ok(a.log.find(l => l.type === 'tiebreak:props').system.includes('{"groups":['));   // SHAPE filled from the original prompt
-  // the canonical is the stronger name of the members (names.mjs hierarchy): JULIE'S PHONE (tier 1) over PHONE (tier 3), so p1 joins p2
-  assert.ok(sa.st.semantic.some(s => s.node === 'p1' && s.relation === 'same_as' && s.target === 'p2'));
-  assert.ok(sa.st.semantic.some(s => s.node === 'l2' && s.target === 'l1'));
-});
-
-test('tie-break groups that reuse an agreed node are ignored', async () => {
-  const sa = scenario();
-  const a = fakeAsk(({ type, n }) => {
-    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4'])] };
-    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] };
-    return {};
-  });
-  await run(sa, a.ask).go();
-  // c1/c3 agreed in both -> kept as agreed; the tie-break group reusing them is dropped (so c2 stays unbound); EVAN pair from tie-break kept
-  assert.deepEqual(sa.st.parents.c1, ['c3']);
-  assert.equal(sa.st.parents.c2, undefined);
-  assert.ok(sa.st.parents.c5 || sa.st.parents.c4);
-});
-
 test('round 1 characters: 150 nodes make ONE model call whose text holds all 150 ids (no chunks, no reconcile)', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const nodes = Array.from({ length: 150 }, (_, i) => ({ id: `C${i}`, kind: 'characters', name: `Hero ${i}`, time_points: [t(i % 10)] }));
   const sa = fakeSA({ tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`), nodes });
   const a = fakeAsk(() => ({}));
-  await run(sa, a.ask, { bindingDoubled: false }).go();
+  await run(sa, a.ask, {}).go();
   assert.equal(a.count('characters'), 1);
   assert.equal(a.count('reconcile:characters'), 0);
   const text = a.log.find(l => l.type === 'characters').body.text;
@@ -396,14 +352,14 @@ test('the characters call carries read_slices; a read_slices call is answered fr
     if (seen.length === 1) return { text: '', calls: [{ id: 'call_1', function: { name: 'read_slices', arguments: JSON.stringify({ node_ids: ['c1'], radius: 0 }) } }], input: 1, output: 1, reasoning: 0, cached: 0 };
     return { text: JSON.stringify({ groups: [] }), input: 1, output: 1, reasoning: 0, cached: 0, format: 'json_schema', cache_key: cacheKey };
   };
-  const r = run(sa, ask, { bindingDoubled: false });
+  const r = run(sa, ask, {});
   await r.go();
   assert.equal(seen.length, 2);
   assert.deepEqual(seen[0].tools.map(x => x.function.name), ['read_slices']);
   const toolMsg = seen[1].messages.find(m => m.role === 'tool');
   assert.equal(toolMsg.tool_call_id, 'call_1');
   assert.ok(toolMsg.content.includes('[time_point_0001] INT. JULIE APARTMENT - NIGHT. JUL looks at her PHONE.'));
-  const row = r.records.find(x => x.kind === 'model' && x.stage === 'binding_1_characters');
+  const row = r.records.find(x => x.kind === 'model' && x.call_type === 'binding_characters');
   assert.equal(row.tool_calls, 2);
   assert.deepEqual(row.read_slices, [{ node_ids: ['c1'], radius: 0 }]);
 });
@@ -428,7 +384,7 @@ test('locations: the list is smallest and vaguest first; a scene heading with no
   ];
   const sa = fakeSA({ tps: ['a', 'b', 'c', 'd'], nodes });
   const a = fakeAsk(() => ({}));
-  await run(sa, a.ask, { bindingDoubled: false }).go();
+  await run(sa, a.ask, {}).go();
   const text = a.log.find(l => l.type === 'locations').body.text;
   const ids = text.split('\n').map(l => /^(L\d+) \| /.exec(l)?.[1]).filter(Boolean);
   assert.deepEqual(ids, ['L3', 'L4', 'L1']);
@@ -437,7 +393,7 @@ test('locations: the list is smallest and vaguest first; a scene heading with no
 test('personas: a pair is a notes line on BOTH nodes (a link, never a group); a group holding both members is split', async () => {
   const sa = scenario();
   const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [], personas: [{ a: 'c1', b: 'c2', evidence: 'JUL and IE' }, { a: 'c1', b: 'c1' }] } : {});
-  await run(sa, a.ask, { bindingDoubled: false }).go();
+  await run(sa, a.ask, {}).go();
   assert.match(sa.st.nodes.get('c1').fields.notes, /persona of IE \(c2\)/);
   assert.match(sa.st.nodes.get('c2').fields.notes, /persona of JUL \(c1\)/);
   assert.ok(!(sa.st.parents.c1 ?? []).includes('c2'));
@@ -447,20 +403,13 @@ test('personas: a pair is a notes line on BOTH nodes (a link, never a group); a 
   assert.deepEqual(splitPersonas([{ canonical: 'g', members: ['a', 'b'] }], [{ a: 'a', b: 'b' }]), []);
 });
 
-test('time of day: disputed time points go to one tie-break; unchanged agreed ones are kept; chunks of 200 writes', async () => {
+test('time of day: each change holds until the next one; chunks of 200 writes', async () => {
   const tpsText = Array.from({ length: 450 }, (_, i) => `moment ${i}`);
   const sa = fakeSA({ tps: tpsText, nodes: [{ id: 'tod1', kind: 'time_of_day', name: 'NIGHT', time_points: ['time_point_0001'] }] });
   const id = i => `time_point_${String(i + 1).padStart(4, '0')}`;
-  const a = fakeAsk(({ type, n, body }) => {
-    if (type === 'time_of_day') return n === 1 ? { changes: [{ from: id(0), reading: 'night' }, { from: id(300), reading: 'dawn' }] } : { changes: [{ from: id(0), reading: 'night' }, { from: id(310), reading: 'dawn' }] };
-    if (type === 'tiebreak:time_of_day') {
-      assert.equal(body.disputed_time_points.length, 10);       // 300..309 disagree
-      return { readings: body.disputed_time_points.map(t => ({ time_point: t.id, reading: 'night' })) };
-    }
-    return {};
-  });
+  const a = fakeAsk(({ type }) => type === 'time_of_day' ? { changes: [{ from: id(0), reading: 'night' }, { from: id(310), reading: 'dawn' }] } : {});
   await run(sa, a.ask).go();
-  assert.equal(a.count('tiebreak:time_of_day'), 1);
+  assert.equal(a.count('time_of_day'), 1);
   assert.equal(sa.st.tps[0].time_of_day, 'night');
   assert.equal(sa.st.tps[305].time_of_day, 'night');
   assert.equal(sa.st.tps[309].time_of_day, 'night');
@@ -482,13 +431,11 @@ test('time of day: the current value is sent (time point field or citing node) a
   assert.deepEqual(sa.st.tps.map(t => t.time_of_day), ['dusk', 'night', 'night']);   // time point 1 untouched: before the first change
 });
 
-test('dialogue: disputed speaker goes to tie-break; roster is canonical with also_called; skipped speakers counted', async () => {
+test('dialogue: roster is canonical with also_called; a member id speaker lands on its canonical', async () => {
   const sa = scenario();
-  let tb;
-  const a = fakeAsk(({ type, body, n }) => {
+  const a = fakeAsk(({ type }) => {
     if (type === 'characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3'])] };
-    if (type === 'dialogue') return { lines: [{ node: 'd1', speaker: n === 1 ? 'c1' : 'c4' }, { node: 'd4', speaker: 'c4' }] };
-    if (type === 'tiebreak:dialogue') { tb = body; return { lines: [{ node: 'd1', speaker: 'c2' }] }; }
+    if (type === 'dialogue') return { lines: [{ node: 'd1', speaker: 'c2' }, { node: 'd4', speaker: 'c4' }] };
     return {};
   });
   const r = run(sa, a.ask);
@@ -499,7 +446,6 @@ test('dialogue: disputed speaker goes to tie-break; roster is canonical with als
   assert.ok(!d.body.characters.some(c => c.node === 'c1'));          // members never appear as roster entries
   assert.deepEqual(d.body.dialogue.find(x => x.node === 'd1'), { node: 'd1', text: 'Hello', at: ['time_point_0002'] });
   assert.equal(d.body.source.length, 8);
-  assert.deepEqual(tb.disputed.map(x => x.node), ['d1']);
   assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c3'));   // c2 -> c3
   assert.ok(sa.st.semantic.some(s => s.node === 'd4' && s.relation === 'spoken_by' && s.target === 'c4'));
 });
@@ -528,10 +474,10 @@ test('wardrobe: a worn_by that resolves to no character is text in the wardrobe 
 
 test('unparsed answers are retried up to 3 attempts and recorded; a dead call never blocks the others', async () => {
   const sa = scenario();
-  const a = fakeAsk(({ type, n }) => type === 'props' ? 'not json at all' : type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
+  const a = fakeAsk(({ type }) => type === 'time_of_day' ? 'not json at all' : type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
   const r = run(sa, a.ask);
   await r.go();
-  const row = r.records.find(x => x.kind === 'model' && x.job === 'props_a');
+  const row = r.records.find(x => x.kind === 'model' && x.job === 'time_of_day');
   assert.equal(row.attempts, 3);
   assert.equal(row.outcome, 'unparsed');
   assert.equal(row.decision, null);
@@ -564,9 +510,10 @@ test('pickCanonical and canonicalMap', () => {
 
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
-  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls (characters, locations)
-  assert.equal(Object.keys(p).length, 20);
+  // 6 base kinds + the wardrobe reconcile + 2 Round 1 mention calls + 2 merge checks (characters, locations; EXP-004)
+  assert.equal(Object.keys(p).length, 11);
   assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
+  assert.ok(p.binding_mergecheck_characters.includes('"splits"') && p.binding_mergecheck_locations.includes('merge check'));
   assert.deepEqual(p, bindingTier1s(defs));
   for (const [name, text] of Object.entries(p)) {
     assert.ok(!text.includes('{{'), name);
@@ -575,42 +522,15 @@ test('bindingPrompts: every call type, placeholders filled, schema block first, 
     assert.ok(!text.includes('Reply with one JSON object only:'), name);
     assert.ok(text.includes('\n\nANSWER FORM (one JSON object, enforced by the API): {'), name);
   }
-  assert.ok(p.binding_tiebreak_characters.includes('{"groups":[{"canonical"'));
-  assert.ok(p.binding_reconcile_characters.includes('same person'));
+  assert.ok(p.binding_reconcile_wardrobe.includes('{"groups":[{"canonical"'));
   assert.ok(p.binding_characters.includes('TWO DIFFERENT PERSONAL NAMES ARE NEVER ONE NODE'));
-  assert.ok(p.binding_tiebreak_time_of_day.includes('"readings":[{"time_point"'));
+  assert.ok(p.binding_time_of_day.includes('"changes":[{"from"'));
+  assert.ok(!Object.keys(p).some(k => /tiebreak|props/.test(k)));
 });
 
 // ---- binding fixes: rosters, owner resolution, continuation pieces, missing-answer agreement
 const semRowOf = r => r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_2_semantic');
-const onlyRound2 = respond => ({ type, body, n }) => (['dialogue', 'action', 'wardrobe'].includes(type) || type.startsWith('tiebreak') ? respond({ type, body, n }) : {});
-
-test('compareItems: a missing answer is not a disagreement, different owners still are', () => {
-  const sig = e => e.s;
-  const m = (...e) => new Map(e.map(x => [x.node, x]));
-  const one = compareItems(m({ node: 'a', s: '1' }), m(), sig);
-  assert.equal(one.disputed.size, 0); assert.deepEqual(one.agreed, [{ node: 'a', s: '1' }]);
-  const other = compareItems(m({ node: 'a', s: '' }), m({ node: 'a', s: '2' }), sig);
-  assert.equal(other.disputed.size, 0); assert.deepEqual(other.agreed, [{ node: 'a', s: '2' }]);
-  assert.equal(compareItems(m({ node: 'a', s: '1' }), m({ node: 'a', s: '2' }), sig).disputed.size, 1);
-  assert.equal(compareItems(m({ node: 'a', s: '' }), m(), sig).agreed.length, 0);
-});
-
-test('dialogue: one answer gives the speaker, the other leaves it out -> written, no tie-break', async () => {
-  const sa = scenario();
-  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: n === 1 ? [{ node: 'd1', speaker: 'c3' }] : [{ node: 'd1' }] } : {}));
-  await run(sa, a.ask).go();
-  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 0);
-  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c3'));
-});
-
-test('dialogue: different speakers still go to tie-break', async () => {
-  const sa = scenario();
-  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: [{ node: 'd1', speaker: n === 1 ? 'c3' : 'c4' }] } : type === 'tiebreak:dialogue' ? { lines: [{ node: 'd1', speaker: 'c4' }] } : {}));
-  await run(sa, a.ask).go();
-  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 1);
-  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c4'));
-});
+const onlyRound2 = respond => ({ type, body, n }) => (['dialogue', 'action', 'wardrobe'].includes(type) ? respond({ type, body, n }) : {});
 
 test('owners resolve by canonical id, member id, name or also_called; roster carries every character; skips counted per reason', async () => {
   const sa = scenario();
@@ -669,7 +589,7 @@ test('tier 1 is static per call type (no graph data); tier 2 follows the graph; 
     await run(sa, a.ask).go();
     captured.push(a.log);
   }
-  for (const type of ['characters', 'props', 'dialogue', 'wardrobe']) {
+  for (const type of ['characters', 'locations', 'dialogue', 'wardrobe']) {
     const [x, y] = captured.map(l => l.find(e => e.type === type));
     assert.ok(x && y, type);
     assert.equal(x.messages[0].role, 'system');
@@ -678,32 +598,31 @@ test('tier 1 is static per call type (no graph data); tier 2 follows the graph; 
     assert.equal(x.messages[0].content, bindingTier1s(defs)['binding_' + type]);
     assert.notEqual(x.messages[1].content, y.messages[1].content, type + ' tier 2 differs');
     assert.ok(x.messages[1].content.startsWith('EXISTING NODES'));
-    // round 1 characters, locations and props carry the whole list as text (read_slices reads the source); the rest carry the JSON body
-    if (['characters', 'props'].includes(type)) assert.ok(x.messages.at(-1).content.startsWith('FULL LIST'), type);
+    // round 1 characters and locations carry the whole list as text (read_slices reads the source); the rest carry the JSON body
+    if (['characters', 'locations'].includes(type)) assert.ok(x.messages.at(-1).content.startsWith('FULL LIST'), type);
     else assert.equal(x.messages.at(-1).content, JSON.stringify(x.body));
     assert.equal(x.responseFormat.type, 'json_schema');
     assert.equal(x.responseFormat.json_schema.strict, true);
   }
   // tier 2 is built once per round: every call of round 1 carries the same roster
-  const round1 = captured[0].filter(e => ['characters', 'locations', 'props', 'time_of_day'].includes(e.type));
+  const round1 = captured[0].filter(e => ['characters', 'locations', 'time_of_day'].includes(e.type));
   assert.equal(new Set(round1.map(e => e.messages[1].content)).size, 1);
   // the sent form enumerates snapshot ids; the static form in tier 1 does not
-  const props = captured[0].find(e => e.type === 'props');
-  assert.deepEqual(props.responseFormat.json_schema.schema.properties.groups.items.properties.members.items.enum, ['p1', 'p2']);
-  assert.ok(!props.messages[0].content.includes('"p1"'));
+  const locs = captured[0].find(e => e.type === 'locations');
+  assert.deepEqual(locs.responseFormat.json_schema.schema.properties.groups.items.properties.members.items.enum, ['l1', 'l2']);
+  assert.ok(!locs.messages[0].content.includes('"l1"'));
 });
 
 test('model cost row carries call type, cache fields, hashes and new / reused counts', async () => {
   const sa = scenario();
-  const a = fakeAsk(({ type }) => type === 'props' ? { groups: [grp('A BRAND NEW PHONE', ['p1', 'p2'])] } : {});
-  const r = run(sa, a.ask);
+  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('A BRAND NEW PLACE', ['l1', 'l2'])] } : {});
+  const r = run(sa, a.ask, { bindingPasses: 2 });
   await r.go();
-  const row = modelRows(r).find(x => x.job === 'props_a');
-  assert.equal(row.call_type, 'binding_props');
+  const row = modelRows(r).find(x => x.call_type === 'binding_locations');
   assert.equal(row.cached_tokens, 4);
   assert.equal(row.uncached_tokens, 6);
   assert.equal(row.response_format, 'json_schema');
-  assert.ok(row.cache_key.startsWith('binding_props_'));
+  assert.ok(row.cache_key.startsWith('binding_locations_'));
   assert.match(row.tier1_hash, /^[0-9a-f]{12}$/);
   assert.match(row.tier2_hash, /^[0-9a-f]{12}$/);
   assert.equal(row.new_nodes, 1);
@@ -755,8 +674,7 @@ test('identity: differently named members get no link, a notes line on BOTH node
 
 test('prevalidate sends everything: one row per write, an entry the checks flag is still sent, advisory counts reach the row', async () => {
   const sa = scenario();
-  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] }
-    : type === 'props' ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : {});
+  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
   const r = run(sa, a.ask);
   r.ctx.defs = { ...defs, semanticProblems: (node, e, graph) => (e.node === 'l2' ? ['blocked by test rule'] : defs.semanticProblems(node, e, graph)) };
   await r.go();
@@ -772,15 +690,12 @@ test('prevalidate sends everything: one row per write, an entry the checks flag 
   assert.equal(loc.advisory_sample[0].node, 'l2');
   assert.ok(loc.advisory_sample[0].reasons.some(k => k.includes('blocked by test rule')));
   assert.ok('repairs' in loc);
-  // sent: the flagged l2 entry and the props entry both went through
+  // sent: the flagged l2 entry went through
   assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'l2')));
-  assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'p1')));
   const wrow = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_locations');
   assert.equal(wrow.prevalidate_skipped, 0);
   assert.equal(wrow.written, 1);
-  const prow = rows.find(x => x.stage === 'binding_1_props');
-  assert.deepEqual(prow.kept, { semantic_relation: 1 });
-  assert.equal(prow.skipped, 0);
+  assert.ok(!rows.some(x => x.stage === 'binding_1_props'), 'no props write');
 });
 
 // ---- one Round 1 (groups + mentions in one wave) and one Round 2 (OVERRIDE 8 = directive 58: no extra loops)
@@ -1014,11 +929,9 @@ test('mention parents: the first answer of each asked location mention with a pa
   assert.deepEqual(mentionParentCands(undefined), []);
 });
 
-test('location answer forms carry PARENTS (grouping and tie-break); mention form carries parent only for locations', () => {
+test('location answer forms carry PARENTS; mention form carries parent only for locations', () => {
   const tier1 = bindingTier1s(defs);
   assert.match(tier1.binding_locations, /"parents"/);
-  assert.match(tier1.binding_tiebreak_locations, /"parents"/);
-  assert.doesNotMatch(tier1.binding_reconcile_locations, /"parents"/);
   assert.match(tier1.binding_mentions_locations, /"parent_evidence"/);
   assert.doesNotMatch(tier1.binding_mentions_characters, /"parent_evidence"/);
   assert.doesNotMatch(tier1.binding_characters, /"parents"/);
@@ -1270,22 +1183,21 @@ test('one parent and the cycle guard hold with a name-evidence parent (directive
   assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
 });
 
-// ---- Nik FINAL: two full passes R1 -> R2 -> R1 -> R2, one call per row (no doubled pair, no tie-break), parallel inside a round
-test('default binding: two full passes R1, R2, R1, R2; one call per kind per pass; no tie-break; rounds in order', async () => {
+// ---- Nik FINAL: two full passes R1 -> R2 -> R1 -> R2, one call per row, parallel inside a round
+test('default binding: two full passes R1, R2, R1, R2; one call per kind per pass; rounds in order', async () => {
   const sa = scenario();
   const a = fakeAsk(fullRespond);
-  const r = run(sa, a.ask, { bindingDoubled: false, bindingPasses: 2 });
+  const r = run(sa, a.ask, { bindingPasses: 2 });
   const out = await r.go();
   assert.ok(out.round1 && out.round2);
   assert.deepEqual(r.reports.filter(x => x.type === 'binding_loop').map(x => x.loop), ['R0', 'R1', 'R2', 'R1.2', 'R2.2']);
-  for (const k of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(k), 2, `${k}: one call in each pass`);
-  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 0);
+  for (const k of ['characters', 'locations', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(k), 2, `${k}: one call in each pass`);
   // order: pass 1 R1 kinds, then R2 kinds, then pass 2 R1, then R2
-  const R1 = new Set(['characters', 'locations', 'props', 'time_of_day']), R2 = new Set(['dialogue', 'action', 'wardrobe']);
+  const R1 = new Set(['characters', 'locations', 'time_of_day', 'mergecheck_characters', 'mergecheck_locations']), R2 = new Set(['dialogue', 'action', 'wardrobe']);
   const seq = a.log.map(l => (R1.has(l.type) ? 1 : R2.has(l.type) ? 2 : 0)).filter(Boolean);
   assert.deepEqual(seq.filter((x, i) => i === 0 || x !== seq[i - 1]), [1, 2, 1, 2]);
   const done = r.records.find(x => x.kind === 'binding_loops_done');
-  assert.deepEqual([done.passes, done.r1_loops, done.r2_loops, done.doubled], [2, 2, 2, false]);
+  assert.deepEqual([done.passes, done.r1_loops, done.r2_loops], [2, 2, 2]);
   assert.deepEqual(r.records.filter(x => x.kind === 'binding_error'), []);
 });
 
@@ -1294,18 +1206,17 @@ test('default binding: the calls inside a round are in flight together', async (
   let live = 0, peak = 0;
   const slow = fakeAsk(fullRespond);
   const ask = async args => { live++; peak = Math.max(peak, live); await new Promise(res => setTimeout(res, 15)); try { return await slow.ask(args); } finally { live--; } };
-  const r = run(sa, ask, { bindingDoubled: false, bindingPasses: 1 });
+  const r = run(sa, ask, { bindingPasses: 1 });
   await r.go();
   assert.ok(peak >= 3, `peak in-flight binding calls ${peak}`);
 });
 
-test('pregraph CONFIG: binding defaults to two passes and single calls', async () => {
+test('pregraph CONFIG: binding defaults to two passes', async () => {
   const { CONFIG: PG } = await import('../pregraph.mjs');
   assert.equal(PG.bindingPasses, 2);
-  assert.equal(PG.bindingDoubled, false);
 });
 
-test('short forms: round 1 merges Tony into Tony Stark BEFORE the model call; a surname or title plus surname stays in the list for the model', async () => {
+test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the characters call (the merge check keeps them)', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: Array.from({ length: 10 }, (_, i) => `scene ${i}`),
@@ -1318,12 +1229,11 @@ test('short forms: round 1 merges Tony into Tony Stark BEFORE the model call; a 
     ],
   });
   const a = fakeAsk(() => ({}));
-  await run(sa, a.ask, { bindingDoubled: false }).go();
+  await run(sa, a.ask, {}).go();
   const list = a.log.find(l => l.type === 'characters').body.text;
   const ids = list.split('\n').map(l => /^(c\d+) \| /.exec(l)?.[1]).filter(Boolean);
-  assert.deepEqual(ids.sort(), ['c2', 'c3', 'c4', 'c5']);              // Tony is merged out of the list; Stark and Mr. Stark are the model's call
-  assert.deepEqual(sa.st.parents.c1, ['c4']);                          // the short form carries the canonical Tony Stark node
-  assert.equal(sa.st.parents.c2, undefined);
-  assert.equal(sa.st.parents.c3, undefined);
+  assert.deepEqual(ids.sort(), ['c4', 'c5']);                          // the short form, the surname and the titled surname leave the list
+  assert.equal(a.count('mergecheck_characters'), 1);
+  for (const id of ['c1', 'c2', 'c3']) assert.deepEqual(sa.st.parents[id], ['c4'], id);   // each carries the canonical Tony Stark node
   assert.equal(sa.st.parents.c5, undefined);
 });

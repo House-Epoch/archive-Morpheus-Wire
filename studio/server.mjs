@@ -23,7 +23,6 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
-import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createStudioStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, xaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
@@ -309,10 +308,9 @@ app.get('/studio-api/samples', route(async (req, res) => {
  * sample), or an existing project by id (its pregraph continues from Story Atom's current job). Shared by the endpoint
  * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
  */
-async function startPregraph(person, { name, text, sample, project_id, stage1_only, stage2_mode }, { approved = true } = {}) {
+async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
   // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
   // Checked before anything is created (a new project is started in Story Atom below).
-  if (stage2_mode !== undefined && !STAGE2_MODES.includes(stage2_mode)) throw fail(400, 'unknown stage2_mode');
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
@@ -357,7 +355,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -412,12 +410,12 @@ function launchPregraph(person, state) {
     persistEventsSoon(state);
   };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
+  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       persistRun(state);
-      // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
-      if (state.stage2_mode === 'binding' && state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
+      // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
+      if (state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
     })

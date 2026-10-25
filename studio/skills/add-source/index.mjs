@@ -118,7 +118,7 @@ export async function addSource({ client, project, text, name, after_time_point 
   const newIds = fresh.map(t => t.id);
   report({ type: 'add_source_time_points', project, time_points: newIds, after_time_point });
   // The pre-graph on the new part only, with the form as its context block (absent context: prompts unchanged).
-  const pg = await preGraph({ client, project, report, record, signal, stage2Mode: 'binding', scope: new Set(newIds), context, ...(pregraphConfig ? { config: pregraphConfig } : {}), ...(run ? { run } : {}) });
+  const pg = await preGraph({ client, project, report, record, signal, scope: new Set(newIds), context, ...(pregraphConfig ? { config: pregraphConfig } : {}), ...(run ? { run } : {}) });
   let inbox = null, relation_notes = [];
   if (loop) {
     inbox = await loop.inbox({ kind: 'source', text, ...(name ? { name } : {}), time_points: newIds });
