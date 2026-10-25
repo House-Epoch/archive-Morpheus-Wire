@@ -21,6 +21,11 @@ import { headingOnly } from './skill/places.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
+// an on/off env switch with a default: '1' on, '0' off, unset -> the default
+const flag = (v, d) => (v === undefined || v === '' ? d : v === '1');
+// Binding v2 "Clean Gold" (2026-10-25; EXP-004 + EXP-008, proven on test five against gold): the default binding profile.
+// BINDING_PROFILE=classic restores the binding as it was before (every switch below off, 8 read rounds).
+const CLEAN_GOLD = env.BINDING_PROFILE !== 'classic';
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Directive 8: gpt-6-luna for both. repairModel / repairEffort keep their old names (the server reports them) but
@@ -35,16 +40,15 @@ export const CONFIG = {
   // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk, no tie-break.
   bindingPasses: num(env.BINDING_PASSES, 2),
   bindingDoubled: env.BINDING_DOUBLED === '1',
-  // EXP-004: deterministic merges first (studio/skill/merge-rules.mjs), checked by one agent call before Round 1. Off by default.
-  bindingMergeRules: env.BINDING_MERGE_RULES === '1',
-  // EXP-005: places by a names-only tree + per-bundle evidence checks; props merged by name in code (no props call). Off by default.
-  bindingLocationTree: env.BINDING_LOCATION_TREE === '1',
-  bindingPropsByName: env.BINDING_PROPS_BY_NAME === '1',
-  // Nik 2026-10-25: no props call at all; props keep the Time Graph's nodes and nearby links. Off by default.
-  bindingSkipProps: env.BINDING_SKIP_PROPS === '1',
-  // EXP-008: the whole-list call carries the code's per-node evidence; tool rounds capped. Off by default (rounds 8 as before).
-  bindingListEvidence: env.BINDING_LIST_EVIDENCE === '1',
-  bindingToolRounds: env.BINDING_TOOL_ROUNDS ? num(env.BINDING_TOOL_ROUNDS, 8) : undefined,
+  // Binding v2 "Clean Gold" switches (each can be set alone with its env var):
+  //   names first: deterministic merges (studio/skill/merge-rules.mjs: surnames, named place fragments and their chain) checked by one agent call
+  //   no props call: props keep the Time Graph's nodes and nearby links
+  //   places evidence: the places list call carries the code's per-place evidence (locationEvidence), reading capped at 2 rounds
+  bindingProfile: CLEAN_GOLD ? 'clean-gold' : 'classic',
+  bindingMergeRules: flag(env.BINDING_MERGE_RULES, CLEAN_GOLD),
+  bindingSkipProps: flag(env.BINDING_SKIP_PROPS, CLEAN_GOLD),
+  bindingListEvidence: flag(env.BINDING_LIST_EVIDENCE, CLEAN_GOLD),
+  bindingToolRounds: env.BINDING_TOOL_ROUNDS ? num(env.BINDING_TOOL_ROUNDS, 8) : (CLEAN_GOLD ? 2 : undefined),
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
