@@ -9,8 +9,10 @@
 //      neighbouring time points, the ones whose name (or identity member's name) is in the widened text, and for a location flag
 //      the location of its time points and their part_of chain upward; capped, nearest first, (c) their notes and earlier versions,
 //      (d) the user's notes that mention the flag's name.
-//   3. ONE PASS (61e): the answer closes the flag. attach (a verbatim quote backs it) -> a correction with the link and the evidence
-//      chain; open -> a correction that keeps the node as it is, with the steps looked at and the reason. The flag is closed by
+//   3. ONE PASS (61e, directive 69): the answer closes the flag and is written AS GIVEN. attach -> a correction with the model's
+//      relation, target_id and its full evidence chain (verified per step is recorded info only); open -> a correction that keeps
+//      the node as it is, with the steps looked at and the reason. Code never checks or rewrites the model's answer; the evidence
+//      rule lives in the prompt. An unparseable answer is a call error. The flag is closed by
 //      the mark "investigated: true" on the node (written by the owning level). No retries, no re-queue.
 //      A failed call closes the flag too (closed == in) with no correction, so the node stays open and is reported as an error.
 //   4. WRITES: never direct. Every result goes into the mesh postbox as a correction whose hint_level is the owning level of the
@@ -276,6 +278,8 @@ export class Investigator {
       format: investigatorFormat(), model: this.config.repairModel, effort: this.cfg.effort, maxTokens: this.config.repairMaxTokens, signal: this.signal, config: this.config });
     if (!out) throw new Error('model call failed');
     const answer = answerOf(out.text);
+    // an answer that is not an object cannot be read at all: a call error (logged, the flag closes with the error), never a rewrite
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new Error('answer not parseable');
     const verdict = this._verdict(answer, body);
     f.inputs = { windows: body.windows.length, window_chars: body.windows.reduce((n, w) => n + w.window.length, 0),
       window_tokens: body.windows.map(w => ({ time_point: w.time_point, base: w.tokens.base, left: w.tokens.left, right: w.tokens.right })),
@@ -333,29 +337,32 @@ export class Investigator {
   }
 
   /**
-   * attach only when the answer names one related node and at least one quote is verbatim in the windows; anything else is open.
-   * steps: every step the model gave, with verified = its quote is verbatim in the windows (kept for the log and the results).
+   * Directive 69: the model's answer is written as given. attach -> its relation, target_id and every evidence step; anything
+   * else closes as open. Code never checks the target or the quotes: steps carry verified (quote verbatim in the windows) as
+   * RECORDED INFO only, and the write goes through with whatever the model gave.
    */
   _verdict(answer, body) {
     const a = answer && typeof answer === 'object' ? answer : {};
     const related = new Map(body.related.map(r => [r.id, r]));
     const texts = body.windows.map(w => w.window);
-    const steps = arr(a.evidence_chain).filter(s => s && typeof s.quote === 'string').map(s => ({ time_point: str(s.time_point), quote: s.quote, step: str(s.step), verified: quoteIn(s.quote, texts) }));
-    const backed = steps.filter(s => s.verified && s.quote.trim());
+    // every step the model gave is kept (directive 69): a step with no quote is recorded as it is; a non-object element as raw
+    const steps = arr(a.evidence_chain).map(s => s && typeof s === 'object'
+      ? { time_point: str(s?.time_point), quote: str(s?.quote), step: str(s?.step), verified: quoteIn(str(s?.quote), texts) }
+      : { raw: String(s) });
     const target = str(a.target_id);
     const reason = str(a.reason).slice(0, 300);
-    if (a.decision === 'attach' && INVESTIGATOR_RELATIONS.includes(a.relation) && related.has(target) && backed.length) {
-      return { decision: 'attach', relation: a.relation, target, target_name: related.get(target).name, chain: backed, steps, reason };
+    if (a.decision === 'attach') {
+      return { decision: 'attach', relation: str(a.relation), target, target_name: related.get(target)?.name ?? null, chain: steps, steps, reason };
     }
-    return { decision: 'open', reason, rejected: a.decision === 'attach' ? 'attach without a valid target or verbatim evidence' : null, chain: backed, steps };
+    return { decision: 'open', reason, chain: [], steps };
   }
 
   /** The correction into the mesh postbox: the owning level's specialist writes the link, and the mark closes the flag. */
   async _post(f, v, g) {
     if (!this.mesh) return;
-    const trail = v.chain.map(s => `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
+    const trail = v.chain.map(s => s.raw !== undefined ? s.raw : `${s.time_point}: "${s.quote}"${s.step ? ' (' + s.step + ')' : ''}`).join(' | ');
     const text = v.decision === 'attach'
-      ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name}". Evidence: ${trail}. Write this link on ${f.id}. The flag is closed by the mark on ${f.id}.`
+      ? `Investigator (flag ${f.id}): ${v.relation} ${v.target} "${v.target_name ?? ''}". Evidence: ${trail}. Write this link on ${f.id}. The flag is closed by the mark on ${f.id}.`
       : `Investigator (flag ${f.id}): the evidence does not support one target for "${f.name}"; it stays as it is (${f.kind} node). The flag is closed by the mark on ${f.id}.${v.reason ? ' ' + v.reason : ''}`;
     const level = this._levelOfKind(g.nodes.get(f.id)?.kind ?? f.kind) ?? 4;
     const node = g.nodes.get(f.id);
@@ -373,7 +380,7 @@ export class Investigator {
     f.decision = v.decision; f.relation = v.relation ?? null; f.target = v.target ?? null;
     f.steps = v.steps; f.reason = v.reason;
     this.counts.closed++; this.counts[v.decision]++;
-    this._log({ type: 'closed', id: f.id, name: f.name, decision: v.decision, relation: f.relation, target: f.target, steps: v.steps, reason: v.reason, rejected: v.rejected ?? null });
+    this._log({ type: 'closed', id: f.id, name: f.name, decision: v.decision, relation: f.relation, target: f.target, steps: v.steps, reason: v.reason });
   }
   _fail(f, e) {
     // one pass: the flag closes on an error too (no retry); the node is left as it was and reported as an error

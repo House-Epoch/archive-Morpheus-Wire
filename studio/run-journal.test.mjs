@@ -136,16 +136,17 @@ test('throttle: the first call runs at once, calls inside the window collapse in
   assert.equal(calls.length, 2);
 });
 
-test('build_graph with run_id resumes that run and returns the build_graph shape; the id must match the pattern', async () => {
+test('build_graph with run_id offers that run for the press (resume: true, nothing launched); the id must match the pattern', async () => {
   const { TOOLS } = await import('./chat-tools/pre-graph.mjs');
   const build = TOOLS.find(t => t.name === 'build_graph');
   assert.match(build.params.properties.run_id.pattern, /^\^pg_\[0-9a-f-\]\{36\}\$$/);
   const calls = [];
-  const ctx = { resumePregraph: async id => { calls.push(id); return { id, project: 'project_x', status: 'running' }; } };
+  const ctx = { resumePregraph: async id => { calls.push(id); return { id, project: 'project_x', status: 'awaiting_approval' }; } };
   const out = await build.handler(ctx, { run_id: ID });
   assert.deepEqual(calls, [ID]);
-  assert.deepEqual(Object.keys(out).sort(), ['project_id', 'run_id', 'status', 'tell']);
+  assert.deepEqual(Object.keys(out).sort(), ['project_id', 'resume', 'run_id', 'status', 'tell']);
   assert.equal(out.run_id, ID);
   assert.equal(out.project_id, 'project_x');
-  assert.equal(out.status, 'running');
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.resume, true);
 });

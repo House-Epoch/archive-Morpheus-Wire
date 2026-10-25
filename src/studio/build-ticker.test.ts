@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { tickerOf, seenOf, keyOf, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
+import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
 import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
@@ -334,4 +334,58 @@ test('stage1_done alone, with no failure before it, is not red', () => {
 test('blocked mid-Relating: same-step progress after it stays red, a move to Verifying clears it', () => {
   assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'progress', job: 'b', stage: 'binding_1_parents' }]), [DONE, FAILED, UP, UP]);
   assert.deepEqual(states([...through(6), { type: 'blocked', job: 'j', reason: 'x' }, { type: 'binding_write', round: 2 }]), [DONE, DONE, ACTIVE, UP]);
+});
+
+// The card's notices: each green step is announced once, in order, as the run reads move forward; the first read is the baseline.
+test('newlyDone: the baseline read announces nothing, each green step once, in order, through Complete', () => {
+  const announced: string[] = [];
+  let before: ReturnType<typeof tickerOf> | null = null;
+  for (let i = 0; i < events.length; i++) {
+    const after = tickerOf(through(i), i === events.length - 1 ? 'done' : 'running');
+    announced.push(...newlyDone(before, after));
+    before = after;
+  }
+  assert.deepEqual(announced, ['learning', 'relating', 'verifying', 'complete']);
+});
+
+test('newlyDone: a card mounted on a run already past a step does not announce it', () => {
+  const past = tickerOf(through(8), 'running');
+  assert.deepEqual(newlyDone(null, past), []);
+  // Verifying turns green after the mount and is announced; Learning and Relating were already green and stay quiet.
+  assert.deepEqual(newlyDone(past, tickerOf(through(9), 'running')), ['verifying']);
+});
+
+test('newlyDone: a red step is not green, and a step that stays green is not repeated', () => {
+  const green = tickerOf(through(6), 'running');
+  assert.deepEqual(newlyDone(green, green), []);
+  const red = tickerOf([...through(6), { type: 'blocked', job: 'j', reason: 'x' }], 'running');
+  assert.deepEqual(newlyDone(green, red), []);
+});
+
+test('newlyDone: a stage-1-only end turns Learning green once', () => {
+  const first = tickerOf([{ type: 'stage1' }], 'running');
+  const end = tickerOf([{ type: 'stage1' }, { type: 'stage1_done' }], 'stage1_done');
+  assert.deepEqual(newlyDone(first, end), ['learning']);
+});
+
+test('newlyDone from the pre-run baseline: a first read already past Learning still announces it, once', () => {
+  // The press on Approve starts from BEFORE_RUN, so the poll that lands late (Learning and Relating both green) is not a silent baseline.
+  const firstRead = tickerOf(through(8), 'running');
+  assert.deepEqual(newlyDone(BEFORE_RUN, firstRead), ['learning', 'relating']);
+  assert.deepEqual(newlyDone(firstRead, tickerOf(through(8), 'running')), [], 'the same read again announces nothing');
+});
+
+test('newlyDone: two steps green between polls are both announced, in order, each once through Complete', () => {
+  // Polls at 0, 8, 10 (the fixture's events): Learning and Relating turn green together, then Verifying and Complete together at done.
+  const reads = [BEFORE_RUN, tickerOf(through(8), 'running'), tickerOf(through(10), 'done')];
+  const announced = reads.slice(1).flatMap((after, i) => newlyDone(reads[i], after));
+  assert.deepEqual(announced, ['learning', 'relating', 'verifying', 'complete']);
+});
+
+test('a resumed run seeded with the saved stage: Learning done, Relating active, before any event lands', () => {
+  // What the server seeds for a project with time points (studio/pregraph-resume.mjs): stage1_done then stage2_mode.
+  const seeded: SeenKey[] = [{ key: 'stage1_done', first: 1, last: 1 }, { key: 'stage2_mode', first: 2, last: 2 }];
+  assert.deepEqual(states([], 'running'), [UP, UP, UP, UP]);
+  assert.deepEqual(tickerOf([], 'running', seeded).steps.map(s => s.state), [DONE, ACTIVE, UP, UP]);
+  assert.equal(tickerOf([], 'running', seeded).started, true);
 });

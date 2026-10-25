@@ -51,6 +51,25 @@ export function keyOf(e: unknown): string {
   return type;
 }
 
+/** The steps the chat hears about when they turn green (the same order as the ticker; 'started' is the card's own Approve press). */
+export const NOTICE_STEPS = ['learning', 'relating', 'verifying', 'complete'] as const;
+export type NoticeStep = typeof NOTICE_STEPS[number];
+
+/**
+ * The ticker before a run exists: nothing started, every step upcoming. A press on Approve starts a run with no green step, so
+ * the card's baseline is this, not the first read: a step already green at that first read (the poll came late) is still news.
+ */
+export const BEFORE_RUN: Ticker = tickerOf([], 'running');
+
+/**
+ * The notice steps that turned green between two reads of a run. The first read (before is null) is the baseline: nothing is
+ * new yet, so a card mounted on a run that is already past a step does not announce it.
+ */
+export function newlyDone(before: Ticker | null, after: Ticker): NoticeStep[] {
+  if (!before) return [];
+  return NOTICE_STEPS.filter((_, i) => after.steps[i].state === 'done' && before.steps[i].state !== 'done');
+}
+
 /** The seen keys of a plain event list, positions counted from 1: the same shape the server keeps, so the events alone rebuild the ticker. */
 export function seenOf(events: readonly unknown[]): SeenKey[] {
   const out = new Map<string, SeenKey>();

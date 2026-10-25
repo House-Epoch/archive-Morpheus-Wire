@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
@@ -161,7 +162,7 @@ export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (see time_point). '
+const LINK_ROLE_HELP = 'icon = the base picture, shown in its dot (never a state). frame = a storyboard frame of a time point (see time_point). '
   + 'state = a look other than the base. Others as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
@@ -199,9 +200,9 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename, archive or unarchive the person\'s projects. Rename sets the Studio display name only.',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive'] }, project_id: PID_NOTE,
-      name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' } }, ['action']),
+    description: 'List, open, create, rename, archive, unarchive or set making. Rename: Studio name only.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making'] }, project_id: PID_NOTE,
+      name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
         const all = await listMerged(ctx);
@@ -214,6 +215,11 @@ const BASE_TOOLS = [
       const project_id = needProject(ctx, a);
       if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
+      if (a.action === 'making') {
+        if (!MAKING.includes(a.making)) throw new Error('making_required: comic, storyboard or video');
+        await ctx.store.setProject(ctx.person.id, project_id, { making: a.making });
+        return { project_id, making: a.making };
+      }
       if (a.action === 'rename') {
         if (typeof a.name !== 'string') throw new Error('name_required');
         await ctx.store.setProject(ctx.person.id, project_id, { name: a.name });
@@ -267,7 +273,7 @@ const BASE_TOOLS = [
       time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'true when this replaces the base look; pictures made from the old one are marked stale' },
+      rebase: { type: 'boolean', description: 'true when this replaces the base look; pictures made from the old one go stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
@@ -279,7 +285,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Estimate a wave, request approval, or read it. The person approves on the card; never you.',
+    description: 'Estimate a wave, request approval, or read it. They approve on the card; never you.',
     params: obj({ action: { type: 'string', enum: ['estimate', 'request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
@@ -320,7 +326,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Ask to make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
+    description: 'Make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
@@ -346,7 +352,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'states',
-    description: 'After the graph is complete, suggest looks per character; read them in plain words. The person chooses. Never read ids aloud.',
+    description: 'Once the graph is complete, suggest looks per character; read them in plain words. They choose. Never read ids aloud.',
     params: obj({ action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] }, project_id: PID_NOTE,
       suggestions: { type: 'array', items: { type: ['integer', 'string'] }, maxItems: 50 },
       decide: { type: 'boolean' },

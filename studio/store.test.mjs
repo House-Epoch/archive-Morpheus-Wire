@@ -74,6 +74,17 @@ test('file store: corrupt or partial last line is tolerated; writes serialize', 
 });
 
 for (const kind of ['file', 'memory']) {
+  test(`${kind} store: making is comic, storyboard or video, and null clears it`, async () => {
+    const run = async s => {
+      assert.equal((await s.setProject('u1', P, { making: 'storyboard' })).making, 'storyboard');
+      assert.equal((await s.getProjects('u1'))[P].making, 'storyboard');
+      await assert.rejects(() => s.setProject('u1', P, { making: 'podcast' }), x => x.status === 400);
+      assert.equal((await s.getProjects('u1'))[P].making, 'storyboard', 'a refused value keeps the old one');
+      assert.equal((await s.setProject('u1', P, { making: null })).making, undefined);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+
   test(`${kind} store: created_at/opened_at are validated ISO strings`, async () => {
     const run = async s => {
       const t = '2026-01-02T03:04:05.000Z';

@@ -19,6 +19,23 @@ export function activeBuildOf(pregraphs, user) {
   return null;
 }
 
+/**
+ * An unfinished graph: a project with time points whose living stage is not complete. Story Atom's overview
+ * (story_atom_projects open) reports living_stage_complete: false for it, with its cursor job still open (live, dev 3236).
+ * A missing key is unknown, not unfinished: only an explicit false counts.
+ */
+export function graphUnfinished(overview) {
+  return Number(overview?.time_points) > 0 && overview?.living_stage_complete === false;
+}
+
+/** A finished graph: time points and an explicit living_stage_complete true (a missing key is unknown, not finished). */
+export function graphFinished(overview) {
+  return Number(overview?.time_points) > 0 && overview?.living_stage_complete === true;
+}
+
+/** What the person makes from the finished story: the choice kept per project (projects, action making). */
+export const MAKING = ['comic', 'storyboard', 'video'];
+
 /** The person's runs for one project still held in memory, newest first. */
 export function buildsOf(pregraphs, user, project) {
   return [...pregraphs.values()]
