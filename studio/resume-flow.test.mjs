@@ -23,7 +23,7 @@ function memCheckpoint() {
   };
 }
 
-test('runPregraph passes its checkpoint through runStage2Mode into runBinding: binding keys are set, binding.done last', async () => {
+test('runPregraph passes its checkpoint into runBinding: binding keys are set, binding.done last', async () => {
   // the first job is past Stage 1 (stage repair), so runPregraph goes straight to the binding stage on an empty graph
   const client = { call: async name => {
     if (name === 'story_atom_next') return sc({ stage: 'repair', forms: {}, validation: { problems: [] } });
@@ -32,7 +32,7 @@ test('runPregraph passes its checkpoint through runStage2Mode into runBinding: b
     throw new Error('unexpected tool ' + name);
   } };
   const cp = memCheckpoint();
-  const config = { ...CONFIG, stage2Mode: 'binding', provider: 'replicate', replicateToken: 'k', bindingPasses: 1, callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, provider: 'replicate', replicateToken: 'k', bindingPasses: 1, callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
   await runPregraph({ client, project: 'p1', config, checkpoint: cp });
   assert.ok(cp.log.includes('binding.p1.r1.answers'), 'round 1 answers are stored');
   assert.ok(cp.log.includes('binding.p1.r1.done'), 'round 1 is done');

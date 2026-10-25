@@ -44,7 +44,7 @@ export function primedSeen(timePoints) {
 export function resumeState({ id, user, project, name, timePoints, approved = true, now = new Date().toISOString() }) {
   const seen = primedSeen(timePoints);
   return {
-    id, user, project, source: null, source_hash: null, stage1_only: false, stage2_mode: 'binding', name: name ?? null, sample: null,
+    id, user, project, source: null, source_hash: null, stage1_only: false, name: name ?? null, sample: null,
     words: (Number(timePoints) || 0) * 25, status: approved ? 'running' : 'awaiting_approval', requested: now, started: null, events: [], seen, eventCount: Object.keys(seen).length,
     result: null, stage1: null, resumed: true,
   };

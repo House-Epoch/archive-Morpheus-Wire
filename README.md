@@ -1,106 +1,142 @@
-# Morpheus homepage ("web home")
+# morpheuswire-homepage
 
-The internal-preview download site for Morpheus Wire: make an account (email + password, confirmed
-by email) or sign in, accept the beta terms, download the Windows installer.
+The Morpheus Wire web app: the site people sign in to (accounts, beta terms, the OAuth session the cloud services use) and the
+**Studio**, where a person chats with the Morpheus agent, builds a story graph from a script, and runs media work on it.
+One repo, two Railway services in project `morpheuse-wire`:
 
-- **Live:** https://web-home-production-345d.up.railway.app
-- **Railway:** project `morpheuse-wire`, environment `production`, service `web-home`, volume
-  `web-home-volume` mounted at `/data` (the installer).
-- **Supabase:** project `morpheus-wire` (`kvxxkubbdhexasypmvil`, House Epoch org): accounts, the
-  terms, acceptances, downloads, password-recovery codes.
-- **Email:** Resend, from `no-reply@morpheuswire.io` (Supabase sends the confirmation email through
-  Resend SMTP; the server sends recovery codes through Resend's API).
-- **Keys:** the `MORPHEUS_HOMEPAGE_WEB_HOME` block in the central env library. The Resend key is
-  `RESEND_API` in `Dropbox/bots/CENTRAL_ACCESS_LIBRARY.env` (it has `morpheuswire.io` verified).
+| Service | Start | What it is |
+|---|---|---|
+| `web-home` | `npm start` → `server.mjs` | The page (React/Vite, `src/`), accounts and terms API, OAuth session exchange (`oauth-gateway.mjs`), and the `/studio-api` proxy to the Studio. Domains `morpheuswire.io`, `app.morpheuswire.io` |
+| `morpheus-studio` | `node studio/server.mjs` | The Studio operator: chat, pregraph (Time Graph + Graph Binding), Graph Note, media skills, editor, wallet |
 
-## How it works
+Deploy = merge to `main`; Railway builds and deploys both services from `main`.
 
-| Piece | Where |
-|---|---|
-| Page (React, Vite) | `src/`: email → password (sign in, or make an account) → beta terms → download; settings; team console |
-| Sign-up | `supabase.auth.signUp` in the browser. Supabase emails a link (template `supabase/templates/confirm.html`) back to the page with a token hash; the page verifies it, which confirms the email and signs the person in. Works on any device |
-| Sign-in | `supabase.auth.signInWithPassword`. The page sends its access token to the server as a Bearer token |
-| Forgot password | "Sign in, or forgot it? Change your password" under the password. The server emails 8 random digits (Resend), good for 10 minutes, 5 tries, one at a time (a new code retires the old one; at most one a minute and five an hour). Only a keyed hash is stored. The code plus a new password changes it, then the page signs in |
-| Terms | `terms.json`, published into `beta_terms` once per version. Acceptances (`beta_terms_acceptances`) record the version, the SHA-256 of the text, time, IP and browser. Database triggers refuse edits and deletes, even with the server's key |
-| Tables | Row-level security on, no policies, no grants for `anon`/`authenticated`: only the server (secret key) reads and writes them. Migrations in `supabase/migrations/` |
-| Installer | On the volume (`/data/<RELEASE_FILE_NAME>`). `/api/download` checks the session and accepted terms, records the download, then returns a link signed with `DOWNLOAD_LINK_SECRET` that expires in 15 minutes and is tied to that account; `/api/file` streams the file from the volume (resumable with Range requests, never held in memory) |
-| Settings | `#/settings`: the account, every terms version accepted (as written, with its fingerprint), downloads |
-| Team console | Confirmed `@houseepoch.com` accounts see the number of accounts and Brand files (`#/branding`) in the menu to the right of the card |
+## The system
 
-## Service variables (Railway `web-home`)
-
-| Variable | |
-|---|---|
-| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | The Supabase project. The publishable key goes to the browser; the secret key never leaves the server |
-| `RESEND_API_KEY` | Sends the recovery codes |
-| `FILE_DIR` | `/data` (the volume) |
-| `RELEASE_FILE_NAME`, `RELEASE_VERSION` | `Morpheus-Wire-Setup-0.5.0.exe`, `0.5.0` |
-| `DOWNLOAD_LINK_SECRET`, `ADMIN_UPLOAD_TOKEN` | Long random secrets |
-| `NODE_ENV` | `production` |
-| `DOWNLOAD_URL` | Optional: hand out this link instead of the file on the volume |
-
-## Supabase
-
-```bash
-cd apps/morpheus-homepage
-export SUPABASE_ACCESS_TOKEN=...      # SUPABASE_PERSONAL_ACCESS_TOKEN in the library
-export SUPABASE_DB_PASSWORD=...       # MORPHEUS_HOMEPAGE_SUPABASE_DB_PASSWORD
-supabase link --project-ref kvxxkubbdhexasypmvil
-supabase db push                      # the tables, triggers and functions
-RESEND_SMTP_KEY=... node scripts/supabase-auth.mjs   # confirm email, template, Resend SMTP, redirect URLs
+```mermaid
+flowchart LR
+  person([Person in a browser]) --> web[web-home<br/>morpheuswire.io]
+  web -->|/studio-api| studio[morpheus-studio<br/>Studio + chat]
+  studio -->|Story Atom tools| sa[storyatom-cloud-mcp<br/>Story Atom graph]
+  studio -->|media jobs| mw[morpheus-cloud-mcp<br/>Morpheus Wire media]
+  hosts([MCP hosts: ChatGPT, Claude]) --> sa
+  hosts --> mw
+  sdk[morpheus-cloud-sdk<br/>SDK + graph widgets] --> sa
+  mw --> sa
+  sa --> db[(Supabase)]
+  mw --> db
+  studio --> db
+  web --> db
+  studio --> llm([OpenAI / xAI])
+  studio --> hf([Higgsfield])
+  cli[cli-route<br/>local provider CLI router]
+  classDef here fill:#ffe9a8,stroke:#b8860b,stroke-width:2px;
+  class web,studio here;
 ```
 
-`scripts/supabase-auth.mjs` sets: email confirmation required, passwords of at least 10 characters,
-the branded confirmation email, Resend SMTP (`smtp.resend.com:465`, user `resend`) from
-`no-reply@morpheuswire.io`, 200 emails an hour, and the redirect URLs (this site, app.morpheuswire.io,
-localhost:3010). Add a new domain with `SITE_URL=` / `EXTRA_REDIRECT_URLS=`.
+## Inside the Studio
 
-## Ship a new installer
-
-Build it (`apps/morpheus-studio`: `npm run build:exe`), then upload it to the volume. The server
-hashes it on the way in and the page shows the new size and SHA-256:
-
-```bash
-EXE=apps/morpheus-studio/release/Morpheus-Wire-Setup-0.5.0.exe
-curl -T "$EXE" \
-  -H "Authorization: Bearer $MORPHEUS_HOMEPAGE_ADMIN_UPLOAD_TOKEN" \
-  -H "X-Content-SHA256: $(sha256sum "$EXE" | cut -d' ' -f1)" \
-  https://web-home-production-345d.up.railway.app/api/admin/upload
+```mermaid
+flowchart TD
+  page[src/studio<br/>Studio page] -->|/studio-api/chat, /stream| server[studio/server.mjs]
+  server --> chat[studio/chat.mjs<br/>chat driver]
+  chat --> tools[studio/tools.mjs + chat-tools/<br/>tool registry]
+  tools --> skills[studio/skills/*<br/>skill entry points]
+  skills --> pg[pre-graph<br/>studio/pregraph.mjs]
+  pg --> s1[Stage 1: Time Graph<br/>one small call per batch of time points]
+  pg --> s2[Stage 2: Graph Binding<br/>studio/skill/binding.mjs]
+  s2 --> r1[Round 1: names first merges + check,<br/>characters, places, time of day, mentions]
+  s2 --> r2[Round 2: dialogue, action, wardrobe owners]
+  skills --> gn[graph-note<br/>studio/skill/graph-note.mjs]
+  skills --> media[media skills<br/>cover, references, storyboard]
+  s1 & r1 & r2 & gn -->|story_atom_change / submit| sa[(Story Atom)]
+  media -->|Morpheus Wire press| mw[(Morpheus Wire media)]
+  server --> store[(Supabase stores:<br/>chat, runs, wallet, costs)]
 ```
 
-With `X-Content-SHA256` the server refuses an upload that arrived damaged. The new file replaces the
-old one only when complete; downloads already running finish on the old file. One upload at a time.
-For a new version, set `RELEASE_FILE_NAME` and `RELEASE_VERSION` first, then upload.
+### Graph Binding v2 "Clean Gold" (Stage 2)
+Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M, nesting and owners equal). No switches:
+1. **Names first** (`codeMerges` + `merge-rules.mjs`): name families, short forms, surnames and named place fragments merge in
+   code; one merge check call per kind (characters, locations) may split a member out.
+2. **One whole-list call** per kind for characters and places; places carry the code's evidence (`locationEvidence`) and read
+   the source for at most 2 rounds (`read_slices`).
+3. **Props are not bound**: they keep the Time Graph's nodes and links.
+4. **Two full passes** R1 → R2 → R1 → R2 (`BINDING_PASSES`, default 2), one call per row or chunk. Resumable from its checkpoint.
 
-## Security, logs and data
+## Where things live
 
-- **Headers:** HSTS, a strict Content-Security-Policy (own scripts only; Google Fonts; Supabase for
-  sign-in), no framing, `nosniff`, a locked-down Permissions-Policy.
-- **Abuse:** Supabase limits sign-in and sign-up; the server limits the email check (60 per 10
-  minutes per address) and recovery (10 requests, 20 code tries per 10 minutes per address, 5 tries
-  per code). Railway's edge sets the client address, so a forged `X-Forwarded-For` does not reset
-  the count (checked live).
-- **What is public:** the page, the brand files in `/brand`, `/api/config` (the Supabase URL and
-  publishable key, which are public by design), `/api/terms`. Everything else needs a signed-in,
-  confirmed account; the volume is never served except the installer through a signed link.
-- **Logs:** one JSON line per request and per event (`auth.*`, `recover.*`, `terms.*`,
-  `download.link`, `download.served` / `download.interrupted`, `upload*`, `error`), with Railway's
-  request id. Accounts appear by id; passwords, tokens, codes and link signatures are never logged.
-- **Data:** Supabase keeps daily backups of the database (Pro plan). The volume holds only the
-  installer, which can always be uploaded again from the build. One replica (Railway volumes allow
-  one; the rate limits are in memory).
+| Path | What |
+|---|---|
+| `server.mjs` | web-home server: `/api/*` accounts, terms, download; `/healthz`; proxies `/studio-api` to the Studio |
+| `oauth-gateway.mjs` | The homepage session → Story Atom token exchange (`/oauth/session`), shared by both cloud MCPs |
+| `studio-guard.mjs`, `chatgpt-config.mjs` | Studio proxy guard; the ChatGPT app config |
+| `src/` | The page (React): sign-in, terms, settings, connectors, the Studio UI (`src/studio`) |
+| `studio/server.mjs` | Studio operator: every `/studio-api/*` route, sessions, run journal |
+| `studio/chat.mjs`, `chat-text`, `chat-tools/`, `tools.mjs`, `tool-helpers.mjs` | The chat driver and its tool registry |
+| `studio/chat-skills/*.md` | Short skill notes the chat loads (`read_skill`) |
+| `studio/skills/<name>/` | Skill entry points (`index.mjs` + `SKILL.md`): `pre-graph`, `add-source`, `graph-note`, `graph-edit`, `create-cover`, `fill-media-fields`, `suggest-states`, `make-references`, `generate-cast/location/prop-references`, `build-storyboard` |
+| `studio/pregraph.mjs` | The pregraph: Stage 1 Time Graph, then Stage 2 Graph Binding, then close-out |
+| `studio/pregraph-record.mjs`, `pregraph-resume.mjs`, `run-journal.mjs` | Run events, resume, the checkpoint journal |
+| `studio/time-graph-owners.mjs`, `windows.mjs` | Stage 1 presence/owner writes; text helpers |
+| `studio/skill/` | Story Atom work: `binding.mjs`, `merge-rules.mjs`, `mentions.mjs`, `names.mjs`, `places.mjs`, `slice-tool.mjs`, `schema.mjs`, `graph-note*.mjs`, `investigator.mjs`, prompts in `skill/prompts/` |
+| `studio/skill/{snapshot-rollback,load-snapshot-copy,run-binding-only,score-vs-gold,merge-report}.mjs` | Binding experiment harness (roll a graph back to its Time Graph, rerun Binding, score against gold) |
+| `studio/editor/` | Video editor routes, model, render |
+| `studio/media.mjs`, `images.mjs`, `higgsfield.mjs`, `waves.mjs`, `wallet.mjs`, `comic.mjs`, `convert.mjs`, `attachments.mjs` | Media, images, provider jobs, waves, wallet, attachments |
+| `studio/store.mjs` | Studio stores (Supabase in production, files in dev) |
+| `supabase/` | Migrations, auth config, email template |
+| `plugin-submission/` | ChatGPT app submission material |
+| `e2e/` | End-to-end checks |
 
-## Develop
+## Operations index
+
+**Chat tools** (`studio/tools.mjs`, `studio/chat-tools/`): `build_graph`, `build_graph_status`, `add_source`, `graph_note`,
+`graph_find`, `graph_node`, `graph_window`, `graph_flags`, `fill_fields`, `cover`, `states`, `generate_image`, `image_status`,
+`media`, `wave`, `review`, `workspace`, `projects`, `skill`, `read_skill`.
+
+**Studio routes** (`studio/server.mjs`, `studio/editor/routes.mjs`), all under `/studio-api/`: `chat`, `stream`, `call`, `tools`,
+`projects`, `source`, `samples`, `pregraph` (+ `/resume`, `/sample`, `/<id>`), `add-source/`, `graph-note/`, `investigator/`,
+`attachments`, `images/`, `explore/`, `editor/` (+ `file/`, `jobs/`), `higgsfield` (+ `connect`, `preference`), `providers`
+(+ `payer`), `wallet` (+ `request`), `waves/preview`, `waves/approve`, `health`.
+
+**web-home routes** (`server.mjs`): `GET /api/config`, `POST /api/auth/check`, `POST /api/auth/recover`, `POST /api/auth/recover/verify`,
+`GET /api/me`, `GET /api/terms`, `POST /api/terms/accept`, `GET /api/download`, `GET /api/file`, `POST /api/admin/upload`,
+`GET /api/team/stats`, `GET /healthz`.
+
+## Environment variables (names only)
+
+- **web-home:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, `OAUTH_ISSUER`, `SERVICE_TOKEN`,
+  `STORY_ATOM_ORIGIN`, `STORY_ATOM_INTERNAL_URL`, `MORPHEUS_CLOUD_ORIGIN`, `MORPHEUS_SDK_ORIGIN`, `STUDIO_INTERNAL_URL`,
+  `CHATGPT_PLUGIN_ORIGIN`, `TERMS_VERSION`, `FILE_DIR`, `RELEASE_FILE_NAME`, `RELEASE_VERSION`, `DOWNLOAD_LINK_SECRET`,
+  `ADMIN_UPLOAD_TOKEN`, `NODE_ENV`.
+- **morpheus-studio:** `OPENAI_API_KEY`, `XAI_API_KEY`, `XAI_MODEL`, `HIGGSFIELD_API_KEY`, `PREGRAPH_PROVIDER`,
+  `PREGRAPH_STAGE1_MODEL`, `PREGRAPH_STAGE1_EFFORT`, `PREGRAPH_STAGE1_BATCH`, `PREGRAPH_STAGE1_SAVE_MAX`, `PREGRAPH_REPAIR_MODEL`
+  (Binding model), `PREGRAPH_REPAIR_EFFORT`, `BINDING_PASSES`, `STORY_ATOM_ORIGIN`, `STORY_ATOM_INTERNAL_URL`,
+  `MORPHEUS_CLOUD_ORIGIN`, `MORPHEUS_SDK_ORIGIN`, `STUDIO_HOMEPAGE_ORIGIN`, `STUDIO_PORT`, `STUDIO_STORE`, `STUDIO_PREGRAPH_USERS`,
+  `SERVICE_TOKEN`, `SUPABASE_*`. Tests read Story Atom's definitions from `STAGE2_SA_ROOT` (a storyatom-cloud-mcp checkout).
+
+## Accounts, terms and data (web-home)
+
+- Sign-up and sign-in are Supabase Auth in the browser (email confirmed through a Resend link, template
+  `supabase/templates/confirm.html`); the page sends its access token as a Bearer token. Forgot password: an 8-digit code by
+  email, 10 minutes, 5 tries; only a keyed hash is stored.
+- Terms (`terms.json`) are published into `beta_terms` once per version; acceptances record version, SHA-256, time, IP and
+  browser, and database triggers refuse edits and deletes. Tables have row-level security with no policies: only the server's
+  secret key reads them. `scripts/supabase-auth.mjs` applies the auth settings (confirmation, password length, SMTP, redirects).
+- Security: HSTS, strict CSP, no framing; rate limits on the email check and recovery; one JSON log line per request and
+  event, never passwords, tokens or codes. The download routes serve a file from the `web-home-volume` (`/data`) through a
+  15-minute signed link.
+
+## Develop and test
 
 ```bash
 npm install
-cp .env.example .env      # Supabase keys, RESEND_API_KEY, FILE_DIR=apps/morpheus-homepage/.data (Node 24)
-npm run dev:server        # API on :3000
-npm run dev               # page on :5180 (proxies /api)
+cp .env.example .env                     # keys from the access library (never commit .env)
+npm run dev:server                       # web-home API on :3000
+npm run studio                           # Studio operator on :3106
+npm run dev                              # page on :5180 (proxies /api and /studio-api)
+
+npm run typecheck && npm run build
+STAGE2_SA_ROOT=../storyatom-cloud-mcp npm run test:studio
+STAGE2_SA_ROOT=../storyatom-cloud-mcp node --test "studio/skill/*.test.mjs"
+node --test "src/**/*.test.ts"
 ```
-
-Railway builds with `npm run build` and starts with `npm start` (`railway.json`); health check `/healthz`.
-
-<!-- Standalone homepage repository deployment trigger -->
-
-Standalone deployment source: main branch.

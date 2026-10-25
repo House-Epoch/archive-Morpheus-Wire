@@ -2,7 +2,7 @@
  * The four-step ticker on the build card (Learning, Relating, Verifying, Complete), read from a run. Pure: the card polls the run
  * and passes its status, its events and, when the server sends it, the run's `seen` keys here, so a reload rebuilds the same
  * ticker. The server keeps `seen` for the whole run (not only the newest events), so the early steps survive the event cap.
- * Event names come from studio/pregraph.mjs, studio/stage2-modes.mjs, studio/skill/binding.mjs, studio/skill/mentions.mjs
+ * Event names come from studio/pregraph.mjs, studio/skill/binding.mjs, studio/skill/mentions.mjs
  * and studio/time-graph-owners.mjs.
  */
 export type TickerState = 'done' | 'active' | 'upcoming' | 'failed';
@@ -14,7 +14,7 @@ export type SeenKey = { key: string; first: number; last: number };
 const LABELS: TickerStep['label'][] = ['Learning', 'Relating', 'Verifying', 'Complete'];
 // The stage names a binding pass gives its progress (studio/skill/binding.mjs and mentions.mjs; the tallies are named there).
 const BINDING_1_STAGES = [
-  'binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_props', 'binding_1_time_of_day',
+  'binding_1_parents', 'binding_1_characters', 'binding_1_locations', 'binding_1_time_of_day',
   'binding_1_mentions_characters', 'binding_1_mentions_locations', 'binding_1_mark_unresolved',
 ];
 const BINDING_2_STAGES = ['binding_2_levels', 'binding_2_semantic'];

@@ -54,8 +54,8 @@ test('every call type the studio sends is built', () => {
   const all = callTypes();
   assert.ok(all.some(([t]) => t === 'time_graph'));
   assert.ok(all.some(([t]) => t === 'binding_characters'));
-  assert.ok(all.some(([t]) => t === 'binding_tiebreak_characters'));
-  assert.ok(all.some(([t]) => t === 'binding_reconcile_props'));
+  assert.ok(all.some(([t]) => t === 'binding_reconcile_wardrobe'));
+  assert.ok(all.some(([t]) => t === 'binding_mergecheck_locations'));
   assert.ok(all.some(([t]) => t === 'binding_mentions_characters'));
   assert.ok(all.some(([t]) => t.startsWith('graph_note')));
   assert.ok(all.length >= 20, `only ${all.length} call types`);

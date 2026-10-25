@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normName } from './windows.mjs';
-import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, fit, normaliseForms, notesForMisfits, stage1Forms, refused, countOf, receiptOf, runPregraph } from './pregraph.mjs';
+import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, notesForMisfits, stage1Forms, refused, countOf, receiptOf, runPregraph } from './pregraph.mjs';
 
 test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
@@ -23,24 +23,6 @@ test('answerOf reads the first JSON object, ignoring fences and reasoning', () =
   assert.throws(() => answerOf('{"a":'), /not closed/);
 });
 
-test('fit keeps node and expected_version (updates stay updates); at becomes time_points', () => {
-  const fields = { name: { type: 'text' }, description: { type: 'text' }, time_points: { type: 'ref[]' }, appearance: { type: 'text' } };
-  const e = fit({ node: 'character_a', expected_version: 3, name: 'A', at: 'time_point_0002', bogus: 1, appearance: { hair: 'red' } }, fields);
-  assert.equal(e.node, 'character_a');
-  assert.equal(e.expected_version, 3);
-  assert.deepEqual(e.time_points, ['time_point_0002']);
-  assert.equal(e.appearance, 'hair: red');
-  assert.ok(!('bogus' in e) && !('at' in e));
-  assert.equal(e.notes, 'bogus: 1');
-});
-
-test('fit: a field the node form does not have is text in notes, not dropped; an enum value outside the form too', () => {
-  const fields = { name: { type: 'text' }, description: { type: 'text' }, notes: { type: 'text' }, interior_exterior: { type: 'enum', enum: ['interior', 'exterior'] } };
-  const e = fit({ name: 'Bar', bogus: { a: 1, b: 'x' }, interior_exterior: 'both', notes: 'Kept.', empty: '' }, fields);
-  assert.equal('bogus' in e, false); assert.equal('interior_exterior' in e, false); assert.equal('empty' in e, false);
-  assert.equal(e.notes, 'Kept.\nbogus: a: 1; b: x\ninterior_exterior: both');
-});
-
 test('notesForMisfits: stage 1 entries keep name/time_points; unknown keys and enum misses go to notes', () => {
   const fields = { name: {}, time_points: {}, appearance: { type: 'text' }, interior_exterior: { type: 'enum', enum: ['interior', 'exterior'] } };
   const e = notesForMisfits({ name: 'Bar', time_points: ['t1'], appearance: 'dim', mood: 'tense', interior_exterior: 'both' }, fields);
@@ -48,15 +30,6 @@ test('notesForMisfits: stage 1 entries keep name/time_points; unknown keys and e
   assert.deepEqual(notesForMisfits({ name: 'X', mood: 'y' }, null), { name: 'X', mood: 'y' });
   const f = stage1Forms({ characters: [{ name: 'Ann', appearance: 'tall', aura: 'blue' }] }, 'time_point_0001', {}, null, { characters: fields });
   assert.deepEqual(f.characters, [{ name: 'Ann', appearance: 'tall', time_points: ['time_point_0001'], notes: 'aura: blue' }]);
-});
-
-test('normaliseForms maps singular/plural kinds; a kind the job does not list is sent under its own name, nothing is dropped', () => {
-  const allowed = { characters: { fields: { name: {}, description: {} } }, time_point: { fields: { time_point: {} } } };
-  const { kept, dropped } = normaliseForms({ character: [{ name: 'A', x: 1 }], time_point: [], nope: [{ name: 'Z' }] }, allowed);
-  assert.deepEqual(kept.characters, [{ name: 'A', notes: 'x: 1' }]);
-  assert.deepEqual(kept.nope, [{ name: 'Z' }]);
-  assert.deepEqual(dropped, []);
-  assert.doesNotThrow(() => normaliseForms({ nope: [] }, allowed));
 });
 
 test('refused / countOf / receiptOf: rejected entries are counted, never success', () => {
@@ -72,7 +45,7 @@ test('refused / countOf / receiptOf: rejected entries are counted, never success
 const sc = x => ({ structuredContent: x });
 const isStage1 = a => /^Go through|STORY ATOM SCHEMA - TIME GRAPH/.test(a.system);
 
-test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job order, then each Story Atom job once at high effort', async () => {
+test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job order, then Binding, then empty close-out submits', async () => {
   const tps = [1, 2, 3].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
   const extractJob = i => ({ stage: 'extract', job: 'extract_' + i, time_points: `time_point_000${i}..time_point_000${i}`, instructions: 'extract it', forms: { characters: { fields: { name: {} }, known_nodes: i > 1 ? [{ node: 'character_ann', name: 'Ann', version: 1 }] : [] }, time_point: { fields: {} } } });
   const later = [
@@ -90,12 +63,14 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
     if (name === 'story_atom_source') return sc({ source: [...tps].reverse() });
     if (name === 'story_atom_submit') {
       submits.push(a); cursor++;
-      return sc({ accepted: true, last_submit: { written: 1, rejected_total: a.job === 'l5_1' ? 1 : 0 } });
+      return sc({ accepted: true, last_submit: { written: 1 } });
     }
+    if (name === 'story_atom_graph') return sc({ nodes: [], edges: [] });
+    if (name === 'story_atom_change') return sc({ written: 0 });
     throw new Error('unexpected ' + name);
   } };
   const calls = [];
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
     calls.push(a);
     if (isStage1(a)) {
       const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
@@ -109,32 +84,22 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   assert.equal(r.done, true);
   assert.equal(r.story_atom_stage, 'repair');
   assert.deepEqual(r.validator, { missing_born_from: 2, invalid_form: 1 });
-  assert.equal(r.flagged, 1, 'the rejected entry is counted as flagged');
   assert.deepEqual(submits.map(s => s.job), ['extract_1', 'extract_2', 'extract_3', 'cleanup_1', 'l5_1', 'living_1']);
   // Ann is created once (first job), referenced by name afterwards; actions written per point
   assert.equal(submits[0].forms.characters.length, 1);
   assert.ok(!submits[1].forms.characters && !submits[2].forms.characters);
   assert.deepEqual(submits.slice(0, 3).map(s => s.forms.time_point[0].action), ['act 1', 'act 2', 'act 3']);
   assert.ok(!('action' in submits[0].forms), 'action form not offered by the job');
-  // Story Atom's remaining jobs: one call each, high effort, the job's own instructions in the prompt
-  const jobCalls = calls.filter(c => !isStage1(c));
-  assert.equal(jobCalls.length, 3);
-  assert.ok(jobCalls.every(c => c.effort === 'high' && c.maxTokens === 32768));
-  assert.ok(jobCalls[0].prompt.includes('CLEANUP-INSTRUCTIONS-XYZ'));
-  assert.ok(jobCalls[1].prompt.includes('L5-INSTRUCTIONS') && jobCalls[2].prompt.includes('LIVING-INSTRUCTIONS'));
+  // After Stage 1: Binding (an empty graph here, so no model call), then the cursor walked to the end with empty submits
+  assert.equal(calls.filter(c => !isStage1(c)).length, 0, 'no model call after Stage 1 on an empty graph');
+  assert.ok(submits.slice(3).every(s => Object.keys(s.forms).length === 0), 'close-out submits carry no forms');
   assert.equal(calls.filter(c => isStage1(c)).length, 3);
-  assert.ok(!names.includes('story_atom_change') && !names.includes('story_atom_window'));
+  assert.ok(names.includes('story_atom_graph') && !names.includes('story_atom_window'));
   assert.equal(rows.filter(x => x.stage === 'stage1').length, 3);
   assert.equal(rows.filter(x => x.kind === 'stage1_submit').length, 3);
   assert.ok(rows.some(x => x.kind === 'stage1_summary'));
-  const l5 = rows.find(x => x.job === 'l5_1');
-  assert.equal(l5.rejected, 1);
-  assert.equal(l5.outcome, 'answered');
-  assert.equal(l5.reasoning_tokens, 20);
-  assert.deepEqual(l5.offered, ['characters']);
-  assert.deepEqual(l5.sent, { characters: 1 });
-  assert.deepEqual(l5.rejected_list, []);
-  assert.ok(l5.raw.includes('"Z"'));
+  assert.ok(rows.some(x => x.kind === 'stage2_mode_done' && x.mode === 'binding'));
+  assert.deepEqual(rows.filter(x => x.kind === 'stage2_closeout').map(x => x.job), ['cleanup_1', 'l5_1', 'living_1']);
   const sub = rows.find(x => x.kind === 'stage1_submit');
   assert.deepEqual(sub.offered, Object.keys(extractJob(1).forms));
   assert.ok(sub.forms.time_point && sub.receipt.written === 1);
@@ -152,7 +117,7 @@ test('runPregraph: repeated dialogue = one node each; same character in two time
     if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true, last_submit: { written: 3, rejected: [{ kind: 'dialogue', reason: 'BAD' }] } }); }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, replicateToken: 'k',  provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
   const rows = [];
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.done, true);
@@ -176,7 +141,7 @@ test('runPregraph: stage1Only stops after the extract jobs; a refused extract su
     if (name === 'story_atom_submit') { at++; return refuse ? { isError: true, content: [{ text: 'bad' }] } : sc({ accepted: true }); }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{"characters":["Ann"]}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{"characters":["Ann"]}', input: 1, output: 1 }) };
   const ok = await runPregraph({ client, project: 'p', stage1Only: true, config });
   assert.equal(ok.stage1_done, true);
   assert.equal(ok.stage1.calls, 1);
@@ -185,21 +150,23 @@ test('runPregraph: stage1Only stops after the extract jobs; a refused extract su
   assert.equal(bad.blocked, true);
 });
 
-test('runPregraph: a refused Story Atom job submit is recorded as given and never re-submitted (13d)', async () => {
+test('runPregraph: a refused close-out submit is recorded as given, never re-submitted, and blocks the run (13d)', async () => {
   const job = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
   const submits = [];
   const client = { call: async (name, a) => {
     if (name === 'story_atom_next') return sc(job);
     if (name === 'story_atom_submit') { submits.push(a); return { isError: true, content: [{ text: 'FORMS_MUST_BE_AN_OBJECT' }] }; }
+    if (name === 'story_atom_graph') return sc({ nodes: [], edges: [] });
+    if (name === 'story_atom_change') return sc({ written: 0 });
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{}', input: 5, output: 5 }) };
   const rows = [];
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.blocked, true);
-  assert.equal(submits.length, 1, 'exactly one submit, no empty retry');
-  assert.deepEqual(submits[0].forms, { characters: [{ name: 'Z' }] });
-  const row = rows.find(x => x.job === 'cleanup_1');
+  assert.equal(submits.length, 1, 'exactly one submit, no retry');
+  assert.deepEqual(submits[0].forms, {});
+  const row = rows.find(x => x.kind === 'stage2_closeout' && x.job === 'cleanup_1');
   assert.equal(row.refused, true);
   assert.match(row.refusal, /FORMS_MUST_BE_AN_OBJECT/);
 });
@@ -213,9 +180,11 @@ const recoveryRun = async (nexts, submitReplies) => {
   const client = { call: async (name, a) => {
     if (name === 'story_atom_next') return sc(typeof nexts === 'function' ? nexts(submits) : nexts[Math.min(n++, nexts.length - 1)] ?? j1);
     if (name === 'story_atom_submit') { submits.push(a); const x = submitReplies[Math.min(s++, submitReplies.length - 1)]; if (x instanceof Error) throw x; return x; }
+    if (name === 'story_atom_graph') return sc({ nodes: [], edges: [] });
+    if (name === 'story_atom_change') return sc({ written: 0 });
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', recoverWaitMs: 30, recoverLostWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, replicateToken: 'k',  provider: 'replicate', recoverWaitMs: 30, recoverLostWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
   const r = await runPregraph({ client, project: 'p', report: e => events.push(e), record: e => rows.push(e), config });
   return { r, submits, events, rows };
 };
@@ -227,7 +196,7 @@ test('runPregraph: INTERNAL_ERROR then next moved on -> write landed, run contin
   assert.equal(r.done, true);
   assert.deepEqual(submits.map(x => x.job), ['cleanup_1', 'cleanup_2'], 'no resubmit of the landed job');
   assert.ok(events.some(e => e.type === 'internal_error_recovered' && e.job === 'cleanup_1'));
-  assert.equal(rows.find(x => x.job === 'cleanup_1').recovered, true);
+  assert.equal(rows.find(x => x.kind === 'stage2_closeout' && x.job === 'cleanup_1').recovered, true);
 });
 
 test('runPregraph: INTERNAL_ERROR, cursor unchanged -> same forms resubmitted once and the run continues', async () => {
@@ -253,14 +222,6 @@ test('runPregraph: INTERNAL_ERROR twice -> blocked, no third submit', async () =
   assert.equal(submits.length, 2);
 });
 
-test('fit keeps the time point form key time_point (not one of its fields)', async () => {
-  const { fit } = await import('./pregraph.mjs');
-  const e = fit({ time_point: 'time_point_0003', cast: ['Evan'], extra: 1 }, { cast: { type: 'ref[]' }, location: { type: 'ref' } });
-  assert.equal(e.time_point, 'time_point_0003');
-  assert.deepEqual(e.cast, ['Evan']);
-  assert.equal(e.extra, 1, 'the time point form has no notes field: the key stays and Story Atom keeps it as text');
-});
-
 test('runPregraph: submit answer lost to a timeout, the write landed -> no resubmit, run continues', async () => {
   const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
   const { r, submits, events } = await recoveryRun([j1, j1, { done: true, stage: 'satisfied' }], [new Error('The operation was aborted due to timeout')]);
@@ -269,30 +230,8 @@ test('runPregraph: submit answer lost to a timeout, the write landed -> no resub
   assert.ok(events.some(e => e.type === 'submit_answer_lost') && events.some(e => e.type === 'internal_error_recovered'));
 });
 
-test('runPregraph: a Stage 2 mode after Stage 1 is looked up in stage2-modes.mjs; an unknown one fails before any Story Atom write', async () => {
-  const job = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
-  const names = [];
-  const client = { call: async name => {
-    names.push(name);
-    if (name === 'story_atom_next') return sc(job);
-    throw new Error('unexpected ' + name);
-  } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k',  provider: 'replicate', callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
-  await assert.rejects(runPregraph({ client, project: 'p', stage2Mode: 'nope', config }), /unknown stage2_mode/);
-  assert.deepEqual(names, ['story_atom_next'], 'no submit and no change call');
-});
-
 test('runPregraph: a submit error that is not a lost answer still fails the run', async () => {
   await assert.rejects(recoveryRun([{ stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: {} }], [new Error('boom')]), /boom/);
-});
-
-test('CONFIG stage2Mode defaults to binding when PREGRAPH_STAGE2_MODE is unset', async () => {
-  const { execFileSync } = await import('node:child_process');
-  const env = { ...process.env };
-  delete env.PREGRAPH_STAGE2_MODE;
-  const out = execFileSync(process.execPath, ['--input-type=module', '-e', `import { CONFIG } from ${JSON.stringify(new URL('./pregraph.mjs', import.meta.url).href)}; process.stdout.write(CONFIG.stage2Mode);`], { env, encoding: 'utf8' });
-  assert.equal(out, 'binding');
-  assert.equal(CONFIG.stage2Mode, process.env.PREGRAPH_STAGE2_MODE || 'binding');
 });
 
 const batchHarness = async ({ failOnce = [], loseFirst = false, loseCount = loseFirst ? 1 : 0, saveMs = 30, extra = {} } = {}) => {
@@ -320,7 +259,7 @@ const batchHarness = async ({ failOnce = [], loseFirst = false, loseCount = lose
     throw new Error('unexpected ' + name);
   } };
   const tries = {};
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, resubmitBaseMs: 1, ...extra, callModel: async a => {
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, resubmitBaseMs: 1, ...extra, callModel: async a => {
     const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
     tries[n] = (tries[n] || 0) + 1;
     await new Promise(r => setTimeout(r, n * 15));
@@ -374,7 +313,7 @@ test('Time Graph batch save falls back to the per-job loop when Story Atom offer
     if (name === 'story_atom_change' || name === 'story_atom_graph') return sc({ written: 0, nodes: [], edges: [] });
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"action":"a"}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"action":"a"}', input: 1, output: 1 }) };
   await runPregraph({ client, project: 'p', config });
   assert.deepEqual(submits.map(s => [s.job, s.all_windows]), [['extract_1', undefined], ['extract_2', undefined]]);
 });
