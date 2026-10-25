@@ -1507,7 +1507,8 @@ test('a yes to the forward question starts that step: the line is in each model 
   assert.match(line[0].content, /storyboard -> build-storyboard\), do not ask the same question again\.$/);
   const last = (await store.readChat('u1', P)).at(-1);
   // No tool ran the storyboard in this turn, so its "Starting ..." claim is dropped (N47, A13); the forward question is not repeated.
-  assert.equal(last.content, OPENING_QUESTION, 'the reply asks the opening question; the forward question is not repeated');
+  // N65 (item 1): once the storyboard is accepted, the next question is the first production step (the script's first scene), not the opening.
+  assert.equal(last.content, 'Shall we start the first frame with Docks?', 'the reply asks the first production step; the forward question is not repeated');
   assert.equal(last.forward, undefined);
 });
 

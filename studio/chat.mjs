@@ -1116,13 +1116,99 @@ const sceneNames = (script = '') => {
  */
 export function stepQuestions({ making = null, held = [], entries = [], script = '' } = {}) {
   if (!MAKING.includes(making)) return [MAKING_QUESTION];
-  const heldPlaces = (held ?? []).filter(n => n?.name && Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))).map(n => n.name);
-  const names = [...new Set([...heldPlaces, ...sceneNames(script)])];
-  const start = names[0] ? `Shall we ${STEP_VERB[making]} the first ${STEP_UNIT[making]} with ${names[0]}?` : `Shall we ${STEP_VERB[making]} the first ${STEP_UNIT[making]}?`;
-  const next = names.slice(1);
-  const moments = next.map((n, i) => `Which moment comes next, ${n} or ${next[i + 1] ?? 'another'}?`);
-  const started = settledPairs(entries).some(p => STEP_START_RE.test(p.topic));
-  return started ? [...moments, start] : [start, ...moments];
+  return productionSteps({ making, held, entries, script }).map(s => s.question);
+}
+// N65 (item 1): the production plan. The scenes come in script order (the scene headings), else the held places. Each scene is one step:
+// the first is the start question, the next ones are moment questions. A step is done when the person said yes to its question or picked it, or
+// said yes or "your call" to its proposal ("Shall we go with <scene>?"). Done steps are read from the stored chat each turn, so a reload keeps them.
+const UNIT_OF = { storyboard: 'frame', comic: 'page', video: 'shot' };
+const lookOverName = making => `looking over the whole ${making} together`;
+const LOOK_OVER_NAME_RE = /^looking over the whole (?:storyboard|comic|video) together$/;
+const READY_NAME = 'calling it ready';
+const MAKE_NAME = 'making it now';
+const MAKE_Q_RE = /^Shall we make the (?:storyboard|comic|video) now\?$/;
+const productionScenes = (held = [], script = '') => {
+  const fromScript = sceneNames(script);
+  if (fromScript.length) return fromScript;
+  return [...new Set((held ?? []).filter(n => n?.name && Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))).map(n => n.name))];
+};
+const START_Q_RE = /^Shall we (?:start|lay out) the first (?:frame|page|shot) with (.+)\?$/;
+const MOMENT_Q_RE = /^Which moment comes next, (.+?) or (.+)\?$/;
+const PICTURE_Q_RE = /^Shall we picture the next (?:frame|page|shot) with (.+)\?$/;
+const PROPOSAL_Q_RE = /^Shall we go with (.+)\?$/;
+const LOOK_OVER_Q_RE = /^Shall we look over the whole (?:storyboard|comic|video) together\?$/;
+const REVIEW_Q_RE = /^Which (?:frame|page|shot) should we change first, or is it ready\?$/;
+const sceneIn = (name, scenes) => scenes.find(s => s.toLowerCase() === String(name ?? '').trim().toLowerCase()) ?? null;
+/** The production state read from the settled exchanges: the scenes done, and whether the look-over and the ready check are done. */
+function productionState(entries = [], scenes = []) {
+  const done = new Set();
+  let look = false, ready = false;
+  let asked = null;
+  for (const e of entries ?? []) {
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) { asked = String(e.content).trim(); continue; }
+    if (e?.role !== 'user' || e.notice || e.attachment || !asked) continue;
+    const a = String(e.display ?? e.content ?? '').trim();
+    const q = lastQuestion(asked);
+    asked = null;
+    const deferredOn = isDeferral(a);
+    const m1 = START_Q_RE.exec(q) ?? PICTURE_Q_RE.exec(q);
+    if (m1 && isYes(a) && sceneIn(m1[1], scenes)) done.add(sceneIn(m1[1], scenes));
+    const mm = MOMENT_Q_RE.exec(q);
+    if (mm) {
+      const first = sceneIn(mm[1], scenes), second = sceneIn(mm[2], scenes);
+      if (first && (isYes(a) || nameRe(first).test(a))) done.add(first);
+      if (second && nameRe(second).test(a)) done.add(second);
+    }
+    const pm = PROPOSAL_Q_RE.exec(q);
+    if (pm && (isYes(a) || deferredOn)) {
+      const s = sceneIn(pm[1], scenes);
+      if (s) done.add(s);
+      if (LOOK_OVER_NAME_RE.test(pm[1])) look = true;
+      if (pm[1] === READY_NAME) ready = true;
+    }
+    if (LOOK_OVER_Q_RE.test(q) && isYes(a)) look = true;
+    if (REVIEW_Q_RE.test(q) && isYes(a)) ready = true;
+  }
+  return { done, look, ready };
+}
+/**
+ * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
+ * scene's question is its start question (the first), a moment question naming the next scene, else the picture question. `name` is what a
+ * "your call" proposes for the step. Done steps are never listed.
+ */
+export function productionSteps({ making = null, held = [], entries = [], script = '' } = {}) {
+  if (!MAKING.includes(making)) return [];
+  const unit = UNIT_OF[making];
+  const scenes = productionScenes(held, script);
+  const { done, look, ready } = productionState(entries, scenes);
+  const open = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s));
+  const steps = open.map(({ s, i }) => {
+    if (i === 0) return { name: s, question: `Shall we ${STEP_VERB[making]} the first ${unit} with ${s}?` };
+    const next = scenes[i + 1];
+    return { name: s, question: next ? `Which moment comes next, ${s} or ${next}?` : `Shall we picture the next ${unit} with ${s}?` };
+  });
+  if (!scenes.length) steps.push({ name: null, question: `Shall we ${STEP_VERB[making]} the first ${unit}?` });
+  if (steps.length) return steps;
+  if (!look) return [{ name: lookOverName(making), question: `Shall we look over the whole ${making} together?` }];
+  const review = { name: READY_NAME, question: `Which ${unit} should we change first, or is it ready?` };
+  if (!ready) return [review];
+  // Once the ready check is settled, the last two questions take turns (making it now, then the ready check), so no reply repeats the last.
+  const make = { name: MAKE_NAME, question: `Shall we make the ${making} now?` };
+  const lastAsked = lastQuestion([...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim())?.content ?? '');
+  return lastAsked === make.question ? [review] : [make];
+}
+/** The next production question for the form (N65), or null when the form is not set. */
+export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
+// The questions a production reply's last question is replaced by the next production step (N65): the step, moment, look-over and ready
+// questions, the forward and gap questions, the generic gates and the change question. A question about a character or a place is not one.
+const PRODUCTION_Q_RE = /^(shall we (start|lay out|picture|go with|look over|pin down)|which moment comes next|which (frame|page|shot) should|which (place|look|scene)\b|what should the opening|anything you want to change)|\bwhat would you like to change or add next\b|\bwhat next\b|\banything else\b|\bchange or add\b/i;
+/** A question sentence in the wrong form's words is said in the set form's words (N65, item 3): storyboard/comic/video and frame/page/shot. */
+export function fixFormWords(text, making) {
+  if (!MAKING.includes(making)) return String(text ?? '');
+  const unit = UNIT_OF[making];
+  return String(text ?? '').replace(/[^.!?\n]+[.!?]?/g, s => (s.includes('?')
+    ? s.replace(/\b(storyboard|comic|video)\b/gi, making).replace(/\b(frame|page|shot)s?\b/gi, unit)
+    : s));
 }
 // Every fallback question with a fixed wording (the "How does <name> look?" ones are built from the held notes).
 const FIXED_FALLBACKS = [MAKING_QUESTION, LOOK_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, OPENING_QUESTION, ...GENERIC_QUESTIONS];
@@ -1164,7 +1250,7 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const asked = assistantText(entries);
   const last = endingOf(entries);
   // N64 (item 6): the change question is in the rotation only while no form is set, and never right after a deferral; the storyboard item is the start step.
-  const startQ = concrete.find(q => STEP_START_RE.test(q));
+  const startQ = concrete[0];
   const changeOpen = !deferred && !MAKING.includes(making) && !asked.includes(CHANGE_QUESTION);
   const rotation = [CAST_FORWARD, WORLD_FORWARD, MAKING.includes(making) ? startQ : FORWARD_QUESTION.storyboard, ...(changeOpen ? [CHANGE_QUESTION] : [])];
   // A forward question of a step already accepted, or the step just answered (after), is never the rotation's pick (N45): the rotation
@@ -1177,8 +1263,11 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // N58: a pick is never answered already. The repeat guard (avoidSameTopic) also keeps a pick off the topic the previous reply asked (B2, B10).
   const prior = avoidSameTopic ? prevAsk(entries) : '';
   const fresh = q => !asked.includes(q) && questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held));
-  if (!MAKING.includes(making)) return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? (deferred || asked.includes(CHANGE_QUESTION) ? MAKING_QUESTION : CHANGE_QUESTION);
+  if (!MAKING.includes(making)) return ladder.find(fresh) ?? turned ?? GENERIC_QUESTIONS.find(q => questionKey(q) !== last && !isAnsweredQuestion(q, entries, held) && !(prior && sameTopic(q, prior, held))) ?? (deferred || asked.includes(CHANGE_QUESTION) || !asked.includes(MAKING_QUESTION) ? MAKING_QUESTION : CHANGE_QUESTION);
   // N64 (item 1): with every other pick used up, the concrete step question is the answer (repeated only when no other step is left).
+  // N65: once every gap is answered, the first open production step leads (the opening question never leads a set form).
+  const production = MAKING.includes(making) && placed && looked && lookless.length === 0 && acceptedSteps(entries).includes('storyboard') ? concrete[0] : null;
+  if (production) return production;
   return ladder.find(fresh) ?? turned ?? concrete.find(q => questionKey(q) !== last && !(prior && sameTopic(q, prior, held))) ?? concrete[0];
 }
 /** The key of the question the last assistant reply ended with ('' when none): the reply that follows never ends with it (N43). */
@@ -1625,7 +1714,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const scriptText = async () => { try { return (await store.getSource(user, project))?.text ?? ''; } catch { return ''; } };
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
-  const repeatFreeQuestion = async () => (cardShown ? CARD_QUESTION : fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred }));
+  // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
+  const repeatFreeQuestion = async () => {
+    if (cardShown) return CARD_QUESTION;
+    const q = await fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });
+    return q === CHANGE_QUESTION && !MAKING.includes(state.making) ? GENERIC_QUESTIONS.find(g => !assistantText(entries).includes(g)) ?? q : q;
+  };
   // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
   // The making question waits for the form to be unanswered (N58, B14).
   const makingDue = () => notice?.step === 'complete' && !MAKING.includes(state.making) && !answeredTopics(entries).form;
@@ -1791,18 +1885,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const gate = lastQuestion(out);
     const changeAgain = gate === CHANGE_QUESTION && (MAKING.includes(state.making) || entries.some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)));
     if (gate && (GENERIC_GATE_RE.test(gate) || (gate === CHANGE_QUESTION && (deferred || changeAgain)))) {
-      const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION);
+      // N65 (B11): no named gap left means a concrete story question, never the generic gate as the whole reply.
+      const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION)
+        ?? GENERIC_QUESTIONS.find(q => !assistantText(entries).includes(q)) ?? GENERIC_QUESTIONS[0];
       if (gap) { out = replaceLastQuestion(out, gap); fixes.push('generic_gate'); }
     }
     // N64 (item 1): once the form is set, the open opening question is replaced by the concrete step: the start question, then the moments. The
     // storyboard's forward question keeps its wording (the N45 yes-to-step contract reads it), and a step that started on this yes keeps its inner
     // question (N45); the step is the first one this chat has not asked.
-    const formAsk = lastQuestion(out);
-    if (MAKING.includes(state.making) && formAsk === OPENING_QUESTION && startStep !== 'storyboard') {
-      const steps = stepQuestions({ making: state.making, held: heldNotes, entries, script: await scriptText() });
-      out = replaceLastQuestion(out, steps.find(q => !assistantText(entries).includes(q)) ?? steps[0]);
-      fixes.push('concrete_step');
-    }
     const lastAsk = lastQuestion(out);
     if (lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, entries, heldNotes)) {
       out = replaceLastQuestion(out, await repeatFreeQuestion());
@@ -1810,6 +1900,32 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     } else if (lastAsk && !startStep && !isConfirm(lastAsk) && sameTopic(lastAsk, prevAsk(entries), heldNotes) && questionKey(lastAsk) !== questionKey(prevAsk(entries))) {
       out = replaceLastQuestion(out, await repeatFreeQuestion());
       fixes.push('topic_repeat');
+    }
+    // N65 (items 1-4): with the form set and every gap answered, the question is the next production step. The reply's question is replaced when
+    // it is a production or fixed question; a "your call" proposes the first open step; a yes to a two-way pick starts its first name.
+    const gapsOpen = !answered.place || !answered.look || answered.lookless.length > 0;
+    if (MAKING.includes(state.making) && !gapsOpen) {
+      const scenesNow = await scriptText();
+      const next = productionSteps({ making: state.making, held: heldNotes, entries, script: scenesNow })[0];
+      const formed = fixFormWords(out, state.making);
+      if (formed !== out) { fixes.push('form_words'); out = formed; }
+      const prevQ = prevAsk(entries.slice(0, Math.max(0, entries.indexOf(userEntry))));
+      const pickMatch = !notice && isYes(personText) ? MOMENT_Q_RE.exec(prevQ) : null;
+      const pickName = pickMatch ? sceneIn(pickMatch[1], productionScenes(heldNotes, scenesNow)) : null;
+      // A "your call" proposes the item the person deferred on: the change question proposes keeping the story, the ready check proposes ready.
+      const deferName = MAKE_Q_RE.test(prevQ) ? MAKE_NAME : REVIEW_Q_RE.test(prevQ) ? READY_NAME : next.name;
+      if (pickName) {
+        const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
+        out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
+        fixes.push('pick_start');
+      } else if (!notice && isDeferral(personText) && deferName) {
+        const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
+        out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
+        fixes.push('production_proposal');
+      } else if (PRODUCTION_Q_RE.test(lastQuestion(out)) && lastQuestion(out) !== next.question && !(lastQuestion(out) === FORWARD_QUESTION[state.making] && !acceptedSteps(entries).includes('storyboard'))) {
+        out = replaceLastQuestion(out, next.question);
+        fixes.push('production_step');
+      }
     }
     const last = endingOf(entries);
     if (last && lastQ() && lastQ() === last && lastQ() !== startedQ) {

@@ -19,7 +19,7 @@ const SCRIPT = 'EXT. CLIFF ROAD - DAWN\n\nJulie, seventeen, cycles up the cliff 
 const ok = data => ({ structuredContent: data, content: [] });
 // Words that mark a generic gate or the change question: none of them may be stored as a reply's question.
 const GENERIC = /\bwhat would you like to change or add next\b|\banything else\b|\bwhat next\b|\bchange or add\b|\bAnything you want to change before we go on\b/i;
-const CONCRETE_Q = /(^|\n|\.\s)(Shall we |Which moment comes next, )[^\n]*\?["'”’*_)\s]*$/;
+const CONCRETE_Q = /(^|\n|\.\s)(Shall we |Which moment comes next, |Which (frame|page|shot) should we )[^\n]*\?["'”’*_)\s]*$/;
 const endsWithQuestion = text => /\?["'”’*_)\s]*$/.test(String(text).trim());
 
 /** One person turn on a store seeded with the history, held notes, the script and (optionally) the form. Returns the turn's visible reply and the store. */
@@ -63,10 +63,12 @@ const ANSWERED = () => [
 test('N64 item 1: the next question for a set form is a concrete step, never NEXT_QUESTION', () => {
   const held = [LIGHTHOUSE(), JULIE()];
   const steps = stepQuestions({ making: 'storyboard', held, script: SCRIPT });
-  assert.equal(steps[0], 'Shall we start the first frame with Lighthouse?');
-  assert.ok(steps.includes('Which moment comes next, Cliff Road or Lighthouse?') || steps.some(q => /^Which moment comes next, /.test(q)), steps.join(' | '));
-  assert.deepEqual(stepQuestions({ making: 'comic', held, script: SCRIPT }).slice(0, 1), ['Shall we lay out the first page with Lighthouse?']);
-  assert.deepEqual(stepQuestions({ making: 'video', held, script: SCRIPT }).slice(0, 1), ['Shall we start the first shot with Lighthouse?']);
+  // N65 (item 1): the scenes come in script order (the script's first scene heading leads), so Cliff Road is the first step.
+  assert.equal(steps[0], 'Shall we start the first frame with Cliff Road?');
+  // N65: the last scene is picked by its picture question; the first is the start question.
+  assert.ok(steps.includes('Shall we picture the next frame with Lighthouse?'), steps.join(' | '));
+  assert.deepEqual(stepQuestions({ making: 'comic', held, script: SCRIPT }).slice(0, 1), ['Shall we lay out the first page with Cliff Road?']);
+  assert.deepEqual(stepQuestions({ making: 'video', held, script: SCRIPT }).slice(0, 1), ['Shall we start the first shot with Cliff Road?']);
   assert.deepEqual(stepQuestions({ making: null, held, script: SCRIPT }), [MAKING_QUESTION], 'no form yet: the making question');
   for (const making of ['storyboard', 'comic', 'video']) {
     const q = fallbackQuestion({ finished: true, making, held, entries: ANSWERED(), script: SCRIPT, complete: true });
