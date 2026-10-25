@@ -917,6 +917,25 @@ export function dropUnattemptedSaves(text, attempted = true) {
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
 
+// A claim that a step started (A13): "Starting the storyboard.", "I'm starting the cast." A "not started" sentence contradicts it (N47).
+const START_CLAIM_RE = /^\s*(?:i['’]m\s+|i\s+am\s+)?starting\b/i;
+const NOT_STARTED_RE = /\bnot (?:yet )?started\b/i;
+/**
+ * A start claim is kept only when a tool that did the work succeeded in the turn (`worked`), and a "not started" sentence is kept only when
+ * the start claim was dropped (N47, A13). Nothing changes when the reply makes no start claim.
+ */
+export function dropStartClaims(text, worked = false) {
+  const src = String(text ?? '');
+  if (!(src.match(/[^.!?\n]+[.!?]?/g) ?? []).some(s => START_CLAIM_RE.test(s))) return src;
+  const drop = s => (START_CLAIM_RE.test(s) ? !worked : worked && NOT_STARTED_RE.test(s));
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => (drop(s) ? (s.startsWith(' ') ? ' ' : '') : s));
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
+// The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
+const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
+// A reply that says no places are on file (or yet) keeps the places open, whatever the held notes say (A12).
+const NO_PLACES_RE = /\bno places?\b[^.!?\n]*\b(?:on file|yet)\b/i;
+
 /** True while the person's build for this project is running (its Approve was pressed). Any error is not running. */
 async function buildRunning(ctx, project) {
   try { const b = await ctx.activeBuild?.(); return Boolean(b) && b.project === project && b.status === 'running'; }
@@ -1020,6 +1039,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let lastText = '', failed = false, turn = 0;
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
   let partial = '';
+  // The text a timed-out call streamed, shown on the page until the reply that follows replaces it (N47): not stored beside that reply.
+  let superseded = '';
   // One model call with the system prompt, the stored history and any extra messages; tools are omitted when none are given.
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
   // A provider error that streamed no text is retried after a short wait, while the call's deadline (endsBy, ms from the message) leaves room
@@ -1050,7 +1071,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // text stored for the person's message stores the stand-in reply (the lead and one question), so a reply is never stored empty (N44).
   const finish = async () => {
     if (signal?.aborted && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
-      await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD);
+      await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD, 'interrupted');
     }
     return { turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' };
   };
@@ -1102,25 +1123,76 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { held = await store.readHeld(user, project); } catch { held = []; }
     return fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep });
   };
-  // The store-time guard (N45): a final reply whose last question is the previous reply's last question (normalised) asks the next question
-  // instead. The check is on the text the reply is stored with, so no path can store the same question twice in a row.
-  const repeatQuestionFix = async r => {
+  // The question a reply gets when it is stored with none of its own: the notice's making question for Complete, else questionFor().
+  const nextQuestion = async () => (notice?.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : questionFor());
+  // THE store-time guard (N47): every assistant reply of this turn is stored through storeReply, on every path, and its text is fixed here
+  // first. In order: a "Starting X" sentence stays only when a tool that did the work succeeded in the turn (A13); a yes that starts a step
+  // never ends on that step's forward question, its inner question leads (a, N45/N47); a later step's forward question is not asked while an
+  // earlier step is open (A12); a last question equal to the previous reply's last question is replaced (b, N45). Returns the text and the fixes.
+  const guardReply = async (text, path) => {
+    const fixes = [];
+    let out = String(text ?? '');
+    const rows = entries.slice(entries.indexOf(userEntry));
+    const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
+    const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
+    const worked = rows.some(e => e.role === 'tool' && e.ok && !e.skipped && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
+    const started = dropStartClaims(out, worked);
+    if (started !== out) { fixes.push('start_claim'); out = started; }
+    let heldNotes = [];
+    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    const lastQ = () => questionKey(lastQuestion(out));
+    if (startStep && lastQ() && forwardTexts(startStep).some(q => questionKey(q) === lastQ())) {
+      out = replaceLastQuestion(out, innerQuestion(startStep, heldNotes));
+      fixes.push('accepted_step');
+      log({ event: 'accepted_step', turn_id: turnId, path, step: startStep });
+    }
+    const step = forwardStep(out) ?? (lastQ() === questionKey(OPENING_QUESTION) ? 'storyboard' : null);
+    if (step && FORWARD_ORDER.indexOf(step) > 0) {
+      const phases = forwardState({ held: heldNotes, entries, making: state.making }).phases;
+      const earlier = FORWARD_ORDER.slice(0, FORWARD_ORDER.indexOf(step)).find(s => {
+        const p = phases.find(x => x.step === s);
+        return !p.accepted && (p.open || (s === 'world' && NO_PLACES_RE.test(out)));
+      });
+      if (earlier) { out = replaceLastQuestion(out, innerQuestion(earlier, heldNotes)); fixes.push('forward_order'); }
+    }
     const last = endingOf(entries);
-    const asked = questionKey(lastQuestion(r.text ?? ''));
-    if (!last || !asked || asked !== last) return;
-    const kept = replaceLastQuestion(r.text ?? '', await questionFor());
-    await safeRecord({ kind: 'repeat_question_fix', ok: true });
-    send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
+    if (last && lastQ() && lastQ() === last) {
+      out = replaceLastQuestion(out, await nextQuestion());
+      fixes.push('repeat_guard');
+      log({ event: 'repeat_guard', turn_id: turnId, path });
+    }
+    return { text: out, fixes };
+  };
+  // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for
+  // it, '' when none) to the guarded text, and the reply is persisted. The forward field of a finished reply is stored with it.
+  const storeReply = async (entry, { path, shown = '' }) => {
+    const { text, fixes } = await guardReply(entry.content ?? '', path);
+    // A tool-call message with no text is not a reply: nothing is logged for it.
+    if (String(entry.content ?? '').trim()) log({ event: 'reply_guard', turn_id: turnId, path, fixes });
+    if (fixes.includes('repeat_guard')) await safeRecord({ kind: 'repeat_question_fix', ok: true });
+    if (fixes.includes('accepted_step')) await safeRecord({ kind: 'accepted_step_fix', ok: true });
+    if (text !== shown) { if (shown.trim()) send('replace', { from: shown, text }); else if (text) send('text', { delta: text }); }
+    await persist({ ...entry, content: text, ...(entry.interrupted ? {} : forwardField(text)) });
+    return text;
   };
   // The reply a person turn stores when the model gives none (the deadline passed, or a provider error after its retries, N43): what
   // streamed (its question marks made statements), or the lead; then the gap question. The person's answer is kept for the next person
   // turn as not saved, unless a write in this turn already saved it.
-  const standInReply = async lead => {
-    const question = notice?.step === 'complete' && !cardShown ? MAKING_QUESTION : await questionFor();
+  // The superseded text (N47) is stored as interrupted when the reply that follows is not a stand-in: what the person saw stays in the chat.
+  const keepSuperseded = async () => {
+    const s = superseded;
+    superseded = '';
+    if (s.trim()) await storeReply({ role: 'assistant', content: s, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: s });
+  };
+  const standInReply = async (lead, path) => {
+    const question = await nextQuestion();
     const reply = withStepLines(localQuestion(localWords(partial.trim().replace(/\?/g, '.') || lead), question), carried.concat(takeFolded()));
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
-    if (partial.trim()) send('replace', { from: partial, text: reply }); else send('text', { delta: reply });
-    await persist({ role: 'assistant', content: reply, ...forwardField(reply), ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() });
+    // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
+    if (partial.trim()) await keepSuperseded();
+    const shown = partial.trim() ? partial : superseded;
+    superseded = '';
+    await storeReply({ role: 'assistant', content: reply, ...(unsaved ? { unsaved } : {}), at: new Date().toISOString() }, { path, shown });
   };
   // Whether a write tool was called in this turn (a call that did not run still counts as an attempt): the save-news check reads it (N41).
   const writeAttempted = () => entries.slice(entries.indexOf(userEntry)).some(e => (e.tool_calls || []).some(c => !readOnlyCall(c.function?.name, c.function?.arguments)));
@@ -1253,7 +1325,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       if (signal?.aborted) {
         log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });
-        if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+        // A notice call does not stream, so the page holds none of the partial.
+        if (partial.trim()) await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted' });
         return finish();
       }
       // A failed call (N43) is never silent: the step line and the gap question are still stored below, and the turn is failed.
@@ -1269,15 +1342,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
     const question = usable ? said : notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor();
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
-    // The question a previous reply asked within REPEAT_WINDOW_MS is not asked again (N25). Only the question goes (N40): the step lines stay,
-    // with the gap question (or the making question for Complete) in its place, so a notice turn always stores its reply.
-    const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
-    const repeated = Boolean(prev) && Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS && sameReply(question, lastQuestion(prev.content) || prev.content);
-    const asked = repeated ? (notice.step === 'complete' && !MAKING.includes(state.making) ? MAKING_QUESTION : await questionFor()) : question;
-    if (repeated) await safeRecord({ kind: 'repeat_guard', ack: true });
-    const reply = [...lead, asked].join(' ');
-    send('text', { delta: reply });
-    await persist({ role: 'assistant', content: reply, ...forwardField(reply), at: new Date().toISOString() });
+    // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
+    await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
     return finish();
   }
 
@@ -1296,13 +1362,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
-      if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+      // A call past its tool wait: its streamed text is superseded by the final reply that follows (N47), and the turn goes on to that reply.
+      if (call.timedOut() && !signal?.aborted) { superseded = partial; timeUp = true; break; }
+      if (partial.trim()) await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: partial });
       if (signal?.aborted) break;
-      if (call.timedOut()) { timeUp = true; break; }
       // A provider error after its retries (N43) is a failed call, never silent: streamed text was kept above, marked interrupted; with none,
       // the stand-in reply is stored now, with no further model call (a failed call still ends the turn, as before).
       failed = true;
-      if (!partial.trim()) await standInReply(SLOW_LEAD);
+      if (!partial.trim()) await standInReply(SLOW_LEAD, 'stand-in');
       return finish();
     } finally { call.done(); }
     turns++;
@@ -1337,12 +1404,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (questionGuard && last && r.text?.trim()) await fixReply(r);
     // The final reply starts with the folded steps' lines, and a repeat of the previous reply is withdrawn (N25).
     let repeated = false;
-    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); if (!repeated) await repeatQuestionFix(r); }
+    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); }
     if (repeated) withdrawn = true;
     if (retry && reply.trim()) send('replace', { from: reply, text: '' });
-    lastText = retry ? '' : (r.text || '');
     // The page withdrew a superseded reply, so the store does not keep it either: a reload shows what the person saw.
-    if (!retry && (!repeated || r.text)) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() });
+    if (!retry && (!repeated || r.text)) r.text = await storeReply({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() }, { path: 'loop', shown: r.text || '' });
+    lastText = retry ? '' : (r.text || '');
     if (!calls.length) {
       // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
       if (promiseNow) {
@@ -1421,16 +1488,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     catch (error) {
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
       if (signal?.aborted) {
-        if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
+        if (partial.trim()) { await keepSuperseded(); await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: partial }); }
         return finish();
       }
       // Past the deadline (the status is not changed): the stand-in reply, as for a notice's lead (N36).
-      if (call.timedOut()) { await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD); return finish(); }
+      if (call.timedOut()) { await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD, 'final-deadline'); return finish(); }
       // A provider error after its retries (N43): the turn is failed, and the reply is never empty. Streamed text is kept, marked interrupted,
       // as in the loop; with nothing streamed, the stand-in reply (one plain line and the gap question) is stored.
       failed = true;
-      if (partial.trim()) await persist({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() });
-      else await standInReply(SLOW_LEAD);
+      if (partial.trim()) { await keepSuperseded(); await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: partial }); }
+      else await standInReply(SLOW_LEAD, 'stand-in');
       return finish();
     } finally { call.done(); }
     turns++;
@@ -1439,8 +1506,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     await fixReply(r);
     await stepLead(r);
     const repeated = await repeatGuard(r);
-    if (!repeated) await repeatQuestionFix(r);
-    if (!repeated || r.text) await persist({ role: 'assistant', content: r.text || '', ...forwardField(r.text), at: new Date().toISOString() });
+    await keepSuperseded();
+    if (!repeated || r.text) r.text = await storeReply({ role: 'assistant', content: r.text || '', at: new Date().toISOString() }, { path: 'final', shown: r.text || '' });
   }
   return finish();
 }

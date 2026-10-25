@@ -1502,7 +1502,8 @@ test('a yes to the forward question starts that step: the line is in each model 
   assert.equal(line.length, 1, 'the context line is in the model call');
   assert.match(line[0].content, /storyboard -> build-storyboard\), do not ask the same question again\.$/);
   const last = (await store.readChat('u1', P)).at(-1);
-  assert.equal(last.content, 'Starting the storyboard now.\n\n' + OPENING_QUESTION, 'the reply is the step start; the forward question is not repeated');
+  // No tool ran the storyboard in this turn, so its "Starting ..." claim is dropped (N47, A13); the forward question is not repeated.
+  assert.equal(last.content, OPENING_QUESTION, 'the reply asks the opening question; the forward question is not repeated');
   assert.equal(last.forward, undefined);
 });
 

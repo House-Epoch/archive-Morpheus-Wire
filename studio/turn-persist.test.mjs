@@ -113,7 +113,8 @@ test('turn logs are structured lines with ids, status and timing, and never carr
   ];
   await runChatTurn({ ...base(store), text: MSG, callModel: async () => script.shift(), log });
   const lines = raw.map(l => JSON.parse(l));
-  assert.deepEqual(lines.map(l => l.event), ['turn_start', 'model_call', 'tool_call', 'model_call', 'turn_end']);
+  // The store-time guard logs its decision for the reply (N47): the path and the fixes, never the text.
+  assert.deepEqual(lines.map(l => l.event), ['turn_start', 'model_call', 'tool_call', 'model_call', 'reply_guard', 'turn_end']);
   const turnStart = lines[0];
   assert.equal(turnStart.person, 'u-turn');
   assert.equal(turnStart.project, P);
