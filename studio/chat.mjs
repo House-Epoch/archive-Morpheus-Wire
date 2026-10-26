@@ -1148,8 +1148,22 @@ export const pickList = (text = '') => {
   const options = sentences[at].replace(/[.!?]+$/, '').split(/,\s*(?:or\s+)?|\s+or\s+/i).map(o => o.trim()).filter(Boolean);
   return options.length >= 2 ? { lead: sentences[at - 1], options } : { lead: '', options: [] };
 };
-/** The reply's last list (N86), the one a generic pick asked. */
-export const lastPickReply = (entries = []) => [...entries].reverse().find(e => e?.role === 'assistant' && !e.notice && pickList(e.content).options.length)?.content ?? '';
+/** The reply's last list (N86), the one a generic pick asked. N91 (ruling 2): with a `type`, only a list whose lead has that type (the same topic) counts. */
+export const lastPickReply = (entries = [], type = null) => [...entries].reverse().find(e => e?.role === 'assistant' && !e.notice && pickList(e.content).options.length
+  && (!type || questionType(pickList(e.content).lead) === type))?.content ?? '';
+// N91 (ruling 1): a "which of those" question whose reply has no list names its options inline, from the last list ("Which fits: A, B or C?").
+export const inlinePickOptions = (text = '', prior = '') => {
+  const src = String(text ?? '');
+  if (!GENERIC_PICK_RE.test(lastQuestion(src).trim()) || pickList(src).options.length) return src;
+  const { options } = pickList(prior);
+  if (!options.length) return src;
+  const inline = options.length > 1 ? `${options.slice(0, -1).join(', ')} or ${options.at(-1)}` : options[0];
+  return replaceLastQuestion(src, `Which fits: ${inline}?`);
+};
+// N91 (ruling 3): a sentence that reports our own lookup ("didn't turn up in the cast list", "the search came back empty") is dropped.
+const LOOKUP_TALK_RE = /\b(didn['’]t|did not|couldn['’]t|could not|never) (turn up|show up|appear|find)\b|\bcame back empty\b|\bsearch (came back|returned|turned up|found nothing)\b|\bnot (turn up|found) in the (cast|script|list)\b/i;
+// N91 (ruling 2): a look, feel or tone question is never answered with a place or a production step.
+const LOOK_Q_RE = /\b(look|tone|feel|mood|style|palette|colou?r|light)\b/i;
 const genericPick = (question, { reply = '', prior = '' } = {}) => {
   if (!GENERIC_PICK_RE.test(String(question ?? '').trim())) return null;
   const list = pickList(reply).options.length ? pickList(reply) : pickList(prior);
@@ -1165,7 +1179,9 @@ export const deferralOption = (question, { held = [], reply = '', prior = '', sc
   if (type === 'colour' || type === 'clothing' || type === 'hair') return typedOption(type, question, { held, script, said, answered, accepted });
   const character = CHARACTER_Q_RE.test(String(question ?? ''));
   const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
-  return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted }) && typeFits(type, o)) ?? null;
+  // N91 (ruling 2): a look, feel or tone question never takes a place name as its option.
+  const notPlace = o => !(LOOK_Q_RE.test(String(question ?? '')) && isPlaceName(o));
+  return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted }) && typeFits(type, o) && notPlace(o)) ?? null;
 };
 // N79 (ruling 2): the options the person accepted: the "Shall we go with X?" proposals a yes answered, in their normal form.
 const acceptedOptions = (entries = []) => settledPairs(entries).filter(p => isYes(p.answer)).map(p => normOption(optionIn(lastQuestion(p.question)))).filter(Boolean);
@@ -1553,7 +1569,14 @@ export function productionSteps({ making = null, held = [], entries = [], script
   // already asked is done). After them the final question, which may repeat.
   const asked = new Set((entries ?? []).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => lastQuestion(String(e.content)).trim()));
   const detail = [...scenes.map(s => `What should the light be like in ${s}?`), ...(held ?? []).filter(n => n?.name && n.fields?.role).map(n => `What is ${n.name} doing in ${scenes[0]}?`)];
-  return [{ name: null, question: detail.find(q => !asked.has(q)) ?? FINAL_Q }];
+  const left = detail.find(q => !asked.has(q));
+  // N91 (ruling 4): the final question comes last. While the cast looks or the places are open, their question is asked instead.
+  if (!left) {
+    const open = answeredTopics(entries, held, script);
+    const gap = open.lookless.length > 0 || !open.look ? innerQuestion('cast_looks', held) : !open.place ? PLACE_QUESTION : null;
+    if (gap) return [{ name: null, question: gap }];
+  }
+  return [{ name: null, question: left ?? FINAL_Q }];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
@@ -2527,10 +2550,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // N63 (A4, A10): a deferral's proposal names an option that answers the open question (the question asked before the person's deferral).
     const deferredQ =!notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry)))) : '';
+    // N91 (ruling 3): a sentence that reports our own lookup is dropped (the reply says what it found, not how it looked).
+    const lookupFree = dropSentences(out, s => LOOKUP_TALK_RE.test(s));
+    if (lookupFree !== out) {
+      fixes.push('lookup_talk');
+      out = (lastQuestion(lookupFree) ? lookupFree : [lookupFree.trim(), await questionFor()].filter(Boolean).join('\n\n')).trim();
+    }
     if (deferredQ) {
       const said = view.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
       const heldNow = await heldOf();
-      const prior = lastPickReply(view.slice(0, Math.max(0, view.indexOf(userEntry))));
+      // N91 (ruling 2): the options come from the deferred reply, else the last earlier reply that listed options for the same question type.
+      const prior = lastPickReply(view.slice(0, Math.max(0, view.indexOf(userEntry))), questionType(deferredQ));
       const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, prior, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view) });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
@@ -2647,8 +2677,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // A bullet list the previous two replies already showed is dropped (N48, observation); a question is asked when the list was the reply's last part.
     const prior = view.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
     // N69: the canonical pass reads the question rules only; a list was checked by the part that showed it.
-    const bulleted = path === 'canonical' ? out : dropRepeatedBullets(out, prior);
+    // N91 (ruling 1): the list that holds the options of a "which of those" question is never dropped as a repeat.
+    const keepsOptions = GENERIC_PICK_RE.test(lastQuestion(out).trim());
+    const bulleted = path === 'canonical' || keepsOptions ? out : dropRepeatedBullets(out, prior);
     if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, asked ? null : await questionFor()].filter(Boolean).join('\n\n'); }
+    // N91 (ruling 1): a "which of those" question with no list left in its reply names its options inline.
+    const inlined = inlinePickOptions(out, lastPickReply(view));
+    if (inlined !== out) { fixes.push('pick_inline'); out = inlined; }
     // N66 (B1): a bullet list whose topic does not match its question is dropped (a mood list under "Which place...?"); the one-question pass after it moves the question last.
     const onTopic = path === 'canonical' ? out : dropOffTopicLists(out, listHeld);
     if (onTopic !== out) { fixes.push('list_topic'); out = onTopic; }
@@ -2761,7 +2796,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
         fixes.push('pick_start');
-      } else if (!notice && (isDeferral(personText) || (isYes(personText) && prevQ === NEXT_MOMENT_Q)) && deferName && !AGE_Q_RE.test(prevQ)) {
+      // N91 (ruling 2): a deferral to a look, light or place question that is still open never gets a production-step proposal.
+      } else if (!notice && (isDeferral(personText) || (isYes(personText) && prevQ === NEXT_MOMENT_Q)) && deferName && !AGE_Q_RE.test(prevQ)
+        && !(LOOK_Q_RE.test(prevQ) && !answered.look) && !(/\bwhich place\b/i.test(prevQ) && !answered.place)) {
         // N78: a deferral to an age question keeps its age proposal (N73), not a scene the step plan names.
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
@@ -2794,6 +2831,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const gap = formNotSet && completeSeenNow() ? MAKING_QUESTION : castOpen ? innerQuestion('cast_looks', heldNotes) : earliestGap({ making: state.making, held: heldNotes, entries: view, script: await scriptText() });
       // With no gap open, the reply keeps its question (a forward question here would start a step the person did not accept).
       if (gap) { out = replaceLastQuestion(out, gap); fixes.push('step_gap'); }
+    }
+    // N91 (ruling 4): the final question is asked only when no gap is open (the look, the cast, the places come first).
+    if (lastQuestion(out) === FINAL_Q) {
+      const gapPick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), building: underBuild, making: madeNow ?? state.making, verified: verifiedNow() };
+      const gap = nextOpenQuestion(view, heldNotes, gapPick);
+      if (gap && gap !== FINAL_Q) { out = replaceLastQuestion(out, gap); fixes.push('final_gap'); }
     }
     // The last check of the one-question rule (N56): the steps above may have added or moved a question.
     const oneEnd = oneLast(out);
