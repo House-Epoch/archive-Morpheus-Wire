@@ -8,7 +8,7 @@ import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, normName } from './fill-fields.mjs';
 import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 
-const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'set'];
+const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'set', 'style_ref'];
 const HELD_MAX = 100;
 const MAIN = 3;
 // The error a choice gets when no new person message has come since the ask (or no ask was made): the model asks, then matches again.
@@ -188,9 +188,10 @@ async function match(ctx, project, a) {
   let asksChanged = false;
   for (const note of [...rest]) {
     // The story's look goes to the media style node; everything else is matched by name.
-    const cands = isStyleNote(note.fields) ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
+    const look = isLookNote(note);
+    const cands = look ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
     // The look waits for its node: the expression level grows after the build, so nothing is asked, guessed or reported as saved.
-    if (isStyleNote(note.fields) && cands.length === 0) { waiting.push({ id: note.id, name: note.name, reason: 'no_style_node_yet' }); continue; }
+    if (look && cands.length === 0) { waiting.push({ id: note.id, name: note.name, reason: 'no_style_node_yet' }); continue; }
     const pending = note.ask;
     const named = typeof choices[note.id] === 'string';
     // A choice counts only as an answer: the person must have sent a new message after the ask that it answers.
@@ -198,7 +199,7 @@ async function match(ctx, project, a) {
     let pick = null;
     if (named && !refuse) pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
     // Written without asking only when the one candidate has exactly the held name; a partial match (Mary / Aunt Mary) is asked.
-    else if (!named && cands.length === 1 && (isStyleNote(note.fields) || normName(cands[0].name) === normName(note.name))) pick = cands[0];
+    else if (!named && cands.length === 1 && (look || normName(cands[0].name) === normName(note.name))) pick = cands[0];
     if (!pick) {
       if (refuse) refused.push({ id: note.id, name: note.name, error: ASK_FIRST });
       if (!refuse && cands.length === 0 && named) { missing.push({ id: note.id, name: note.name }); continue; }
@@ -213,11 +214,19 @@ async function match(ctx, project, a) {
       continue;
     }
     const type = TYPE_OF_KIND[pick.kind];
+    // The style reference picked while the story built (checkpoint 1) is linked to the look's node first.
+    let refLinked = false;
+    if (look && note.style_ref) {
+      try { await linkStyleRef(ctx, project, pick.id, note.style_ref); refLinked = true; }
+      catch { failed.push({ id: note.id, name: note.name }); continue; }
+    }
     const fields = Object.fromEntries(Object.entries(note.fields ?? {}).filter(([k]) => FIELDS[type].includes(k)));
-    if (!Object.keys(fields).length) { failed.push({ id: note.id, name: note.name }); continue; }
-    let r;
-    try { r = await fill().handler(ctx, { action: 'write', node: pick.id, fields, project_id: project }); }
-    catch { failed.push({ id: note.id, name: note.name }); continue; }
+    if (!Object.keys(fields).length && !refLinked) { failed.push({ id: note.id, name: note.name }); continue; }
+    let r = null;
+    if (Object.keys(fields).length) {
+      try { r = await fill().handler(ctx, { action: 'write', node: pick.id, fields, project_id: project }); }
+      catch { failed.push({ id: note.id, name: note.name }); continue; }
+    }
     if (r?.accepted === false && !r.already) { failed.push({ id: note.id, name: note.name }); continue; }
     written.push({ name: note.name, node_name: pick.name, note_id: note.id });
     rest = rest.filter(n => n.id !== note.id);
@@ -238,6 +247,33 @@ function linkKey(project, node, media_id, role) {
   return 'link_' + createHash('sha256').update([project, node, media_id, role, ''].join('|')).digest('hex').slice(0, 24);
 }
 
+// Checkpoint 1 (EJ): the style reference, set while the story builds or right after. The sketch the person picked is stored in
+// Morpheus Wire and linked to the story's look (the media style node) as its style reference; before that node exists (the build
+// runs, or no look node yet) it waits with the held story look, and match links it.
+const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
+async function styleRef(ctx, project, a) {
+  const id = String(a.explore_id ?? '');
+  if (!EXPLORE_ID.test(id)) throw new Error('explore_id_required: the id of the sketch the person picked');
+  if (typeof ctx.exploreMedia !== 'function') throw new Error('style_ref_unavailable');
+  const media_id = (await ctx.exploreMedia(id))?.media_id;
+  if (!/^media_[0-9a-f]{32}$/.test(String(media_id ?? ''))) throw new Error('style_ref_upload_failed');
+  const style = (await buildFor(ctx, project)) ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  if (!style) {
+    const held = await ctx.store.readHeld(ctx.person.id, project);
+    const at = held.findIndex(n => isLookNote(n));
+    const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id } : n))
+      : [...held, { id: nextId(held), name: STORY_LOOK, fields: {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
+    await ctx.store.writeHeld(ctx.person.id, project, next);
+    return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
+  }
+  await linkStyleRef(ctx, project, style.id, media_id);
+  return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
+}
+const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;
+async function linkStyleRef(ctx, project, node, media_id) {
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', idempotency_key: linkKey(project, node, media_id, 'style_ref') }));
+}
+
 async function setCover(ctx, project, a) {
   const nodes = await nodesOf(ctx, project, 'media_style');
   const style = nodes.find(n => String(n.kind ?? '') === 'media_style');
@@ -252,7 +288,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story cover. plan: what is missing. hold: an answer mid-build. held: list. progress: new names mid-build. match: write held answers after it; a choice only after the person answers the ask. set: link the approved picture.',
+    description: 'Story look and cover. plan: what is missing. hold: an answer mid-build. held: list. progress: names mid-build. match: write held answers (a choice only after its ask is answered). set: link the approved cover. style_ref: picked sketch as the look.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },
@@ -260,6 +296,7 @@ export const TOOLS = [
       text: { type: 'string', maxLength: 2000 },
       choices: { type: 'object' },
       media_id: { type: 'string' },
+      explore_id: { type: 'string' },
     }, ['action']),
     async handler(ctx, a) {
       if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');
@@ -269,6 +306,7 @@ export const TOOLS = [
       if (a.action === 'held') return listHeld(ctx, project);
       if (a.action === 'progress') return progress(ctx, project);
       if (a.action === 'match') return match(ctx, project, a);
+      if (a.action === 'style_ref') return styleRef(ctx, project, a);
       if (!/^media_[0-9a-f]{32}$/.test(String(a.media_id ?? ''))) throw new Error('media_id_required');
       return setCover(ctx, project, a);
     },

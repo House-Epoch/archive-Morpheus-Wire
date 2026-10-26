@@ -531,7 +531,8 @@ async function explore(ctx, project, a) {
     if (!node) {
       const raw = a.node.trim();
       const cleanName = raw.replace(/^(character|location|prop|style)_/i, '').replace(/_/g, ' ').trim() || raw;
-      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_/i.test(raw) ? 'style' : 'cast';
+      // "the story look" (or any name about the look or style) sketches the look itself: key frame, character and place in it.
+      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_|(look|style)/i.test(raw) ? 'style' : 'cast';
       node = { name: cleanName, description: '', fields: {} };
     }
   }
@@ -659,7 +660,7 @@ async function receipt(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'fill_fields',
-    description: 'Picture details for a character, place or prop. check: what is missing. explore: sketches of node from the story (options optional). write: picked details via Graph Note. receipt: outcome.',
+    description: 'Picture details for a character, place or prop. check: what is missing. explore: sketches of node from the story. write: picked details via Graph Note. receipt: outcome.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       node: { type: 'string' },

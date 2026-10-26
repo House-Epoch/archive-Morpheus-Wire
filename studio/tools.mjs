@@ -310,7 +310,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'This chat’s workspace. Create from stated output/aspect/duration; ask only missing choices. Read before asking again. Never guess confirmed settings.',
+    description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
@@ -397,7 +397,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'image_status',
-    description: 'An approved image: status, then its media_id to link (media_error: why it is not in Morpheus Wire).',
+    description: 'An approved image: status, then its media_id to link (media_error: why it is missing).',
     params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
     async handler(ctx, a) {
       const v = await ctx.imageStatus(a.image_id);

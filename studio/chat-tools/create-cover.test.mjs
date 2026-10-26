@@ -53,10 +53,11 @@ const mary = N('character_mary', 'characters', 'Mary', {}, { time_points: 1 });
 const auntMary = N('character_aunt_mary', 'characters', 'Aunt Mary', {}, { time_points: 3 });
 const style = N('media_style_look', 'media_style', 'Look', {});
 
-test('the cover tool is one closed schema with the six actions and a short description', () => {
+test('the cover tool is one closed schema with its seven actions and a short description', () => {
   assert.equal(tool.params.type, 'object');
   assert.equal(tool.params.additionalProperties, false);
-  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'set']);
+  // EJ checkpoint 1: style_ref sets the picked sketch as the story's style reference.
+  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'set', 'style_ref']);
   assert.ok(tool.description.length < 260, String(tool.description.length));
   const json = JSON.stringify({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.params } });
   assert.ok(json.length <= 750, 'cover tool JSON is ' + json.length);
@@ -448,4 +449,18 @@ test('hold: a story-look note named "the story look" takes the look alias too', 
   await run(ctx, { action: 'hold', name: 'the story look', fields: { look: 'grainy, warm palette' } });
   const [note] = await ctx.store.readHeld('u1', P);
   assert.deepEqual(note.fields, { style_line: 'grainy, warm palette' });
+});
+
+// EJ checkpoint 1: the picked sketch becomes the story's style reference: held while the story builds, linked by match after.
+test('style_ref: held with the story look during the build, linked to the look node by match after', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  const uploads = [];
+  ctx.exploreMedia = async id => { uploads.push(id); return { media_id: 'media_' + 'a'.repeat(32) }; };
+  await assert.rejects(run(ctx, { action: 'style_ref', explore_id: 'nope' }), /explore_id_required/);
+  const held = await run(ctx, { action: 'style_ref', explore_id: 'ex_0123456789ab' });
+  assert.equal(held.held, true);
+  assert.deepEqual(uploads, ['ex_0123456789ab']);
+  const [note] = await ctx.store.readHeld('u1', P);
+  assert.equal(note.name, 'the story look');
+  assert.equal(note.style_ref, 'media_' + 'a'.repeat(32));
 });

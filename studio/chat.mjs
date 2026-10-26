@@ -569,12 +569,12 @@ const RULES = [
   'Plain words: no ids (project_, img_, pg_), tool names, raw data or internal words (graph, built, held, holds, notes waiting, cover piece, pipeline, node, scene or time-point counts). Never narrate your lookups, saves, retries or the build: say only the result, in story words, then the next question. Short plain paragraphs, bold names.',
   'Never say "Noted", "it is" or "set" for a choice the person has not stated. What the person said here wins over the script and your proposals: never re-ask it, never write or propose a contradicting look or age.',
   'A card: say so briefly, never whether it is approved. Say "press Approve" only when the NOW line or this turn\'s build_graph result says a build waits for it.',
-  'A "[Build notice" or background-result message is the Studio, not the person; read its matching result, answer from verified facts, do not repeat its action, and continue with the next safe step or recovery.',
+  'A "[Build notice" or background-result message is the Studio, not the person: answer from its verified result, never repeat its action, then the next safe step.',
 ];
 const PHASES = [
   '1 STORY: a mature script stands as is; an idea becomes a visual treatment with the person. Exit: the person approves it.',
-  '2 GRAPH: build_graph. While it builds, settle the look first (style, genre, tone, setting), then output settings, cast and places. Hold story writes; never start a second build. Exit: graph done, story details written.',
-  '3 COVER: after the graph, keep the named output and ask only missing settings; find or create its workspace, then cover. Exit: cover approved, style, cast.',
+  '2 GRAPH: build_graph. While it builds, checkpoint 1 (mandatory): the style reference. Sketch the look (fill_fields explore, node "the story look"), the person picks one, then cover style_ref; then output settings, cast and places. Hold story writes; never start a second build. Exit: graph done, story details written.',
+  '3 COVER: keep the named output, ask only missing settings, set its workspace, then the cover. Exit: cover approved.',
   '4 CAST LOOKS: each main character\'s profile and story looks. Exit: looks chosen, references approved.',
   '5 WORLD: places and props that matter. Exit: references approved.',
   '6 STORYBOARD: beat by beat frames, reviewed in the Studio. Exit: storyboard approved.',
@@ -590,7 +590,7 @@ const CATALOG = [
   ['add-source', 'new pages or a new scene for a built graph.'],
   ['create-cover', 'the cover right after the graph: style, style reference, main cast.'],
   ['fill-media-fields', 'details a character, place or prop needs before its picture.'],
-  ['suggest-states', 'looks per character (via states for now).'],
+  ['suggest-states', 'looks per character.'],
   ['generate-cast-references', 'cast picture sheets.'],
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
@@ -608,7 +608,7 @@ const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
   GRAPH_BUILD: 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
-  FINISHED: 'the story is finished; first settle the look (style, genre, tone, setting) unless chosen; then, unless named, what we are making (comic, storyboard or video); then its workspace',
+  FINISHED: 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (comic, storyboard or video); then its workspace',
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
 };

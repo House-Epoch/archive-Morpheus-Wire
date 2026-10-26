@@ -695,6 +695,13 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
+    // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
+    exploreMedia: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      if (!file) throw fail(404, 'explore_not_found');
+      const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
+      return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
+    },
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
     exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
   };

@@ -1086,7 +1086,7 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; first settle the look (style, genre, tone, setting) unless chosen; then, unless named, what we are making (comic, storyboard or video); then its workspace';
+  const ASK = 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (comic, storyboard or video); then its workspace';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
@@ -1096,7 +1096,7 @@ test('NOW line: a finished graph with no making choice asks what we make first; 
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.match(s, /^Now: the story is finished; first settle the look \(style, genre, tone, setting\) unless chosen; then, unless named, what we are making/m);
+  assert.match(s, /^Now: the story is finished; first the look and its style reference \(checkpoint 1\) unless set; then, unless named, what we are making/m);
 });
 
 test('runChatTurn: a finished graph asks what we make; once the choice is stored, the NOW line moves on to the cover', async () => {
@@ -1109,7 +1109,7 @@ test('runChatTurn: a finished graph asks what we make; once the choice is stored
   };
   const callModel = async ({ messages }) => { systems.push(messages[0].content); return { text: 'Which one is it?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm' });
-  assert.match(systems[0], /^Now: the story is finished; first settle the look \(style, genre, tone, setting\) unless chosen; then, unless named, what we are making/m);
+  assert.match(systems[0], /^Now: the story is finished; first the look and its style reference \(checkpoint 1\) unless set; then, unless named, what we are making/m);
   await store.setProject('u1', P, { making: 'storyboard' });
   await runChatTurn({ person, project: P, text: 'A storyboard.', store, ctx, callModel, model: 'm' });
   assert.match(systems[1], /^Now: COVER or later/m);
@@ -1195,7 +1195,9 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   assert.match(s, /Say "press Approve" only when the NOW line or this turn's build_graph result says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
   assert.match(s, /notes waiting/);
-  assert.match(s, /3 COVER: after the graph, keep the named output and ask only missing settings/);
+  assert.match(s, /3 COVER: keep the named output, ask only missing settings, set its workspace, then the cover\./);
+  // EJ checkpoint 1: the style reference is mandatory while the story builds.
+  assert.match(s, /While it builds, checkpoint 1 \(mandatory\): the style reference\./);
   assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /gather missing output settings/);
 });
 
