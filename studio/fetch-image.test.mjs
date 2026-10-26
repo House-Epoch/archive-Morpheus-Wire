@@ -34,3 +34,13 @@ test('the display-text link is followed only to the local dev storage', async ()
   assert.equal(deliveryUrlOf({ content: [{ text: '[Open](http://localhost:3217/other/x.png)' }] }), null);
   assert.equal(deliveryUrlOf({ content: [{ text: '[Open](http://127.0.0.1:3217/dev-storage/p/m/x.png)' }] }), 'http://127.0.0.1:3217/dev-storage/p/m/x.png');
 });
+
+test('an https link to a private or loopback address is never fetched', async () => {
+  const { fetchImageCapped } = await import('./fetch-image.mjs');
+  let called = 0;
+  const fetchImpl = async () => { called++; return { ok: true, headers: { get: () => 'image/png' }, body: null }; };
+  for (const url of ['https://10.0.0.5/a.png', 'https://192.168.1.2/a.png', 'https://169.254.169.254/latest', 'https://127.0.0.1/a.png', 'https://[::1]/a.png', 'https://[fd00::1]/a.png']) {
+    assert.equal(await fetchImageCapped(url, { fetchImpl }), null, url);
+  }
+  assert.equal(called, 0);
+});

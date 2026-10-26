@@ -9,3 +9,5 @@ logs/
 # Local runtime state (investigator logs, mesh state, operator data); never commit
 # Local operator data for proof runs (not commits)
 .data-repair/
+# Local dev: sample files the page test drops into the chat (served by the dev server).
+.dev-drop/

@@ -126,6 +126,10 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 async function personFor(req) {
   if (DEV_NO_AUTH) {
     if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
+    // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
+    // page served on this machine (security review: a cross-site POST could plant an attachment in a project).
+    const origin = req.get('origin');
+    if (origin !== undefined && !isLocalOrigin(origin)) throw fail(403, 'forbidden');
     return { ...DEV_PERSON };
   }
   const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -1182,12 +1186,17 @@ app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
   res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
 }));
 
-const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT })));
+// With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
+// every interface); signed-in it listens as before.
+const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}) }));
+const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
+// The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
+const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;
 process.on('SIGTERM', () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  drain.drain().finally(() => { server.close(); process.exit(0); });
+  drain.drain().finally(() => { server.close(); server6?.close(); process.exit(0); });
 });

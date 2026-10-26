@@ -18,6 +18,9 @@ return {
   plugins: [react()],
   server: {
     port: 5180,
+    // The local stores (chats, logs, attachments, sketches) are never served by the dev server (security review: they were readable at
+    // /.data-loop/...); the defaults stay denied too.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/.data-loop/**', '**/.data-repair/**'] },
     proxy: toLive
       ? {
         '/api': toLive, '/oauth': toLive, '/studio-api': 'http://localhost:' + (process.env.STUDIO_PORT || 3106),

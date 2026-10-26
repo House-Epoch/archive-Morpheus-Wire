@@ -19,7 +19,11 @@ function chatCtx() {
     calls,
     ctx: {
       person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'studio_fixed',
-      async sa() { throw new Error('sa must not be called by link'); },
+      // link reads only the target record (the safety check of a picture on a person); this one is a place.
+      async sa(name, args) {
+        if (name === 'story_atom_node') return ok({ node: { id: args.node, kind: 'locations', name: 'A place', fields: {} } });
+        throw new Error('sa must not be called by link except to read the target');
+      },
       async morpheus(native, args) { calls.push([native, args]); return ok({ linked: true }); },
     },
   };
@@ -290,4 +294,17 @@ test('media list: each picture the person attached carries its file name', async
   const media = (r.data.media ?? r.data.structuredContent?.media);
   assert.equal(media.find(m => m.media_id === A).name, 'look.png');
   assert.equal(media.find(m => m.media_id === B).name, undefined);
+});
+
+test('link: any role onto a minor character is checked first, and a record that cannot be read is never linked', async () => {
+  const linked = [];
+  const base = { person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k', morpheus: async (n, a) => { linked.push(a); return ok({ linked: true }); } };
+  const minor = { ...base, describePicture: async (_id, kind) => (kind === 'safety' ? 'SUGGESTIVE' : ''),
+    sa: async name => (name === 'story_atom_node' ? ok({ node: { id: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance: 'Aged twelve.' } } }) : ok({})) };
+  const r = await runTool(minor, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'cover' }));
+  assert.equal((r.data?.structuredContent ?? r.data)?.refused, 'minor_picture', JSON.stringify(r.data));
+  const unreadable = { ...base, sa: async () => { throw new Error('down'); } };
+  const u = await runTool(unreadable, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'icon' }));
+  assert.equal((u.data?.structuredContent ?? u.data)?.refused, 'unchecked', JSON.stringify(u.data));
+  assert.equal(linked.length, 0);
 });

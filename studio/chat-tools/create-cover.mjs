@@ -121,7 +121,9 @@ export function minorOf(node) {
 // Null when the picture may be linked, else the refusal. A picture that cannot be checked is not linked.
 export async function minorPictureRefusal(ctx, project, node, media_id) {
   const full = node?.description !== undefined || node?.fields ? node : await readFull(ctx, project, node?.id ?? node?.node);
-  if (!full || TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return null;
+  // A record that cannot be read is never taken as an adult's: nothing is linked to it unchecked (security review).
+  if (!full) return { linked: false, refused: 'unchecked', tell: 'That picture could not be checked against the story, so it was not linked. Try again in a moment.' };
+  if (TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return null;
   const verdict = typeof ctx.describePicture === 'function' ? String(await ctx.describePicture(media_id, 'safety').catch(() => '')).trim() : '';
   if (/^CLEAN\b/i.test(verdict)) return null;
   const name = full.name ?? node?.name ?? 'This character';

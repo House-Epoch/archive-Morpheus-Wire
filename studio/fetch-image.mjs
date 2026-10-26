@@ -2,6 +2,8 @@
 // dev storage), an image type only, the declared length checked first, and the body counted as it streams, stopped past the cap.
 export const IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
+// IP literals of loopback, private, link-local and unique-local ranges (v4 and v6).
+const PRIVATE_IP = /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|0\.|::1$|::$|f[cd][0-9a-f]{2}:|fe80:|::ffff:)/i;
 
 /**
  * The delivery link in a Morpheus Wire get_media_delivery result: its _meta.delivery_url, a delivery_url or url field, else the first
@@ -24,6 +26,8 @@ export async function fetchImageCapped(url, { max = IMAGE_MAX_BYTES, fetchImpl =
   let u;
   try { u = new URL(String(url)); } catch { return null; }
   if (!(u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.test(u.hostname)))) return null;
+  // An https link to an address on a private network is never followed (security review); names are left to the delivery service.
+  if (u.protocol === 'https:' && PRIVATE_IP.test(u.hostname.replace(/^\[|\]$/g, ''))) return null;
   const res = await fetchImpl(u.href, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
   if (!res?.ok) return null;
   const type = String(res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();

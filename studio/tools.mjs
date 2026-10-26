@@ -297,7 +297,9 @@ async function linkMedia(ctx, a) {
     if (!TIME_POINT_ID.test(a.node)) throw new Error('time_point_required_for_frame');
     time_point = a.node;
   }
-  if (['icon', 'reference', 'sheet', 'state'].includes(a.role) && !time_point) {
+  // Every picture linked to a story record (any role) is checked by the record's kind, so no role can put a picture on a minor
+  // character unchecked; time points, workspaces and the project are not people (security review).
+  if (!TIME_POINT_ID.test(a.node) && !a.node.startsWith('workspace_') && a.node !== project_id) {
     const refusal = await minorPictureRefusal(ctx, project_id, { id: a.node }, a.media_id);
     if (refusal) return refusal;
   }
