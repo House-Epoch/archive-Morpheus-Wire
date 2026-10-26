@@ -541,5 +541,7 @@ export async function graphEdit(input = {}) {
     if (a.confirm === true && String(e?.message).startsWith('confirm_first')) out = await RUN[a.op](ctx, project, { ...a, confirm: false });
     else throw e;
   }
-  return out?.options ? askChoice(ctx, project, a, out) : out;
+  if (out?.options) return askChoice(ctx, project, a, out);
+  // A plan is not a failure: the chat says it and asks (loop 8: it confirmed at once, got the plan back, and told the person it failed).
+  return out?.plan ? { ...out, tell: 'Nothing has changed yet. Tell the person this plan in your words and ask "Shall I do that?"; it is applied only after their yes in their next message.' } : out;
 }
