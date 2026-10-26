@@ -691,8 +691,9 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     }
   } catch {}
   if (!sourceText) {
+    // Only this person's own runs: a project id alone never reads another person's story (security review).
     for (const st of pregraphs.values()) {
-      if (st.project === project && st.source) {
+      if (st.user === person.id && st.project === project && st.source) {
         sourceText = String(st.source);
         sourceName = st.name ?? null;
         break;
