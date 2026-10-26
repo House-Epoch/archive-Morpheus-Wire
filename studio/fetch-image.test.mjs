@@ -66,3 +66,10 @@ test('multicast and reserved addresses are never fetched', async () => {
     assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address }], fetchImpl: ok }), null, address);
   assert.ok(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address: '203.0.113.9' }], fetchImpl: ok }));
 });
+
+test('IPv6 multicast, all link-local and 6to4 addresses are never fetched; a public IPv6 address is', async () => {
+  const ok = async () => ({ ok: true, headers: new Map([['content-type', 'image/png']]), body: [new Uint8Array([1])] });
+  for (const address of ['ff02::1', 'fe9a::1', 'febf::1', '2002:a00:1::1'])
+    assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address }], fetchImpl: ok }), null, address);
+  assert.ok(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address: '2606:4700::1' }], fetchImpl: ok }));
+});
