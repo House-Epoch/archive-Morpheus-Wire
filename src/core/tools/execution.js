@@ -3,7 +3,9 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpd
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES } from '../execution/routes.js';
 import { coded, waveItemRequest } from '../execution/waves.js';
-import { composeBoardSheets } from '../compose/service.js';
+import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
+import { linkMedia } from '../execution/links.js';
+import { presetAssociation } from '../execution/preset-links.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 
@@ -153,6 +155,28 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
+// A stored result that was never linked (its job carried no association, or its cut failed) is linked where its route says and
+// cut at its known lines: code only, no provider call, no spend (loop 8: the first live cast sheet was stored but never cut).
+// The node is the job's association, else its wave item's. A repeat is a no-op (keyed links).
+export async function linkStoredResult(ctx, p) {
+  const job = await ctx.repo.execution(ctx.owner, 'read', { project_id: p.project_id, job_id: p.job_id });
+  const out = (job?.outputs || []).find(o => o.status === 'ready');
+  if (job?.state !== 'ingested' || !out) throw coded('job_not_ingested', 409, { job_id: p.job_id, state: job?.state ?? null });
+  let association = job.spec.association?.node ? job.spec.association : null;
+  if (!association && job.wave_id && job.item_key) {
+    const item = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: job.wave_id, item_key: job.item_key });
+    association = presetAssociation(job.spec.route, { node: item.node, parent_node: item.parent_node });
+  }
+  if (!association) throw coded('association_unknown', 409, { job_id: p.job_id, route: job.spec.route });
+  association = { ...association, workspace_id: association.workspace_id ?? job.workspace_id ?? null };
+  const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: out.media_id });
+  await linkMedia(ctx, p.project_id, { ...association, media_id: out.media_id }, { idempotency_key: 'stored-' + job.job_id });
+  const dissected = job.spec.dissect ? await dissectAfterIngest(ctx, { ...job, spec: { ...job.spec, association } },
+    { media_id: out.media_id, bytes: await ctx.repo.download(m.object_path), mime: m.mime_type }) : null;
+  const pieces = dissected?.media?.length ?? 0;
+  return { data: { job_id: job.job_id, media_id: out.media_id, association, dissected }, summary: `Linked the stored result to ${association.node}${pieces ? ' and cut it into ' + pieces + ' pieces' : ''}. No paid job ran.` };
+}
+
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
 const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
@@ -217,6 +241,9 @@ export const executionTools = [
       'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
       'Returns running with poll_after_seconds while the provider works.',
     input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
+  { ...write, name: 'link_stored_result', title: 'Link and cut a stored result',
+    description: 'For an ingested job whose result was stored but never linked or cut: link it where its route says (its wave item\'s node) and cut a sheet or grid at its known lines. Code only; no provider call, no spend.',
+    input: z.object({ ...job, idempotency_key: z.string().min(8).max(100) }).strict(), run: linkStoredResult },
   { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
     input: z.object({ ...job, ...version }).strict(), run: cancelProviderJob },

@@ -1,5 +1,5 @@
 import {chatPreviewRows} from './chat-preview.js';
-import {isBoardLink} from './board-policy.js';
+import {isHiddenLink} from './board-policy.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
@@ -94,7 +94,7 @@ export function repository(db) {
         for (const [i, row] of rows.entries()) if (row.signedUrl) previews[ready[i].media_id] = row.signedUrl;
       }
       // The composed director board is internal: its links leave the portal snapshot too.
-      return { ...snap, links: snap.links.filter(l => !isBoardLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
+      return { ...snap, links: snap.links.filter(l => !isHiddenLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
     },
     upload: async path => {
       const { data, error } = await storage().createSignedUploadUrl(path, { upsert: false });

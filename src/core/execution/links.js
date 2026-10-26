@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { nameOf } from '../ids.js';
 import { tagReference, tagStyleReference } from './image-preparation.js';
-import { isBoardLink } from '../board-policy.js';
+import { isBoardLink, isHiddenLink } from '../board-policy.js';
 
 // Links carry media onto Story Atom nodes (01 §3 link_media). Every link is also handed to Story Atom; while it is
 // unreachable the handoff is held and delivered when it returns (07).
@@ -25,8 +25,8 @@ export async function afterLink(ctx, project_id, links) {
     if (l.variant !== 'clean') continue;
     // A late result that landed in version history is not announced as the node's media.
     if (!l.is_current) continue;
-    // The composed director board is internal: Story Atom is never handed it (it stays a Morpheus Wire working link).
-    if (isBoardLink(l)) continue;
+    // The composed director board and a whole cast sheet are internal: Story Atom is never handed them (Morpheus Wire working links).
+    if (isHiddenLink(l)) continue;
     const sent = await ctx.storyAtom.linkMedia(ctx.owner, contract(project_id, l));
     if (sent.delivered) await ctx.repo.media(ctx.owner, 'synced', { project_id, link_ids: [l.link_id] });
     handed.push({ link_id: l.link_id, delivered: sent.delivered, held: sent.held });

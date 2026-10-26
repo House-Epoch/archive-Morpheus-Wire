@@ -84,3 +84,44 @@ test('a wave item takes the appearance, age, wardrobe and mark of a person from 
   const g = await itemGraph(numeric, { project_id: 'project_x' }, { node: 'character_ole' });
   assert.deepEqual([g.age, g.mark], ['52', 'scar']);
 });
+
+test('a stored cast sheet that was never linked is linked to its wave item person and cut into its pieces, with no provider call', async () => {
+  const sharp = (await import('sharp')).default;
+  const { linkStoredResult } = await import('../src/core/tools/execution.js');
+  const sheet = await sharp({ create: { width: 2048, height: 1152, channels: 3, background: '#ccc' } }).png().toBuffer();
+  const links = [], stored = [];
+  const job = { job_id: 'job_' + 'a'.repeat(32), project_id: 'project_x', workspace_id: 'workspace_main', state: 'ingested', wave_id: 'wave_' + 'b'.repeat(32), item_key: 'character_ada:cast_turnaround',
+    spec: { route: 'cast_turnaround', dissect: { kind: 'turnaround' }, association: null }, outputs: [{ status: 'ready', media_id: m('9') }] };
+  const ctx = { owner: 'user_x', storyAtom: { linkMedia: async () => ({ delivered: true }) }, repo: {
+    execution: async (o, action) => (action === 'read' ? job : null),
+    wave: async () => ({ workspace_id: 'workspace_main', items: [{ key: 'character_ada:cast_turnaround', node: 'character_ada', slot: 'cast_turnaround', tool: 'generate_image', params: {} }] }),
+    media: async (o, action, p) => {
+      if (action === 'node_link') { links.push(p); return { links: [] }; }
+      if (action === 'derived_reserve') return { media_id: 'media_' + String(stored.length).padStart(32, '0'), object_path: 'x/' + stored.length };
+      if (action === 'media_capability') return { status: 'ready', variant: 'clean', mime_type: 'image/png', object_path: 'x/sheet' };
+      return {};
+    },
+    store: async path => { stored.push(path); }, download: async () => sheet } };
+  const r = await linkStoredResult(ctx, { project_id: 'project_x', job_id: job.job_id });
+  assert.deepEqual(links[0], { project_id: 'project_x', node: 'character_ada', role: 'sheet', slot: 'cast_turnaround', workspace_id: 'workspace_main', media_id: m('9'), idempotency_key: 'stored-' + job.job_id });
+  assert.ok(links.some(l => l.slot === 'cast_turnaround_front' && l.node === 'character_ada'), 'the front crop is linked to the person');
+  assert.ok(r.data.dissected.media.length >= 6);
+});
+
+test('a whole cast sheet stays internal: never handed to Story Atom, listed, or delivered; its crops are', async () => {
+  const { isHiddenLink } = await import('../src/core/board-policy.js');
+  const { afterLink } = await import('../src/core/execution/links.js');
+  const { readyMedia } = await import('../src/core/tools/media.js');
+  assert.equal(isHiddenLink({ role: 'sheet', slot: 'cast_turnaround' }), true);
+  assert.equal(isHiddenLink({ role: 'state', slot: 'cast_state' }), true);
+  assert.equal(isHiddenLink({ role: 'icon', slot: 'cast_turnaround_icon' }), false, 'the portrait crop is the thumbnail');
+  assert.equal(isHiddenLink({ role: 'reference', slot: 'cast_turnaround_front' }), false);
+  const handed = [];
+  const ctx = { owner: 'u', storyAtom: { linkMedia: async (o, l) => { handed.push(l.media_id); return { delivered: true }; } }, repo: { media: async () => ({}) } };
+  await afterLink(ctx, 'project_x', [{ variant: 'clean', is_current: true, role: 'sheet', slot: 'cast_turnaround', media_id: m('1'), node: 'character_ada' },
+    { variant: 'clean', is_current: true, role: 'icon', slot: 'cast_turnaround_icon', media_id: m('2'), node: 'character_ada' }]);
+  assert.deepEqual(handed, [m('2')], 'only the portrait crop reaches Story Atom');
+  const dctx = { owner: 'u', repo: { media: async () => ({ status: 'ready', variant: 'clean', job_id: 'job_' + 'c'.repeat(32), metadata: {} }),
+    execution: async () => ({ spec: { route: 'cast_turnaround' } }) } };
+  await assert.rejects(readyMedia(dctx, 'project_x', m('1')), /board_internal/);
+});
