@@ -221,9 +221,20 @@ async function prepareHiggsfield() {
 const outer = express();
 outer.disable('x-powered-by');
 outer.use((req, res, next) => LOOPBACK_PEERS.test(req.socket.remoteAddress || '') ? next() : res.status(403).json({ error: 'loopback_only' }));
+// DNS rebinding and cross-site calls: a page on another site can reach a loopback port from the person's browser. Only a
+// loopback Host (this port) is served, and a browser Origin, when sent, must be a loopback page (the local Studio).
+const LOOPBACK_HOST_RE = new RegExp('^(localhost|127\\.0\\.0\\.1|\\[::1\\]):' + PORT + '$');
+const LOOPBACK_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
+outer.use((req, res, next) => {
+  if (!LOOPBACK_HOST_RE.test(req.get('host') || '')) return res.status(403).json({ error: 'loopback_host_only' });
+  const origin = req.get('origin');
+  if (origin && !LOOPBACK_ORIGIN_RE.test(origin)) return res.status(403).json({ error: 'cross_site_origin' });
+  next();
+});
 
 outer.use('/dev-storage', express.raw({ type: () => true, limit: '200mb' }), async (req, res) => {
-  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, PUT, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, x-upsert, Authorization', 'Cache-Control': 'no-store' });
+  const origin = req.get('origin');
+  res.set({ ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}), 'Access-Control-Allow-Methods': 'GET, HEAD, PUT, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, x-upsert, Authorization', 'Cache-Control': 'no-store' });
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   let path, file;
   try { path = req.path.slice(1).split('/').map(decodeURIComponent).join('/'); file = objectFile(path); }
