@@ -196,7 +196,9 @@ export function localQuestion(text, question = NEXT_QUESTION) {
 // Claims a turn must back: a look, age or other detail said to be in, locked, set, saved or recorded, and "we're making <form>".
 // A sentence with a negation is not a claim. Nothing is a claim when a write tool succeeded in the turn; a making claim also needs the project's making empty.
 const SAVE_CLAIM_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/i;
-const SAVE_PHRASE_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set|saved|recorded)\b/gi;
+// "set up as", "set aside" and the like are not a save (loop 8: "is set up as a widescreen film" became "is noted for your story, not saved
+// yet up as a widescreen film").
+const SAVE_PHRASE_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set(?!\s+(?:up|aside|off|out|back|at|in|on|by|for|during|with|to|near)\b)|saved|recorded)\b/gi;
 const MAKING_CLAIM_RE = /\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b/i;
 const CLAIM_NOUN_RE = /\b(look|looks|making|cover|style|outfit|hair|age|tone|cast|film)\b/i;
 const NEGATED_RE = /\b(not|no|yet)\b|n['’]t\b/i;
