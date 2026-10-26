@@ -19,7 +19,7 @@ const parseArgs = text => text === '—' ? undefined : Object.fromEntries(text.s
 test('the provider skill route table is exactly the code routes', () => {
   const text = skillByName('morpheus_provider_execution').text;
   const rows = text.split('\n').filter(l => /^\| `[a-z_]+` \| `generate_[a-z]+` \|/.test(l)).map(l => l.split('|').slice(1, -1).map(cell));
-  assert.deepEqual(rows.map(r => r[0]).sort(), Object.keys(ROUTES).sort(), 'every route has one row');
+  assert.deepEqual(rows.map(r => r[0]).sort(), Object.keys(ROUTES).filter(k => !ROUTES[k].code).sort(), 'every provider route has one row');
   for (const [name, tool, model, args, fallback, fallbackArgs] of rows) {
     const r = ROUTES[name];
     assert.deepEqual([tool, model, parseArgs(args), none(fallback), parseArgs(fallbackArgs)], [r.tool, r.model, r.args, r.fallback, r.fallback_args], 'route ' + name);

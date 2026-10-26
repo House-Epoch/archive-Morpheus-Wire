@@ -6,6 +6,7 @@ import { coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
 import { presetAssociation } from '../execution/preset-links.js';
+import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 
@@ -60,6 +61,7 @@ export async function prepareWaveItem(ctx, p) {
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
   const graph = await itemGraph(ctx, p, request);
   // The prompt field is the provider's default: a wave item never names its own.
   return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
@@ -175,6 +177,30 @@ export async function linkStoredResult(ctx, p) {
     { media_id: out.media_id, bytes: await ctx.repo.download(m.object_path), mime: m.mime_type }) : null;
   const pieces = dissected?.media?.length ?? 0;
   return { data: { job_id: job.job_id, media_id: out.media_id, association, dissected }, summary: `Linked the stored result to ${association.node}${pieces ? ' and cut it into ' + pieces + ' pieces' : ''}. No paid job ran.` };
+}
+
+// A cast sheet item of an approved wave (cast_cells): the seven pictures are made by code in the background (compose/cast-cells.js); this
+// returns at once. One run per item: a run in progress or a sheet already linked under its key is never started again. A failure raises
+// a flag; nothing is charged twice (the card's approval is the wave's).
+const CELL_RUNS = new Map();
+async function startCastCellsItem(ctx, p, request) {
+  const run_key = castCellsRunKey(p.wave_id, p.item);
+  const base = { wave_id: p.wave_id, item_key: p.item, run_key, node: request.node, route: 'cast_cells' };
+  if (CELL_RUNS.has(run_key)) return { data: { ...base, state: 'running' }, summary: 'The cast sheet is being made (seven pictures).' };
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: request.node })).links ?? [];
+  const done = links.find(l => l.slot === 'cast_turnaround' && l.association_meta?.run_key === run_key);
+  if (done) return { data: { ...base, state: 'done', sheet: done.media_id }, summary: 'This cast sheet is already made.' };
+  if (!ctx.images) throw coded('openai_images_not_configured', 503);
+  const run = makeCastCells(ctx, { project_id: p.project_id, workspace_id: request.workspace_id ?? null, node: request.node, run_key })
+    .then(r => ctx.log?.({ event: 'cast_cells_done', run_key, node: request.node, sheet: r.sheet, pieces: r.pieces.length }))
+    .catch(async error => {
+      ctx.log?.({ event: 'cast_cells_failed', run_key, node: request.node, code: error.message });
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'provider_failure', node: request.node,
+        message: 'The cast sheet of ' + request.node + ' could not be made (' + error.message + ').' }).catch(() => {});
+    })
+    .finally(() => CELL_RUNS.delete(run_key));
+  CELL_RUNS.set(run_key, run);
+  return { data: { ...base, state: 'running', cells: 7 }, summary: 'Started the cast sheet: seven pictures, then the sheet and its pieces.' };
 }
 
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give

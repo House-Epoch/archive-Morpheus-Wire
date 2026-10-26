@@ -176,6 +176,31 @@ export function castTurnaroundPrompt({ style_line, name, appearance, age, wardro
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 
+// CAST SHEET BY CELLS (EJ 2026-10-26): one single picture per cell of the cast guide. Image 1 is the style reference. Step 1 (front,
+// portrait): image 2 is the person's approved portrait when there is one. Step 2: image 2 is the step 1 front, image 3 the step 1
+// portrait, so every cell is the same person in the same clothes.
+export const CAST_CELL_SHOTS = Object.freeze({
+  front: 'a full-body FRONT view, standing, neutral pose, arms relaxed, the whole figure from head to feet in frame, on a soft white-to-grey gradient',
+  portrait: 'a three-quarter face portrait, head and shoulders, on pure white',
+  back: 'a full-body BACK view, the same pose and scale as image 2, the whole figure from head to feet in frame, on a soft white-to-grey gradient',
+  eyes: 'an extreme close-up of both eyes, level and centered across the middle of the frame, from brow to cheekbone',
+  profile_left: 'the head in LEFT profile, facing left, head and neck, on a soft white-to-grey gradient',
+  profile_right: 'the head in RIGHT profile, facing right, head and neck, on a soft white-to-grey gradient',
+  back_head: 'the back of the head, head and neck, on a soft white-to-grey gradient',
+});
+export function castCellPrompt(piece, { style_line, name, appearance, age, wardrobe, mark, photo = false }) {
+  const notable = notableMark(mark);
+  const first = piece === 'front' || piece === 'portrait';
+  return [
+    `One picture of ONE character, ${clean(name)}: ${CAST_CELL_SHOTS[piece]}.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    notable && `Notable mark: ${notable}.`,
+    first ? (photo && 'Match the person in image 2 exactly.') : 'The same person as images 2 and 3: the same face, hair, proportions and wardrobe.',
+    'Even neutral studio light. No text, labels, numbers, borders or watermarks.',
+    `Match the art style, palette and rendering of image 1 exactly. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
+}
+
 // AGE VARIANT (MEDIA_LOCKED §3, Nano Banana 2.1): an EDIT of the identity's base sheet (image 1 = the base, the only image),
 // its own full sheet with the same cells and crops, the same person at the variant's age. No style image: image 1 carries the
 // look, so the STYLE LINE is text and the match line refers to image 1. INFERRED: the wording follows the cast sentences.

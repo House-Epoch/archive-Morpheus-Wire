@@ -19,6 +19,7 @@ import { storyAtom as storyAtomLink } from './story-atom.js';
 import { internalRoutes } from './internal.js';
 import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
+import { openaiImages } from './execution/openai-images.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 
@@ -62,12 +63,14 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
   transcribe ??= whisperTranscriber(env);
+  // OpenAI Images for the cast sheet cells (execution/openai-images.js); null when OPENAI_API_KEY is not set.
+  images ??= openaiImages(env);
   trimTail ??= ffmpegTail(env);
   runFfmpeg ??= ffmpegRunner(env);
   // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
@@ -120,7 +123,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log };
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

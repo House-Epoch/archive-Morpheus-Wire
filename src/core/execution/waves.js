@@ -44,7 +44,8 @@ export function priceSlot(workspace_id, entry) {
   const params = { model: route.model, ...route.args };
   const fallback_params = route.fallback ? { model: route.fallback, ...route.fallback_args } : null;
   const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
-  const main = tablePrice(params, seconds);
+  // A code route made of several pictures (cast_cells) is priced per picture.
+  const main = tablePrice(params, seconds) == null ? null : round2(tablePrice(params, seconds) * (route.cells ?? 1));
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
   // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2). Its time
   // points are frozen on the item, so the prepare builds exactly the board that was approved.
@@ -83,7 +84,9 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
-    for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
+    for (const required of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
+      // A person's base sheet is made cell by cell (cast_cells, EJ 2026-10-26); an age variant keeps its own route.
+      const r = required.slot === 'cast_turnaround' && !required.route ? { ...required, slot: 'cast_cells' } : required;
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });

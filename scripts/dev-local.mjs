@@ -187,6 +187,7 @@ const appEnv = {
   PROVIDER_DISPATCH_ENABLED: 'true',
   QUEUE_RUNNER_ENABLED: 'true',
   ...(keys.service ? { SERVICE_TOKEN: keys.service } : {}),
+  ...(keys.openai ? { OPENAI_API_KEY: keys.openai, ...(env.OPENAI_IMAGE_MODEL ? { OPENAI_IMAGE_MODEL: env.OPENAI_IMAGE_MODEL } : {}) } : {}),
   ...(keys.openai ? { WHISPER_URL: 'https://api.openai.com/v1/audio/transcriptions', WHISPER_API_KEY: keys.openai, WHISPER_MODEL: env.WHISPER_MODEL || 'whisper-1' } : {}),
   ...(env.FFMPEG_PATH ? { FFMPEG_PATH: env.FFMPEG_PATH } : {}),
   ...(env.FFPROBE_PATH ? { FFPROBE_PATH: env.FFPROBE_PATH } : {}),
