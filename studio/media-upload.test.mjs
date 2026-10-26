@@ -55,6 +55,33 @@ test('uploadMedia: reserve, PUT the bytes to the signed URL, then finalize; retu
   assert.ok(put.puts[0].body.equals(PNG));
 });
 
+// Morpheus Wire's real answer to the Studio host (tier 2, chat_exposed surface, src/core/surfaces.js render): markdown text with the
+// summary and the receipt fields, no structuredContent; the signed upload target stays in _meta.upload.
+test('uploadMedia: a markdown-only reserve and finalize (the Studio\'s chat_exposed surface) still uploads', async () => {
+  const calls = [];
+  const mw = {
+    async call(name, args) {
+      calls.push({ name, args });
+      if (name === 'reserve_media_upload') return { content: [{ type: 'text', text: `Reserved an upload slot for ${args.filename}.\n\n- media_id: ${MEDIA}\n- status: pending\n- mime_type: image/png` }], _meta: { upload: { path: 'p/x.png', token: 'tok_1', signedUrl: SIGNED }, returnDisplay: '' } };
+      if (name === 'finalize_media_upload') return { content: [{ type: 'text', text: `Upload ready.\n\n- media_id: ${MEDIA}\n- status: ready` }] };
+      throw new Error('unexpected ' + name);
+    },
+  };
+  const put = fakePut(200);
+  const out = await uploadMedia(mw, P, FILE, { fetchImpl: put.fetchImpl });
+  assert.deepEqual(out, { media_id: MEDIA, width: 3, height: 2 });
+  assert.deepEqual(calls.map(c => c.name), ['reserve_media_upload', 'finalize_media_upload']);
+  assert.equal(calls[1].args.media_id, MEDIA);
+  assert.equal(put.puts.length, 1);
+});
+
+test('uploadMedia: a text answer naming two different media ids is not guessed from', async () => {
+  const other = 'media_' + 'd'.repeat(32);
+  const mw = { async call() { return { content: [{ type: 'text', text: `${MEDIA} and ${other}` }], _meta: { upload: { signedUrl: SIGNED } } }; } };
+  const error = await codeOf(uploadMedia(mw, P, FILE, { fetchImpl: fakePut(200).fetchImpl }));
+  assert.equal(error.message, 'upload_reserve_failed');
+});
+
 test('uploadMedia: width and height come from the image header when finalize does not return them', async () => {
   const mw = fakeMw({ final: { status: 'ready' } });
   const out = await uploadMedia(mw, P, FILE, { fetchImpl: fakePut(200).fetchImpl });
