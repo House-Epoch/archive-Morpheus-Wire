@@ -839,14 +839,17 @@ test('pyramid (EXP-021): a later answer replaces an earlier parent; the same par
   assert.equal(plan.losers.length, 0);
 });
 
-test('pyramid (EXP-021): a claim from a node merged into another place (same_as) is that place\'s claim', () => {
+test('pyramid (EXP-021): a claim from a node merged into another place (same_as) is written on the node the model named', () => {
   const places = { x: 'bar', bar: 'bar', end: 'end' };   // x is merged into bar
   const plan = planPyramid([
     { node: 'x', parent: 'end', evidence: 'the shop front', time_point: 't1' },
     { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ], pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['bar', 'end', 2]]);
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['x', 'end', 1], ['bar', 'end', 1]]);
   assert.equal(plan.losers.length, 0);
+  // a twin pointing at its twin is written as that edge, never remapped into a place inside itself
+  const twin = planPyramid([{ node: 'x', parent: 'bar', evidence: 'the bar', time_point: 't1' }], pyramidEnv(places));
+  assert.deepEqual(twin.winners.map(w => [w.place, w.parent.id]), [['x', 'bar']]);
 });
 
 test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported as -1, never looped', () => {
