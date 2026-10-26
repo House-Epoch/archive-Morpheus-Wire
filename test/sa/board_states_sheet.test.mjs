@@ -62,3 +62,21 @@ test('a cast identity\'s age said only in words reads back as written; a stated 
   assert.equal((await graphFields(store, { project_id: P, node: 'character_ole' })).identity.age, 52);
   assert.equal((await graphFields(store, { project_id: P, node: 'character_ivo' })).identity.age, null);
 });
+
+test('the sheet field: filled when the front piece lands (also when an old link is handed again with its slot), a skip is kept and needs no sheet, the board carries it', async () => {
+  const { linkMedia } = await import('../../service/sa/media.mjs');
+  const store = await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media: [] },
+    { id: 'character_oto', kind: 'characters', name: 'Oto', fields: { sheet: 'skip' }, time_points: [tp(1)], media: [] }]);
+  const m = c => 'media_' + c.repeat(32);
+  const node = async id => store.get('sa_nodes', { project_id: P, id });
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'a'.repeat(32), node: 'character_ivo', media_id: m('a'), role: 'reference', workspace_id: W });
+  assert.equal((await node('character_ivo')).fields.sheet, undefined, 'a link with no slot fills nothing');
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'a'.repeat(32), node: 'character_ivo', media_id: m('a'), role: 'reference', workspace_id: W, slot: 'cast_turnaround_front' });
+  assert.equal((await node('character_ivo')).fields.sheet, m('a'), 'the same link handed again with its slot fills the sheet');
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'b'.repeat(32), node: 'character_oto', media_id: m('b'), role: 'reference', workspace_id: W, slot: 'cast_turnaround_front' });
+  assert.equal((await node('character_oto')).fields.sheet, 'skip', 'the person\'s skip is kept');
+  const need = (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
+  assert.deepEqual(need, ['character_nia'], 'filled and skipped are done; empty is not');
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(1) });
+  assert.deepEqual(b.cast.map(c => [c.node, c.sheet]), [['character_ivo', m('a')]]);
+});

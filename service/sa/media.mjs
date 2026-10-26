@@ -38,6 +38,12 @@ export function locationSlot(row, role) {
     ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
 }
 export const BOARD_SIZE = 6;
+
+// THE SHEET FIELD (EJ 2026-10-26): a cast member either has its full sheet or is explicitly skipped. fields.sheet holds the media id
+// of the sheet's front piece (written here when that piece is linked) or "skip" (the person's choice, written through the form). Any
+// other value, or none, is empty. This is the one gate a storyboard is held at (Morpheus Wire refuses CAST_SHEET_MISSING).
+export const SHEET_SKIP = 'skip';
+export const castSheet = n => { const v = n?.fields?.sheet; return v === SHEET_SKIP || /^media_[0-9a-f]{32}$/.test(String(v ?? '')) ? v : null; };
 const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };
 
 // The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
@@ -99,11 +105,14 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
         await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, rebase: Boolean(same.rebase || rebase), stale: false, stale_reason: null, superseded: false, at }] });
         return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
       }
-      if (rebase && !same.rebase) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, rebase: true } : l)) });
+      const patch = { ...(rebase && !same.rebase ? { rebase: true } : {}), ...(slot && same.slot !== slot ? { slot } : {}) };
+      if (Object.keys(patch).length) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, ...patch } : l)) });
+      if (patch.slot) await fillSheet(store, project_id, target, slot, media_id, same.stale);
       return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
     }
     const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
+    await fillSheet(store, project_id, target, slot, media_id, false);
   }
 
   // snap-back (rule 2): a frame / board / clip / comic page also links to its original time point
@@ -134,6 +143,14 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
     }
   }
   return result;
+}
+
+// The sheet's front piece landing on a cast member fills its sheet field (a skip the person chose is kept).
+async function fillSheet(store, project_id, target, slot, media_id, stale) {
+  if (stale || target.table !== 'sa_nodes' || slot !== 'cast_turnaround_front') return;
+  const n = await store.get('sa_nodes', { project_id, id: target.row.id });
+  if (n?.kind !== 'characters' || n.fields?.sheet === SHEET_SKIP) return;
+  await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...(n.fields || {}), sheet: media_id } });
 }
 
 // a location's top-level place: sublocations stay on their parent's board (rule 16)
@@ -211,7 +228,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
       // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
       // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
       // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
-      const sheetDone = currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
+      // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
+      const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
         && (!l.workspace_id || l.workspace_id === workspace_id));
       if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
     }
