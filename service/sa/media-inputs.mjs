@@ -90,9 +90,9 @@ export async function locationSlice(store, project_id, nodeId) {
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
   ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
-  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words that says how it is lit (a place
+  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words (description, then appearance) that says how it is lit (a place
   // without one had every perspective refused, preset_field_missing). Never guessed: none stays null.
-  const said = [loc.fields?.lighting, ...String(text(loc.description) ?? '').split(/(?<=[.;])\s+/)].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
+  const said = [loc.fields?.lighting, ...[text(loc.description), text(loc.fields?.appearance)].flatMap(v => String(v ?? '').split(/(?<=[.;])\s+/))].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
   // Whole words only ("lit" is not "little"); a sentence that says light outright wins over one that only names a lamp, the latest first.
   const strong = /\b(?:light|lights|lighting|lit|sunlight|sunlit|moonlight|moonlit|candlelight|glow|glows|glowing)\b/i;
   const weak = /\b(?:lamps?|lanterns?|sun|moon|candles?|dusk|dawn|shadows?)\b/i;

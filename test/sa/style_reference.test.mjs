@@ -113,6 +113,7 @@ test('a location slice is the full place (fields, description, sub-locations, co
   assert.ok(out.contents.includes('Sub-location: Stair'));
   assert.ok(out.contents.includes('Spiral stone steps'));
   assert.ok(!out.contents.some(t => /Julie|Ren/.test(t)));
+  assert.equal(out.lighting, 'Brass lamps on the walls.', 'a place lit only in its appearance still has lighting');
   assert.equal(await locationSlice(store, project_id, 'character_ren'), null, 'a cast node is not a location');
 });
 
