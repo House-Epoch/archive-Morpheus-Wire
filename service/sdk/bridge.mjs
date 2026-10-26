@@ -43,6 +43,9 @@ const aliases = [
 ].map(t => ({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
 const error = code => Object.assign(new Error(code), { code });
+const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
+  +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
+  +'npx vite build --config vite.sdk.config.ts &amp;&amp; node sdk/build-html.mjs</code></p></body></html>';
 // Private carrier for already-formed MCP results. It cannot be supplied through JSON arguments.
 const DIRECT_RESULT=Symbol('sdk.direct_result');
 const jsonResult = out => {
@@ -60,7 +63,15 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   const localHttp=devMode&&(env.SA_PUBLIC_URL?.startsWith('http://localhost:')||env.SA_PUBLIC_URL?.startsWith('http://127.0.0.1:'));
   const streamUrl=(env.SA_PUBLIC_URL?.startsWith('https://')||localHttp)?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
   const mediaCache=new Map();
-  const html = () => widget ??= deps.widgetHtml ?? readFileSync(new URL('../../dist/graph-widget.html',import.meta.url),'utf8');
+  const widgetFile=deps.widgetFile??new URL('../../dist/graph-widget.html',import.meta.url);
+  // The served widget is a build artifact (Dockerfile / CI). In dev mode a checkout without it still answers tools/list
+  // and resources/read, with a placeholder page; it is not cached, so a widget built while the service runs is served.
+  const html = () => {
+    if(widget!=null)return widget;
+    if(deps.widgetHtml!=null)return widget=deps.widgetHtml;
+    try{return widget=readFileSync(widgetFile,'utf8');}
+    catch(e){if(!devMode||e?.code!=='ENOENT')throw e;return DEV_WIDGET_PLACEHOLDER;}
+  };
   const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
   const widgetMeta = () => ({
     'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',

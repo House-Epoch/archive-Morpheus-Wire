@@ -49,6 +49,13 @@ const readBody = req => new Promise(resolve => {
 });
 const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...cors, ...h }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
 
+// Local development (SA_DEV_USER set, no SERVICE_TOKEN) with no SA_PUBLIC_URL: the service names itself
+// http://localhost:<port>, so open_workspace issues a Graph stream on this port. Any other env is returned unchanged.
+export function withDevDefaults(env, port) {
+  if (!env.SA_DEV_USER || env.SERVICE_TOKEN || env.SA_PUBLIC_URL) return env;
+  return { ...env, SA_PUBLIC_URL: `http://localhost:${port}` };
+}
+
 /**
  * createApp({store, env, morpheus, deps, log}) → (req, res) handler.
  * env: SERVICE_TOKEN, SA_PUBLIC_URL, WEB_HOME_URL (the OAuth authorization server), SA_DEV_USER (local only).
