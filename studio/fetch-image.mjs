@@ -7,7 +7,7 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 // IP literals of loopback, private, link-local and unique-local ranges (v4 and v6).
 // Also carrier-grade NAT (100.64/10), benchmark (198.18/15) and NAT64 (64:ff9b::) (blind audit). The name is looked up and checked before the
 // fetch, which looks it up again: a host that changes its answer in between is not caught (pinning the address needs a dispatcher package).
-const PRIVATE_IP = /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.1[89]\.|2(?:2[4-9]|[3-5]\d)\.|::1$|::$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:|::ffff:|64:ff9b:|2002:)/i;
+const PRIVATE_IP = /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.1[89]\.|2(?:2[4-9]|[3-5]\d)\.|::1$|::$|f[cd][0-9a-f]{2}:|fe[89a-f][0-9a-f]:|ff[0-9a-f]{2}:|::ffff:|64:ff9b:|2002:)/i;
 
 /**
  * The delivery link in a Morpheus Wire get_media_delivery result: its _meta.delivery_url, a delivery_url or url field, else the first
