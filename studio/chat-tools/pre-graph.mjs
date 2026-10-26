@@ -166,7 +166,7 @@ export const TOOLS = [
   },
   {
     name: 'build_graph_status',
-    description: 'Status of a build_graph run (run_id), when the person asks or after Approve. Say the "tell" when it changes; never narrate steps.',
+    description: 'Status of a build_graph run (run_id), only when the person asks: the Studio reports each step itself. Never narrate steps.',
     params: obj({ run_id: RUN }, ['run_id']),
     async handler(ctx, a) {
       const v = await ctx.pregraphView(a.run_id);
