@@ -1855,7 +1855,7 @@ test('a sketch claimed in words with no sketch drawn is said as a proposal', asy
 
 test('loop 8: a graph edit the person asked for is a quick save; a skill load is not', async () => {
   const { isQuickSave } = await import('./chat.mjs');
-  assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { op: 'fold', node: 'Master Tom', target: 'Tom' } })), true);
+  assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { op: 'fold', node: 'Uncle Tom', target: 'Tom' } })), true);
   assert.equal(isQuickSave('skill', JSON.stringify({ action: 'load', name: 'graph-edit' })), false);
   assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { request: 'combine them' } })), false);
 });
