@@ -66,7 +66,7 @@ export function queueRunner(deps) {
             if (r.error && !flagged.has(q.job_id)) {
               flagged.add(q.job_id);
               await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,
-                message: 'An approved media job (' + q.job_id + ') is waiting for its parent picture and could not be prepared again (' + r.error + '). Nothing was spent.' }).catch(() => {});
+                message: 'An approved media job (' + q.job_id + ') is waiting for its parent picture and could not be prepared again (' + (/^[A-Za-z_]+$/.test(r.error) ? r.error : 'internal error') + '). Nothing was spent.' }).catch(() => {});
             }
             continue;
           }
