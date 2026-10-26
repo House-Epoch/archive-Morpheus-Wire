@@ -639,3 +639,12 @@ test('fold: the person\'s own words name the one that stays, so the which-one qu
   assert.equal(await keeperSaid(ctxSaying('Uncle Tom stays.'), 'p', A, B), A);
   assert.equal(await keeperSaid(ctxSaying('They are the same man.'), 'p', A, B), null);
 });
+
+test('nest: a prop with the same name as the place never makes it ask which one', async () => {
+  const b = base();
+  b.nodes.prop_bath = { ...b.nodes.location_bath, node: 'prop_bath', kind: 'props', name: 'Bathroom', fields: {} };
+  const g = fakeGraph({ nodes: b.nodes });
+  const out = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'Bathroom', target: 'Julie House' }) });
+  assert.equal(out.ask, undefined, 'only places are candidates for nest');
+  assert.deepEqual(g.writes()[0].forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
+});

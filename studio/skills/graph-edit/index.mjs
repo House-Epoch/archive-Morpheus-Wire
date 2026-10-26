@@ -96,14 +96,18 @@ function describeAll(cands) {
  * `role` is node or target; `pin` is a node the person already chose at a which-one question for that role.
  * A question carries its options (label + node id), so the next message can answer it by words or by index.
  */
-async function pick(ctx, project, name, role = 'node', pin = null) {
+async function pick(ctx, project, name, role = 'node', pin = null, kinds = null) {
   if (pin) {
     const chosen = await readNode(ctx, project, pin);
     if (chosen) return { node: chosen };
   }
   const want = String(name ?? '').trim();
   if (!want) throw new Error('name_required');
-  const found = await findNamed(ctx, project, want);
+  const all = await findNamed(ctx, project, want);
+  // An op that takes only some kinds (nest: places) looks among those first, so a prop or person of the same name never makes it ask
+  // (loop 8: a place and a prop shared a name and nesting the place asked "which one" forever).
+  const fit = kinds ? all.filter(n => kinds.includes(n.kind)) : all;
+  const found = fit.length ? fit : all;
   // The exact name, else the name without a leading article ("mill" is "the mill"; loop 8 offered story passages instead).
   const bare = s => norm(s).replace(/^(?:the|a|an)\s+/, '');
   const same = found.filter(n => norm(n.name) === norm(want));
@@ -122,13 +126,13 @@ async function pick(ctx, project, name, role = 'node', pin = null) {
   return { stop: { ask: `I can't find ${want} in the story. Who do you mean?` } };
 }
 /** pick for a field of the input (node or target), with any choice the person already made for it. */
-const pickIn = (ctx, project, a, role) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null);
+const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null, kinds);
 
 /** Two nodes: `node` and `target`. Either one may stop the op with a question. */
-async function pair(ctx, project, a) {
-  const x = await pickIn(ctx, project, a, 'node');
+async function pair(ctx, project, a, kinds = null) {
+  const x = await pickIn(ctx, project, a, 'node', kinds);
   if (x.stop) return x;
-  const y = await pickIn(ctx, project, a, 'target');
+  const y = await pickIn(ctx, project, a, 'target', kinds);
   if (y.stop) return y;
   return { from: x.node, to: y.node };
 }
@@ -146,7 +150,7 @@ async function rename(ctx, project, a) {
 }
 
 async function nest(ctx, project, a) {
-  const p = await pair(ctx, project, a);
+  const p = await pair(ctx, project, a, ['locations']);
   if (p.stop) return p.stop;
   const { from: c, to: parent } = p;
   if (c.kind !== 'locations') return outcome([], [`${c.name} can't be placed inside another item yet.`]);
