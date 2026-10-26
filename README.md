@@ -58,6 +58,21 @@ node scripts/reset-acceptance.mjs --project <story_atom_project_id> [--owner <us
 
 `npm test` builds `build-data/` first and runs the real SQL in PGlite with fake Story Atom and Higgsfield servers.
 
+### Local dev server (no sign-in, this machine only)
+
+```bash
+npm run build   # once, or use npm run dev:local which builds first
+node --env-file=<path to .env with OPENAI_API_KEY, HIGGSFIELD_API_KEY> scripts/dev-local.mjs
+```
+
+`scripts/dev-local.mjs` serves `http://127.0.0.1:3217/mcp` (`PORT`, loopback only; it refuses any other `DEV_HOST`).
+Every MCP request, with or without a bearer token, acts as `user_ejdev` (`DEV_USER`). Data lives in `.dev-local/`
+(PGlite in `pg/`, media bytes in `storage/`, signed URLs `http://localhost:<PORT>/dev-storage/<object path>`; PUT to the
+signed upload URL stores the bytes). The queue runner is on. Higgsfield needs an OAuth grant (its MCP server rejects
+the platform API key): open `http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect` once, or set
+`HIGGSFIELD_MCP_ACCESS_TOKEN`. `GET /dev/status` shows the provider and Story Atom state. Story Atom is offline by
+default (handoffs held in the outbox); see the header of the script to link a local Story Atom with `DEV_SERVICE_TOKEN`.
+
 
 ## Conversation approval
 
