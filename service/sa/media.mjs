@@ -14,6 +14,7 @@ import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { stateConfirmed } from './states.mjs';
+import { foldSameAs } from './same-as.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
 export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover']);
@@ -172,7 +173,9 @@ const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes
 export async function requiredMedia(store, project_id, workspace_id) {
   const ws = await getWorkspace(store, project_id, workspace_id);
   const inWs = new Set(ws.time_points);
-  const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  // one item per same_as group (same-as.mjs): a place written twice is made once, on its canonical node
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const present = new Set();
   for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);

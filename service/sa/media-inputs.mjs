@@ -12,6 +12,7 @@ import { getWorkspace } from './workspaces.mjs';
 import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
+import { foldSameAs } from './same-as.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -59,11 +60,13 @@ export async function styleReference(store, project_id, workspace_id = null) {
 /**
  * A location's full slice, people stripped. Sub-locations (any depth) and the props placed at the location's time points
  * (or its sub-locations') are contained. contents = the tags a route reads: interior|exterior, description, appearance,
- * layout notes, fixtures, then one line per sub-location and per prop. Returns null when node is not a location.
+ * layout notes, fixtures, then one line per sub-location and per prop. A same_as member reads as its group's canonical, the
+ * members' notes filling what it leaves empty. Returns null when node is not a location.
  */
 export async function locationSlice(store, project_id, nodeId) {
-  const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
-  const loc = nodes.find(n => n.id === nodeId && n.kind === LOCATION);
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps);
+  const loc = nodes.find(n => n.id === canonOf(nodeId) && n.kind === LOCATION);
   if (!loc) return null;
   const people = nodes.filter(n => n.kind === CAST).map(n => n.name);
   const text = v => stripPeople(v, people);
@@ -106,8 +109,8 @@ export async function locationSlice(store, project_id, nodeId) {
  * appearance). Wardrobe: the wardrobe nodes worn by this identity or its base. Notable mark: the lasting marks, joined.
  */
 export async function identityFields(store, project_id, nodeId) {
-  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
-  const n = nodes.find(x => x.id === nodeId && x.kind === CAST);
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const n = nodes.find(x => x.id === canonOf(nodeId) && x.kind === CAST);
   if (!n) return null;
   const base = n.fields?.identity_of ? nodes.find(x => x.id === n.fields.identity_of) : null;
   const appearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance);
@@ -126,8 +129,8 @@ export async function identityFields(store, project_id, nodeId) {
  * so it is null until one does). People are stripped from every text. Returns null when node is not a prop.
  */
 export async function propSlice(store, project_id, nodeId) {
-  const nodes = await store.list('sa_nodes', { project_id }, { order: 'id.asc' });
-  const p = nodes.find(n => n.id === nodeId && n.kind === PROP);
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const p = nodes.find(n => n.id === canonOf(nodeId) && n.kind === PROP);
   if (!p) return null;
   const text = v => stripPeople(v, nodes.filter(n => n.kind === CAST).map(n => n.name));
   return { name: clean(p.name), description: text(p.description), material: text(p.fields?.material), details: text(p.fields?.appearance) };
@@ -169,12 +172,14 @@ export async function graphFields(store, { project_id, workspace_id = null, node
  * `time_point` in the workspace's running order (the same split as required_media). Each time point in cell order: its verbatim
  * source text (the cell guide), location, time of day, cast, props, action and dialogue. The board's location is the top-level
  * place; places inside it are its sub-locations, with how often each appears in the workspace. Cast and props are only those in
- * these time points: cast billed by how often they appear in the workspace, props with their connection count. Read only.
+ * these time points: cast billed by how often they appear in the workspace, props with their connection count. A same_as group
+ * reads as its canonical node (same-as.mjs), so one place is one sub-location and its notes reach every cell. Read only.
  */
 export async function boardInputs(store, { project_id, workspace_id, time_point }) {
   const { boardsOf, topLocation } = await import('./media.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
-  const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const tpById = new Map(tps.map(t => [t.id, t]));
   const board = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === LOCATION)).find(b => b.includes(time_point));
