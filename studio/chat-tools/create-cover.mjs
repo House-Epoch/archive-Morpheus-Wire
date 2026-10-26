@@ -83,7 +83,10 @@ async function plan(ctx, project) {
   const styled = hasText(ov.style) || hasText(lf.style_line) || (Array.isArray(look?.media) && look.media.some(m => m?.role === 'style_ref'));
   const needs = [];
   if (!styled) needs.push('style (look, palette, rendering)');
-  if (!(hasText(ov.genre) || hasText(lf.genre)) || !(hasText(ov.tone) || hasText(lf.tone))) needs.push('genre and tone');
+  // Genre and tone: the project's, the look's own fields, the look line that carries them, or the story's tone node.
+  const toneNode = (await nodesOf(ctx, project, 'tone').catch(() => [])).some(n => n.kind === 'tone');
+  const toned = ((hasText(ov.genre) || hasText(lf.genre)) && (hasText(ov.tone) || hasText(lf.tone))) || /\btone\b/i.test(txt(lf.style_line)) || toneNode;
+  if (!toned) needs.push('genre and tone');
   for (const c of main_cast) if (c.missing.length) needs.push(`${c.name}'s ${words(c.missing)}`);
   needs.push('notable props and places');
   const tell = `The cover still needs: ${words(needs)}.`;
@@ -129,9 +132,11 @@ async function hold(ctx, project, a) {
       // The look of a built story is written now, on its look node (filed when the story has none): loop 7's tone and genre for the
       // look were held and refused while the story was already built.
       if (Object.keys(fields).length && isStyleNote(fields)) {
-        const style = await ensureStyleNode(ctx, project, fields.style_line);
+        // Story Atom's look node keeps one style line: the genre and tone go into it, so the person's words are kept (they were dropped).
+        const line = [fields.style_line, fields.genre && `genre: ${fields.genre}`, fields.tone && `tone: ${fields.tone}`].filter(Boolean).join('; ').slice(0, 500);
+        const style = await ensureStyleNode(ctx, project, line);
         if (style) {
-          const r = await fill().handler(ctx, { action: 'write', node: style.id, fields, project_id: project });
+          const r = await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project });
           if (r?.accepted !== false || r?.already) return { held: false, written: true, node_name: STORY_LOOK, tell: 'The look of the story now carries that.' };
         }
       }

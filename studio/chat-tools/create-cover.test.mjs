@@ -535,7 +535,7 @@ test('hold on a built story: grouped look fields are flattened and written to th
   try {
     const r = await run(ctx, { action: 'hold', name: 'the story look', fields: { style: { genre: 'period drama', genre_and_tone: 'wistful, quietly tense' } } });
     assert.equal(r.written, true);
-    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { genre: 'period drama', tone: 'wistful, quietly tense' }, project_id: P }]);
+    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { style_line: 'genre: period drama; tone: wistful, quietly tense' }, project_id: P }]);
     assert.deepEqual(await ctx.store.readHeld('u1', P), [], 'nothing held');
   } finally { fillTool.handler = orig; }
 });
