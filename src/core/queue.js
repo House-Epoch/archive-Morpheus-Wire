@@ -11,7 +11,7 @@ import { prepareWaveItem } from './tools/execution.js';
 const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
 // A timed-out submit may or may not have reached the provider, so it is never cancelled as "nothing was spent": it stays queued for the next tick.
 // The wave refusals a waiting item's flag may name; any other error is reported as "internal error" (blind audit 6).
-const WAVE_REFUSALS = new Set(['WAVE_ITEM_USED', 'WAVE_NOT_APPROVED', 'WAVE_UNKNOWN', 'WAVE_ITEM_UNKNOWN', 'idempotency_conflict', 'parent_not_ready']);
+const WAVE_REFUSALS = new Set(['WAVE_ITEM_USED', 'WAVE_NOT_APPROVED', 'WAVE_UNKNOWN', 'WAVE_ITEM_UNKNOWN', 'WAVE_ITEM_MISMATCH', 'WAVE_BUDGET_EXCEEDED', 'idempotency_conflict', 'parent_not_ready']);
 const TIMED_OUT = /timed out|timeout|ETIMEDOUT|ECONNRESET/i;
 export const transientDispatch = message => TRANSIENT.has(message) || TIMED_OUT.test(String(message ?? ''));
 
