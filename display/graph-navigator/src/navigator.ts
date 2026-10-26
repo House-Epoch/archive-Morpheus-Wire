@@ -19,6 +19,8 @@ const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
 const isCast = (t: string) => /(^|\.)(cast|character)$/i.test(t);
+// Cast and prop pictures sit in circles like their dots; places and time points keep the picture's own shape.
+const isRoundFrame = (t: string) => isCast(t) || /(^|\.)props?$/i.test(t);
 const BUB_CH = 28;
 const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L = s.length > CH * maxL ? s.slice(0, CH * maxL - 1) + '\u2026' : s; const lines = Math.min(maxL, Math.max(1, Math.ceil(L.length / CH))); return { L, w: Math.min(L.length, CH) * px + 16, h: lines * lh + 10 }; };
 interface N extends SimulationNodeDatum {
@@ -571,6 +573,8 @@ export class GraphNavigator {
     // storyboard frames retain their wide aspect instead of being cropped into circles.
     const spacing=this.W/Math.max(1,this.span);
     const base=n.type===TP?Math.min(66,Math.max(22,spacing*0.7)):Math.max(34,n.r*2);
+    // A pictured cast or prop point is shown larger than its plain dot, so the picture reads at a glance.
+    if(isRoundFrame(n.type)){const d=Math.max(44,Math.min(76,n.r*2.6));return {w:d,h:d};}
     const raw=n.thumbnail_ratio;
     const ratio=typeof raw==='number'&&Number.isFinite(raw)&&raw>0?Math.max(.44,Math.min(2.5,raw)):16/9;
     const maxHeight=n.type===TP?54:82;
@@ -654,10 +658,20 @@ export class GraphNavigator {
         const { w, h: height } = this.frameSize(n);
         frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
         frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
-        const radius=Math.min(8,height/5);
-        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         const selected = n === this.selected || n === this.hover;
         const color=hsl(h,nodeSat(n,act),act?62:42);
+        if (isRoundFrame(n.type)) {
+          // A circle crop; a portrait is cropped a little high so the face stays in it.
+          const tall = frame.texture!.height > frame.texture!.width;
+          frame.sprite.anchor.set(0.5, tall ? 0.4 : 0.5);
+          frame.mask.clear().circle(0, 0, w / 2).fill(0xffffff);
+          g.circle(x, y, w / 2).stroke({ width: 2.5, color, alpha: n.a });
+          if (selected) g.circle(x, y, w / 2 + 3).stroke({ width: 1.5, color: 0xffffff, alpha: n.a });
+          continue;
+        }
+        frame.sprite.anchor.set(0.5);
+        const radius=Math.min(8,height/5);
+        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         // Keep the canonical type color at all times. Selection adds a separate halo.
         g.roundRect(x-w/2,y-height/2,w,height,radius).stroke({width:2.5,color,alpha:n.a});
         if(selected)g.roundRect(x-w/2-3,y-height/2-3,w+6,height+6,radius+2).stroke({width:1.5,color:0xffffff,alpha:n.a});
