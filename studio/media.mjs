@@ -11,6 +11,12 @@ import { pipeline } from 'node:stream/promises';
 
 const MEDIA_ID = /^media_[0-9a-f]{32}$/;
 export const isMediaId = id => typeof id === 'string' && MEDIA_ID.test(id);
+// The one media id a text tool answer names (a reserve receipt names exactly one); null when it names none or several different ones.
+export const mediaIdInText = result => {
+  const text = (result?.content || []).map(c => (typeof c?.text === 'string' ? c.text : '')).join('\n');
+  const ids = [...new Set(text.match(/\bmedia_[0-9a-f]{32}\b/g) || [])];
+  return ids.length === 1 ? ids[0] : null;
+};
 const UPLOAD_MIME = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/ogg'];
 const UPLOAD_MAX = 52428800;
 const UPLOAD_FILENAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
@@ -130,7 +136,9 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   let reserved;
   try { reserved = await tools.call('reserve_media_upload', { project_id: project, idempotency_key: idempotency_key + ':reserve', filename, mime_type, size: bytes.length }); }
   catch (cause) { throw stepFailed('upload_reserve_failed', cause); }
-  const media_id = data(reserved).media_id;
+  // Morpheus Wire answers the Studio host (tier 2, chat_exposed surface) in markdown with no structuredContent, so the reserved media_id
+  // is read from the text when the structured data has none (live 2026-10-25: reserve succeeded, the Studio recorded upload_reserve_failed).
+  const media_id = data(reserved).media_id ?? mediaIdInText(reserved);
   if (!isMediaId(media_id)) throw coded('upload_reserve_failed', 502);
   const target = reserved?._meta?.upload;
   if (typeof target?.signedUrl !== 'string' || !target.signedUrl) throw coded('upload_capability_missing', 502);
