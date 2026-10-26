@@ -157,6 +157,14 @@ async function progress(ctx, project) {
 }
 
 /** The graph nodes a held name may mean: equal after normalising, the name inside the node name, or the node name inside the name. */
+/** The node kinds a held note's fields belong to, or null when its fields do not say (then every kind competes). */
+export function kindsForFields(fields) {
+  const k = Object.keys(fields ?? {});
+  if (k.some(f => FIELDS.cast.includes(f))) return ['characters', 'character', 'cast'];
+  if (k.some(f => ['lighting', 'interior_exterior'].includes(f))) return ['locations', 'location'];
+  if (k.length && k.every(f => [...FIELDS.location, ...FIELDS.prop].includes(f))) return ['locations', 'location', 'props', 'prop'];
+  return null;
+}
 export function candidatesFor(nodes, name) {
   const q = normName(name);
   return nodes.filter(n => { const h = normName(n.name); return h === q || wordIn(h, q) || wordIn(q, h); });
@@ -189,7 +197,10 @@ async function match(ctx, project, a) {
   for (const note of [...rest]) {
     // The story's look goes to the media style node; everything else is matched by name.
     const look = isLookNote(note);
-    const cands = look ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
+    // A note's fields say what it is (age or wardrobe: a character; lighting: a place): only nodes of that kind compete (live: "Mei"
+    // asked "Is Mei's terrace the same person as Mei?"). Two characters that could both be the name (Mary / Aunt Mary) are still asked.
+    const kinds = kindsForFields(note.fields);
+    const cands = look ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style' && (!kinds || kinds.includes(n.kind))), note.name);
     // The look waits for its node: the expression level grows after the build, so nothing is asked, guessed or reported as saved.
     // The build makes no media style node, so the look is sent once as a story note: Graph Note files it at level 6 as the look's
     // node, and a later match writes the fields and links the style reference (checkpoint 1).

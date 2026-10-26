@@ -567,3 +567,14 @@ test('explore before the build: a held story look steers the sketch at once', as
   for (const o of sent) assert.match(o.prompt, /The chosen look: grainy live-action western; dusty and quiet\./);
   forgetWorld(P);
 });
+
+test('explore: "the story look" sketches the look itself (key frame, character and place in it), never a character found loosely', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const ctx = fakeCtx({ n: lena(), find: { structuredContent: { nodes: [] } } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'the story look' });
+  assert.equal(out.type, 'style');
+  assert.equal(out.node_name, 'the story look');
+  assert.deepEqual(ctx.calls.find(c => c[0] === 'explore')[1].map(o => o.label), ['Key frame', 'Character', 'Place']);
+  forgetWorld(P);
+});

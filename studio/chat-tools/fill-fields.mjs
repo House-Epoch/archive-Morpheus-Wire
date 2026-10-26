@@ -526,7 +526,15 @@ export function sketchOptions(node, type, context = {}) {
 async function explore(ctx, project, a) {
   let options = a.options;
   let node = null, type = null;
-  if (typeof a.node === 'string' && a.node.trim()) {
+  // A name about the look itself ("the story look", "style") sketches the look: its media style node when the story has one, else a
+  // stand-in; never a character found by a loose name match (live: "the story look" came back as a character's framings).
+  const lookName = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
+  if (lookName) {
+    type = 'style';
+    const style = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+    node = style ? await readNode(ctx, project, style.node ?? style.id).catch(() => null) : null;
+    node = node ? { ...node, name: 'the story look' } : { name: 'the story look', description: '', fields: {} };
+  } else if (typeof a.node === 'string' && a.node.trim()) {
     try { node = await readNode(ctx, project, a.node); type = TYPE_OF_KIND[node.kind] ?? null; } catch { node = null; }
     if (!node) {
       const raw = a.node.trim();

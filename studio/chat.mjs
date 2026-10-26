@@ -1898,7 +1898,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // not left to the model remembering to match them (live: a look, two characters and a place stayed held after the build).
   const matched = await matchHeldAfterBuild({ ctx, store, user, project, state }).catch(() => null);
   if (matched) log({ event: 'held_matched', turn_id: turnId, written: matched.written, waiting: matched.waiting, ask: matched.ask });
-  const matchedNote = matched?.tell ? [{ role: 'system', content: 'The Studio just wrote answers held during the build into the story (not the person speaking): ' + matched.tell }] : [];
+  const matchedNote = matched?.tell ? [{ role: 'system', content: 'The Studio just wrote answers held during the build into the story (not the person speaking): ' + matched.tell
+    + ' Mention what was saved in a few words at most; keep this turn\'s own question; a name question can wait for a later turn.' }] : [];
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
