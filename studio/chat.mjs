@@ -508,6 +508,8 @@ export function noticeOf(raw) {
 
 // The question a reply ends with when the one-question rewrite fails: a reply that shows an approval card asks about the card.
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
+/** The question of a reply that showed sketches this turn and fell back (time out): about the sketches, which the person can see. */
+export const SKETCH_QUESTION = 'Which of these feels closest to what you picture, or what would you change?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
 // The fallback questions, one per gap (see fallbackQuestion). The second wording of an item is used when the first repeats.
 // EJ: the question names finished products only. A storyboard is a production step after the look, cover, cast and places, so it is
@@ -1939,6 +1941,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const deferred = !notice && isDeferral(text);
   let turns = 0, toolRounds = 0, timeUp = false;
   let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
+  // Sketches shown this turn (EJ loop): a reply that falls back for time asks about them, not about the card beside them.
+  let sketchesShown = false;
   // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
   let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
   // Per turn: a stale Approve is corrected once.
@@ -2090,7 +2094,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }).filter(Boolean).at(-1);
     return name ? `How does ${name} look?` : null;
   };
-  const questionFor = async () => (cardShown ? CARD_QUESTION : focusQuestion() ? dispatchOf(focusQuestion()) : gapQuestion());
+  const questionFor = async () => (sketchesShown ? SKETCH_QUESTION : cardShown ? CARD_QUESTION : focusQuestion() ? dispatchOf(focusQuestion()) : gapQuestion());
   // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
   // Whether the build's Complete step is seen: this turn's notice, a folded step, or a Complete notice stored for this run (N58, B14).
   const completeSeenNow = () => {
@@ -2164,6 +2168,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
   // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
   const repeatFreeQuestion = async () => {
+    if (sketchesShown) return SKETCH_QUESTION;
     if (cardShown) return CARD_QUESTION;
     const held = await heldOf();
     const q = await fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });
@@ -2867,6 +2872,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: landed ? 'ok' : 'failed', ms: Date.now() - toolStarted });
       lastFailed = !landed;
       if (landed && cardTool(c.name, res.data)) cardShown = true;
+      if (landed && c.name === 'fill_fields' && Array.isArray(dataObject(res.data)?.explore) && dataObject(res.data).explore.length) sketchesShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       // A making stored in this turn is the choice from here on: the NOW line and the fallback question read it (N28).

@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
+import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -477,6 +478,8 @@ export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
   let args;
   try { args = typeof rawArgsJson === 'string' ? (rawArgsJson.trim() ? JSON.parse(rawArgsJson) : {}) : (rawArgsJson ?? {}); }
   catch { logFailure(ctx, name, 'parse', 'invalid_json_arguments'); return { ok: false, data: { error: 'invalid_json_arguments' } }; }
+  // A Studio skill name read with read_skill is that skill's steps (live: "read_skill pre-graph" failed and cost the turn a call).
+  if (name === 'read_skill' && tools === TOOLS && CHAT_SKILL_NAMES.includes(args?.name)) return runTool(ctx, 'skill', JSON.stringify({ action: 'load', name: args.name }), tools);
   const v = validateArgs(tool.params, args);
   if (!v.ok) { logFailure(ctx, name, 'validate', 'invalid_arguments: ' + v.errors.slice(0, 3).join('; ')); return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } }; }
   try { return { ok: true, data: await tool.handler(guardCtx(ctx), args) }; }
