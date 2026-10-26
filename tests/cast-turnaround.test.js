@@ -187,3 +187,16 @@ test('a cast sheet with no approved portrait is made from the words and the styl
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE]);
 });
+
+test('a cast sheet with no association named is linked to its person as the whole sheet, so it is cut and its crops linked', async () => {
+  const { presetAssociation } = await import('../src/core/execution/preset-links.js');
+  assert.deepEqual(presetAssociation('cast_turnaround', { node: 'character_ada' }), { node: 'character_ada', role: 'sheet', slot: 'cast_turnaround' });
+  assert.deepEqual(presetAssociation('identity_variant', { node: 'character_ada_old' }), { node: 'character_ada_old', role: 'sheet', slot: 'cast_turnaround' });
+  assert.deepEqual(presetAssociation('cast_state', { node: 'state_ada_wet' }), { node: 'state_ada_wet', role: 'state', slot: 'cast_state' });
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links: [] } : media(owner, action, p));
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
+  await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
+  assert.deepEqual(h.spec().association, { node: 'character_ada', role: 'sheet', slot: 'cast_turnaround' });
+});
