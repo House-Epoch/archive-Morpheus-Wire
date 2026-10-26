@@ -202,7 +202,10 @@ export async function requiredMedia(store, project_id, workspace_id) {
     if (n.kind === 'characters') {
       // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
       const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
-      need(n, 'cast_turnaround', ['reference', 'sheet'], base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {});
+      // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
+      // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
+      const sheetDone = currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet') && (!l.workspace_id || l.workspace_id === workspace_id));
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
     }
     else if (n.kind === 'props') propItems(n);
     else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
