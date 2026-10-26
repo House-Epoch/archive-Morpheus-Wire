@@ -10,6 +10,8 @@ import { prepareWaveItem } from './tools/execution.js';
 // flags are delivered and the queue resumes.
 const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
 // A timed-out submit may or may not have reached the provider, so it is never cancelled as "nothing was spent": it stays queued for the next tick.
+// The wave refusals a waiting item's flag may name; any other error is reported as "internal error" (blind audit 6).
+const WAVE_REFUSALS = new Set(['WAVE_ITEM_USED', 'WAVE_NOT_APPROVED', 'WAVE_UNKNOWN', 'WAVE_ITEM_UNKNOWN', 'idempotency_conflict', 'parent_not_ready']);
 const TIMED_OUT = /timed out|timeout|ETIMEDOUT|ECONNRESET/i;
 export const transientDispatch = message => TRANSIENT.has(message) || TIMED_OUT.test(String(message ?? ''));
 
@@ -66,7 +68,7 @@ export function queueRunner(deps) {
             if (r.error && !flagged.has(q.job_id)) {
               flagged.add(q.job_id);
               await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,
-                message: 'An approved media job (' + q.job_id + ') is waiting for its parent picture and could not be prepared again (' + (/^[A-Za-z_]+$/.test(r.error) ? r.error : 'internal error') + '). Nothing was spent.' }).catch(() => {});
+                message: 'An approved media job (' + q.job_id + ') is waiting for its parent picture and could not be prepared again (' + (WAVE_REFUSALS.has(r.error) ? r.error : 'internal error') + '). Nothing was spent.' }).catch(() => {});
             }
             continue;
           }
