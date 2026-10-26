@@ -1740,6 +1740,11 @@ export const dropFailedChecks = text => dropSentences(text, s => FAILED_CHECK_RE
 // with a question is kept, so the question the person is asked stays.
 const INTERNAL_WRITE_RE = /\b(before|until|as) the (write|save)\b|\b(the|a|our) (write|save|lookup|check|pass) (stopped|failed|didn['’]t work|did not work|didn['’]t go through|did not go through|didn['’]t land|did not land)\b|\bI (could not|couldn['’]t|did not|didn['’]t) pin\b/i;
 export const dropInternalWrites = text => dropSentences(text, s => INTERNAL_WRITE_RE.test(s) && !s.includes('?'));
+// EJ: everything is guided natural conversation. A sentence about checking the system ("I couldn't verify ...", "... hasn't been
+// verified as saved", "I can't confirm ...") is status talk the person did not ask for (loop 8); it is dropped unless they asked.
+const VERIFY_TALK_RE = /\b(?:could(?:n['’]t| not)|can(?:['’]t|not)|wasn['’]t able to|was not able to)\s+(?:yet\s+)?(?:verify|confirm)\b|\b(?:has|have|is|are)(?:n['’]t| not)\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)\b|\bnot (?:yet )?(?:been )?verified\b/i;
+const STATUS_ASK_RE = /\b(?:saved|save|stored|verify|verified|confirm|check|status|did it|is it (?:in|set|done))\b/i;
+export const dropVerifyTalk = (text, asked = '') => (STATUS_ASK_RE.test(String(asked)) ? String(text ?? '') : dropSentences(text, s => VERIFY_TALK_RE.test(s) && !s.includes('?')));
 // A sentence that ends on a connecting word is a fragment (N58, B16 "The storyboard choice is."). Questions are not fragments; a line that is a
 // list item is not a sentence and stays. "it is" / "that is" close a complete sentence ("A storyboard it is."), so they stay (N59).
 const FRAGMENT_END_RE = /\b(is|are|was|were|the|a|an|and|to)[.!]?$/i;
@@ -2409,6 +2414,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (built !== null && built !== out) { fixes.push('build_ask'); out = built; }
     const failed = dropFailedChecks(out);
     if (failed !== out) { fixes.push('failed_check'); out = failed; }
+    const unverified = dropVerifyTalk(out, notice ? '' : String(userEntry?.display ?? userEntry?.content ?? ''));
+    if (unverified !== out) { fixes.push('verify_talk'); out = lastQuestion(unverified) ? unverified : [unverified.trim(), await questionFor()].filter(Boolean).join('\n\n'); }
     const internal = dropInternalWrites(out);
     if (internal !== out) { fixes.push('internal_write'); out = internal; }
     if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }

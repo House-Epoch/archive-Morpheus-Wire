@@ -175,3 +175,10 @@ test('loop 8: "pin down" and a hairpin are not filing talk; a look question nami
   assert.deepEqual(questionTopics('Shall I sketch how Ada looks?'), ['look:Ada']);
   assert.deepEqual(questionTopics('Does the warm film look fit the story?'), ['look']);
 });
+
+test('loop 8: "couldn\'t verify" and "hasn\'t been verified as saved" are status talk the person did not ask for', async () => {
+  const { dropVerifyTalk } = await import('./chat.mjs');
+  const reply = 'The portrait is now on Ada. I couldn\'t verify that the old picture was removed. The workspace also hasn\'t been verified as saved yet.\n\nShall we sketch Tom next?';
+  assert.equal(dropVerifyTalk(reply, 'Use the portrait as her picture.'), 'The portrait is now on Ada.\n\nShall we sketch Tom next?');
+  assert.equal(dropVerifyTalk(reply, 'Is it saved?'), reply, 'kept when the person asked');
+});
