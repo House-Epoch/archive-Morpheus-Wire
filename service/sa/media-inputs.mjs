@@ -90,7 +90,11 @@ export async function locationSlice(store, project_id, nodeId) {
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
   ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
-  return { node: loc.id, contents: [...new Set(tags)], slice };
+  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words that says how it is lit (a place
+  // without one had every perspective refused, preset_field_missing). Never guessed: none stays null.
+  const said = [loc.fields?.lighting, ...String(text(loc.description) ?? '').split(/(?<=[.;])\s+/)].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
+  const lighting = clean(loc.fields?.lighting) ?? said.find(t => /\b(light|lit|lamp|lantern|sun|moon|candle|dusk|dawn|shadow|glow)/i.test(t)) ?? null;
+  return { node: loc.id, contents: [...new Set(tags)], slice: { ...slice, lighting }, lighting };
 }
 
 /**
@@ -149,7 +153,7 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   const prop = loc || who ? null : await propSlice(store, project_id, node);
   const state = loc || who || prop ? null : await stateFields(store, project_id, node);
   if (!loc && !who && !prop && !state) throw new Error('NO_SUCH_NODE');
-  if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice });
+  if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
   if (who) out.identity = who;
   if (prop) out.prop_slice = prop;
   if (state) out.state = state;
