@@ -785,8 +785,13 @@ app.post('/studio-api/chat', route(async (req, res) => {
   try {
     const files = [];
     for (const id of new Set(fileIds)) {
-      const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+      let file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
       if (!file) throw fail(400, 'attachment_missing');
+      if (file.kind === 'image' && !file.media_id && file.media_error !== 'media_type_unsupported') {
+        const retried = await storeAttachmentMedia({ store, user: person.id, project, attachment: { id, ...file }, bytes: file.bytes, type: file.type,
+          upload: f => uploadMedia(mediaTools(person, mcp), project, f) });
+        file = { ...file, ...retried, bytes: file.bytes };
+      }
       files.push({ id, ...file });
     }
     // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
@@ -1115,6 +1120,12 @@ app.get('/studio-api/explore/:id', route(async (req, res) => {
   const file = await exploreFile({ person: (await personFor(req)).id, id: req.params.id, store: money.explore });
   if (!file) throw fail(404, 'not_found');
   await sendImageFile(res, file);
+}));
+app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
+  const person = await personFor(req);
+  const file = await exploreFile({ person: person.id, id: req.params.id, store: money.explore });
+  if (!file) throw fail(404, 'not_found');
+  res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
 }));
 
 const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT })));

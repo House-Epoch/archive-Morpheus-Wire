@@ -195,6 +195,14 @@ test('explore: with no options and no name it asks for who to sketch', async () 
   await assert.rejects(tool.handler(fakeCtx(), { action: 'explore' }), /node_required/);
 });
 
+test('explore: when the graph is not built yet, a character name still sketches plain options without failing', async () => {
+  const ctx = fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Mei' });
+  assert.equal(out.node_name, 'Mei');
+  assert.equal(out.type, 'cast');
+  assert.ok(Array.isArray(out.explore) && out.explore.length >= 1);
+});
+
 test('explore: unavailable and failed give a plain tell with the options in words and no explore array', async () => {
   const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
   for (const code of ['explore_unavailable', 'explore_failed']) {

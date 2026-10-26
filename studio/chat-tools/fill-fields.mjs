@@ -433,6 +433,12 @@ async function explore(ctx, project, a) {
   let node = null, type = null;
   if (typeof a.node === 'string' && a.node.trim()) {
     try { node = await readNode(ctx, project, a.node); type = TYPE_OF_KIND[node.kind] ?? null; } catch { node = null; }
+    if (!node) {
+      const raw = a.node.trim();
+      const cleanName = raw.replace(/^(character|location|prop|style)_/i, '').replace(/_/g, ' ').trim() || raw;
+      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_/i.test(raw) ? 'style' : 'cast';
+      node = { name: cleanName, description: '', fields: {} };
+    }
   }
   if (!options.length) {
     if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');

@@ -158,3 +158,20 @@ test('buildContextualExplorePrompts synthesizes low-quality concept prompts for 
   assert.deepEqual(iterPrompts.map(p => p.label), ['Refined concept', 'Closer variation', 'In another scene']);
   assert.match(iterPrompts[0].prompt, /Refinement to test: swap to a vintage oversized denim jacket and warmer backlight/);
 });
+
+test('exploreFilePath resolves from FILE_DIR/explore when DEFAULT_DIR does not yet hold the image', async () => {
+  const fileDir = await tempDir();
+  const exploreDir = path.join(fileDir, 'explore');
+  const { fetchImpl } = fakeFetch();
+  const [img] = await makeExploreImages({ person: 'nik-owner', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir: exploreDir });
+  const prev = process.env.FILE_DIR;
+  process.env.FILE_DIR = fileDir;
+  try {
+    const resolved = exploreFilePath({ person: 'nik-owner', id: img.id });
+    assert.ok(resolved && resolved.endsWith(img.id + '.png'));
+    assert.equal(exploreFilePath({ person: 'other-owner', id: img.id }), null);
+  } finally {
+    if (prev === undefined) delete process.env.FILE_DIR;
+    else process.env.FILE_DIR = prev;
+  }
+});

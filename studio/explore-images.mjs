@@ -44,6 +44,13 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
       const folder = path.join(dir, ownerHash(person));
       await mkdir(folder, { recursive: true });
       await writeFile(path.join(folder, id + '.png'), png);
+      if (dir === DEFAULT_DIR && process.env.FILE_DIR) {
+        try {
+          const mirror = path.join(process.env.FILE_DIR, 'explore', ownerHash(person));
+          await mkdir(mirror, { recursive: true });
+          await writeFile(path.join(mirror, id + '.png'), png);
+        } catch { /* best-effort mirror to FILE_DIR/explore */ }
+      }
       await appendFile(path.join(dir, 'cost.log'), JSON.stringify({ at: new Date().toISOString(), person_hash: ownerHash(person), project, id, output_tokens: outputTokens, usd }) + '\n');
     },
     async read({ person, id }) {
@@ -172,8 +179,16 @@ export function buildContextualExplorePrompts({
 /** The PNG path for this owner's image, or null. Another person's id resolves to their own folder, where it does not exist. */
 export function exploreFilePath({ person, id, dir = DEFAULT_DIR }) {
   if (typeof id !== 'string' || !ID.test(id)) return null;
-  const file = path.join(dir, ownerHash(person), id + '.png');
-  return existsSync(file) ? file : null;
+  const rel = path.join(ownerHash(person), id + '.png');
+  const file = path.join(dir, rel);
+  if (existsSync(file)) return file;
+  if (dir === DEFAULT_DIR && process.env.FILE_DIR) {
+    for (const extra of [path.join(process.env.FILE_DIR, 'explore'), path.resolve(process.env.FILE_DIR, '..', '.data', 'explore')]) {
+      const alt = path.join(extra, rel);
+      if (existsSync(alt)) return alt;
+    }
+  }
+  return null;
 }
 
 /** The owner's image through any backend, or null. Another person's id never resolves to this person's image. */
