@@ -63,6 +63,10 @@ export function isQuickSave(name, args) {
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
   // fold the person spelled out was "not run" after two slow model rounds).
   if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && typeof a.input?.op === 'string';
+  // The price the person asked for, the card they will approve, and their confirmation of the story (loop 8: an asked-for estimate
+  // was "not run" twice after the turn's tool budget went on reading).
+  if (name === 'wave') return a.action === 'estimate' || a.action === 'request_approval';
+  if (name === 'projects') return a.action === 'confirm_story';
   return name === 'graph_note' && a.action === 'note';
 }
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
