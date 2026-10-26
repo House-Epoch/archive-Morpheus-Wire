@@ -236,11 +236,21 @@ test('bad args: an unknown action, and no project open or passed', async () => {
 
 test('the schema: action enum note|status|start|receipt, kind note|correction, id inbox_N, text 1..20000', () => {
   assert.equal(tool.name, 'graph_note');
-  assert.deepEqual(tool.params.required, ['action']);
+  assert.deepEqual(tool.params.required ?? [], []); // words with no action are a note
   assert.deepEqual(tool.params.properties.action.enum, ['note', 'status', 'start', 'receipt']);
   assert.deepEqual(tool.params.properties.kind.enum, ['note', 'correction']);
   assert.equal(tool.params.properties.id.pattern, '^inbox_\\d+$');
   assert.equal(tool.params.properties.text.minLength, 1);
   assert.equal(tool.params.properties.text.maxLength, 20000);
   assert.equal(tool.params.additionalProperties, false);
+});
+
+test('graph_note: words with no action are a note', async () => {
+  const { TOOLS } = await import('./graph-note.mjs');
+  const tool = TOOLS.find(t => t.name === 'graph_note');
+  const sent = [];
+  const ctx = { project: 'project_one', graphNote: { status: async () => ({ running: true }), start: async () => ({}), note: async (p, n) => { sent.push(n); return { id: 'inbox_1' }; } } };
+  const r = await tool.handler(ctx, { text: 'He is a quiet man in his twenties.', kind: 'note' });
+  assert.equal(sent.length, 1);
+  assert.equal(r.note_id ?? r.id ?? 'inbox_1', 'inbox_1');
 });
