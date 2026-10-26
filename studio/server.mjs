@@ -1123,11 +1123,26 @@ const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 's
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
+/** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
+async function prepareWaveItems(person, project_id, wave_id) {
+  if (!project_id) return;
+  const tools = mediaTools(person, mcp);
+  const read = await tools.call('read_wave', { project_id, wave_id });
+  const items = read?.structuredContent?.items ?? read?.items ?? [];
+  for (const it of items) {
+    const item = it?.key ?? it;
+    if (typeof item !== 'string') continue;
+    await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) }).catch(() => undefined);
+  }
+}
 app.post('/studio-api/waves/approve', route(async (req, res) => {
   const person = await personFor(req);
   const started = Date.now();
   const out = await waves.approve(person, req.body || {});
   await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+  // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
+  // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id).catch(() => undefined);
   res.json(out);
 }));
 
