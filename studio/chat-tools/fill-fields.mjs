@@ -345,8 +345,38 @@ export function pickByName(nodes, name) {
 
 /** Finds the node by its name with story_atom_find (the same search as graph_find). */
 async function findByName(ctx, project, name) {
+  // A name search over the whole story lists actions and lines first (a lead's name is in hundreds of them), so the exact node
+  // never came back and "Mei" read as ambiguous. The fillable kinds are searched one by one; the same node once.
+  const lists = await Promise.all(FILLABLE_KINDS.map(kind => sa(ctx, 'story_atom_find', { project_id: project, query: name, kind })
+    .then(r => (Array.isArray(r?.nodes) ? r.nodes : [])).catch(() => [])));
+  const seen = new Set();
+  const nodes = lists.flat().filter(x => { const id = x?.node ?? x?.id; return id && !seen.has(id) && seen.add(id); });
+  if (nodes.length) return pickByName(nodes, name);
   const res = await sa(ctx, 'story_atom_find', { project_id: project, query: name });
   return pickByName(res?.nodes, name);
+}
+const FILLABLE_KINDS = ['characters', 'locations', 'props', 'media_style'];
+
+// Everyday words the chat uses for a detail ("hair", "clothing", "scar") to the field it belongs in, per type (live: "hair" was
+// refused as invalid_field and the person's words were lost). Values for one field are joined; an unknown word is still refused.
+const PLAIN_FIELD = {
+  cast: { hair: 'appearance', face: 'appearance', eyes: 'appearance', build: 'appearance', height: 'appearance', skin: 'appearance', body: 'appearance',
+    features: 'appearance', look: 'appearance', looks: 'appearance', expression: 'appearance', clothing: 'wardrobe', clothes: 'wardrobe', outfit: 'wardrobe',
+    costume: 'wardrobe', dress: 'wardrobe', jacket: 'wardrobe', scar: 'marks', scars: 'marks', tattoo: 'marks', jewelry: 'marks', jewellery: 'marks',
+    accessories: 'marks', accessory: 'marks', mark: 'marks' },
+  location: { look: 'description', appearance: 'description', details: 'description', light: 'lighting', lights: 'lighting', inside: 'interior_exterior',
+    outside: 'interior_exterior', setting: 'interior_exterior' },
+  prop: { look: 'description', appearance: 'description', made_of: 'material', materials: 'material' },
+  style: { style: 'style_line', look: 'style_line', medium: 'style_line', mood: 'tone' },
+};
+export function plainFields(type, given) {
+  const out = new Map();
+  for (const [k, v] of given) {
+    const key = String(k).trim().toLowerCase().replace(/\s+/g, '_');
+    const field = PLAIN_FIELD[type]?.[key] ?? key;
+    out.set(field, out.has(field) ? `${out.get(field)}; ${v}` : v);
+  }
+  return [...out];
 }
 
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
@@ -545,12 +575,13 @@ const allText = node => [node.description, ...Object.values(node.fields ?? {}).m
 
 async function write(ctx, project, a) {
   const fields = a.fields && typeof a.fields === 'object' ? a.fields : {};
-  const chosen = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
-  if (!chosen.length) throw new Error('fields_required: nothing was chosen to write');
+  const given = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
+  if (!given.length) throw new Error('fields_required: nothing was chosen to write');
   forgetWorld(project); // a written look or place changes what the next sketch must carry
   const node = await readNode(ctx, project, a.node);
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
+  const chosen = plainFields(type, given);
   for (const [k, v] of chosen) {
     if (!WRITE_FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
     if (k === 'ages') agesOf(v);

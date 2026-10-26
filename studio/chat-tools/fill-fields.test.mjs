@@ -162,7 +162,8 @@ test('node lookup: "vendor" finds "a vendor" when the node read by the given nam
   const out = await tool.handler(ctx, { action: 'check', node: 'vendor' });
   assert.equal(out.node_name, 'a vendor');
   assert.equal(out.type, 'cast');
-  assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor' });
+  // The fillable kinds are searched by name (a whole-story search lists actions first).
+  assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor', kind: 'characters' });
 });
 
 test('explore passes the options and returns id and label only, with the fixed tell', async () => {
@@ -530,4 +531,27 @@ test('explore: held mid-build details join the sketch, and the result says what 
   assert.deepEqual(bare.drawn_from.saved_details, []);
   assert.match(bare.tell, /They carry no saved details for this one yet: save what the person said, then sketch again\./);
   forgetWorld(P);
+});
+
+// EJ loop (Gate 3, live): "Mei" was refused as ambiguous (the whole-story search lists actions first) and "hair" as an invalid field.
+test('write: a lead found by name among the fillable kinds, everyday words mapped to their fields', async () => {
+  const { plainFields } = await import('./fill-fields.mjs');
+  assert.deepEqual(plainFields('cast', [['hair', 'long and loose, a red ribbon'], ['face', 'freckled'], ['clothing', 'a faded jacket'], ['age', '16']]),
+    [['appearance', 'long and loose, a red ribbon; freckled'], ['wardrobe', 'a faded jacket'], ['age', '16']]);
+  assert.deepEqual(plainFields('location', [['light', 'paper lanterns']]), [['lighting', 'paper lanterns']]);
+  assert.deepEqual(plainFields('cast', [['nonsense', 'x']]), [['nonsense', 'x']]);
+  const ash = node('characters', 'Ash', {});
+  const ctx = fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] }, byId: { [ash.structuredContent?.node?.node ?? 'character_ash']: ash } });
+  const calls = [];
+  ctx.sa = async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'story_atom_find' && args.kind === 'characters') return { structuredContent: { nodes: [{ node: 'character_ash', kind: 'characters', name: 'Ash' }] } };
+    if (name === 'story_atom_find' && args.kind === 'locations') return { structuredContent: { nodes: [{ node: 'location_ash_s_room', kind: 'locations', name: "Ash's room" }] } };
+    if (name === 'story_atom_find') return { structuredContent: { nodes: [] } };
+    if (args.node === 'character_ash') return ash;
+    return { isError: true, content: [{ type: 'text', text: 'not found' }] };
+  };
+  const out = await tool.handler(ctx, { action: 'write', node: 'Ash', fields: { hair: 'cropped grey' } });
+  assert.ok(calls.some(([n, a]) => n === 'story_atom_find' && a.kind === 'characters'), JSON.stringify(calls));
+  assert.notEqual(out?.error, 'node_ambiguous');
 });
