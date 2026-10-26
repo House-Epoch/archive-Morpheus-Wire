@@ -1070,7 +1070,10 @@ export function questionTopics(question, held = []) {
     if (k !== 'look') out.push(k);
     else {
       const who = (held ?? []).filter(n => n?.name && q.includes(n.name)).map(n => `look:${n.name}`);
-      out.push(...(who.length ? who : ['look']));
+      // A look question that names someone is that person's look, held or not (loop 8: "Shall I sketch how Mei looks?" counted as the film's
+      // look, already chosen, and was replaced by a stock place question).
+      const named = who.length ? who : STYLE_QUESTION_RE.test(q) || !q.includes('?') ? [] : questionNames(q).slice(0, 1).map(n => `look:${n}`);
+      out.push(...(named.length ? named : ['look']));
     }
   }
   return [...new Set(out)];
@@ -1846,7 +1849,9 @@ export function ownOptionsKept(text, held = []) {
 // story: it is dropped. A question that asks which one a description is ("Which lighthouse is it?") is replaced by the next gap question.
 // Matching talk is the chat's own filing ("I will match it to the place"); a story or look sentence that "matches your picture" is not (loop 7:
 // such a sentence was dropped and the reply's question was left asking "for her" about no one).
-export const PIN_TALK_RE = /\b(pin|pins|pinned|pinning)\b|\bmatch(?:es|ed|ing)?\s+(?:it|them|that|this|those|these|each|the notes?|your answers?)\s+(?:to|with)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
+// Filing talk only ("pin it to the right place"): never "pin down" (settle) or a hairpin ("hair pinned back", loop 8: a proposal for Mei
+// was dropped and left a bare "go ahead with that?").
+export const PIN_TALK_RE = /\bpin(?:s|ned|ning)?\s+(?:\S+\s+){0,2}(?:to|onto)\b|\bmatch(?:es|ed|ing)?\s+(?:it|them|that|this|those|these|each|the notes?|your answers?)\s+(?:to|with)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
 export const DISAMBIG_Q_RE = /\bwhich (?:[\w'’-]+ )?is it\?/i;
 // The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
