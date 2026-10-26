@@ -1,12 +1,12 @@
 // Presses Approve on a waiting graph build (the card's button), then polls until it ends. Spends OpenAI budget.
-// node --env-file=.env handoff/scripts/approve-build.mjs <pg_run_id>
+// node --env-file=.env handoff/scripts/approve-build.mjs <pg_run_id> [resume]   (resume: restart a failed or interrupted run from its checkpoint)
 import { api, signIn } from './_studio.mjs';
 
-const run = process.argv[2];
+const [run, mode] = process.argv.slice(2);
 if (!run) { console.error('usage: approve-build.mjs <pg_run_id>'); process.exit(1); }
 const token = await signIn();
-const r = await api(token, '/pregraph/' + encodeURIComponent(run) + '/approve', { method: 'POST', body: {} });
-console.log('approve', r.status ?? JSON.stringify(r).slice(0, 200));
+const r = await api(token, '/pregraph/' + encodeURIComponent(run) + (mode === 'resume' ? '/resume' : '/approve'), { method: 'POST', body: {} });
+console.log(mode === 'resume' ? 'resume' : 'approve', r.status ?? JSON.stringify(r).slice(0, 200));
 const t0 = Date.now();
 let last = '';
 for (;;) {

@@ -11,7 +11,9 @@ $env:STUDIO_PORT = '3911'
 $env:STUDIO_STORE = 'file'
 $env:FILE_DIR = '.data-loop'
 $env:STUDIO_HOMEPAGE_ORIGIN = 'https://morpheuswire.io'
-$sa = Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp'
+# STAGE2_SA_ROOT set beforehand wins (for a Story Atom clone on main under another folder name); else the sibling folder.
+$sa = if ($env:STAGE2_SA_ROOT) { $env:STAGE2_SA_ROOT } else { Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp' }
+if (-not (Test-Path (Join-Path $sa 'service\sa\semantics.mjs'))) { Write-Warning "Story Atom at $sa has no service\sa\semantics.mjs; the graph build's second stage needs a clone on main." }
 if (Test-Path $sa) { $env:STAGE2_SA_ROOT = $sa } else { Write-Warning "storyatom-cloud-mcp not found next to this repo ($sa); the graph build needs it." }
 
 function Stop-Port($port) {

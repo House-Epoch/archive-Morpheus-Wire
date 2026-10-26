@@ -299,7 +299,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, get a delivery link, or link a media_id to a node in a role.',
+    description: 'List media, get a delivery link, or link a media_id to a node in a role. Plain words, never ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
