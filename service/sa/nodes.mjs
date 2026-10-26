@@ -34,8 +34,9 @@ export async function updateNode(store, { project_id, id, expected_version, patc
   if (edges) await writeEdges(store, project_id, id, edges);
   const why = reason || `changed to version ${node.version}`;
   const stale = await propagateStale(store, project_id, id, why);
-  // the node's own media (and the frames it is in) were made from the old version
-  await markMediaStale(store, project_id, [id], `${id}: ${why}`);
+  // the node's own media (and the frames it is in) were made from the old version; its base picture (a rebase link: the person's
+  // own reference, or a picture chosen as the new base) is what the node is drawn from, not drawn from it, so a detail edit keeps it
+  await markMediaStale(store, project_id, [id], `${id}: ${why}`, { keep: l => l.rebase === true });
   return { node, stale };
 }
 

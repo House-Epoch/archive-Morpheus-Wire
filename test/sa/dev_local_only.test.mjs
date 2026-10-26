@@ -47,3 +47,21 @@ test('a tokenless dev service refuses a request from another website with 403', 
     assert.notEqual(local.status, 403);
   } finally { server.close(); }
 });
+
+test('a detail edit keeps a node\'s base picture (rebase link) current; other pictures of the node go stale', async () => {
+  const { markMediaStale } = await import('../../service/sa/stale.mjs');
+  const rows = new Map();
+  const node = { id: 'character_a', project_id: 'p', media: [
+    { link_id: 'l1', role: 'icon', media_id: 'm1', rebase: true, stale: false },
+    { link_id: 'l2', role: 'sheet', media_id: 'm2', rebase: false, stale: false },
+  ] };
+  rows.set('character_a', node);
+  const store = {
+    list: async table => (table === 'sa_nodes' ? [...rows.values()] : []),
+    update: async (table, key, patch) => { const r = { ...rows.get(key.id), ...patch }; rows.set(key.id, r); return r; },
+  };
+  await markMediaStale(store, 'p', ['character_a'], 'changed', { keep: l => l.rebase === true });
+  const media = rows.get('character_a').media;
+  assert.equal(media.find(l => l.link_id === 'l1').stale, false, 'the base picture stays');
+  assert.equal(media.find(l => l.link_id === 'l2').stale, true, 'a picture made from the old details goes stale');
+});
