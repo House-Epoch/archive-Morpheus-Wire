@@ -67,6 +67,16 @@ export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
 // With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
 // the edit endpoint is used: the pictures go in as images, the prompt says what to make from them. Low quality, as for every sketch.
 const EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+// Reference pictures go in at most 1024 px on the long side (loop 7: a 1920 px sheet and a full portrait made three sketches take over
+// 30 s, past the turn); a picture that cannot be read is sent as it is.
+const REF_MAX_PX = 1024;
+async function shrink(r) {
+  try {
+    const { default: sharp } = await import('sharp');
+    const bytes = await sharp(r.bytes).resize(REF_MAX_PX, REF_MAX_PX, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+    return { bytes, type: 'image/jpeg', ext: 'jpg' };
+  } catch { return { ...r, ext: 'png' }; }
+}
 async function generate(key, fetchImpl, prompt, size = '1024x1024', references = []) {
   let res;
   const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
@@ -78,7 +88,8 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
       form.append('quality', 'low');
       form.append('size', sized);
       form.append('n', '1');
-      references.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.png`));
+      const small = await Promise.all(references.map(shrink));
+      small.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.${r.ext}`));
       res = await fetchImpl(EDIT_ENDPOINT, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form });
     } else {
       res = await fetchImpl(ENDPOINT, {
