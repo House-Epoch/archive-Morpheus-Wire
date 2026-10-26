@@ -421,6 +421,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<StudioConversation[]>([]);
   const [conversationId, setConversationId] = useState('');
+  const activeConversation = conversations.find(c => c.id === conversationId) ?? null;
+  const activeWorkspaceId = activeConversation?.workspace_id ?? null;
   const conversationIdRef = useRef('');
   const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
   const conversationMetadataRequest = useRef(0);
@@ -825,7 +827,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   }, [busy, loading, notices, conversationId]);
 
   return (
-    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room">
+    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" data-workspace-id={activeWorkspaceId ?? undefined}>
       <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
         controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -899,7 +901,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                 const structured = t.structured;
                 const images = structured?.explore;
                 const nodeId = typeof structured?.node_id === 'string' && structured.node_id.trim() ? structured.node_id : undefined;
-                return t.name === 'fill_fields' && Array.isArray(images)
+                return Array.isArray(images)
                   ? <ExploreCard key={t.id} token={token} images={images as ExploreImage[]} project={project} nodeId={nodeId} conversationId={conversationId} />
                   : null;
               })}

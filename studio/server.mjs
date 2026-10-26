@@ -25,6 +25,7 @@ import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
+import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
@@ -680,6 +681,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
+    socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
+    exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
   };
   if (context.conversationId) {
     context.configureWorkspace = async args => {
@@ -795,6 +798,27 @@ app.post('/studio-api/chat', route(async (req, res) => {
     // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
     const { send, end } = streamWriter(res, stop.signal);
     const turnCtx = chatCtx(person, project, runtime, send);
+    if (!notice && turnCtx.conversationId) {
+      try {
+        const routed = await routeTurnWorkspace({ conversations, person, project, conversation: runtime.conversation, text });
+        if (routed?.conversation) {
+          runtime.conversation = routed.conversation;
+          turnCtx.conversationId = routed.conversation.id;
+          turnCtx.workspaceId = routed.conversation.workspace_id;
+          if (routed.deferred) {
+            runtime.store = conversationStore(store, routed.conversation.id);
+            turnCtx.store = runtime.store;
+            send('conversation_switched', {
+              conversation: routed.conversation,
+              previous_conversation_id: routed.previous_conversation_id,
+              changed_pillars: routed.changed_pillars,
+            });
+          } else {
+            send('conversation_updated', { conversation: routed.conversation });
+          }
+        }
+      } catch { /* non-blocking pillar routing */ }
+    }
     await runChatTurn({
       person, project, text, attachment, files, notice,
       store: new Proxy(runtime.store, {

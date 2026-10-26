@@ -1,4 +1,5 @@
 # SPOKE: LOCATION HIERARCHY & PROPS
 - **Location Tree Hygiene (`locations` node):** Nest smallest-first using canonical `parent` links (`Region -> Master Location -> Sub-Zone`). Never create orphan duplicate location strings.
 - **Required Spatial Facets:** What it is, era, interior/exterior, lighting, time of day, weather, materials, and signature landmarks that persist across return visits.
+- **Visual-First Lighting & Scene Exploration (`explore`):** Generate low-quality exploratory sketches (`fill_fields` `action: "explore"`, `gpt-image-2` low quality) from the scene context to showcase the space, style, and lighting, then ask: *"Is this close to how you picture **[Location]**, and how does the lighting and style feel?"* Iterate at low quality across lighting moods or different scenes before locking details via `fill_fields` `action: "write"`.
 - **Props (`props` node & `semantic_relation`):** Record material, scale, and wear; bind ownership or placement via `held_by` and `positioned_at` across relevant `time_points`.

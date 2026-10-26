@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pillarsChanged } from './conversation-runtime.mjs';
+import { pillarsChanged, styleLabel } from './conversation-runtime.mjs';
+import { buildContextualExplorePrompts } from './explore-images.mjs';
+
+export { buildContextualExplorePrompts };
 
 const PROMPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'socratic-prompts');
 const SPOKE_FILES = Object.freeze({
@@ -30,6 +33,71 @@ export function buildHubAndSpokePrompt(spoke = 'WORKSPACE_INTAKE') {
   const spokeFile = SPOKE_FILES[spoke] ?? SPOKE_FILES.WORKSPACE_INTAKE;
   const spokeText = loadMarkdown(spokeFile);
   return [hub, spokeText].filter(Boolean).join('\n\n---\n\n');
+}
+
+/**
+ * Synthesize 1–4 low-quality concept sketch options ({ label, prompt }) from current story/graph/workspace context
+ * for character look, visual style, lighting variation, scene exploration, or iterative low-quality refinement,
+ * paired with a warm visual-first Socratic question anchored to the image.
+ */
+export function buildExplorePromptsFromContext({
+  node = null,
+  workspace = null,
+  styleNode = null,
+  sceneText = '',
+  focus = 'character',
+  feedback = '',
+} = {}) {
+  const cleanFeedback = String(feedback ?? '').trim();
+  const mode = cleanFeedback ? 'iterate' : ['character', 'style', 'lighting', 'scene', 'iterate'].includes(focus) ? focus : 'character';
+  const subject = String(node?.name || (mode === 'style' ? (styleNode?.name || styleLabel(workspace?.media_style || '') || 'Story style') : 'Opening scene')).trim();
+  const storyStyle = String(
+    styleNode?.fields?.style_line ||
+    styleNode?.description ||
+    styleLabel(workspace?.media_style || '') ||
+    '',
+  ).trim();
+  const lighting = String(node?.fields?.lighting || '').trim();
+  const normalizedNode = node
+    ? {
+        ...node,
+        fields: {
+          ...(node.fields ?? {}),
+          ...(node.appearance && !node.fields?.appearance ? { appearance: node.appearance } : {}),
+          ...(node.wardrobe && !node.fields?.wardrobe ? { wardrobe: node.wardrobe } : {}),
+          ...(node.lighting && !node.fields?.lighting ? { lighting: node.lighting } : {}),
+        },
+      }
+    : null;
+  const options = buildContextualExplorePrompts({
+    subject,
+    node: normalizedNode,
+    storyStyle,
+    lighting,
+    sceneSummary: sceneText,
+    iterationNote: cleanFeedback,
+    mode,
+  });
+
+  let question;
+  if (mode === 'iterate') {
+    question = `I sketched an updated low-quality concept for **${subject}** with that adjustment—is this closer to what you're picturing, or should we tweak the style, lighting, or test another scene?`;
+  } else if (mode === 'style') {
+    question = `I generated a quick concept sketch in this visual style from our story context—is this style close to what you want, or should we try another look or adjust the lighting?`;
+  } else if (mode === 'lighting') {
+    question = `Here are quick concept sketches testing the lighting on **${subject}**—which lighting mood feels closest to what you're picturing, or how should we adjust it?`;
+  } else if (mode === 'scene') {
+    question = `I generated a quick exploratory sketch of **${subject}** from the scene context—is this close to how you picture the moment, or should we try a different scene or lighting?`;
+  } else {
+    question = `Okay, for **${subject}**, I generated a quick concept sketch from what we have so far—is this close to what you're picturing, or what parts of their look, style, or lighting would you change?`;
+  }
+
+  return {
+    mode,
+    subject,
+    options,
+    question,
+  };
 }
 
 /**
@@ -148,11 +216,11 @@ export function auditWorkspaceAndGraphGaps({ conversation = null, nodes = [] } =
     if (!node || typeof node !== 'object') continue;
     const reuseCount = Array.isArray(node.time_points) ? node.time_points.length : 0;
     if (node.kind === 'characters' && !String(node.appearance ?? '').trim()) {
-      hollow.push({ kind: 'characters', id: node.id ?? node.node, name: node.name, missing: ['appearance', 'wardrobe'], reuseCount });
+      hollow.push({ kind: 'characters', id: node.id ?? node.node, name: node.name, node, missing: ['appearance', 'wardrobe'], reuseCount });
     } else if (node.kind === 'locations' && !String(node.description ?? '').trim()) {
-      hollow.push({ kind: 'locations', id: node.id ?? node.node, name: node.name, missing: ['description', 'lighting'], reuseCount });
+      hollow.push({ kind: 'locations', id: node.id ?? node.node, name: node.name, node, missing: ['description', 'lighting'], reuseCount });
     } else if (node.kind === 'props' && !String(node.description ?? node.appearance ?? '').trim()) {
-      hollow.push({ kind: 'props', id: node.id ?? node.node, name: node.name, missing: ['appearance'], reuseCount });
+      hollow.push({ kind: 'props', id: node.id ?? node.node, name: node.name, node, missing: ['appearance'], reuseCount });
     }
   }
   hollow.sort((a, b) => b.reuseCount - a.reuseCount);
@@ -161,13 +229,19 @@ export function auditWorkspaceAndGraphGaps({ conversation = null, nodes = [] } =
     const top = hollow[0];
     const spoke = top.kind === 'characters' ? 'CHARACTER_LOOKS' : 'LOCATIONS_PROPS';
     const reuseNote = top.reuseCount > 1 ? ` (which reappears across ${top.reuseCount} story beats)` : '';
+    const visualExplore = buildExplorePromptsFromContext({
+      node: top.node,
+      workspace: conversation,
+      focus: top.kind === 'characters' ? 'character' : 'scene',
+    });
     const question = top.kind === 'characters'
-      ? `To lock in **${top.name}**${reuseNote}, what do they look like and wear, and do you have a photo, actor, or drawing to start from?`
-      : `To lock in **${top.name}**${reuseNote}, what does the space look like and how is it lit, or do you have a reference image to start from?`;
+      ? `Okay, for **${top.name}**${reuseNote}, I generated a quick concept sketch from what we have so far—is this close to what you're picturing, or what would you change about their look, style, or lighting?`
+      : `Okay, for **${top.name}**${reuseNote}, I generated a quick concept sketch from the story context—is this close to how you picture the space and lighting, or what would you adjust?`;
     return {
       spoke,
       horizon1: { kind: top.kind, target: top.id, name: top.name, missing: top.missing },
       horizon2: { reuseCount: top.reuseCount, sharedNodes: hollow.slice(0, 3).map(h => h.name) },
+      visualExplore,
       question,
     };
   }
