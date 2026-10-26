@@ -13,7 +13,7 @@ const ok = data => ({ structuredContent: data, content: [] });
 const at = () => new Date().toISOString();
 const A = content => ({ role: 'assistant', content, at: at() });
 const Uq = content => ({ role: 'user', content, at: at() });
-const NEXT_Q = 'Which moment should we picture next?';
+const NEXT_Q = 'What should the light be like in the lighthouse?';
 const PICTURE_Q = 'Shall we picture the next frame with the lighthouse?';
 const lighthouse = { id: 'held_88', name: 'the lighthouse', fields: { look: 'peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside' } };
 const kitchen = { id: 'held_88k', name: 'the kitchen', fields: { look: 'low ceiling, a cold stove, one chair pulled out' } };

@@ -47,7 +47,7 @@ test('N80 ruling 1 (nd-39 Part A turn 10): the yes to "start the first frame" ma
   assert.equal(steps.length, 1);
   assert.notEqual(steps[0].question, START_Q);
   // N88 (ruling 1, A10): the done lighthouse is never offered again; the open question about the moment is the next step.
-  assert.equal(steps[0].question, 'Which moment should we picture next?');
+  assert.equal(steps[0].question, 'What should the light be like in the lighthouse?');
   const q = nextOpenQuestion(entries, [lighthouse], { making: 'storyboard', script: '' });
   assert.notEqual(q, START_Q);
   assert.notEqual(q, 'Shall we picture the next frame with the lighthouse?');

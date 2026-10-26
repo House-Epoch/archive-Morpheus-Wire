@@ -51,7 +51,7 @@ test('N79 I4 cause: the production step names the lighthouse once the place is a
   // N80 (ruling 1): the lighthouse yes marked its start step done. N88 (ruling 1, A10): a done scene is never offered again, so the next step is the open
   // question about the moment, not its picture question.
   assert.equal(steps[0].name, null);
-  assert.equal(steps[0].question, 'Which moment should we picture next?');
+  assert.equal(steps[0].question, 'What should the light be like in the lighthouse?');
 });
 
 test('N79 ruling 1 (nd-38 Part A, turn 8): the who-first question is answered by the yes to the person proposed ("**Evan**")', () => {

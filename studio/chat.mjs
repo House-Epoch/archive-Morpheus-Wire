@@ -1500,6 +1500,8 @@ const placeStepName = (entries = [], held = [], script = '') => {
 };
 // N88 (ruling 1): the open question once every scene step is done and no distinct scene is known.
 const NEXT_MOMENT_Q = 'Which moment should we picture next?';
+// N90 (ruling 1): the final question once every step is done. It is not a step, so it may repeat.
+const FINAL_Q = "Is there anything you'd like to add?";
 // N89 (ruling 1): the moments of the script after its scene headings: its action sentences, in script order ("Julie, seventeen, cycles the cliff
 // road with a bag of bread."). A heading, a character cue (all capitals) and a fragment of fewer than three words are not moments.
 const momentsOf = (script = '') => {
@@ -1546,7 +1548,12 @@ export function productionSteps({ making = null, held = [], entries = [], script
   // is answered with that moment's proposal (the reply's deferral branch, N89).
   const used = proposedMoments(entries);
   const moment = momentsOf(script).find(m => !used.has(normOption(m)));
-  return [{ name: moment ?? null, question: NEXT_MOMENT_Q }];
+  if (moment) return [{ name: moment, question: NEXT_MOMENT_Q }];
+  // N90 (ruling 1): with every moment done too, each scene gets one detail question, then each main character one, each asked once (a question
+  // already asked is done). After them the final question, which may repeat.
+  const asked = new Set((entries ?? []).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => lastQuestion(String(e.content)).trim()));
+  const detail = [...scenes.map(s => `What should the light be like in ${s}?`), ...(held ?? []).filter(n => n?.name && n.fields?.role).map(n => `What is ${n.name} doing in ${scenes[0]}?`)];
+  return [{ name: null, question: detail.find(q => !asked.has(q)) ?? FINAL_Q }];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
@@ -2062,7 +2069,7 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   if (firstSettled || (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script)))))) return 2;
   const prev = prevAsk(history);
   // A notice turn has no answer from the person between its questions, so it keeps the question it repeats (N40, the repeat window).
-  if (!inner && !notice && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
+  if (!inner && !notice && q !== FINAL_Q && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
   // N79 (ruling 2): only a "go with" proposal is a re-proposal, its option in normal form ("a lighthouse" = "**the lighthouse**" = "Lighthouse").
   // An open production scene is no exemption when the person accepted that proposal itself: the plan lists the place-named scene while its yes
   // still stands. A step question ("... the next frame with Kitchen?") is never a re-proposal (N71 asks the last step while the scene is open).
@@ -2112,7 +2119,7 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
   // N80: a notice turn keeps the repeat window open as the invariant pass does (I3 reads no notice turn's repeat).
   // N88 (ruling 2, B15): while the overall look is open, its confirm question (a look proposed in the previous reply) or the look question leads.
   const prevText = lastAssistantText(history);
-  const lookFirst = answered.look ? [] : [looksProposed(prevText) ? proposalQuestion(prevText) : null, LOOK_QUESTION];
+  const lookFirst = answered.look ? [] : [looksProposed(prevText) ? lookConfirmOf(prevText) : null, LOOK_QUESTION];
   const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making, complete, building, notice, verified }) === 0;
   return [...lookFirst, ...candidates].filter(Boolean).find(ok) ?? null;
 }
@@ -2120,8 +2127,17 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
 // mood or style and proposes it; its proposal question is the look's confirm question.
 const looksProposed = text => {
   const t = coreOf(text);
-  return /\b(look|feel|tone|mood|style)\b/i.test(t) && proposalQuestion(t) !== null;
+  return /\b(look|feel|tone|mood|style)\b/i.test(t) && (proposalQuestion(t) !== null || waitingLookOf(t) !== null);
 };
+// N90 (ruling 2, live44 L44-B15): a reply that says the look is not saved yet or is still waiting on a yes names its value ("Quiet dread, fog and
+// silence is still waiting on your yes."); that value's confirm question is the look's confirm. Null when the reply says neither.
+const waitingLookOf = text => {
+  const t = coreOf(text);
+  if (!/\bnot saved yet\b|\bstill waiting on your yes\b/i.test(t)) return null;
+  return /([^.!?\n]+?) is still waiting on your yes/i.exec(t)?.[1]?.trim() || null;
+};
+// N90 (ruling 2): the look's confirm question for a reply: its own proposal, else the value a waiting reply names.
+const lookConfirmOf = text => proposalQuestion(text) ?? (waitingLookOf(text) ? `Shall we go with ${waitingLookOf(text)}?` : null);
 const lastAssistantText = (entries = []) => [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim())?.content ?? '';
 /** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
 // N84 (lead ruling): a reply's own proposal as its question ("I'd go with Julie." is "Shall we go with Julie?"), or null when it holds none.
@@ -2135,7 +2151,7 @@ const proposalQuestion = text => {
  * else the one picker's question (nextOpenQuestion). `check` holds the brokenInvariant options, `pick` the nextOpenQuestion options.
  */
 export function correctedQuestion(previousReply = '', check = {}, pick = {}) {
-  const own = proposalQuestion(previousReply);
+  const own = lookConfirmOf(previousReply);
   if (own && !(pick.skip ?? []).includes(own) && !brokenInvariant(own, { ...check, started: null, confirm: null, partial: false })) return own;
   // A notice whose rule already names its question (the making question after Complete, N59) keeps that rule ahead of the picker.
   if (pick.due) return pick.due;
