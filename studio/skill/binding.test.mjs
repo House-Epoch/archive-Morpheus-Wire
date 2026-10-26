@@ -806,28 +806,26 @@ test('pyramid: one parent per place (most votes, then evidence), a losing parent
   assert.equal(plan.losers[0].cand.parent, 'end');   // kept as text by the writer, not dropped
 });
 
-test('pyramid: a cycle is refused and kept as text; the place keeps no parent', () => {
+test('pyramid (EXP-021): a loop the model gives is written as given (no cycle guard)', () => {
   const places = { bar: 'bar', end: 'end' };
   const cands = [
     { node: 'end', parent: 'bar', evidence: 'far end of the bar', time_point: 't2' },
     { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ];
   const plan = planPyramid(cands, pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['end', 'bar']]);
-  assert.equal(plan.losers.length, 1);
-  assert.equal(plan.losers[0].reason, 'would create a cycle');
-  assert.equal(plan.losers[0].place, 'bar');
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['end', 'bar'], ['bar', 'end']]);
+  assert.equal(plan.losers.length, 0);
 });
 
-test('pyramid (EXP-021): the model\'s parent stands with no quote or a quote the text lacks; a self-parent is not written', () => {
+test('pyramid (EXP-021): the model\'s parent stands with no quote or a quote the text lacks, a self-parent too', () => {
   const places = { bar: 'bar', k: 'k' };
   const plan = planPyramid([
     { node: 'k', parent: 'bar', evidence: '', time_point: 't4' },
     { node: 'k', parent: 'bar', evidence: 'a quote the text does not hold', time_point: 't4' },
     { node: 'bar', parent: 'bar', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ], pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['k', 'bar', 2]]);
-  assert.deepEqual(plan.losers.map(l => l.reason), ['a place cannot sit inside itself']);
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['k', 'bar', 2], ['bar', 'bar', 1]]);
+  assert.equal(plan.losers.length, 0);
 });
 
 test('pyramid (EXP-021): a later answer replaces an earlier parent; the same parent again writes nothing; a new parent name is a new place', () => {
@@ -860,7 +858,7 @@ test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported 
   assert.equal(pyramidDepths(new Map([['a', 'b'], ['b', 'a']])).get('a'), -1);
 });
 
-test('writer: one parent per place at fresh versions, a cycle kept as text, a new named place created, chains of depth 2', async () => {
+test('writer: one parent per place at fresh versions, a loop written as the model gave it, a new named place created, chains of depth 2', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: [
@@ -897,15 +895,14 @@ test('writer: one parent per place at fresh versions, a cycle kept as text, a ne
   assert.equal(node('reg').fields.parent, 'bar');
   assert.equal(node('end').fields.parent, 'bar');
   assert.equal(node('walk').fields.parent, asbury.id);
-  assert.equal(node('bar').fields.parent, undefined, 'the cycle is refused');
+  assert.equal(node('bar').fields.parent, 'end', 'the model\'s loop is written as given');
   assert.equal(node('kit').fields.parent, 'bar', 'the model\'s parent stands without a verified quote');
-  assert.match(node('bar').fields.notes, /not kept \(would create a cycle\)/);
   assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\)/);
   assert.match(node('kit').fields.notes, /Chicago not kept \(one parent per place/);
   const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id], ['kit', 'bar']]));
   assert.ok([...depths.values()].every(d => d === 2));
   assert.equal(stats.new_places, 1);
-  assert.equal(stats.winners, 4);
+  assert.equal(stats.winners, 5);
   assert.equal(records.filter(r => r.kind === 'binding_write' && r.stage === 'binding_1_parents').length, 1);
   assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
 });
@@ -1158,7 +1155,7 @@ test('same_as to a slash part: the name evidence makes the sub-place a child of 
   assert.deepEqual(out.groups, []);
 });
 
-test('one parent and the cycle guard hold with a name-evidence parent (directive 64 candidates)', () => {
+test('one parent per place with a name-evidence parent (directive 64 candidates); a loop is written as given', () => {
   const places = { bar: 'bar', stairs: 'stairs' };
   const env = { ...pyramidEnv(places), nameEvidence: c => (c.node === 'stairs' && c.parent === 'bar' ? 'name "THE LAST LIGHT" names THE LAST LIGHT BAR (prefix)' : null) };
   const plan = planPyramid([
@@ -1168,13 +1165,13 @@ test('one parent and the cycle guard hold with a name-evidence parent (directive
   assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['stairs', 'bar']]);
   assert.match(String(plan.winners[0].cand.evidence), /names THE LAST LIGHT BAR/);
   assert.match(plan.losers[0].reason, /one parent per place/);   // the second claim of the same place is a loser, kept as text
-  // a claim back from the bar closes a loop: refused as a cycle, the place keeps one parent
+  // a claim back from the bar closes a loop: written as the model gave it (EXP-021, no cycle guard)
   const loop = planPyramid([
     { node: 'stairs', parent: 'bar', evidence: '', time_point: 't1' },
     { node: 'bar', parent: 'stairs', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ], env);
-  assert.equal(loop.winners.length, 1);
-  assert.ok(loop.losers.some(l => l.reason === 'would create a cycle' || /one parent/.test(l.reason)));
+  assert.equal(loop.winners.length, 2);
+  assert.equal(loop.losers.length, 0);
 });
 
 // ---- Nik FINAL: two full passes R1 -> R2 -> R1 -> R2, one call per row, parallel inside a round
