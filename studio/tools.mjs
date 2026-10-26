@@ -153,6 +153,30 @@ async function workspaceImageShape(ctx, project_id) {
   return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
 }
 
+/**
+ * The wave's item prefixes ("<node>:") for what the chat named: an item key or record id as it is, a name looked up among the story's
+ * people, places and props (exact name first, case and a leading "the" ignored). { include, missing }.
+ */
+const NODE_KEY = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const plainName = s => String(s ?? '').toLowerCase().replace(/^the\s+/, '').replace(/[’']/g, "'").trim();
+async function includeKeys(ctx, project_id, include) {
+  const out = [], missing = [];
+  for (const raw of include) {
+    const k = String(raw ?? '').trim();
+    if (!k) continue;
+    if (k.includes(':')) { out.push(k); continue; }
+    if (NODE_KEY.test(k)) { out.push(k + ':'); continue; }
+    let hit = null;
+    for (const kind of ['characters', 'locations', 'props']) {
+      const found = await sa(ctx, 'story_atom_find', { project_id, query: k, kind }).catch(() => null);
+      hit = (found?.nodes ?? []).find(n => plainName(n.name) === plainName(k));
+      if (hit) break;
+    }
+    if (hit) out.push((hit.node ?? hit.id) + ':'); else missing.push(k);
+  }
+  return { include: [...new Set(out)], missing };
+}
+
 // Story Atom's workspace tool takes no conversation_id or runtime_seconds (additionalProperties false); the Studio keeps both on its
 // conversation row, so they never reach a Story Atom call.
 const saWorkspaceArgs = ({ runtime_seconds, conversation_id, scope_label, ...rest }) => rest;
@@ -428,12 +452,20 @@ const BASE_TOOLS = [
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
-      if (a.wave === 'references' && action !== 'read') {
+      // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
+      if ((a.wave ?? 'references') === 'references' && action !== 'read') {
+        args.wave = 'references';
         const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: args.project_id }).catch(() => null);
         if (opened && opened.story_confirmed === false) {
           return { ready: false, needs: ['the person confirms the story'], tell: 'Before the reference pictures, the person confirms the story reads right: ask it once, plainly; on their yes, projects confirm_story, then ask again.' };
         }
-        const nodes = (a.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
+        // The chat names what to make the way the person does ("Mei", "the shop"); the wave selects items by record id (loop 8).
+        if (Array.isArray(a.include) && a.include.length) {
+          const keys = await includeKeys(ctx, args.project_id, a.include);
+          if (keys.missing.length) return { ready: false, not_found: keys.missing, tell: `No one or nothing in the story is called ${keys.missing.slice(0, 3).join(', ')}: use the names the story uses.` };
+          args.include = keys.include;
+        }
+        const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
       }

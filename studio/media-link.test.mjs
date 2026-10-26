@@ -308,3 +308,26 @@ test('link: any role onto a minor character is checked first, and a record that 
   assert.equal((u.data?.structuredContent ?? u.data)?.refused, 'unchecked', JSON.stringify(u.data));
   assert.equal(linked.length, 0);
 });
+
+test('wave: a call with no wave name is the references wave, its names become record ids, and an unconfirmed story is asked first', async () => {
+  const sent = [];
+  let confirmed = false;
+  const ctx = {
+    person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k',
+    sa: async (name, args) => {
+      if (name === 'story_atom_projects') return ok({ story_confirmed: confirmed });
+      if (name === 'story_atom_find') return ok({ nodes: args.kind === 'characters' && /ada/i.test(args.query) ? [{ node: 'character_ada', name: 'Ada', kind: 'characters' }] : [] });
+      if (name === 'story_atom_node') return ok({ node: { id: args.node, kind: 'characters', name: 'Ada', fields: { appearance: 'A woman of thirty in a grey coat.', age: '30', wardrobe: 'grey coat' } } });
+      return ok({});
+    },
+    morpheus: async (native, args) => { sent.push([native, args]); return ok({ items: [], estimate_credits: 0 }); },
+  };
+  const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  assert.match(JSON.stringify(first.data), /confirms the story/);
+  assert.equal(sent.length, 0);
+  confirmed = true;
+  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].wave, 'references');
+  assert.deepEqual(sent[0][1].include, ['character_ada:']);
+});
