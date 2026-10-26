@@ -370,7 +370,7 @@ async function linkMedia(ctx, a) {
   const base = a.rebase === true || (a.rebase === undefined && storyRecord && ['reference', 'sheet'].includes(a.role) && !time_point);
   const args = clean({ project_id, media_id: a.media_id, node: a.node, role: a.role, time_point, label: a.label, workspace_id: a.workspace_id,
     rebase: base ? true : undefined,
-    idempotency_key: linkKey(project_id, a.node, a.media_id, a.role, time_point) });
+    idempotency_key: linkKey(project_id, a.node, a.media_id, base ? a.role + ':base' : a.role, time_point) });
   const out = await mw(ctx, 'link_node_media', args);
   // A base picture on a character, place or prop is read into words on its record too (create-cover describeOnto; other kinds are skipped).
   if (['icon', 'reference', 'sheet'].includes(a.role) && !time_point) describeOnto(ctx, project_id, { id: a.node }, a.media_id);
