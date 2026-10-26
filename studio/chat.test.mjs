@@ -1826,3 +1826,22 @@ test('a quick save that landed backs its claim: a picture or look link, a worksp
   assert.equal(isSaveWrite('media', J({ action: 'list' })), false);
   assert.equal(isSaveWrite('read_skill', J({ name: 'x' })), false);
 });
+
+test('lookDescriber reads the look picture through its Morpheus delivery link and returns one style line', async () => {
+  const { lookDescriber } = await import('./chat.mjs');
+  const seen = [];
+  const morpheus = async (name, args) => { seen.push([name, args]); return { structuredContent: { _meta: { delivery_url: 'http://localhost:3217/dev-storage/x.png' } } }; };
+  const fetchImpl = async () => ({ ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+  const call = async ({ messages }) => {
+    assert.match(messages[0].content, /only the visual style/);
+    assert.equal(messages[1].content[1].type, 'image_url');
+    assert.match(messages[1].content[1].image_url.url, /^data:image\/png;base64,/);
+    return { text: '  Warm sunlit film photograph,\n visible grain, deep blue and red. ' };
+  };
+  const describe = lookDescriber({ call, morpheus, project: 'project_one', fetchImpl });
+  assert.equal(await describe('media_' + 'a'.repeat(32)), 'Warm sunlit film photograph, visible grain, deep blue and red.');
+  assert.deepEqual(seen[0], ['get_media_delivery', { project_id: 'project_one', media_id: 'media_' + 'a'.repeat(32) }]);
+  // No delivery link, no call.
+  const none = lookDescriber({ call: async () => { throw new Error('no call'); }, morpheus: async () => ({ structuredContent: {} }), project: 'p', fetchImpl });
+  assert.equal(await none('m'), '');
+});

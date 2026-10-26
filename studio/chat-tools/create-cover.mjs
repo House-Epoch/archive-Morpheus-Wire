@@ -75,9 +75,15 @@ async function plan(ctx, project) {
     const chk = (await fill().handler(ctx, { action: 'check', node: c.id, project_id: project })) ?? {};
     main_cast.push({ name: c.name, missing: (chk.missing ?? []).map(f => LABEL[f] ?? f) });
   }
+  // The look lives on the story's look node (its style reference picture, style line, genre and tone), not on the project: loop 7's
+  // plan said "style" was missing after the person's picture became the look, and the chat told them it was not saved.
+  const lookNode = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  const look = lookNode ? await sa(ctx, 'story_atom_node', { project_id: project, node: lookNode.id }).then(r => r?.node ?? r).catch(() => null) : null;
+  const lf = look?.fields ?? {};
+  const styled = hasText(ov.style) || hasText(lf.style_line) || (Array.isArray(look?.media) && look.media.some(m => m?.role === 'style_ref'));
   const needs = [];
-  if (!hasText(ov.style)) needs.push('style (look, palette, rendering)');
-  if (!hasText(ov.genre) || !hasText(ov.tone)) needs.push('genre and tone');
+  if (!styled) needs.push('style (look, palette, rendering)');
+  if (!(hasText(ov.genre) || hasText(lf.genre)) || !(hasText(ov.tone) || hasText(lf.tone))) needs.push('genre and tone');
   for (const c of main_cast) if (c.missing.length) needs.push(`${c.name}'s ${words(c.missing)}`);
   needs.push('notable props and places');
   const tell = `The cover still needs: ${words(needs)}.`;
@@ -374,6 +380,12 @@ async function styleRef(ctx, project, a) {
     return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
   await linkStyleRef(ctx, project, style.id, media_id);
+  // No words for the look: its style is read from the picture once, in the background, and written as the look's style line.
+  if (!txt(a.fields?.style_line ?? a.text) && typeof ctx.describeLook === 'function') {
+    ctx.describeLook(media_id)
+      .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
+      .catch(() => undefined);
+  }
   return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
 }
 const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;

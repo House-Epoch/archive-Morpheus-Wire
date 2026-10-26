@@ -539,3 +539,15 @@ test('hold on a built story: grouped look fields are flattened and written to th
     assert.deepEqual(await ctx.store.readHeld('u1', P), [], 'nothing held');
   } finally { fillTool.handler = orig; }
 });
+
+test('plan: the look counts as set from the look node (its style reference picture or style line), genre and tone from it too', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { genre: 'period drama', tone: 'wistful' });
+  look.media = [{ role: 'style_ref', media_id: 'media_' + 'e'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.needs.includes('style (look, palette, rendering)'), false);
+  assert.equal(r.needs.includes('genre and tone'), false);
+  const bare = fakeCtx({ graph: [], overview: { time_points: 5 } });
+  const r2 = await run(bare, { action: 'plan' });
+  assert.equal(r2.needs.includes('style (look, palette, rendering)'), true);
+});

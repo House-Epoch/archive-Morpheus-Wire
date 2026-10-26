@@ -837,6 +837,26 @@ function attachedNote(attachment, text) {
   return `[Attached file "${attachment.name}" (${attachment.words} words). The Studio holds the exact text; it is too long to show here. ${ATTACHED_RULE}]`;
 }
 
+// A look picture in words (EJ loop 7): when a picture becomes the story's look with no words for it, its style is read from the picture
+// once (medium, light, palette, texture; never its subject), so the look line every sketch and reply reads matches the picture (the chat
+// had offered "painterly" textures against a sunlit film-photograph reference).
+const LOOK_SYSTEM = 'Describe only the visual style of this picture in one line of plain words: the medium (photograph, film stock, painting, drawing or other), the light, the palette and the texture. Never describe who or what is in it, and never name a person or place. At most 30 words.';
+const LOOK_MAX_BYTES = 8 * 1024 * 1024;
+export function lookDescriber({ call, morpheus, project, fetchImpl = fetch }) {
+  return async media_id => {
+    const d = unwrap(await morpheus('get_media_delivery', { project_id: project, media_id }));
+    const url = d?._meta?.delivery_url ?? d?.delivery_url ?? d?.url;
+    if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return '';
+    const res = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return '';
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > LOOK_MAX_BYTES) return '';
+    const type = /^image\/(png|jpeg|webp)$/.test(res.headers.get('content-type') ?? '') ? res.headers.get('content-type') : 'image/png';
+    const r = await within(call({ messages: [{ role: 'system', content: LOOK_SYSTEM }, { role: 'user', content: [{ type: 'text', text: 'The picture:' }, { type: 'image_url', image_url: { url: `data:${type};base64,${bytes.toString('base64')}` } }] }], onText: () => undefined }), 20000);
+    return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  };
+}
+
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
 // The story's world before the build: one low-effort call per person, project and document, from the story's own text only.
 const WORLD_SYSTEM = [
@@ -1960,6 +1980,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const preWorld = typeof dispatch?.call === 'function'
     ? await sourceWorld({ call: dispatch.call, store, user, project, entries, signal }).catch(() => '') : '';
   if (preWorld) ctx = { ...ctx, preWorld };
+  // A picture that becomes the look with no words for it is described once from the picture (create-cover styleRef).
+  if (typeof dispatch?.call === 'function' && typeof ctx?.morpheus === 'function') ctx = { ...ctx, describeLook: lookDescriber({ call: dispatch.call, morpheus: ctx.morpheus, project }) };
   const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries, preWorld }).catch(() => null);
   if (storyBlock) log({ event: 'story_context', turn_id: turnId, chars: storyBlock.length });
   // Living notes (EJ loop): answers held while the story built are written into it by the Studio on the first turn after the build,
