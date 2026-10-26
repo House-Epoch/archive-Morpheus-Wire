@@ -3,6 +3,7 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpd
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES } from '../execution/routes.js';
 import { coded, waveItemRequest } from '../execution/waves.js';
+import { composeBoardSheets } from '../compose/service.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 
@@ -56,10 +57,65 @@ export async function prepareWaveItem(ctx, p) {
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
   const graph = await itemGraph(ctx, p, request);
   // The prompt field is the provider's default: a wave item never names its own.
   return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
+// A storyboard item of an approved wave builds its own inputs (EJ 2026-10-26): Story Atom gives the board holding the item's time point
+// (cells with verbatim source, location, cast, props, style line); this service resolves each entity's pictures from its own links
+// (cast sheet crops, the location's icon and top-down, sub-location icons, prop cells); compose_board_sheets builds the cell guide and
+// the location, cast and prop sheets; the cut plan freezes the cells, the sidebar cast and the top-down for the director board. A
+// missing reference refuses the item before anything is stored (references_missing).
+const CAST_CROPS = { front: 'front', back: 'back', icon: 'icon', eyes: 'eyes', back_of_head: 'back_head', mark: 'mark' };
+async function currentSlots(ctx, project_id, node) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+  const by = new Map();
+  for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
+  return { slot: s => by.get(s)?.media_id, links };
+}
+// The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
+export async function storyboardPlan(bi, slotsOf) {
+  const cast = [], sidebar = [];
+  for (const c of bi.cast ?? []) {
+    const { slot } = await slotsOf(c.node);
+    const crop = name => slot('cast_turnaround_' + name);
+    const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
+    const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
+    cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) } });
+    sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}) });
+  }
+  let location;
+  if (bi.location) {
+    const { slot } = await slotsOf(bi.location.node);
+    const subs = [];
+    for (const s of bi.location.sublocations ?? []) {
+      const icon = (await slotsOf(s.node)).slot('location_icon');
+      if (icon) subs.push({ node: s.node, icon, connections: s.connections ?? 0 });
+    }
+    location = { node: bi.location.node, name: bi.location.name, topdown: slot('location_topdown') ?? slot('location_draft'), icon: slot('location_icon'), sublocations: subs };
+  }
+  const props = [];
+  for (const pr of bi.props ?? []) {
+    const { links, slot } = await slotsOf(pr.node);
+    const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
+    if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell });
+  }
+  const time_points = bi.time_points.map(t => ({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
+    ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.source ? { source: t.source } : {}), cast: t.cast ?? [], props: t.props ?? [], ...(t.action ? { action: t.action } : {}) }));
+  const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
+  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', dialogue: t.dialogue ?? [] })),
+    cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
+  return { compose, dissect };
+}
+async function prepareStoryboardItem(ctx, p, request) {
+  const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  const { compose, dissect } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node));
+  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
+  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
+    association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+}
+
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
 const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
