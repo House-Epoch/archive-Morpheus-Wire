@@ -28,7 +28,9 @@ function fixture40() {
 test('toolsFor: STORY sends the story tools, the build start, and the any-phase tools only', () => {
   const list = names('STORY');
   for (const n of ['add_source', 'build_graph', 'build_graph_status', ...ANY]) assert.ok(list.includes(n), n);
-  for (const n of ['cover', 'fill_fields', 'media', 'wave', 'states', 'generate_image']) assert.ok(!list.includes(n), n);
+  // TASK-216: fill_fields is in STORY too, for its explore sketches while the story is still an idea (references first, then sketches).
+  assert.ok(list.includes('fill_fields'), 'fill_fields');
+  for (const n of ['cover', 'media', 'wave', 'states', 'generate_image']) assert.ok(!list.includes(n), n);
 });
 
 test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build start is not sent', () => {

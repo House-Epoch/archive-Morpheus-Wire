@@ -217,6 +217,9 @@ grant execute on function public.studio_put_operation_receipt(text, text, text, 
 alter table public.studio_conversations add column if not exists output text;
 alter table public.studio_conversations add column if not exists aspect_ratio text;
 alter table public.studio_conversations add column if not exists runtime_seconds integer;
+-- The style label and scope label the Studio keeps for the title and the 4-pillar check (Story Atom keeps only a media_style node id).
+alter table public.studio_conversations add column if not exists media_style text check (media_style is null or length(trim(media_style)) between 1 and 160);
+alter table public.studio_conversations add column if not exists scope_label text check (scope_label is null or length(trim(scope_label)) between 1 and 120);
 alter table public.studio_conversations
   add constraint studio_conversations_output_check
   check (output is null or length(trim(output)) between 1 and 80);

@@ -458,7 +458,8 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
-  assert.equal(SYSTEM(P, []).split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story and the next useful production step, asking only for the smallest missing decision.');
+  // Nik 2026-10-25 (blend): the investigator role inside the Socratic architecture.
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter: by Socratic interview, each turn closes the next missing decision and gathers what later steps need.');
 });
 
 test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
@@ -482,9 +483,9 @@ test('PROMPT_VERSION is chat-8 and every model cost record carries it', async ()
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /^You use goal-directed Socratic elicitation/m);
-  assert.match(s, /Track stated facts separately from tentative ideas\./);
-  assert.match(s, /Never ask again for a supplied output or runtime\./);
+  assert.match(s, /^You are an investigative screenwriter: by Socratic interview/m);
+  assert.match(s, /Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none\./);
+  assert.match(s, /Never re-ask a supplied output or runtime\./);
   assert.match(s, /Ask one focused question when a choice is needed/);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
   assert.doesNotMatch(s, /You drive and gatekeep/);
@@ -492,7 +493,7 @@ test('persona: the chat leads with the smallest missing decision and preserves s
 
 test('persona: vague replies get one tentative default and a confirmation question', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /For a vague answer, offer one useful default and ask whether they want it; do not record it first\./);
+  assert.match(s, /For a vague answer, offer one default and ask; record nothing first\./);
 });
 
 test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars', async () => {
@@ -501,7 +502,7 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 13000, 'tool JSON length ' + JSON.stringify(modelTools()).length);
-  assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story and the next useful production step, asking only for the smallest missing decision.');
+  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter: by Socratic interview, each turn closes the next missing decision and gathers what later steps need.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
@@ -650,7 +651,8 @@ test('persona: one focused question when needed, with saved workspace choices re
   assert.match(s, /Ask one focused question when a choice is needed/);
   assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
   assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
-  assert.doesNotMatch(s, /Investigate, never invent/);
+  // Nik 2026-10-25 (blend): interview turns investigate; one question carries every sub-question and asks for references.
+  assert.match(s, /Investigate, never invent: one question carries every sub-question its topic needs\./);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {

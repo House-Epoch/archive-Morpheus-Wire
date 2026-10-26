@@ -29,18 +29,22 @@ function fixture() {
     },
     setConversationWorkspace: async (u, p, id, value) => { const row = { ...rows.get(`${u}:${p}:${id}`), ...value }; rows.set(`${u}:${p}:${id}`, row); return row; },
   };
-  const workspacesByConv = new Map();
+  // Story Atom's real story_atom_workspace (storyatom-cloud-mcp service/sa/tools.mjs): additionalProperties false, so a
+  // conversation_id or runtime_seconds is refused; create returns the row with its id as `id`; aspect_ratio null means 16:9.
+  const ALLOWED = new Set(['action', 'project_id', 'workspace_id', 'name', 'output', 'time_points', 'media_style', 'aspect_ratio', 'style_ref']);
+  const workspaces = new Map();
   let wsCounter = 0;
   const workspace = async (_person, args) => {
     calls.push(args);
+    const extra = Object.keys(args).filter(k => !ALLOWED.has(k));
+    if (extra.length) throw new Error('INVALID_ARGUMENTS: ' + extra.join(', '));
     if (args.action === 'create') {
-      const ws = { ...args, workspace_id: ++wsCounter === 1 ? 'workspace_bound' : `workspace_${wsCounter}` };
-      workspacesByConv.set(args.conversation_id, ws);
+      const id = ++wsCounter === 1 ? 'workspace_bound' : `workspace_${wsCounter}`;
+      const ws = { project_id: args.project_id, id, name: args.name, output: args.output, time_points: args.time_points ?? [], media_style: args.media_style ?? null, aspect_ratio: args.aspect_ratio ?? null, media: {} };
+      workspaces.set(id, ws);
       return ws;
     }
-    if (args.action === 'read') {
-      return workspacesByConv.get(args.conversation_id) || { workspace_id: args.workspace_id, conversation_id: args.conversation_id };
-    }
+    if (args.action === 'read') return workspaces.get(args.workspace_id) ?? { id: args.workspace_id };
     return {};
   };
   const service = createConversationService({ store, workspace, enabled: true, assertProject: async () => {} });
@@ -79,7 +83,8 @@ test('draft creation makes no workspace assumptions; configuration requires cano
   assert.equal(draft.conversation.workspace_id, null); assert.equal(f.calls.length, 0);
   const result = await f.service.configure(person, project, A, { output: 'music_video', aspect_ratio: '16:9', runtime_seconds: 150 });
   assert.equal(result.conversation.title, 'Music video · 16:9'); assert.equal(result.conversation.runtime_seconds, 150);
-  assert.equal(f.calls.length, 2); assert.ok(f.calls.every(call => call.conversation_id === A));
+  // Only Story Atom's own fields reach it; the conversation link and the runtime stay on the Studio's conversation row.
+  assert.equal(f.calls.length, 2); assert.ok(f.calls.every(call => !('conversation_id' in call) && !('runtime_seconds' in call)));
   assert.equal(f.calls[1].workspace_id, 'workspace_bound');
   await assert.rejects(f.service.resolve({ id: 'other' }, project, A), /conversation_not_found/);
   await assert.rejects(f.service.configure(person, project, A, { output: 'film', aspect_ratio: '16:9' }), /workspace_settings_update_required/);
@@ -100,7 +105,7 @@ test('workspace tools enforce host scope and drafts never fall back to the proje
   ctx.workspaceId = 'workspace_a';
   await assert.rejects(conversationWorkspace(ctx, { action: 'read', workspace_id: 'workspace_b' }), /conversation_scope_mismatch/);
   await conversationWorkspace(ctx, { action: 'read' });
-  assert.deepEqual(calls[0][1], { action: 'read', project_id: project, conversation_id: A, workspace_id: 'workspace_a' });
+  assert.deepEqual(calls[0][1], { action: 'read', project_id: project, workspace_id: 'workspace_a' });
 });
 test('4-Pillar deferral spawns a new workspace conversation when any core pillar changes and auto-resumes last workspace', async () => {
   assert.deepEqual(WORKSPACE_PILLARS, ['output', 'aspect_ratio', 'scope', 'media_style']);

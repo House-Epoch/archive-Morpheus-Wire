@@ -24,6 +24,11 @@ export function formatWorkspaceTitle({ output, aspect_ratio, media_style, scope_
   return `${base}${style ? ' · ' + style : ''}${scope ? ' — ' + scope : ''}`;
 }
 
+// Story Atom returns a workspace's id as `id` (its row); older readers may say `workspace_id`. Its aspect_ratio null means the 16:9 default.
+export const workspaceIdOf = ws => (typeof ws?.id === 'string' && ws.id.startsWith('workspace_') ? ws.id : typeof ws?.workspace_id === 'string' && ws.workspace_id ? ws.workspace_id : null);
+export const aspectOf = ws => ws?.aspect_ratio ?? '16:9';
+// Only a media_style node id goes to Story Atom; a style word ("anime") is a Studio label for the title and the pillar check.
+export const styleNode = v => typeof v === 'string' && /^media_style_[a-z0-9_]+$/.test(v.trim());
 const normalizeStyle = v => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase().replace(/^media_style_/, '').replace(/[\s-]+/g, '_') : null);
 const normalizePoints = v => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : []);
 
@@ -110,28 +115,28 @@ export function createConversationService({ store, workspace, assertProject, ena
       throw error(400, 'invalid_workspace_settings');
     }
     const title = formatWorkspaceTitle({ output, aspect_ratio, media_style, scope_label });
+    // Story Atom's workspace contract (service/sa/tools.mjs, additionalProperties false): name, output, aspect_ratio, time_points and
+    // media_style as a media_style NODE id. It has no conversation_id or runtime_seconds, and returns the workspace's id as `id`.
+    // The Studio keeps the conversation link, the runtime and a style label on its own conversation row.
     const createArgs = {
-      action: 'create', project_id: project, conversation_id: row.id,
-      name: title, output, aspect_ratio,
-      ...(runtime_seconds !== undefined && runtime_seconds !== null ? { runtime_seconds } : {}),
-      ...(media_style ? { media_style } : {}),
+      action: 'create', project_id: project, name: title, output, aspect_ratio,
+      ...(styleNode(media_style) ? { media_style } : {}),
       ...(Array.isArray(time_points) && time_points.length ? { time_points } : {}),
     };
     const made = await workspace(person, createArgs);
-    const workspace_id = made?.workspace_id;
-    if (typeof workspace_id !== 'string' || !workspace_id || (row.workspace_id && row.workspace_id !== workspace_id)) throw error(502, 'workspace_create_unverified');
-    const readback = await workspace(person, { action: 'read', project_id: project, conversation_id: row.id, workspace_id });
-    if (readback?.workspace_id !== workspace_id || readback.conversation_id !== row.id || readback.output !== output ||
-        readback.aspect_ratio !== aspect_ratio || (runtime_seconds !== undefined && runtime_seconds !== null && readback.runtime_seconds !== runtime_seconds)) {
+    const workspace_id = workspaceIdOf(made);
+    if (!workspace_id || (row.workspace_id && row.workspace_id !== workspace_id)) throw error(502, 'workspace_create_unverified');
+    const readback = await workspace(person, { action: 'read', project_id: project, workspace_id });
+    if (workspaceIdOf(readback) !== workspace_id || readback.output !== output || aspectOf(readback) !== aspect_ratio) {
       throw error(502, 'workspace_readback_unverified');
     }
     const conversation = await store.setConversationWorkspace(person.id, project, row.id, {
-      workspace_id, title, output: readback.output, aspect_ratio: readback.aspect_ratio,
-      runtime_seconds: readback.runtime_seconds ?? null,
-      ...(media_style !== undefined ? { media_style: readback.media_style ?? media_style ?? null } : {}),
+      workspace_id, title, output: readback.output, aspect_ratio: aspectOf(readback),
+      runtime_seconds: runtime_seconds ?? null,
+      ...(media_style !== undefined ? { media_style: media_style ?? null } : {}),
       ...(scope_label !== undefined ? { scope_label: scope_label ?? null } : {}),
     });
-    return { conversation, workspace: readback };
+    return { conversation, workspace: { ...readback, workspace_id, aspect_ratio: aspectOf(readback), ...(runtime_seconds ? { runtime_seconds } : {}) } };
   }
   async function deferOrConfigure(person, project, id, input = {}) {
     if (!enabled) throw error(503, 'conversations_unavailable');
@@ -145,7 +150,7 @@ export function createConversationService({ store, workspace, assertProject, ena
       ? { changed: true, changedPillars: WORKSPACE_PILLARS.filter(p => input[p === 'scope' ? 'runtime_seconds' : p] !== undefined) }
       : pillarsChanged(row, input);
     if (!diff.changed && row.workspace_id) {
-      const readback = await workspace(person, { action: 'read', project_id: project, conversation_id: row.id, workspace_id: row.workspace_id });
+      const readback = await workspace(person, { action: 'read', project_id: project, workspace_id: row.workspace_id });
       return { conversation: row, workspace: readback, deferred: false, unchanged: true, previous_conversation_id: null, changed_pillars: [] };
     }
     // 4-Pillar Deferral: create a brand-new conversation + StoryAtom workspace inheriting unset pillars from current workspace.
@@ -174,15 +179,17 @@ export function createConversationService({ store, workspace, assertProject, ena
   async function refresh(person, project, id) {
     const row = await resolve(person, project, id);
     if (!row.workspace_id) throw error(409, 'conversation_workspace_missing');
-    const readback = await workspace(person, { action: 'read', project_id: project, conversation_id: row.id, workspace_id: row.workspace_id });
-    if (readback?.workspace_id !== row.workspace_id || readback.conversation_id !== row.id || !OUTPUTS.includes(readback.output) || !ASPECTS.includes(readback.aspect_ratio)) throw error(502, 'workspace_readback_unverified');
+    const readback = await workspace(person, { action: 'read', project_id: project, workspace_id: row.workspace_id });
+    if (workspaceIdOf(readback) !== row.workspace_id || !OUTPUTS.includes(readback.output) || !ASPECTS.includes(aspectOf(readback))) throw error(502, 'workspace_readback_unverified');
+    // Story Atom's media_style is a node id; the Studio label stays unless the workspace now points at a style node.
+    const style = styleNode(readback.media_style) ? readback.media_style : row.media_style ?? null;
     return store.setConversationWorkspace(person.id, project, row.id, {
       workspace_id: row.workspace_id,
-      title: formatWorkspaceTitle({ output: readback.output, aspect_ratio: readback.aspect_ratio, media_style: readback.media_style ?? row.media_style, scope_label: row.scope_label }),
+      title: formatWorkspaceTitle({ output: readback.output, aspect_ratio: aspectOf(readback), media_style: style, scope_label: row.scope_label }),
       output: readback.output,
-      aspect_ratio: readback.aspect_ratio,
-      runtime_seconds: readback.runtime_seconds ?? null,
-      ...(row.media_style !== undefined || readback.media_style !== undefined ? { media_style: readback.media_style ?? row.media_style ?? null } : {}),
+      aspect_ratio: aspectOf(readback),
+      runtime_seconds: row.runtime_seconds ?? null,
+      ...(style !== null || row.media_style !== undefined ? { media_style: style } : {}),
       ...(row.scope_label !== undefined ? { scope_label: row.scope_label } : {}),
     });
   }
@@ -192,8 +199,10 @@ export function createConversationService({ store, workspace, assertProject, ena
       if (!enabled) return { conversations: [legacy()], default_conversation_id: LEGACY_CONVERSATION_ID, available: false };
       await assertProject(person, project);
       const rows = await store.listConversations(person.id, project);
-      const activeWorkspaceConv = rows.find(row => row.id !== LEGACY_CONVERSATION_ID && row.workspace_id) ||
-        rows.find(row => row.id !== LEGACY_CONVERSATION_ID);
+      // Auto-continue: the conversation the person used last (its updated_at moves on every stored message).
+      const recent = rows.filter(row => row.id !== LEGACY_CONVERSATION_ID)
+        .sort((a, b) => String(b.updated_at ?? b.created_at ?? '').localeCompare(String(a.updated_at ?? a.created_at ?? '')));
+      const activeWorkspaceConv = recent[0];
       if (!rows.some(row => row.id === LEGACY_CONVERSATION_ID)) rows.unshift(legacy());
       return {
         conversations: rows,

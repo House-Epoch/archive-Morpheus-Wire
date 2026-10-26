@@ -126,7 +126,7 @@ async function workspaceImageShape(ctx, project_id) {
   if (ctx.conversationId) {
     if (project_id !== ctx.project) throw new Error('conversation_project_mismatch');
     if (!ctx.workspaceId) return null;
-    const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ctx.workspaceId, conversation_id: ctx.conversationId });
+    const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ctx.workspaceId });
     return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
   }
   const project = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
@@ -135,8 +135,11 @@ async function workspaceImageShape(ctx, project_id) {
   return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
 }
 
+// Story Atom's workspace tool takes no conversation_id or runtime_seconds (additionalProperties false); the Studio keeps both on its
+// conversation row, so they never reach a Story Atom call.
+const saWorkspaceArgs = ({ runtime_seconds, conversation_id, scope_label, ...rest }) => rest;
 export async function conversationWorkspace(ctx, args) {
-  if (!ctx.conversationId) return sa(ctx, 'story_atom_workspace', clean({ ...args, project_id: needProject(ctx, args) }));
+  if (!ctx.conversationId) return sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, project_id: needProject(ctx, args) })));
   if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
   if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
     if (!ctx.configureWorkspace) throw new Error('conversation_workspace_unavailable');
@@ -144,7 +147,7 @@ export async function conversationWorkspace(ctx, args) {
   }
   if (!ctx.workspaceId) return { status: 'workspace_not_configured', note: 'Use the person’s stated output, aspect and duration to create this conversation’s workspace. Ask only for missing choices; do not invent confirmed settings.' };
   if (['delete', 'select'].includes(args.action)) throw new Error('conversation_workspace_binding_fixed');
-  const result = await sa(ctx, 'story_atom_workspace', clean({ ...args, project_id: ctx.project, conversation_id: ctx.conversationId, workspace_id: ctx.workspaceId }));
+  const result = await sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, project_id: ctx.project, workspace_id: ctx.workspaceId })));
   if (!['read', 'list'].includes(args.action) && ctx.refreshWorkspace) await ctx.refreshWorkspace();
   return result;
 }

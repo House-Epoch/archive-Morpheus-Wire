@@ -612,7 +612,8 @@ const drain = createDrain({ turns: chatBusy, log: turnLog });
 const STOP_OR_PAUSE_RE = /^\s*(?:please\s+)?(?:stop|pause|hold)(?:\s+(?:now|here|for now|this|that|it|the task|the job))?(?:\s*,?\s*please)?[.!]?\s*$/i;
 const conversations = createConversationService({
   store,
-  enabled: env.STUDIO_CONVERSATIONS_ENABLED !== 'false',
+  // Off until the conversation migration (20261025230525) is applied to the database: set STUDIO_CONVERSATIONS_ENABLED=true then.
+  enabled: env.STUDIO_CONVERSATIONS_ENABLED === 'true',
   assertProject: (person, project) => findProject(person, project),
   workspace: async (person, args) => unwrap(await (await mcp(person, 'sa')).call('story_atom_workspace', args)),
 });

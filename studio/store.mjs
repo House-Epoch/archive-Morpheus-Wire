@@ -615,6 +615,7 @@ export function createSupabaseStore({ db }) {
     id: row.id, user_id: row.user_id, project_id: row.project_id,
     workspace_id: row.workspace_id ?? null, title: row.title,
     output: row.output ?? null, aspect_ratio: row.aspect_ratio ?? null, runtime_seconds: row.runtime_seconds ?? null,
+    media_style: row.media_style ?? null, scope_label: row.scope_label ?? null,
     created_at: iso(row.created_at), updated_at: iso(row.updated_at),
   }) : null;
   const getConversation = async (user, project, id = LEGACY_CONVERSATION) => {
@@ -633,10 +634,21 @@ export function createSupabaseStore({ db }) {
     if (!row) throw bad('conversation_not_found');
     return row;
   };
+  // The legacy conversation row is made on first use when the conversation schema exists but the project has none yet (a project
+  // created after the migration, or one the backfill did not cover), so the original single chat never fails for a missing row.
   const legacyConversationRow = async (user, project) => {
     const row = await getConversation(user, project, LEGACY_CONVERSATION);
-    if (!row) throw Object.assign(new Error('legacy_conversation_missing'), { status: 503 });
-    return row;
+    if (row) return row;
+    const now = new Date().toISOString();
+    try {
+      await db.insert('studio_conversations', [{ id: LEGACY_CONVERSATION, user_id: okUser(user), project_id: okProject(project), workspace_id: null, title: 'Original chat', created_at: now, updated_at: now }]);
+    } catch (error) {
+      if (isMissingConversationSchema(error)) return legacyConversation(user, project);
+      // A concurrent first use inserted it already (unique key): read it back below.
+    }
+    const made = await getConversation(user, project, LEGACY_CONVERSATION);
+    if (!made) throw Object.assign(new Error('legacy_conversation_missing'), { status: 503 });
+    return made;
   };
   return {
     operationReceipts: createSupabaseOperationReceipts({ db }),
@@ -652,8 +664,9 @@ export function createSupabaseStore({ db }) {
       let rows;
       try { rows = await db.select('studio_conversations', { user_id: okUser(user), project_id: okProject(project) }, { order: [['created_at', false]] }); }
       catch (error) { if (isMissingConversationSchema(error)) return [legacyConversation(user, project)]; throw error; }
-      if (!rows.some(row => row.id === LEGACY_CONVERSATION)) throw Object.assign(new Error('legacy_conversation_missing'), { status: 503 });
-      return rows.map(conversationOf);
+      const out = rows.map(conversationOf);
+      if (!out.some(row => row.id === LEGACY_CONVERSATION)) out.unshift(await legacyConversationRow(user, project));
+      return out;
     },
     async getConversation(user, project, id = LEGACY_CONVERSATION) { return getConversation(user, project, id); },
     async setConversationWorkspace(user, project, id, canonicalReadback) {

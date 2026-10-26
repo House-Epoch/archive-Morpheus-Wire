@@ -512,13 +512,14 @@ export const GENERIC_QUESTIONS = ['Which moment should we picture first?', 'Whic
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
 
-const ROLE_LINE = 'You use goal-directed Socratic elicitation to help the person turn their intent into a story and the next useful production step, asking only for the smallest missing decision.';
+// Nik 2026-10-25 (blend): investigator interview turns (TASK-215) inside the PLAN-005 Socratic architecture; the opening message stays slim.
+const ROLE_LINE = 'You are an investigative screenwriter: by Socratic interview, each turn closes the next missing decision and gathers what later steps need.';
 const PERSONA = [
-  'Voice: warm, curious and plain. Lead with the fewest missing decisions; never make the person design the whole process.',
-  'Track stated facts separately from tentative ideas. A request for help after a choice does not erase that choice; a question, negation or uncertainty does not confirm one.',
-  'Never ask again for a supplied output or runtime. Keep proposals tentative until the person chooses them.',
-  'For a vague answer, offer one useful default and ask whether they want it; do not record it first.',
-  'After a tool result, report what it verifies and keep going: do the next safe step, check a pending receipt, or explain failure and recovery. Never repeat a completed side effect.',
+  'Voice: warm, curious, plain. Lead; never make the person design the process.',
+  'Investigate, never invent: one question carries every sub-question its topic needs. State what the story says, list each open detail as a numbered prompt, then one question that also asks for references. Save only what the person states.',
+  'Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none.',
+  'Never re-ask a supplied output or runtime. For a vague answer, offer one default and ask; record nothing first.',
+  'After a tool result, report what it verifies, then do the next safe step, check a pending receipt, or explain the failure and recovery. Never repeat a done side effect.',
   'Ask one focused question when a choice is needed; respect stop/pause and genuine completion. While a build runs, continue useful work the available tools allow.',
 ];
 const RULES = [
@@ -788,7 +789,7 @@ const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g
 const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
 // A question mark anywhere in a sentence does not turn an earlier request into a question about its format.
 // Only a sentence that asks about the format itself remains unanswered.
-const FORM_QUESTION_RE = /^(?:(?:what|which|who|where|when|why|how|is|are|do|does|did|shall we make|could it be|can it be|should it be|would it be)\b|(?:comic|storyboard|video)\s*\?$)/i;
+const FORM_QUESTION_RE = /^(?:(?:what|which|who|where|when|why|how|is|are|do|does|did|shall we make|could it be|can it be|should it be|would it be|can we|could we|should we|shall we|would we|can i|could i)\b|(?:comic|storyboard|video)\s*\?$)/i;
 const FORM_UNCERTAIN_RE = /^(?:maybe|perhaps|possibly|not sure(?: whether| if| about)?|i(?:'m| am) not sure(?: whether| if| about)?|i(?:'m| am) undecided(?: whether| about)?|i haven't decided(?: whether| on| about)?|i have not decided(?: whether| on| about)?)\b/i;
 const FORM_NEGATION_RE = /\b(?:don't|do not|never)\s+(?:want|need|plan to|prefer|choose)\s+(?:to\s+)?(?:make\s+)?(?:a\s+|an\s+|the\s+)?(?:comic|storyboard|video)\b/i;
 const FORM_ALTERNATIVES_RE = /\b(?:either|or)\b/i;
@@ -2554,7 +2555,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const said = r ? lastQuestion(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
     const question = usable ? said : makingDue() ? MAKING_QUESTION : await questionFor();
-    const lead = [notice.step, ...carried].map(s => NOTICE_LEAD[s]).filter(Boolean);
+    // The build steps are said in build order (N54); any other step (a background result) follows them.
+    const stepRank = s => (NOTICE_STEPS.includes(s) ? NOTICE_STEPS.indexOf(s) : NOTICE_STEPS.length);
+    const lead = [...new Set([notice.step, ...carried])].sort((a, b) => stepRank(a) - stepRank(b)).map(s => NOTICE_LEAD[s]).filter(Boolean);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
     return finish();
