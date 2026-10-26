@@ -647,3 +647,88 @@ test('style_ref: the composed six-cell sheet becomes the style reference, the cl
   const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
   assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
 });
+
+// EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
+// (loop 7: the line read from style.png marked the new sheet stale, and the replaced picture of Mei came back as the look).
+test('style_ref: the sheet and the clean pick are linked as the base (rebase), keyed apart from older plain links', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
+  ctx.mediaBytes = async () => png;
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async () => ({ media_id: SHEET });
+  await run(ctx, { action: 'style_ref', media_id: CLEAN });
+  const links = ctx.links.map(([, a]) => a);
+  assert.deepEqual(links.map(a => [a.role, a.media_id, a.rebase]), [['style_ref', SHEET, true], ['reference', CLEAN, true]]);
+  const key = 'link_' + createHash('sha256').update([P, look.node, CLEAN, 'reference:base', ''].join('|')).digest('hex').slice(0, 24);
+  assert.equal(links[1].idempotency_key, key);
+});
+
+test('the look picture is the newest link not replaced: a stale newer one beats an older current one, a replaced one never counts', async () => {
+  const OLD = 'media_' + '1'.repeat(32), NEW = 'media_' + '2'.repeat(32), SHEET = 'media_' + '3'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'Warm film photograph.' });
+  look.media = [
+    { role: 'style_ref', media_id: 'media_' + '4'.repeat(32), superseded: true },
+    { role: 'reference', media_id: OLD },
+    { role: 'style_ref', media_id: SHEET, stale: true },
+    { role: 'reference', media_id: NEW, stale: true },
+  ];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.references[0], SHEET, 'the newest style reference, stale or not');
+  // style_ref with no picture named remakes the sheet from the look's own clean picture: the newest reference, not the older one.
+  const seen = [];
+  ctx.mediaBytes = async id => { seen.push(id); return null; };
+  ctx.exploreBytes = async () => null;
+  ctx.uploadPicture = async () => null;
+  await run(ctx, { action: 'style_ref' });
+  assert.deepEqual(seen, [NEW]);
+  assert.equal(ctx.links.at(-1)[1].media_id, NEW);
+});
+
+// EJ: a picture on a character, place or prop is kept in words too, so the story can be redrawn from text and the chat knows the look.
+test('a picture linked to a character is read into words on its record once, in the background', async () => {
+  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, ceremonial red clothes.' });
+  const ctx = fakeCtx({ graph: [mei], overview: { time_points: 4 } });
+  const MEDIA = 'media_' + 'e'.repeat(32);
+  const asked = [];
+  let done;
+  const landed = new Promise(r => { done = r; });
+  ctx.describePicture = async (id, kind) => { asked.push([id, kind]); setTimeout(done, 0); return 'A slight young woman, black hair pinned up. Red silk jacket.'; };
+  const { pictureTo } = await import('./create-cover.mjs');
+  const r = await pictureTo(ctx, P, { name: 'Mei', media_id: MEDIA, role: 'icon' });
+  assert.equal(r.linked, true);
+  await landed;
+  await new Promise(r2 => setTimeout(r2, 5));
+  assert.deepEqual(asked, [[MEDIA, 'cast']]);
+  assert.equal(ctx.notes.length, 1);
+  assert.match(ctx.notes[0].text, /Mei's appearance is now: "Aged sixteen, ceremonial red clothes\. From the picture: A slight young woman, black hair pinned up, Red silk jacket\."/);
+  // The same picture again is not read twice; a state (another look) is never read into the base words.
+  await pictureTo(ctx, P, { name: 'Mei', media_id: MEDIA, role: 'icon' });
+  await pictureTo(ctx, P, { name: 'Mei', media_id: 'media_' + 'f'.repeat(32), role: 'state' });
+  await new Promise(r2 => setTimeout(r2, 5));
+  assert.equal(asked.length, 1);
+});
+
+test('plan reads a picture already on a place into words when its record has none', async () => {
+  const pavilion = N('location_pavilion', 'locations', 'Pavilion', {}, { count: 3 });
+  pavilion.media = [{ role: 'icon', media_id: 'media_' + '7'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [pavilion], overview: { time_points: 4 } });
+  const asked = [];
+  ctx.describePicture = async (id, kind) => { asked.push([id, kind]); return 'An open wooden pavilion over still water at dusk.'; };
+  await run(ctx, { action: 'plan' });
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(asked, [['media_' + '7'.repeat(32), 'location']]);
+  assert.match(ctx.notes.at(-1).text, /Pavilion's description is now: "From the picture: An open wooden pavilion over still water at dusk\."/);
+});
+
+test('hold on a built story: how a place looks (appearance) is written as the place\'s description', async () => {
+  const garden = N('location_garden', 'locations', 'garden', {});
+  const ctx = fakeCtx({ graph: [garden], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'hold', name: 'garden', fields: { appearance: 'Clay pots of orchids beside the shed, warm afternoon light.' } });
+  assert.equal(r.written, true);
+  assert.equal(r.node_name, 'garden');
+  assert.match(ctx.notes.at(-1).text, /garden's description is now: "Clay pots of orchids beside the shed, warm afternoon light\."/);
+});

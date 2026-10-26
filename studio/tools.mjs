@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { pictureTo } from './chat-tools/create-cover.mjs';
+import { describeOnto, pictureTo } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -156,6 +156,18 @@ async function workspaceImageShape(ctx, project_id) {
 // Story Atom's workspace tool takes no conversation_id or runtime_seconds (additionalProperties false); the Studio keeps both on its
 // conversation row, so they never reach a Story Atom call.
 const saWorkspaceArgs = ({ runtime_seconds, conversation_id, scope_label, ...rest }) => rest;
+// The look as the chat reads it in a workspace: its words and the picture's file name, never raw ids (loop 7: the sheet's id, unlike the
+// picked picture's, beside an empty style_ref was told to the person as "the workspace still shows the earlier look").
+async function plainLook(ctx, project_id, ws) {
+  if (!ws || typeof ws !== 'object' || !ws.media_style) return ws;
+  const r = await sa(ctx, 'story_atom_node', { project_id, node: ws.media_style }).catch(() => null);
+  const media = Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : [];
+  const latest = role => media.filter(m => m?.role === role && !m.superseded).at(-1)?.media_id ?? null;
+  const sheet = latest('style_ref'), pick = latest('reference') ?? sheet;
+  const name = pick ? (await attachedNames(ctx, project_id)).get(pick) ?? 'a picture the person chose' : null;
+  const { media: _ids, style_reference, ...rest } = ws;
+  return { ...rest, look: { words: style_reference?.style_line ?? (r?.node ?? r)?.fields?.style_line ?? null, picture: name, style_reference_sheet: Boolean(sheet && sheet !== pick) } };
+}
 export async function conversationWorkspace(ctx, args) {
   if (!ctx.conversationId) {
     const project_id = needProject(ctx, args);
@@ -178,7 +190,8 @@ export async function conversationWorkspace(ctx, args) {
       const found = await sa(ctx, 'story_atom_find', { project_id, kind: 'media_style' }).catch(() => null);
       media_style = (Array.isArray(found?.nodes) ? found.nodes : []).find(n => (n.kind ?? n.type) === 'media_style')?.node ?? undefined;
     }
-    return sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, ...(media_style ? { media_style } : {}), project_id })));
+    const out = await sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, ...(media_style ? { media_style } : {}), project_id })));
+    return args.action === 'read' ? plainLook(ctx, project_id, out) : out;
   }
   if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
   if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
@@ -189,7 +202,7 @@ export async function conversationWorkspace(ctx, args) {
   if (['delete', 'select'].includes(args.action)) throw new Error('conversation_workspace_binding_fixed');
   const result = await sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, project_id: ctx.project, workspace_id: ctx.workspaceId })));
   if (!['read', 'list'].includes(args.action) && ctx.refreshWorkspace) await ctx.refreshWorkspace();
-  return result;
+  return args.action === 'read' ? plainLook(ctx, ctx.project, result) : result;
 }
 
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
@@ -287,7 +300,10 @@ async function linkMedia(ctx, a) {
   const args = clean({ project_id, media_id: a.media_id, node: a.node, role: a.role, time_point, label: a.label, workspace_id: a.workspace_id,
     rebase: a.rebase === true ? true : undefined,
     idempotency_key: linkKey(project_id, a.node, a.media_id, a.role, time_point) });
-  return mw(ctx, 'link_node_media', args);
+  const out = await mw(ctx, 'link_node_media', args);
+  // A base picture on a character, place or prop is read into words on its record too (create-cover describeOnto; other kinds are skipped).
+  if (['icon', 'reference', 'sheet'].includes(a.role) && !time_point) describeOnto(ctx, project_id, { id: a.node }, a.media_id);
+  return out;
 }
 
 // ---------------------------------------------------------------- tools

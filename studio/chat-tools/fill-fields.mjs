@@ -20,7 +20,15 @@ export const FIELDS = {
   style: ['style_line', 'genre', 'tone'],
 };
 // What write accepts. Cast also takes two free-text fields (identity: fixed at any age; ages: one entry per age). Check does not list them.
-const WRITE_FIELDS = { ...FIELDS, cast: [...FIELDS.cast, 'identity', 'ages'] };
+// picture: what the node's own picture shows, in words (create-cover describeOnto); it replaces the earlier picture's words, never the rest.
+const WRITE_FIELDS = { cast: [...FIELDS.cast, 'identity', 'ages', 'picture'], location: [...FIELDS.location, 'picture'], prop: [...FIELDS.prop, 'picture'], style: FIELDS.style };
+const PICTURE_LEAD = 'From the picture: ';
+const PICTURE_SENTENCE_RE = /\s*From the picture: [^.]*\./g;
+/** The text with one "From the picture: ..." sentence: the new words in place of any earlier ones. */
+function withPicture(text, words) {
+  const line = String(words).replace(/\.+\s*/g, ', ').replace(/[,;\s]+$/, '').trim();
+  return [String(text).replace(PICTURE_SENTENCE_RE, '').trim(), line ? `${PICTURE_LEAD}${line}.` : ''].filter(Boolean).join(' ');
+}
 // Story Atom kinds (plural, as the graph returns them) and the singular forms, to the field type.
 const TYPE_OF_KIND = { characters: 'cast', character: 'cast', cast: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop', media_style: 'style' };
 
@@ -241,6 +249,9 @@ function buildCast(node, items) {
     for (const e of agesOf(it.value)) text = [text.trim(), `At ${e.age}: ${e.text}.`].filter(Boolean).join(' ');
     changed = true;
   }
+  for (const it of items) {
+    if (it.field === 'picture') { text = withPicture(text, it.value); changed = true; }
+  }
   const marks = items.filter(it => it.field === 'marks' && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
   const parts = [];
   if (changed) parts.push(`${node.name}'s appearance is now: "${text}".`);
@@ -264,6 +275,7 @@ function buildPlace(type, node, items) {
     if (it.field === 'material' && !hasAll(text, it.value)) text = addClause(text, `made of ${it.value}`);
     if (it.field === 'details' && !hasAll(text, it.value)) text = addClause(text, it.value);
   }
+  for (const it of items) if (it.field === 'picture') text = withPicture(text, it.value);
   return `${node.name}'s description is now: "${text}".`;
 }
 const sideOf = v => (/exterior|outside|outdoor/i.test(v) ? 'outside' : 'inside');
@@ -304,6 +316,7 @@ const PHRASE = {
   material: v => `made of ${v}`,
   identity: () => 'the look for every age',
   ages: () => 'the details for each age',
+  picture: () => 'what the picture shows',
   style_line: v => `the look (${v})`,
   genre: v => `the genre ${v}`,
   tone: v => `the tone ${v}`,
@@ -382,12 +395,13 @@ export function plainFields(type, given) {
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
 /**
  * The pictures a sketch is drawn from: the look's style reference (the latest current one, else the latest) and the subject's own
- * picture (icon, else reference), as { bytes, type }; read through the Studio's capped picture download.
+ * picture (icon, else reference), as { bytes, type }; read through the Studio's capped picture download. A link a newer one of its
+ * role replaced (superseded) is never used (loop 7: a replaced sheet made from a cast portrait was still read as the look).
  */
 async function sketchReferences(ctx, project, node) {
   const mediaOf = async id => { const r = await sa(ctx, 'story_atom_node', { project_id: project, node: id }).catch(() => null); return Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []; };
   const latest = (media, roles) => {
-    const pool = media.filter(m => m && roles.includes(m.role));
+    const pool = media.filter(m => m && roles.includes(m.role) && !m.superseded);
     const current = pool.filter(m => !m.stale);
     return (current.length ? current : pool).at(-1)?.media_id ?? null;
   };
@@ -638,6 +652,7 @@ async function explore(ctx, project, a) {
 
 /** Whether a chosen value is already in the story (after normalising), so it is not written again. */
 function alreadyHeld(type, field, value, node, appearanceNow) {
+  if (field === 'picture') return hasAll(allText(node), value);
   if (type === 'cast' && field === 'marks') return hasAll(appearanceNow, value) || Boolean(presentValue(type, field, node) && canon(presentValue(type, field, node)) === canon(value));
   if (type === 'cast' && field === 'appearance') return canon(txt(node.fields?.appearance)) === canon(value);
   if (type === 'cast' && (field === 'identity' || field === 'ages')) return hasAll(appearanceNow, value);

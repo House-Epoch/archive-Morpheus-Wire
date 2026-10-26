@@ -76,6 +76,29 @@ const PICTURE_ORDER = ['icon', 'reference', 'sheet'];
 const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && PICTURE_ORDER.includes(m.role))
   .sort((a, b) => Number(Boolean(a.stale)) - Number(Boolean(b.stale)) || PICTURE_ORDER.indexOf(a.role) - PICTURE_ORDER.indexOf(b.role))[0]?.media_id ?? null;
 const describeOf = node => txt(node?.fields?.appearance) || txt(node?.fields?.description) || txt(node?.description);
+// The look node's picture of a role: the newest link not replaced by a newer one. Stale counts too: the look's words change after its
+// picture is set (loop 7: the line read from the picture marked the new sheet stale, and the replaced picture of Mei came back as the look).
+const latestLink = (media, role) => (Array.isArray(media) ? media : []).filter(m => m?.role === role && !m.superseded).at(-1)?.media_id ?? null;
+
+// EJ: a picture on a character, place or prop is also kept in words on that record ("From the picture: ..."), so the story can be drawn
+// again from text alone and the chat knows the look without opening the picture. Read once per picture, in the background.
+const DESCRIBED = new Set();
+const DESCRIBE_KIND = { cast: 'cast', location: 'location', prop: 'prop' };
+export function describeOnto(ctx, project, node, media_id) {
+  const id = node?.id ?? node?.node; // a fillable pick carries id, a Story Atom read carries node or id
+  if (typeof ctx?.describePicture !== 'function' || !id || !MEDIA_ID.test(String(media_id ?? ''))) return;
+  const key = `${ctx.person?.id}|${project}|${id}|${media_id}`;
+  if (DESCRIBED.has(key)) return;
+  DESCRIBED.add(key);
+  if (DESCRIBED.size > 500) DESCRIBED.delete(DESCRIBED.values().next().value);
+  (async () => {
+    const kind = DESCRIBE_KIND[TYPE_OF_KIND[(node.kind ? node : await readFull(ctx, project, id))?.kind]];
+    if (!kind) return;
+    const said = await ctx.describePicture(media_id, kind);
+    if (said) await fill().handler(ctx, { action: 'write', node: id, fields: { picture: said }, project_id: project });
+  })().catch(() => { DESCRIBED.delete(key); });
+}
+const hasPictureWords = node => /From the picture: /.test([node?.description, ...Object.values(node?.fields ?? {})].join(' '));
 
 async function plan(ctx, project) {
   if (await buildFor(ctx, project)) return { building: true, needs: COVER_NEEDS, main_cast: [], tell: null };
@@ -110,8 +133,10 @@ async function plan(ctx, project) {
   if (!toned) needs.push('genre and tone');
   for (const c of main_cast) { const rest = c.missing.filter(m => m !== 'look'); if (rest.length) needs.push(`${c.name}'s ${words(rest)}`); }
   const ready = styled && castLocked && placeLocked;
+  // A picture already on a cast member or place before its words were kept (or whose reading failed) is read now, in the background.
+  for (const { node } of [...castNodes, ...placeNodes]) if (node && pictureOf(node) && !hasPictureWords(node)) describeOnto(ctx, project, node, pictureOf(node));
   // The pictures and words a cover is made from: the look's style reference first, then the cast's and places' pictures, four at most.
-  const styleRefId = (look?.media ?? []).filter(m => m?.role === 'style_ref' && !m.stale).at(-1)?.media_id ?? null;
+  const styleRefId = latestLink(look?.media, 'style_ref');
   const references = [...new Set([styleRefId, ...castNodes.map(c => pictureOf(c.node)), ...placeNodes.map(p => pictureOf(p.node))].filter(Boolean))].slice(0, 4);
   const cover_cast = castNodes.map(c => ({ name: c.name, looks: describeOf(c.node) })).filter(c => c.looks);
   // The cover's place: one the person gave a picture of first, then one with words for its look, then the most used.
@@ -120,7 +145,8 @@ async function plan(ctx, project) {
   const coverPlace = cover_place ? placeOf(cover_place) : null;
   const tell = ready
     ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open but optional: ${words(needs.slice(0, 2))}` : ''}.`
-    : `Before the cover: ${words(needs.slice(0, 3))}.`;
+    // Worded as the next thing to propose, not a status (loop 7: relayed as "the garden's look hasn't been saved yet").
+    : `Before the cover: ${words(needs.slice(0, 3))}. Propose the first from the story; never call it unsaved.`;
   return { building: false, ready, needs, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
 }
 
@@ -221,12 +247,17 @@ async function hold(ctx, project, a) {
       // for Mei" answered write_now and the chat never made the write). An unclear name is asked; no node at all keeps write_now.
       if (Object.keys(fields).length && !isStyleNote(fields)) {
         const kinds = kindsForFields(fields);
-        const cands = candidatesFor((await fillableOf(ctx, project)).filter(n => n.kind !== 'media_style' && (!kinds || kinds.includes(n.kind))), name);
+        const pool = (await fillableOf(ctx, project)).filter(n => n.kind !== 'media_style');
+        let cands = candidatesFor(pool.filter(n => !kinds || kinds.includes(n.kind)), name);
+        // How a thing looks (appearance) fits a place or prop too, as its description (loop 7: "the garden" matched no character, so the
+        // person's words for it were never saved).
+        if (!cands.length && Object.keys(fields).every(k => k === 'appearance')) cands = candidatesFor(pool, name);
         const exact = cands.filter(c => normName(c.name) === normName(name));
         const pick = exact.length === 1 ? exact[0] : cands.length === 1 ? cands[0] : null;
         if (pick) {
           const type = TYPE_OF_KIND[pick.kind];
-          const own = Object.fromEntries(Object.entries(fields).filter(([k]) => FIELDS[type].includes(k)));
+          const asType = type === 'cast' || !fields.appearance ? fields : { description: fields.appearance, ...fields };
+          const own = Object.fromEntries(Object.entries(asType).filter(([k]) => FIELDS[type].includes(k)));
           const r = Object.keys(own).length ? await fill().handler(ctx, { action: 'write', node: pick.id, fields: own, project_id: project }) : null;
           if (r && (r.accepted !== false || r.already)) {
             const noteId = text ? await storyNote(ctx, project, `${pick.name}: ${text}`) : null;
@@ -384,6 +415,7 @@ async function match(ctx, project, a) {
       for (const p of pictures) {
         const role = PICTURE_ROLES.includes(p.role) ? p.role : 'icon';
         unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id: p.media_id, node: pick.id, role, rebase: true, idempotency_key: linkKey(project, pick.id, p.media_id, role + ':base') }));
+        if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, p.media_id);
       }
     } catch { failed.push({ id: note.id, name: note.name }); continue; }
     const fields = Object.fromEntries(Object.entries(note.fields ?? {}).filter(([k]) => FIELDS[type].includes(k)));
@@ -425,6 +457,8 @@ async function mediaOf(ctx, a) {
   return media_id;
 }
 const PICTURE_ROLES = ['icon', 'reference', 'state', 'sheet'];
+// The base pictures kept in words too (a state is another look on top, never the base's words).
+const WORDED_ROLES = ['icon', 'reference', 'sheet'];
 // A picture held by name with the note of that name (one note per name), so match links it once the story is ready.
 async function holdPicture(ctx, project, name, media_id, role) {
   const held = await ctx.store.readHeld(ctx.person.id, project);
@@ -456,6 +490,7 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
   if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
   // The person's picture is the node's base (rebase): a later detail edit keeps it (Story Atom marks other pictures stale).
   unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
+  if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, media_id);
   return { linked: true, node_name: pick.name, role, tell: `That picture is now on ${pick.name} in the story.` };
 }
 
@@ -487,7 +522,8 @@ async function styleRef(ctx, project, a) {
   // as a plain reference. When the sheet cannot be made, the clean picture is the style reference, as before.
   const sheet = await styleSheet(ctx, project, a, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
-  if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
+  // The clean pick replaces the look's earlier one (rebase), and stays current when the look's words change.
+  if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', rebase: true, idempotency_key: linkKey(project, style.id, media_id, 'reference:base') }));
   // The look's words: given with the pick, they are written now. With none, the line is read from the picture in the background, but only
   // when the look has no real line yet or its picture changed (loop 7: a description overwrote the person's own words for the same look).
   const said = txt(a.fields?.style_line ?? a.text);
@@ -505,8 +541,7 @@ async function styleRef(ctx, project, a) {
 async function currentLookPicture(ctx, project) {
   const style = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
   const media = style ? (await readFull(ctx, project, style.id))?.media ?? [] : [];
-  const latest = role => media.filter(m => m?.role === role && !m.stale).at(-1)?.media_id ?? null;
-  return latest('reference') ?? latest('style_ref');
+  return latestLink(media, 'reference') ?? latestLink(media, 'style_ref');
 }
 /**
  * The style reference sheet: the chosen picture first, then the other cells of the latest look trial in this chat (six cells, 16:9,
@@ -553,8 +588,9 @@ const workspaceOf = async (ctx, project) => (ctx.conversationId ? (ctx.workspace
   : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null);
 async function linkStyleRef(ctx, project, node, media_id) {
   const workspace_id = await workspaceOf(ctx, project);
-  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}),
-    idempotency_key: linkKey(project, node, media_id, 'style_ref' + (workspace_id ? ':' + workspace_id : '')) }));
+  // rebase: the look's words are written after its picture (or read from it in the background), and that edit must not mark it stale.
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', rebase: true, ...(workspace_id ? { workspace_id } : {}),
+    idempotency_key: linkKey(project, node, media_id, 'style_ref:base' + (workspace_id ? ':' + workspace_id : '')) }));
   if (!workspace_id) return null;
   // The workspace's look goes the way the workspace tool sends it: a conversation's through its own configure path and scope checks.
   if (ctx.conversationId && typeof ctx.configureWorkspace === 'function') await ctx.configureWorkspace({ action: 'style', media_style: node });
@@ -569,7 +605,7 @@ async function setCover(ctx, project, a) {
   const style = (await nodesOf(ctx, project, 'media_style')).find(n => String(n.kind ?? '') === 'media_style') ?? await ensureStyleNode(ctx, project).catch(() => null);
   if (!style) return { linked: false, tell: null, note: 'no style node yet' };
   // A look already set from the person's picture stays the look: the cover only joins it (EJ: the cover must not replace the style picture).
-  const styled = ((await readFull(ctx, project, style.id))?.media ?? []).some(m => m?.role === 'style_ref' && !m.stale);
+  const styled = Boolean(latestLink((await readFull(ctx, project, style.id))?.media, 'style_ref'));
   const roles = styled ? ['cover'] : ['cover', 'style_ref'];
   for (const role of roles) {
     const args = { project_id: project, media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, media_id, role) };

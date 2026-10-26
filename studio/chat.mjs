@@ -844,19 +844,34 @@ function attachedNote(attachment, text) {
 // once (medium, light, palette, texture; never its subject), so the look line every sketch and reply reads matches the picture (the chat
 // had offered "painterly" textures against a sunlit film-photograph reference).
 const LOOK_SYSTEM = 'Describe only the visual style of this picture in one line of plain words: the medium (photograph, film stock, painting, drawing or other), the light, the palette and the texture. Never describe who or what is in it, and never name a person or place. At most 30 words.';
+// EJ: a person's, place's or object's picture is also kept in words on its record, so the story can be drawn again from text alone
+// (and the chat reads the look without the picture). What is in it only, never its style, which the look line holds.
+const SUBJECT_SYSTEM = {
+  cast: 'Describe only how the person in this picture looks, in one line of plain words an artist could redraw them from: apparent age, build, face, skin, hair, clothing and any marks or accessories. Never the picture\'s style or medium, never a name, never a guess at who they are. At most 45 words.',
+  location: 'Describe only the place in this picture, in one line of plain words an artist could redraw it from: inside or outside, buildings or landscape, materials, plants, layout and time of day. Never the picture\'s style or medium, never a name. At most 45 words.',
+  prop: 'Describe only the main object in this picture, in one line of plain words an artist could redraw it from: shape, size, material, colour and any marks. Never the picture\'s style or medium, never a name. At most 30 words.',
+};
 const LOOK_MAX_BYTES = 8 * 1024 * 1024;
-export function lookDescriber({ call, morpheus, project, fetchImpl = fetch }) {
-  return async media_id => {
+/** (media_id, kind = 'look' | 'cast' | 'location' | 'prop') -> one line of plain words read from the picture, or ''. */
+export function pictureDescriber({ call, morpheus, project, fetchImpl = fetch }) {
+  return async (media_id, kind = 'look') => {
+    const system = kind === 'look' ? LOOK_SYSTEM : SUBJECT_SYSTEM[kind];
+    if (!system) return '';
     const raw = await morpheus('get_media_delivery', { project_id: project, media_id });
     const url = deliveryUrlOf(raw) ?? deliveryUrlOf(unwrap(raw));
     // Read capped as it streams (https, or http to this machine; an image type; never past LOOK_MAX_BYTES).
     const got = await fetchImageCapped(url, { max: LOOK_MAX_BYTES, fetchImpl, timeoutMs: 10000 });
     if (!got) return '';
     const { bytes, type } = got;
-    const r = await within(call({ messages: [{ role: 'system', content: LOOK_SYSTEM }, { role: 'user', content: [{ type: 'text', text: 'The picture:' }, { type: 'image_url', image_url: { url: `data:${type};base64,${bytes.toString('base64')}` } }] }], onText: () => undefined }), 20000);
+    const r = await within(call({ messages: [{ role: 'system', content: system }, { role: 'user', content: [{ type: 'text', text: 'The picture:' }, { type: 'image_url', image_url: { url: `data:${type};base64,${bytes.toString('base64')}` } }] }], onText: () => undefined }), 20000);
     return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   };
 }
+/** The look's style line read from its picture (pictureDescriber with kind 'look'). */
+export const lookDescriber = opts => {
+  const describe = pictureDescriber(opts);
+  return media_id => describe(media_id, 'look');
+};
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
 // The story's world before the build: one low-effort call per person, project and document, from the story's own text only.
@@ -1983,8 +1998,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const preWorld = typeof dispatch?.call === 'function'
     ? await sourceWorld({ call: dispatch.call, store, user, project, entries, signal }).catch(() => '') : '';
   if (preWorld) ctx = { ...ctx, preWorld };
-  // A picture that becomes the look with no words for it is described once from the picture (create-cover styleRef).
-  if (typeof dispatch?.call === 'function' && typeof ctx?.morpheus === 'function') ctx = { ...ctx, describeLook: lookDescriber({ call: dispatch.call, morpheus: ctx.morpheus, project }) };
+  // A picture that becomes the look with no words for it is described once from the picture (create-cover styleRef); a cast, place or
+  // prop picture is described onto its record when it lands there (create-cover describeOnto).
+  if (typeof dispatch?.call === 'function' && typeof ctx?.morpheus === 'function') {
+    const describePicture = pictureDescriber({ call: dispatch.call, morpheus: ctx.morpheus, project });
+    ctx = { ...ctx, describePicture, describeLook: media_id => describePicture(media_id, 'look') };
+  }
   const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries, preWorld }).catch(() => null);
   if (storyBlock) log({ event: 'story_context', turn_id: turnId, chars: storyBlock.length });
   // Living notes (EJ loop): answers held while the story built are written into it by the Studio on the first turn after the build,
