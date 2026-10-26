@@ -183,6 +183,17 @@ export function localClaims(text, ctx = {}) {
     .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
     .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
 }
+// N80 (ruling 3): "A storyboard first, noted." is a soft save claim. With no landed save in the turn (a cover hold is not a save), the sentence says
+// the thing is not saved yet: "A storyboard first is not saved yet."
+export function localBareNoted(text, { saved = false } = {}) {
+  const src = String(text ?? '');
+  if (saved) return src;
+  return src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
+    const m = /^(\s*)(.*?[^,\s]),\s*noted[.!]?([ \t]*)$/i.exec(s);
+    if (!m || /\b(got it|okay|ok|yes|sure|thanks|right|fine)\b/i.test(m[2])) return s;
+    return `${m[1]}${m[2]} is not saved yet.${m[3]}`;
+  });
+}
 // A sentence that says a detail was noted (N39). It is a claim when a note, hold or fill call failed in the turn and none succeeded.
 const NOTE_CLAIM_RE = /\b(noted|i['’]ll note|i['’]ve noted|note (it|that|this)|is noted|are noted)\b/i;
 /** The calls that keep a detail: graph_note, fill_fields, and a cover hold (a note, a fill or a hold). */
@@ -1041,18 +1052,28 @@ const AGE_PHRASE_RE = new RegExp(`\\b((?:(?:early|late|mid)[- ])?(?:teens|twenti
 export function heldAgeFix(text, held = [], script = '') {
   const src = String(text ?? '');
   const heldAges = (held ?? []).filter(n => n?.name && isCastNote(n) && n.fields?.age).map(n => [n.name, String(n.fields.age)]);
+  // N80 (ruling 4): the one scripted character the latest sentence names; a bullet that names no one is that character's age option.
+  let subject = null;
   return src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
-    // The held age of a name the sentence says; else the script's age for a capitalised name it says (Julie, seventeen).
+    // N80 (ruling 4): the script's age for a capitalised name the sentence says (Julie, seventeen) comes first; else the held age of a name it says.
     const names = [...new Set(s.match(/\b[A-Z][a-z]+\b/g) ?? [])].filter(w => !NOT_NAMES.has(w));
-    const hit = heldAges.find(([name]) => nameRe(name).test(s)) ?? names.map(n => [n, ageFromScript(n, script)]).find(([name, age]) => age && nameRe(name).test(s));
+    const bullet = /^\s*[-•]/.test(s);
+    const scripted = names.filter(n => ageFromScript(n, script));
+    if (scripted.length === 1 && !bullet) subject = scripted[0];
+    const hit = names.map(n => [n, ageFromScript(n, script)]).find(([name, age]) => age && nameRe(name).test(s)) ?? heldAges.find(([name]) => nameRe(name).test(s))
+      ?? (bullet && subject && names.length === 0 ? [subject, ageFromScript(subject, script)] : null);
     const age = hit?.[1];
     const phrase = age ? AGE_PHRASE_RE.exec(s)?.[1] : null;
     if (!phrase || phrase.toLowerCase() === ageWord(age).toLowerCase()) return s;
-    return s.replace(phrase, ageWord(age));
+    // "I'd put Julie in her late twenties" reads "I'd put Julie at seventeen" (the age, not the look, is the phrase).
+    const inPhrase = new RegExp(`\\bin (?:her|his|their) ${phrase}\\b`, 'i');
+    return inPhrase.test(s) ? s.replace(inPhrase, `at ${ageWord(age)}`) : s.replace(phrase, ageWord(age));
   });
 }
 // The age a script gives a name ("Julie, seventeen, cycles up...") (N63), or null.
 const ageFromScript = (name, script = '') => new RegExp(`\\b${name}\\b[^.\\n]{0,40}?\\b(${AGE_WORDS}|\\d{1,3})\\b`, 'i').exec(String(script ?? ''))?.[1]?.toLowerCase() ?? null;
+// N80 (ruling 4): the script the person pasted into the chat: their messages with a scene heading ("EXT. CLIFF ROAD - DAWN"), in order.
+const pastedScript = (entries = []) => (entries ?? []).filter(e => e?.role === 'user' && !e.notice && /\b(INT|EXT)\.\s/.test(String(e.content ?? ''))).map(e => String(e.content)).join('\n');
 
 /**
  * The held notes for this person and project (name and fields), then the person's answers that followed a question (the question
@@ -1312,7 +1333,8 @@ export function productionSteps({ making = null, held = [], entries = [], script
   };
   const steps = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s)).map(({ s, i }) => stepOf(s, i));
   // N71: with every scene step done, the last scene step is the question (no look-over, ready or make step).
-  return steps.length ? steps : [stepOf(scenes.at(-1), scenes.length - 1)];
+  // N80 (ruling 1): that question is the next step, never the start question the yes already answered (one scene: the next picture question).
+  return steps.length ? steps : [stepOf(scenes.at(-1), Math.max(1, scenes.length - 1))];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
@@ -1614,6 +1636,8 @@ export function dropFragments(text) {
 }
 // A sentence that says a topic "still needs" something when that topic is answered (N58, B20 "Aunt Mary still needs a look..."): it is dropped.
 const STILL_NEEDS_RE = /\bstill needs\b/i;
+// N80 (ruling 4): the plural form too ("Aunt Mary, Julie, and Rosa still need ages").
+const STILL_NEED_RE = /\bstill needs?\b/i;
 // N56 (B16): "just as you said", "as you asked" and the like are made-up attribution unless the person's own messages contain the thing
 // attributed (every word of 4+ letters of that thing is in them). Only the phrase is dropped; the sentence stays.
 const ATTRIB_WORDS = 'just as you said|as you said|as you asked|like you wanted|as you mentioned';
@@ -1785,9 +1809,10 @@ const endSentence = text => sentenceParts(text).filter(p => p.trim()).at(-1)?.tr
 // The option a "go with X" sentence or question names (lower case), or null (N76, I4).
 const optionIn = s => /\bgo with\s+([^.?!]+?)[.?!]*\s*$/i.exec(String(s ?? '').trim())?.[1]?.toLowerCase() ?? null;
 // N79 (ruling 2): an option in its normal form: lower case, no markup (* _ ` and quote marks), no articles. "**The lighthouse**" is "lighthouse".
-const normOption = s => String(s ?? '').replace(/[*_`"“”‘’]/g, '').toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
+// N80 (live36 L36-B): "the opening at lighthouse" is the lighthouse option, so a leading "opening at/of/in" is not part of the option.
+const normOption = s => String(s ?? '').replace(/[*_`"“”‘’]/g, '').toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^opening (at|of|in) /, '');
 /** The number of the first invariant the text breaks (1 to 5), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
-export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false } = {}) {
+export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false, complete = true, building = false } = {}) {
   const out = String(text ?? '');
   if (!out.trim()) return 0;
   const core = coreOf(out);
@@ -1801,7 +1826,12 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   const inner = (started != null && questionKey(q) === started) || (confirm != null && questionKey(q) === confirm) || (proposalTurn && PROPOSAL_Q_RE.test(q));
   // A production step (a scene's start or moment question) is read by productionSteps, which already leaves out the scenes done: I2 does not read it.
   const production = OPEN_STEP_Q_RE.test(q) || MOMENT_Q_RE.test(q);
-  if (!inner && !production && isAnsweredQuestion(q, history, held, script)) return 2;
+  // N80 (ruling 5): a forward question the person already answered (its yes started the step, or a substantive answer) is not asked again.
+  const forwardDone = forwardStep(q) === 'cast_looks' && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && (isYes(p.answer) || substantiveAnswer(p.answer)));
+  // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10). The picture
+  // question repeats per frame by design (N71), so it is not read here.
+  const stepDone = (START_Q_RE.test(q) || MOMENT_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer));
+  if (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script))))) return 2;
   const prev = prevAsk(history);
   // A notice turn has no answer from the person between its questions, so it keeps the question it repeats (N40, the repeat window).
   if (!inner && !notice && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
@@ -1820,13 +1850,15 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   // or more forms: it is the making question, not a step.
   const formChoice = MAKING.filter(f => new RegExp(`\\b${f}\\b`, 'i').test(q)).length > 1;
   if (gapsOpen && !formChoice && (OPEN_STEP_Q_RE.test(q) || REVIEW_KIND_RE.test(q) || isStoryboardQ(q) || q === OPENING_QUESTION)) return 5;
+  // N80 (ruling 2, I6): while a build is under way, the making question ("What are we making ...") is asked only after its Complete step; before it the earliest open gap is asked.
+  if (building && !complete && MAKING_ASK_RE.test(q)) return 6;
   return 0;
 }
 /**
  * The one picker of the question choice (N76): the first candidate that passes every invariant against this history, the held notes and the
  * script. `skip` is the questions a loop already tried. Null when no candidate passes.
  */
-export function nextOpenQuestion(history = [], held = [], { making = null, script = '', deferred = false, complete = true, finished = false, building = false, cover = false, skip = [] } = {}) {
+export function nextOpenQuestion(history = [], held = [], { making = null, script = '', deferred = false, complete = true, finished = false, building = false, cover = false, notice = false, skip = [] } = {}) {
   const answered = answeredTopics(history, held, script);
   const fallback = fallbackQuestion({ making, held, entries: history, script, deferred, complete, finished, building, cover, avoidSameTopic: true });
   const candidates = [
@@ -1841,7 +1873,8 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
     // The generic gates and the opening question are never picked once a form is set (N64 items 1, 6): the concrete steps answer instead.
     ...(MAKING.includes(making) ? [] : [OPENING_QUESTION, CHANGE_QUESTION, ...GENERIC_QUESTIONS]),
   ];
-  const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making }) === 0;
+  // N80: a notice turn keeps the repeat window open as the invariant pass does (I3 reads no notice turn's repeat).
+  const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making, complete, building, notice }) === 0;
   return candidates.find(ok) ?? null;
 }
 /** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
@@ -2089,7 +2122,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The attached script's text (N60): a deferral reads its place names from it.
   const scriptText = async () => {
     if (late()) return known.script ?? '';
-    try { return known.script = (await store.getSource(user, project))?.text ?? ''; } catch { return ''; }
+    // N80 (ruling 4): a script pasted into the chat ("Here's my script, build it: ...") is the script when no script file is attached.
+    try { return known.script = (await store.getSource(user, project))?.text || pastedScript(entries); } catch { return pastedScript(entries); }
   };
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
@@ -2148,6 +2182,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // earlier step is open (A12); a last question equal to the previous reply's last question is replaced (b, N45). Returns the text and the fixes.
   const guardReply = async (text, path, view = entries) => {
     const fixes = [];
+    // N80 (ruling 2): the build is under way (running or awaiting approval, the turn's state). The making question waits for its Complete step only then.
+    const underBuild = Boolean(state.building);
     let out = String(text ?? '');
     // A turn that already stored a question (N55) gets no gap question from this part: the turn ends with the one it has.
     const asked = Boolean(turnAsked(view));
@@ -2185,6 +2221,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
     const aged = heldAgeFix(out, await heldOf(), await scriptText());
     if (aged !== out) { fixes.push('held_age'); out = aged; }
+    // N80 (ruling 4): a sentence that says a character "still needs" an age or a look the script states is dropped (the script is the fact).
+    const scriptNow = await scriptText();
+    const scriptAged = s => /\b(ages?|looks?)\b/i.test(s) && (s.match(/\b[A-Z][a-z]+\b/g) ?? []).some(n => ageFromScript(n, scriptNow));
+    const needFree = dropSentences(out, s => STILL_NEED_RE.test(s) && !s.includes('?') && scriptAged(s));
+    if (needFree !== out) { fixes.push('script_fact'); out = needFree; }
     // N66 (B16): a pinning or matching sentence is dropped, and a "which one is it" question is the next gap question (never asked of the person).
     const talkFree = dropSentences(out, s => PIN_TALK_RE.test(s) && !s.includes('?'));
     if (talkFree !== out) { fixes.push('pin_talk'); out = talkFree; }
@@ -2217,6 +2258,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const worked = rows.some(e => landedRow(e) && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
     const started = dropStartClaims(out, worked);
     if (started !== out) { fixes.push('start_claim'); out = started; }
+    // N80 (ruling 1): a yes that started a step (a forward step, a scene's start or moment question) means the step has started: "<form> has not started"
+    // is not said then. A turn that dropped a false start claim keeps its "not started yet" line (N47): that line is the correction.
+    const yesStepNow = !notice && !fixes.includes('start_claim') && isYes(String(userEntry.content ?? '')) && (Boolean(startStep) || START_Q_RE.test(prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry))))) || PICTURE_Q_RE.test(prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry))))) || MOMENT_Q_RE.test(prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry))))));
+    const notStarted = yesStepNow ? dropSentences(out, s => /\b(?:has not|hasn['’]t) started\b/i.test(s) && !s.includes('?')) : out;
+    if (notStarted !== out) { fixes.push('not_started'); out = notStarted; }
     // What the turn backs (N48, N51): a save write that landed (a refused fill did not), a cover hold that landed, and the making a projects call stored.
     const doneRows = rows.filter(landedRow);
     const argsOf = e => calls.get(e.tool_call_id)?.arguments;
@@ -2226,6 +2272,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const madeNow = doneRows.map(e => madeHere(nameOf(e), argsOf(e), project)).filter(m => MAKING.includes(m)).at(-1) ?? null;
     const soft = dropSoftSaves(out, { wrote, coverHeld });
     if (soft !== out) { fixes.push('soft_save'); out = soft; }
+    // N80 (ruling 3): "<X>, noted." with no landed save (a cover hold does not count) says "<X> is not saved yet".
+    const landed = doneRows.some(e => isSaveWrite(nameOf(e), argsOf(e)) && !isCoverHold(nameOf(e), argsOf(e)));
+    const bare = localBareNoted(out, { saved: landed });
+    if (bare !== out) { fixes.push('bare_noted'); out = bare; }
     // A plain save claim ("The look is saved.") is dropped unless a save landed in this turn or an earlier stored turn saved the same name (N51).
     const earlier = savedArgs(view.slice(0, Math.max(0, view.indexOf(userEntry))));
     const unbacked = dropSentences(out, s => unbackedSave(s, { wrote, earlier }));
@@ -2305,7 +2355,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The form choice written above (N62) names a storyboard too: it is the making question, not a storyboard question.
     if (!formAsked && isStoryboardQ(lastQuestion(out))) {
       const gap = storyGap(out, madeNow ?? state.making, forwardState({ held: heldNotes, entries: view, making: state.making }).phases);
-      if (gap) { out = replaceLastQuestion(out, gap === 'form' ? MAKING_QUESTION : innerQuestion(gap, heldNotes)); fixes.push('storyboard_gap'); }
+      // N80 (ruling 2): the form gap asks the making question only after Complete; before it the invariant pass picks the earliest open gap.
+      const next = gap === 'form' ? (completeSeenNow() || !underBuild ? MAKING_QUESTION : null) : gap ? innerQuestion(gap, heldNotes) : null;
+      if (next) { out = replaceLastQuestion(out, next); fixes.push('storyboard_gap'); }
     }
     // N69 (L30-A8, A9, B13): while a gap is open, a production step question is not asked. The earliest open gap is asked instead (the cast looks,
     // then the places). No held place: a place answered by a settled pair alone is still asked again when the person repeats the description.
@@ -2435,17 +2487,20 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // breaks one gets the question nextOpenQuestion picks, up to INVARIANT_LOOPS times; a question it changes is logged as invariant:<n>.
     // Only a question-guarded turn has the one-question rule (N61), so only its replies get the stage.
     // Every part that ends in a question is checked (I2 to I5); the canonical pass also checks the turn's one question (I1).
+    // N80 (ruling 4): the age a reply gives a scripted character is the script's, on the final text (the steps above may have added a sentence).
+    const agedFinal = heldAgeFix(out, heldNotes, scriptNow);
+    if (agedFinal !== out) { fixes.push('held_age'); out = agedFinal; }
     if (questionGuard && out.trim()) {
-      const pick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), making: madeNow ?? state.making };
+      const pick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), building: underBuild, making: madeNow ?? state.making };
       const tried = [];
       for (let k = 0; k < INVARIANT_LOOPS; k++) {
         // A yes that started a step keeps its inner question; the canonical pass (no startedQ) reads the step the turn started.
         const inner = startedQ ?? (startStep ? questionKey(innerQuestion(startStep, heldNotes)) : null);
-        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText) });
+        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText), complete: pick.complete, building: pick.building });
         if (!broken) break;
         // A re-proposal (I4) is taken out whole: its "I'd go with X." lead goes with its question.
         if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && normOption(optionIn(s)) === normOption(optionIn(lastQuestion(out))));
-        const q = nextOpenQuestion(view, heldNotes, { ...pick, skip: tried });
+        const q = nextOpenQuestion(view, heldNotes, { ...pick, notice: Boolean(notice), skip: tried });
         if (!q) break;
         tried.push(q);
         out = repairQuestion(out, q);

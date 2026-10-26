@@ -49,7 +49,8 @@ test('N79 I4: an option the person did not accept is not caught by I4 (the rule 
 test('N79 I4 cause: the production step names the lighthouse once the place is answered (why an open-scene exemption let it through)', () => {
   const steps = productionSteps({ making: 'storyboard', held: [], entries: partA, script: '' });
   assert.equal(steps[0].name, 'the lighthouse');
-  assert.equal(steps[0].question, 'Shall we start the first frame with the lighthouse?');
+  // N80 (ruling 1): the lighthouse yes marked its start step done, so the next step is the next picture question, never the start question again.
+  assert.equal(steps[0].question, 'Shall we picture the next frame with the lighthouse?');
 });
 
 test('N79 ruling 1 (nd-38 Part A, turn 8): the who-first question is answered by the yes to the person proposed ("**Evan**")', () => {
