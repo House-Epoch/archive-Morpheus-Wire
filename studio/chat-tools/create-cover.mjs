@@ -578,7 +578,9 @@ async function styleSheet(ctx, project, a, media_id) {
   const ids = (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked).slice(0, 5);
   const rest = (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean);
   const bytes = await composeStyleSheet([first, ...rest]);
-  const key = 'style-sheet-' + createHash('sha256').update([media_id, ...ids].join('|')).digest('hex').slice(0, 32);
+  // One upload per pick, never a replay: Morpheus answers a repeated key with a new upload slot over the ready sheet, which failed, and the
+  // raw picture became the style reference instead (loop 7). A fresh sheet is a fresh link in Morpheus and Story Atom.
+  const key = 'style-sheet-' + createHash('sha256').update([media_id, ...ids, Date.now(), Math.random()].join('|')).digest('hex').slice(0, 32);
   return (await ctx.uploadPicture(bytes, 'style-reference.png', key))?.media_id ?? null;
 }
 const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;
