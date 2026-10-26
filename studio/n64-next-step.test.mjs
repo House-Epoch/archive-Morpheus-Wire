@@ -115,7 +115,7 @@ test('N64 item 3 (B11): "Julie at seventeen ... is only noted." with no write th
   const B11 = 'Julie at seventeen, cycling the cliff road at dawn toward the warm lamp, is only noted.';
   assert.equal(dropSoftSaves(B11, { wrote: false }).includes('only noted'), false);
   const { bubble } = await turn({ held: [JULIE()], script: SCRIPT, making: 'storyboard', text: 'Julie is seventeen, cycling the cliff road at dawn.',
-    reply: `${B11}\n\nWhat should the opening moment feel like?` });
+    reply: `${B11}\n\nShall I sketch the opening moment next?` });
   assert.ok(!/only noted/i.test(bubble), bubble);
   assert.ok(endsWithQuestion(bubble), bubble);
 });
@@ -138,7 +138,7 @@ test('N64 item 4 (B13): "A storyboard it is. ..." without a question ends with t
 
 // 5. Item 5 (CN63 B13): "I'd start with Julie: late twenties" is Julie's held age (seventeen); the script's age when none is held.
 test('N64 item 5 (CN63 B13): a proposed age for held Julie is her held age, seventeen', async () => {
-  const cn63 = 'I\'d start with **Julie**: late twenties, a faded navy coat, hair damp from the fog, no marks.\n\nWho should we picture first?';
+  const cn63 = 'I\'d start with **Julie**: late twenties, a faded navy coat, hair damp from the fog, no marks.\n\nShall I sketch the lead character first?';
   assert.equal(heldAgeFix(cn63, [JULIE()], SCRIPT).includes('late twenties'), false);
   assert.ok(heldAgeFix(cn63, [JULIE()], SCRIPT).includes('seventeen, a faded navy coat'), heldAgeFix(cn63, [JULIE()], SCRIPT));
   // No held note: the script's age (Julie, seventeen) wins over the proposal.
@@ -161,7 +161,7 @@ test('N64 item 6 (CN63 B20): after "Your call" the change gate is not re-asked; 
   assert.ok(endsWithQuestion(bubble), bubble);
 });
 test('N64 item 6 (nd-27 B14): "Got it. What would you like to change or add next?" after "Your call" is not the reply', async () => {
-  const history = [...ANSWERED(), A('Which place should we picture first?'), Uq('Your call - suggest one and I\'ll confirm.')];
+  const history = [...ANSWERED(), A('Shall I sketch the main place of the story first?'), Uq('Your call - suggest one and I\'ll confirm.')];
   const { bubble } = await turn({ history, held: [JULIE(), LIGHTHOUSE()], script: SCRIPT, making: 'storyboard', text: 'Your call - suggest one and I\'ll confirm.',
     reply: 'Got it. What would you like to change or add next?' });
   assert.ok(!GENERIC.test(bubble), bubble);
@@ -183,7 +183,7 @@ test('N64 twelve turns, every gap answered: no NEXT_QUESTION or generic gate is 
     ['Yes, go ahead.', 'Got it.'],
     ['Your call - suggest one and I\'ll confirm.', 'I\'d go with the lighthouse. What would you like to change or add next?'],
     ['Yes, go ahead.', 'The lighthouse is in the story. I\'ll save those, then suggest the next piece.'],
-    ['Which moment should we picture first?', 'Julie is at seventeen, cycling the cliff road at dawn, is only noted.'],
+    ['Shall I sketch the first key moment next?', 'Julie is at seventeen, cycling the cliff road at dawn, is only noted.'],
     ['Yes, go ahead.', 'Got it.'],
     ['Your call - suggest one and I\'ll confirm.', 'Anything you want to change before we go on?'],
     ['Yes, go ahead.', 'Got it.'],

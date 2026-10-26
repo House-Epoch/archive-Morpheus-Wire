@@ -48,7 +48,7 @@ async function scenario({ history = [], held = [], text = '', notice = null, mod
 }
 
 const HELD = () => [note('held_1', 'Julie', { role: 'lead', age: '17', look: JULIE_LOOK }), note('held_2', 'Aunt Mary', { role: 'aunt', age: 'sixties', look: MARY_LOOK })];
-const B10_NOTICE_TEXT = 'The first step is done. Which scene should we show next?';
+const B10_NOTICE_TEXT = 'The first step is done. Shall I sketch the next scene?';
 const UPTO_OPENING = () => [
   A('Your story is being made now. Which of those is closest to the feel you want?'),
   Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.'),
@@ -60,11 +60,11 @@ const UPTO_OPENING = () => [
   Uq("Your call - suggest one and I'll confirm."),
   A('I’d go with an old black collie, grey muzzle, damp from the fog, lead slack in Mary’s hand.\n\nShall we go with an old black collie?'),
   Uq('Yes, go ahead.'),
-  A('The dog’s look did not get saved. I’ll try that again when the story is ready.\n\n**The cliff path** is the first place we see.\n\nWhich place should we picture first?'),
+  A('The dog’s look did not get saved. I’ll try that again when the story is ready.\n\n**The cliff path** is the first place we see.\n\nShall I sketch the main place of the story first?'),
   Uq('Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.'),
-  A('Got it.\n\nWhat should the opening moment feel like?'),
+  A('Got it.\n\nShall I sketch the opening moment next?'),
   Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.'),
-  A('Got it.\n\nWhich moment should we picture first?'),
+  A('Got it.\n\nShall I sketch the first key moment next?'),
 ];
 const UPTO_CAST = () => [
   ...UPTO_OPENING(),
@@ -91,7 +91,7 @@ test('B2: a notice does not repeat the open look question (feel-worded question)
   const stored = await scenario({
     history: [A('Your story is being made now. Which of those is closest to the feel you want?')],
     notice: { step: 'started', key: 'n58b2:started' },
-    model: [{ text: 'Your story is being made now. Which look should the pictures have?' }],
+    model: [{ text: 'Your story is being made now. Shall I sketch a few looks from the world of the story, so you can pick one?' }],
   });
   assert.doesNotMatch(lastQ(stored), /which look should/i, stored);
 });
@@ -148,14 +148,14 @@ test('STALL-B19: "Your call" to the change question gets a concrete proposal', a
 test('O3: a new cast member named later in a description (no look given) keeps its look question', async () => {
   const entries = [...UPTO_OPENING(), Uq('Tom should be the one who finds her on the cliff road, he is the postman in town.')];
   const held = [...HELD(), note('held_3', 'Tom', { role: 'postman' })];
-  assert.equal(isAnsweredQuestion('How does Tom look?', entries, held), false);
-  assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries }), 'How does Tom look?');
+  assert.equal(isAnsweredQuestion('Shall I sketch how Tom looks?', entries, held), false);
+  assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries }), 'Shall I sketch how Tom looks?');
 });
 
 test('O3b: a new cast member named with nothing said about him: the look question is asked', async () => {
   const entries = [...UPTO_OPENING(), Uq('Tom?')];
   const held = [...HELD(), note('held_3', 'Tom', { role: 'postman' })];
-  assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries }), 'How does Tom look?');
+  assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries }), 'Shall I sketch how Tom looks?');
 });
 
 test('O4: a question that names the form does not answer the form; the making question is still asked after Complete', async () => {
@@ -173,6 +173,6 @@ test('O5: a yes to "the main places" starts the step; the place question is aske
   const held = [note('held_1', 'Julie', { role: 'lead', age: '17', look: JULIE_LOOK })];
   assert.equal(isAnsweredQuestion(PLACE_QUESTION, entries, held), false);
   assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries, after: 'world' }), PLACE_QUESTION);
-  const stored = await scenario({ history: entries, held, text: 'Yes, go ahead.', model: [{ text: 'The places are next.\n\nWhich place should we picture first?' }] });
-  assert.match(stored, /which place/i, stored);
+  const stored = await scenario({ history: entries, held, text: 'Yes, go ahead.', model: [{ text: 'The places are next.\n\nShall I sketch the main place of the story first?' }] });
+  assert.match(stored, /Shall I sketch the main place of the story first\?$/, stored);
 });

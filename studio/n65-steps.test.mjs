@@ -21,7 +21,7 @@ const SCENES = ['Cliff Road', 'Lighthouse', 'Kitchen'];
 const FORM_WORDS = { storyboard: /\b(comic|video|page|shot)\b/i, comic: /\b(storyboard|video|frame|shot)\b/i, video: /\b(storyboard|comic|frame|page)\b/i };
 const ROTATION = [
   'Got it.\n\nWhat would you like to change or add next?',
-  'Got it.\n\nWhich place should we picture first?',
+  'Got it.\n\nShall I sketch the main place of the story first?',
   'Anything you want to change before we go on?',
   'Got it.\n\nWhat are we making: a comic, a storyboard or a video?',
   'Got it.\n\nShall we start the storyboard with the opening scene?',
@@ -45,7 +45,7 @@ async function interview(form, turns) {
   ]);
   await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
   await store.setProject(U, P, { making: form });
-  await store.appendChat(U, P, [A('Your story is being made now. Which of those is closest to the feel you want?'), Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.'), A('Got it.\n\nWhich place should we picture first?'), Uq('Yes, go ahead.', 'storyboard')]);
+  await store.appendChat(U, P, [A('Your story is being made now. Which of those is closest to the feel you want?'), Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.'), A('Got it.\n\nShall I sketch the main place of the story first?'), Uq('Yes, go ahead.', 'storyboard')]);
   const ctx = {
     person, project: P, store,
     sa: async () => ok({ projects: [{ project_id: P, name: 'Julie Opening' }], time_points: 4, living_stage_complete: true }),
@@ -146,7 +146,7 @@ test('N65 B11: the "only noted" reply with no write keeps the generic gate out a
   const P = 'project_n65_b11', U = 'u_n65_b11';
   const store = createMemoryStore();
   await store.writeHeld(U, P, [note('held_1', 'Julie', { role: 'lead', age: '17' })]);
-  await store.appendChat(U, P, [A('Your story is being made now. Which of those is closest to the feel you want?'), Uq('Grainy 90s film, cold blue.'), A('Got it.\n\nWhich place should we picture first?'), Uq('Your call - suggest one and I\'ll confirm.'), A('Your story is complete. Which moment should we picture first?'), Uq('Yes, go ahead.')]);
+  await store.appendChat(U, P, [A('Your story is being made now. Which of those is closest to the feel you want?'), Uq('Grainy 90s film, cold blue.'), A('Got it.\n\nShall I sketch the main place of the story first?'), Uq('Your call - suggest one and I\'ll confirm.'), A('Your story is complete. Shall I sketch the first key moment next?'), Uq('Yes, go ahead.')]);
   const ctx = {
     person: { id: U }, project: P, store,
     sa: async () => ok({ projects: [{ project_id: P, name: 'x' }], time_points: 4, living_stage_complete: true }),

@@ -40,19 +40,19 @@ async function turn(store, text, reply) {
 
 // --- B1: the list belongs to its question ---
 
-test('N66 B1: mood bullets under "Which place should we picture first?" are dropped; the question is last', () => {
-  const b1 = "I'll build this script as it stands. \n\nWhich place should we picture first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
+test('N66 B1: mood bullets under "Shall I sketch the main place of the story first?" are dropped; the question is last', () => {
+  const b1 = "I'll build this script as it stands. \n\nShall I sketch the main place of the story first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
   const out = dropOffTopicLists(b1, []);
   assert.ok(!/- Cold and quiet/.test(out), out);
   assert.ok(!/- Ghostly/.test(out), out);
-  assert.ok(out.includes('Which place should we picture first?'), out);
+  assert.ok(out.includes('Shall I sketch the main place of the story first?'), out);
 });
 
 test('N66 B1: a list of options under its own question stays (a look question with mood options, a place question with place options)', () => {
-  const look = 'Which look should the pictures have?\n\n' + MOOD_LIST;
+  const look = 'Shall I sketch a few looks from the world of the story, so you can pick one?\n\n' + MOOD_LIST;
   assert.equal(dropOffTopicLists(look, []), look);
   assert.equal(ownOptionsKept(look, []), true, 'the options stay under the question: the question is not moved last');
-  const place = 'Which place should we picture first?\n\n- The lighthouse\n- The kitchen';
+  const place = 'Shall I sketch the main place of the story first?\n\n- The lighthouse\n- The kitchen';
   assert.equal(dropOffTopicLists(place, []), place);
 });
 
@@ -62,17 +62,17 @@ test("N66 B1: the person's options under a question with no topic stay (Julie's 
 });
 
 test('N66 B1: a place list after a place question is kept; a mood list after the same question is not', () => {
-  assert.equal(dropOffTopicLists('Which place matters most to the story?\n\n- Cliff Road\n- Harbour', []).includes('- Harbour'), true);
-  assert.equal(dropOffTopicLists('Which place matters most to the story?\n\n' + MOOD_LIST, []).includes('- Tense'), false);
+  assert.equal(dropOffTopicLists('Shall I sketch the place the story keeps returning to?\n\n- Cliff Road\n- Harbour', []).includes('- Harbour'), true);
+  assert.equal(dropOffTopicLists('Shall I sketch the place the story keeps returning to?\n\n' + MOOD_LIST, []).includes('- Tense'), false);
 });
 
 test('N66 B1 e2e: the opener reply stores no mood list under the place question, and ends with the question', async () => {
   const store = createMemoryStore();
   await store.setProject(U, P, { making: null });
-  const reply = "I'll build this script as it stands. \n\nWhich place should we picture first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
+  const reply = "I'll build this script as it stands. \n\nShall I sketch the main place of the story first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
   const stored = await turn(store, SCRIPT, reply);
   assert.ok(!/- (Cold and quiet|Tense mystery|Ghostly and sad)/.test(stored), stored);
-  assert.equal(lastLine(stored), 'Which place should we picture first?', stored);
+  assert.equal(lastLine(stored), 'Shall I sketch the main place of the story first?', stored);
   assert.ok(oneQuestion(stored), stored);
 });
 
@@ -98,7 +98,7 @@ test('N66 B14: castCues read the character cues of a script (uppercase name befo
   assert.deepEqual(castCues(script), ['Julie', 'Aunt Mary']);
 });
 
-test('N66 B14 e2e: "Your call" to "Who should we picture first?" never proposes the place; it proposes a held character', async () => {
+test('N66 B14 e2e: "Your call" to "Shall I sketch the lead character first?" never proposes the place; it proposes a held character', async () => {
   const store = createMemoryStore();
   await store.setProject(U, P, { making: 'storyboard' });
   await store.writeHeld(U, P, [
@@ -108,7 +108,7 @@ test('N66 B14 e2e: "Your call" to "Who should we picture first?" never proposes 
   await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
   await store.appendChat(U, P, [
     { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'The places are noted. Who should we picture first?', at: at() },
+    { role: 'assistant', content: 'The places are noted. Shall I sketch the lead character first?', at: at() },
   ]);
   const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
   assert.ok(!/Lighthouse/.test(stored), stored);
@@ -125,7 +125,7 @@ test('N66 B14 e2e: with no held character and no held place, the proposal is a c
   await store.putSource(U, P, { name: 'script.txt', text: script });
   await store.appendChat(U, P, [
     { role: 'user', content: script, at: at() },
-    { role: 'assistant', content: 'Who should we picture first?', at: at() },
+    { role: 'assistant', content: 'Shall I sketch the lead character first?', at: at() },
   ]);
   const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
   assert.ok(!/Lighthouse/.test(stored), stored);
@@ -153,7 +153,7 @@ test('N66 B16 e2e: the reply to the place description pins nothing, asks no "whi
   await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
   await store.appendChat(U, P, [
     { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'Which place matters most to the story?', at: at() },
+    { role: 'assistant', content: 'Shall I sketch the place the story keeps returning to?', at: at() },
   ]);
   const description = 'Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.';
   const reply = 'That description is the lighthouse itself. I\'ll pin it to the right place before anything else moves.\n\nI still need to pin it to the right place before frames can start.\n\nWhich lighthouse is it?';

@@ -1,5 +1,5 @@
 // N53: a step folded into a person turn stores its notice key on the reply that says it, so a catch-up notice for that step is skipped.
-// Old data with no keys is caught by the step's plain line in the run's replies.
+// Old data with no keys is caught by the step's plain line in the run's replies (for the build steps, the line they were stored with).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTICE_LEAD, runChatTurn, transcript, turnGate } from './chat.mjs';
@@ -34,7 +34,9 @@ test('N53: a learning step folded into a person turn stores its key; its notice 
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx: mkCtx(store), callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistants(store);
-  assert.equal(stored.content, NOTICE_LEAD.learning + ' Which look fits Julie?');
+  // EJ: the learning step has no line, so the reply is stored as the model wrote it; the key still marks the step as said.
+  assert.equal(NOTICE_LEAD.learning, '');
+  assert.equal(stored.content, 'Which look fits Julie?');
   assert.deepEqual(stored.notice_keys, ['run_7:learning']);
   const before = (await store.readChat('u1', P)).length;
   const { calls, callModel } = counting('Should not be said.');
@@ -66,11 +68,13 @@ test('N53: a catch-up of all five steps after started and relating were notices 
   assert.equal(calls.n, 2, 'verifying and complete are the only steps answered');
   const texts = (await assistants(store)).slice(before).map(e => e.content);
   assert.equal(texts.length, 2);
-  assert.ok(texts[0].startsWith(NOTICE_LEAD.verifying), texts[0]);
+  // The verifying step has no line (EJ); the complete step keeps its own.
+  assert.doesNotMatch(texts[0], /\bstep is done\b/i, texts[0]);
   assert.ok(texts[1].startsWith(NOTICE_LEAD.complete), texts[1]);
 });
 
-test('N53: old data with no notice keys: a notice whose line the run already states after its started notice is skipped', async () => {
+// Old data (stored before EJ's rule, with no keys) still holds the build steps' old lines: they still count as said for their run.
+test('N53: old data with no notice keys: a notice whose old line the run already states after its started notice is skipped', async () => {
   const store = createMemoryStore();
   const gate = turnGate();
   const key = 'u1:' + P;
@@ -78,7 +82,7 @@ test('N53: old data with no notice keys: a notice whose line the run already sta
     { role: 'user', notice: true, notice_key: 'run_9:started', content: 'The build has started.', at: new Date().toISOString() },
     { role: 'assistant', content: NOTICE_LEAD.started + ' Which look fits Julie?', at: new Date().toISOString() },
     { role: 'user', content: 'Julie is about five.', at: new Date().toISOString() },
-    { role: 'assistant', content: NOTICE_LEAD.learning + ' Which look fits Julie?', at: new Date().toISOString() },
+    { role: 'assistant', content: 'The first step is done. Which look fits Julie?', at: new Date().toISOString() },
   ]);
   const { calls, callModel } = counting('Should not be said.');
   const result = await sendNotice(store, gate, key, notice('run_9', 'learning'), callModel);
@@ -95,7 +99,7 @@ test('N53: a line in a reply of an earlier run does not skip this run\'s notice'
   const key = 'u1:' + P;
   await store.appendChat('u1', P, [
     { role: 'user', notice: true, notice_key: 'run_old:started', content: 'The build has started.', at: new Date().toISOString() },
-    { role: 'assistant', content: NOTICE_LEAD.learning + ' Which look fits Julie?', at: new Date().toISOString() },
+    { role: 'assistant', content: 'The first step is done. Which look fits Julie?', at: new Date().toISOString() },
     { role: 'user', notice: true, notice_key: 'run_new:started', content: 'The build has started.', at: new Date().toISOString() },
   ]);
   const { calls, callModel } = counting('Which look fits Julie?');
@@ -107,7 +111,7 @@ test('N53: a line in a reply of an earlier run does not skip this run\'s notice'
 test('N53: transcript() shows the same messages with notice_keys stored as without', () => {
   const base = [
     { role: 'user', content: 'Julie is about five.', at: 't0' },
-    { role: 'assistant', content: NOTICE_LEAD.learning + ' Which look fits Julie?', at: 't1' },
+    { role: 'assistant', content: 'Which look fits Julie?', at: 't1' },
   ];
   const withKeys = [base[0], { ...base[1], notice_keys: ['run_7:learning'] }];
   assert.deepEqual(transcript(withKeys), transcript(base));

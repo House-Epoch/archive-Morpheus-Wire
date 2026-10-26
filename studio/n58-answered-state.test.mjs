@@ -90,7 +90,7 @@ test('N58 answeredTopics: looks given by the person close the cast-looks questio
   assert.ok(a.looks.has('Julie') && a.looks.has('Aunt Mary'), [...a.looks].join());
   assert.equal(a.cast, true);
   assert.equal(isAnsweredQuestion(CAST_FORWARD, entries, held), true, CAST_FORWARD);
-  assert.equal(isAnsweredQuestion('How does Aunt Mary look?', entries, held), true);
+  assert.equal(isAnsweredQuestion('Shall I sketch how Aunt Mary looks?', entries, held), true);
 });
 
 // Item 2 (B16): the form counts as answered once the person named it, even when the making write did not land.
@@ -116,35 +116,35 @@ test('N58 B10: a last question on the same open topic as the previous reply is r
   const store = createMemoryStore();
   // The open question is the previous reply's (no answer between): a Learning notice turn asks the next one on the same opening topic.
   await store.appendChat(U, P, [
-    { role: 'assistant', content: 'The first step is done. Which moment should we picture first?', at: new Date().toISOString() },
+    { role: 'assistant', content: 'The first step is done. Shall I sketch the first key moment next?', at: new Date().toISOString() },
   ]);
   let skew = 0;
   await runChatTurn({
     person, project: P, text: '', notice: { step: 'learning', key: 'run58:learning' }, store, ctx: mkCtx(store), model: 'm', questionGuard: true,
     retryWaits: [0, 0], toolWaitMs: 200, clock: () => Date.now() + skew, log: () => undefined, record: async () => undefined,
-    callModel: async () => ({ text: 'The first step is done. Which scene should we show next?', calls: [], usage: {} }),
+    callModel: async () => ({ text: 'The first step is done. Shall I sketch the next scene?', calls: [], usage: {} }),
   });
   const stored = (await store.readChat(U, P)).filter(e => e.role === 'assistant' && e.content?.trim()).at(-1).content;
-  assert.notEqual(lastQ(stored), 'Which scene should we show next?', stored);
-  assert.equal(sameTopic(lastQ(stored), 'Which moment should we picture first?'), false, stored);
+  assert.notEqual(lastQ(stored), 'Shall I sketch the next scene?', stored);
+  assert.equal(sameTopic(lastQ(stored), 'Shall I sketch the first key moment next?'), false, stored);
 });
 test('N58 B2: the same look question is the same topic; a look and a place are not', () => {
-  assert.equal(sameTopic('Which look should the pictures have?', 'Which look should the pictures have?'), true);
-  assert.equal(sameTopic('Which look should the pictures have?', 'Which place should we picture first?'), false);
+  assert.equal(sameTopic('Shall I sketch a few looks from the world of the story, so you can pick one?', 'Shall I sketch a few looks from the world of the story, so you can pick one?'), true);
+  assert.equal(sameTopic('Shall I sketch a few looks from the world of the story, so you can pick one?', 'Shall I sketch the main place of the story first?'), false);
 });
 
 // Item 5 (B16): a sentence a drop left broken ("The storyboard choice is.") is dropped whole; the question stays.
 test('N58 B16: a sentence left as a fragment is dropped whole, the question is kept', () => {
-  assert.equal(dropFragments('The storyboard choice is. Which look should the pictures have?'), 'Which look should the pictures have?');
-  assert.equal(dropFragments('Got it. Which place should we picture first?'), 'Got it. Which place should we picture first?');
+  assert.equal(dropFragments('The storyboard choice is. Shall I sketch a few looks from the world of the story, so you can pick one?'), 'Shall I sketch a few looks from the world of the story, so you can pick one?');
+  assert.equal(dropFragments('Got it. Shall I sketch the main place of the story first?'), 'Got it. Shall I sketch the main place of the story first?');
 });
 
 // Item 6 (B21): "your call" with no suggestion. The stored reply proposes the first held place and asks to confirm it.
 test('N58 B21: a "your call" answer to a place question gets the first held place as the proposal', async () => {
   const store = createMemoryStore();
-  await store.appendChat(U, P, [{ role: 'assistant', content: 'Which place should we picture first?', at: new Date().toISOString() }]);
+  await store.appendChat(U, P, [{ role: 'assistant', content: 'Shall I sketch the main place of the story first?', at: new Date().toISOString() }]);
   await store.writeHeld(U, P, [{ id: 'held_1', name: 'Docks', fields: { lighting: 'night' }, text: '', at: 'x' }]);
-  await turnWith(store, async () => ({ text: 'Thanks. Which place matters most to the story?', calls: [], usage: {} }), 'Your call - suggest one and I\'ll confirm.');
+  await turnWith(store, async () => ({ text: 'Thanks. Shall I sketch the place the story keeps returning to?', calls: [], usage: {} }), 'Your call - suggest one and I\'ll confirm.');
   const shown = (await turnParts(store)).at(-1).content;
   assert.ok(shown.includes('I\'d go with Docks. Shall we go with Docks?'), shown);
   assert.equal(lastQ(shown), 'Shall we go with Docks?', shown);

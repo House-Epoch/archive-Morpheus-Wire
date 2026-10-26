@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
+import { pictureTo } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -225,8 +226,7 @@ export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the base picture, shown in its dot (never a state). frame = a storyboard frame of a time point (see time_point). '
-  + 'state = a look other than the base. Others as named.';
+const LINK_ROLE_HELP = 'icon = the base picture, shown in its dot (never a state). state = another look. frame = a time point frame.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -240,9 +240,20 @@ function timePointId(id) {
   return id;
 }
 
+// EJ: any picture can go to the story, a picked sketch too: its id (explore_id) is stored in Morpheus Wire first, then linked.
+const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
+  if (!a.media_id && a.explore_id !== undefined) {
+    if (!EXPLORE_ID.test(String(a.explore_id))) throw new Error('explore_id_invalid');
+    if (typeof ctx.exploreMedia !== 'function') throw new Error('explore_link_unavailable');
+    const media_id = (await ctx.exploreMedia(a.explore_id))?.media_id;
+    if (!/^media_[0-9a-f]{32}$/.test(String(media_id ?? ''))) throw new Error('explore_upload_failed');
+    a = { ...a, media_id };
+  }
   if (!a.media_id) throw new Error('media_id_required');
+  // By name (no node id yet): before the story is ready the picture waits and lands then; once ready it is linked now.
+  if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon' });
   if (!a.node) throw new Error('node_required');
   if (!a.role) throw new Error('role_required');
   if (a.time_point !== undefined) timePointId(a.time_point);
@@ -338,16 +349,18 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, get a delivery link, or link a media_id to a node in a role. Plain words, never ids.',
+    description: 'List media, a delivery link, or link a picture (media_id, or picked sketch explore_id) to a node or name in a role. Never say ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      explore_id: { type: 'string', maxLength: 20 },
+      name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
       // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
       time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'true when this replaces the base look; pictures made from the old one go stale' },
-      limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
+      rebase: { type: 'boolean', description: 'base look replaced; pictures made from the old one go stale' },
+      limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
       const { action, ...rest } = a;

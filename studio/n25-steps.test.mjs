@@ -1,4 +1,4 @@
-// N25: a folded build step starts the stored reply in plain words; a reply that repeats the previous one (within 90 s) is withdrawn;
+// N25: a folded build step adds no step line (EJ: steps are never announced; Complete keeps its line); a reply that repeats the previous one (within 90 s) is withdrawn;
 // a notice that comes while another notice turn runs is folded into that turn, so the two steps get one reply.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,15 +18,19 @@ const mkCtx = store => ({
 const reply = text => async () => ({ text, calls: [], usage: {} });
 const assistantTexts = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant' && e.content.trim()).map(e => e.content);
 
-test('withStepLines: the plain lines of the folded steps come first, in step order, and a step the reply already says gets none', () => {
-  assert.equal(withStepLines('Which look fits Julie?', ['verifying', 'relating']), 'The second step is done. The third step is done. Which look fits Julie?');
-  assert.equal(withStepLines('The relating part is done. Which look fits Julie?', ['relating', 'verifying']), 'The third step is done. The relating part is done. Which look fits Julie?');
+// EJ: the build steps (learning, relating, verifying) are never announced; the progress bar shows them. Only the started, complete,
+// open and skill lines remain.
+test('withStepLines: the build steps add no line; the complete line still comes first; a step the reply already says gets none', () => {
+  assert.equal(withStepLines('Which look fits Julie?', ['verifying', 'relating']), 'Which look fits Julie?');
+  assert.equal(withStepLines('Which look fits Julie?', ['learning', 'relating', 'verifying']), 'Which look fits Julie?');
   assert.equal(withStepLines('Which look fits Julie?', ['complete']), 'Your story is complete. Which look fits Julie?');
+  assert.equal(withStepLines('Which look fits Julie?', ['verifying', 'complete']), 'Your story is complete. Which look fits Julie?');
+  assert.equal(withStepLines('Your story is complete. Which look fits Julie?', ['complete']), 'Your story is complete. Which look fits Julie?');
   assert.equal(withStepLines('Which look fits Julie?', []), 'Which look fits Julie?', 'no folded step: the reply is unchanged');
 });
 
 test('sameReply: the same text, aside from case and spacing, or 85% of the sentences shared; not less', () => {
-  assert.equal(sameReply('Got it.  Which place should we picture first?', 'got it. which place should we picture first?'), true);
+  assert.equal(sameReply('Got it.  Shall I sketch the main place of the story first?', 'got it. shall i sketch the main place of the story first?'), true);
   const six = ['One is here.', 'Two is here.', 'Three is here.', 'Four is here.', 'Five is here.', 'Six is here.'];
   const seven = [...six, 'Seven is here.'];
   // 6 of the 7 sentences in both: 0.857, a repeat. 5 of 6: 0.833, not one.
@@ -36,7 +40,7 @@ test('sameReply: the same text, aside from case and spacing, or 85% of the sente
   assert.equal(sameReply('', ''), false);
 });
 
-test('fold Relating + Verifying into one person turn whose model text ignores them: the stored reply starts with both lines', async () => {
+test('fold Relating + Verifying into one person turn whose model text ignores them: the stored reply has no step line, one question', async () => {
   const store = createMemoryStore();
   const ctx = mkCtx(store);
   const gate = turnGate();
@@ -46,12 +50,14 @@ test('fold Relating + Verifying into one person turn whose model text ignores th
   gate.fold(key, 'relating');
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
-  const [stored] = await assistantTexts(store);
-  assert.ok(stored.startsWith('The second step is done. The third step is done. '), stored);
-  assert.ok(oneQuestion(stored), stored);
+  const texts = await assistantTexts(store);
+  assert.equal(texts.length, 1, 'one reply for the turn and both folded steps');
+  assert.equal(texts[0], 'Which look fits Julie?');
+  assert.doesNotMatch(texts[0], /\bstep is done\b/i);
+  assert.ok(oneQuestion(texts[0]), texts[0]);
 });
 
-test('a folded step the model already says is not given its line again', async () => {
+test('a folded step is given no line, so a reply that already says it is not doubled', async () => {
   const store = createMemoryStore();
   const ctx = mkCtx(store);
   const gate = turnGate();
@@ -62,12 +68,13 @@ test('a folded step the model already says is not given its line again', async (
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel: reply('The relating step is done. Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistantTexts(store);
-  assert.equal(stored, 'The third step is done. The relating step is done. Which look fits Julie?');
+  assert.equal(stored, 'The relating step is done. Which look fits Julie?');
+  assert.equal(stored.match(/\bstep is done\b/gi).length, 1, 'no step line is added in front');
 });
 
 test('a final reply that repeats the previous reply (stored under 90 s ago) is withdrawn; the person gets "Got it." and the gap question', async () => {
   const store = createMemoryStore();
-  const prev = 'Got it. Which place should we picture first?';
+  const prev = 'Got it. Shall I sketch the main place of the story first?';
   await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: new Date().toISOString() }]);
   const ctx = mkCtx(store);
   await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
@@ -78,20 +85,25 @@ test('a final reply that repeats the previous reply (stored under 90 s ago) is w
   assert.ok(oneQuestion(texts[1]), texts[1]);
 });
 
-test('a repeat in a notice turn drops only the question (N40): the step line stays, with the next gap question, and the turn stores it', async () => {
+test('a repeat in a notice turn drops only the question (N40): no step line, the next gap question, and the turn stores it', async () => {
   const store = createMemoryStore();
-  const prev = 'Got it. Which place should we picture first?';
+  const prev = 'Got it. Shall I sketch the main place of the story first?';
   await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: new Date().toISOString() }]);
   const ctx = mkCtx(store);
   await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:verifying', step: 'verifying' }, store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
   const texts = await assistantTexts(store);
   assert.equal(texts.length, 2);
-  assert.equal(texts[1], 'The third step is done. Which place matters most to the story?');
+  assert.equal(texts[1], 'Shall I sketch the place the story keeps returning to?');
+  assert.ok(oneQuestion(texts[1]), texts[1]);
+  // The notice is still answered once: its key is stored, so a repeat of it is skipped with no new reply.
+  const again = await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:verifying', step: 'verifying' }, store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
+  assert.equal(again.skipped, true);
+  assert.equal((await assistantTexts(store)).length, 2);
 });
 
 test('a repeat stored more than 90 s ago is not withdrawn', async () => {
   const store = createMemoryStore();
-  const prev = 'Got it. Which place should we picture first?';
+  const prev = 'Got it. Shall I sketch the main place of the story first?';
   const old = new Date(Date.now() - REPEAT_WINDOW_MS - 1000).toISOString();
   await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: old }]);
   const ctx = mkCtx(store);
@@ -101,7 +113,7 @@ test('a repeat stored more than 90 s ago is not withdrawn', async () => {
   const [first, second] = await assistantTexts(store);
   assert.equal(first, prev);
   assert.ok(second.startsWith('Got it. '), second);
-  assert.doesNotMatch(second, /Which place should we picture first\?$/, second);
+  assert.doesNotMatch(second, /Shall I sketch the main place of the story first\?$/, second);
 });
 
 test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn is answered by that turn, one reply in all', async () => {
@@ -119,7 +131,7 @@ test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn 
   gate.finish(key);
   const texts = await assistantTexts(store);
   assert.equal(texts.length, 1, 'exactly one reply for both steps');
-  // N33: a notice turn's reply is its step lines (in step order) and one question; the model's statement is left out.
-  assert.equal(texts[0], 'The first step is done. The second step is done. Which look fits Julie?');
+  // N33: a notice turn's reply is its step lines and one question; the model's statement is left out. EJ: the build steps have no line.
+  assert.equal(texts[0], 'Which look fits Julie?');
   assert.ok(oneQuestion(texts[0]), texts[0]);
 });

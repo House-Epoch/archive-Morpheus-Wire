@@ -19,7 +19,7 @@ const evanJson = {
 test('dispatch: the stock questions map to their kind, others to none', () => {
   assert.deepEqual(dispatchTopic(LOOK_QUESTION), { kind: 'look' });
   assert.deepEqual(dispatchTopic(PLACE_QUESTION), { kind: 'place' });
-  assert.deepEqual(dispatchTopic('How does Evan look?'), { kind: 'cast', name: 'Evan' });
+  assert.deepEqual(dispatchTopic('Shall I sketch how Evan looks?'), { kind: 'cast', name: 'Evan' });
   assert.equal(dispatchTopic('What are we making: a comic, a storyboard or a video?'), null);
 });
 
@@ -80,7 +80,7 @@ test('dispatch: unusable JSON and failed calls keep the stock question', async (
 });
 
 test('dispatch: a usable call gives the investigation; question marks in the model text are removed', async () => {
-  const out = await dispatchQuestion({ question: 'How does Evan look?', callModel: async () => ({ text: 'Here:\n' + JSON.stringify(evanJson) }) });
+  const out = await dispatchQuestion({ question: 'Shall I sketch how Evan looks?', callModel: async () => ({ text: 'Here:\n' + JSON.stringify(evanJson) }) });
   assert.match(out, /To bring \*\*Evan\*\* into focus, tell me about/);
   assert.ok(oneQuestion(out), out);
 });

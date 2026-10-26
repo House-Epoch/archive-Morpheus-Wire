@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -467,4 +468,26 @@ test('style_ref: held with the story look during the build, linked to the look n
   const [note] = await ctx.store.readHeld('u1', P);
   assert.equal(note.name, 'the story look');
   assert.equal(note.style_ref, 'media_' + 'a'.repeat(32));
+});
+
+// EJ: a picture held by name while the story built (a picked sketch, no details) lands on the node of exactly that name once it is ready.
+test('match: a held picture-only note is linked as the icon of the node with exactly its name, and the note is dropped', async () => {
+  const mei = N('character_mei', 'characters', 'Mei', {});
+  const terrace = N('location_mei_terrace', 'locations', "Mei's terrace", {});
+  const ctx = fakeCtx({ graph: [mei, terrace] });
+  const MEDIA = 'media_' + 'b'.repeat(32);
+  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Mei', fields: {}, text: '', pictures: [{ media_id: MEDIA, role: 'icon' }], at: '2026-10-24T10:00:00.000Z' }]);
+  // Both nodes are candidates for "Mei"; a picture-only note says nothing of its kind, so the exact name wins and nothing is asked.
+  assert.deepEqual(candidatesFor([mei, terrace].map(n => ({ id: n.node, name: n.name, kind: n.kind })), 'Mei').map(c => c.name), ['Mei', "Mei's terrace"]);
+  const r = await run(ctx, { action: 'match' });
+  assert.deepEqual(r.written, [{ name: 'Mei', node_name: 'Mei', note_id: 'held_1' }]);
+  assert.deepEqual(r.ask, []);
+  assert.deepEqual(r.failed, []);
+  assert.equal(ctx.links.length, 1, 'one link');
+  const [native, args] = ctx.links[0];
+  assert.equal(native, 'link_node_media');
+  const key = 'link_' + createHash('sha256').update([P, 'character_mei', MEDIA, 'icon', ''].join('|')).digest('hex').slice(0, 24);
+  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_mei', role: 'icon', idempotency_key: key });
+  assert.equal(ctx.notes.length, 0, 'no details held: no graph note');
+  assert.deepEqual(await ctx.store.readHeld('u1', P), []);
 });

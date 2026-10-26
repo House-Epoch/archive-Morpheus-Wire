@@ -110,15 +110,25 @@ async function hold(ctx, project, a) {
   const styleKeys = Object.keys(fields).filter(k => (FIELDS.style ?? []).includes(k));
   if (styleKeys.length && styleKeys.length < Object.keys(fields).length) throw new Error(`split_hold: hold the story look alone (${(FIELDS.style ?? []).join(', ')}, no name), then one hold per character, place or prop by its script name`);
   const text = txt(a.text).slice(0, 2000);
-  if (!Object.keys(fields).length && !text) throw new Error('nothing_to_hold');
+  // A picture held with the note (a sketch the person picked, or a picture they gave): it lands on the node with the details.
+  const media_id = name === STORY_LOOK ? null : await mediaOf(ctx, a);
+  const role = PICTURE_ROLES.includes(a.role) ? a.role : 'icon';
+  if (!Object.keys(fields).length && !text && !media_id) throw new Error('nothing_to_hold');
   // Held only while a build runs or before any graph exists; a finished graph takes the answer now.
   if (!(await buildFor(ctx, project))) {
     const ov = await overviewOf(ctx, project);
-    if (Number(ov.time_points) > 0) return { held: false, write_now: true, tell: null };
+    if (Number(ov.time_points) > 0) {
+      const picture = media_id ? await pictureTo(ctx, project, { name, media_id, role }) : null;
+      return { held: false, write_now: Boolean(Object.keys(fields).length || text), ...(picture ? { picture } : {}), tell: picture?.tell ?? null };
+    }
+  }
+  if (!Object.keys(fields).length && !text) {
+    await holdPicture(ctx, project, name, media_id, role);
+    return { held: true, tell: `That picture is noted for ${name}; it goes on the story as soon as your story is ready.` };
   }
   const held = await ctx.store.readHeld(ctx.person.id, project);
   if (held.length >= HELD_MAX) throw new Error(`held_limit: ${HELD_MAX} notes for this project`);
-  const note = { id: nextId(held), name, fields, text, at: new Date().toISOString() };
+  const note = { id: nextId(held), name, fields, text, ...(media_id ? { pictures: [{ media_id, role }] } : {}), at: new Date().toISOString() };
   await ctx.store.writeHeld(ctx.person.id, project, [...held, note]);
   // A held answer is not set or saved yet: the tell says so, so the reply cannot call it done.
   return { held: true, id: note.id, count: held.length + 1, tell: 'Noted for when your story is ready.' };
@@ -226,6 +236,11 @@ async function match(ctx, project, a) {
     if (named && !refuse) pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
     // Written without asking only when the one candidate has exactly the held name; a partial match (Mary / Aunt Mary) is asked.
     else if (!named && cands.length === 1 && (look || normName(cands[0].name) === normName(note.name))) pick = cands[0];
+    // A picture-only note says nothing of its kind: the one node with exactly its name wins ("Mei" over "Mei's terrace").
+    else if (!named && note.pictures?.length && !Object.keys(note.fields ?? {}).length) {
+      const exact = cands.filter(c => normName(c.name) === normName(note.name));
+      if (exact.length === 1) pick = exact[0];
+    }
     if (!pick) {
       if (refuse) refused.push({ id: note.id, name: note.name, error: ASK_FIRST });
       if (!refuse && cands.length === 0 && named) { missing.push({ id: note.id, name: note.name }); continue; }
@@ -246,8 +261,16 @@ async function match(ctx, project, a) {
       try { await linkStyleRef(ctx, project, pick.id, note.style_ref); refLinked = true; }
       catch { failed.push({ id: note.id, name: note.name }); continue; }
     }
+    // The pictures held for the name land on its node (the links are keyed, so a retry after a failure is one link, not two).
+    const pictures = Array.isArray(note.pictures) ? note.pictures.filter(p => MEDIA_ID.test(String(p?.media_id ?? ''))) : [];
+    try {
+      for (const p of pictures) {
+        const role = PICTURE_ROLES.includes(p.role) ? p.role : 'icon';
+        unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id: p.media_id, node: pick.id, role, idempotency_key: linkKey(project, pick.id, p.media_id, role) }));
+      }
+    } catch { failed.push({ id: note.id, name: note.name }); continue; }
     const fields = Object.fromEntries(Object.entries(note.fields ?? {}).filter(([k]) => FIELDS[type].includes(k)));
-    if (!Object.keys(fields).length && !refLinked) { failed.push({ id: note.id, name: note.name }); continue; }
+    if (!Object.keys(fields).length && !refLinked && !pictures.length) { failed.push({ id: note.id, name: note.name }); continue; }
     let r = null;
     if (Object.keys(fields).length) {
       try { r = await fill().handler(ctx, { action: 'write', node: pick.id, fields, project_id: project }); }
@@ -271,6 +294,49 @@ async function match(ctx, project, a) {
 /** The same key the media tool makes for a link, so a repeated link is one write. */
 function linkKey(project, node, media_id, role) {
   return 'link_' + createHash('sha256').update([project, node, media_id, role, ''].join('|')).digest('hex').slice(0, 24);
+}
+
+// EJ: any picture the person picks or gives goes to the story when asked: a sketch (explore_id) is stored in Morpheus Wire first.
+const MEDIA_ID = /^media_[0-9a-f]{32}$/;
+async function mediaOf(ctx, a) {
+  if (MEDIA_ID.test(String(a.media_id ?? ''))) return a.media_id;
+  const id = String(a.explore_id ?? '');
+  if (!EXPLORE_ID.test(id)) return null;
+  if (typeof ctx.exploreMedia !== 'function') throw new Error('explore_link_unavailable');
+  const media_id = (await ctx.exploreMedia(id))?.media_id;
+  if (!MEDIA_ID.test(String(media_id ?? ''))) throw new Error('explore_upload_failed');
+  return media_id;
+}
+const PICTURE_ROLES = ['icon', 'reference', 'state', 'sheet'];
+// A picture held by name with the note of that name (one note per name), so match links it once the story is ready.
+async function holdPicture(ctx, project, name, media_id, role) {
+  const held = await ctx.store.readHeld(ctx.person.id, project);
+  const at = held.findIndex(n => normName(n.name) === normName(name));
+  const pic = { media_id, role };
+  const same = p => p.media_id === media_id && p.role === role;
+  if (at < 0 && held.length >= HELD_MAX) throw new Error(`held_limit: ${HELD_MAX} notes for this project`);
+  const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, pictures: [...(n.pictures ?? []).filter(p => !same(p)), pic] } : n))
+    : [...held, { id: nextId(held), name, fields: {}, text: '', pictures: [pic], at: new Date().toISOString() }];
+  await ctx.store.writeHeld(ctx.person.id, project, next);
+}
+/**
+ * A picture for a character, place or prop by name (the media link with a name): before the story is ready it waits in the held
+ * notes (the inbox) and match links it then; once ready it is linked to the one node of that name now, or the person is asked which.
+ */
+export async function pictureTo(ctx, project, { name, media_id, role = 'icon' }) {
+  const named = txt(name);
+  if (!named) throw new Error('name_required');
+  if (!PICTURE_ROLES.includes(role)) throw new Error(`invalid_role: ${PICTURE_ROLES.join(', ')}`);
+  const waits = Boolean(await buildFor(ctx, project)) || !(Number((await overviewOf(ctx, project)).time_points) > 0);
+  if (waits) {
+    await holdPicture(ctx, project, named, media_id, role);
+    return { held: true, tell: `That picture is noted for ${named}; it goes on the story as soon as your story is ready.` };
+  }
+  const cands = candidatesFor(await fillableOf(ctx, project), named);
+  const pick = cands.find(c => normName(c.name) === normName(named)) ?? (cands.length === 1 ? cands[0] : null);
+  if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, idempotency_key: linkKey(project, pick.id, media_id, role) }));
+  return { linked: true, node_name: pick.name, role, tell: `That picture is now on ${pick.name} in the story.` };
 }
 
 // Checkpoint 1 (EJ): the style reference, set while the story builds or right after. The sketch the person picked is stored in
@@ -326,7 +392,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story look and cover. plan: what is missing. hold: an answer mid-build. held: list. progress: names mid-build. match: write held answers (a choice only after its ask is answered). set: link the approved cover. style_ref: picked sketch as the look.',
+    description: 'Story look and cover. plan: what is missing. hold: an answer or picked sketch (explore_id) mid-build. held: list. progress: names mid-build. match: write held answers (a choice once asked). set: link the approved cover. style_ref: picked sketch as the look.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },
@@ -335,6 +401,7 @@ export const TOOLS = [
       choices: { type: 'object' },
       media_id: { type: 'string' },
       explore_id: { type: 'string' },
+      role: { type: 'string', maxLength: 20 },
     }, ['action']),
     async handler(ctx, a) {
       if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');

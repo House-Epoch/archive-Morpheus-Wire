@@ -60,7 +60,7 @@ test('N63 A4: "How old is Evan?" is answered with an age, not the name Evan', as
 
 test('N63 A8: a sentence with "the save goes through" is dropped and the question stays', async () => {
   const reply = 'The place description did not land, and the cover details are still not saved.\n\nPeeling white paint, salt-stained windows, fog pressing in, one warm lamp inside. I\'ll treat that as the house we picture first once the save goes through.\n\nShall we start the storyboard with the opening scene?';
-  const bubble = await turn({ history: [A('What are we making: a comic, a storyboard or a video?'), Uq('A storyboard first.'), A('Which place should we picture first?')], text: 'Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.', reply });
+  const bubble = await turn({ history: [A('What are we making: a comic, a storyboard or a video?'), Uq('A storyboard first.'), A('Shall I sketch the main place of the story first?')], text: 'Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.', reply });
   assert.ok(!/save goes through/i.test(bubble), bubble);
   assert.ok(endsWithQuestion(bubble), bubble);
   assert.ok(oneQuestion(bubble), bubble);
@@ -77,25 +77,25 @@ test('N63 A10: "I\'d go with Hi" is not an option (a greeting from the opener); 
 
 test('N63 B5: "stays with the story" is a save claim; with no write in the turn it is dropped', async () => {
   const reply = 'That cold, grainy look stays with the story. **Julie** is seventeen and cycling up the cliff with bread, but her face and clothes are still open.\n\n- Dark hair, a too-big coat, scuffed shoes\n- Fair and windburned, a red knit hat, a school bag\n- Something else you picture\n\nHow does **Julie** look on that road?';
-  const bubble = await turn({ history: [A('Which look should the pictures have?'), Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.')], text: 'Grainy 90s film, cold blue, a quiet mystery with dread underneath.', reply });
+  const bubble = await turn({ history: [A('Shall I sketch a few looks from the world of the story, so you can pick one?'), Uq('Grainy 90s film, cold blue, a quiet mystery with dread underneath.')], text: 'Grainy 90s film, cold blue, a quiet mystery with dread underneath.', reply });
   assert.ok(!/stays with the story/i.test(bubble), bubble);
   assert.ok(endsWithQuestion(bubble) && oneQuestion(bubble), bubble);
 });
 
 test('N63 B7: a reply whose question sits mid-message ends with its question', async () => {
-  const reply = 'Who should we picture first?\n\n**Julie** still needs a face, an age, clothes, and any marks. The script already puts her at seventeen, so we can start with her face.';
+  const reply = 'Shall I sketch the lead character first?\n\n**Julie** still needs a face, an age, clothes, and any marks. The script already puts her at seventeen, so we can start with her face.';
   const bubble = await turn({ history: [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nShall we pin down how each main character looks next?')], held: [JULIE()], text: 'Yes, go ahead.', reply });
   assert.ok(endsWithQuestion(bubble), bubble);
   assert.ok(oneQuestion(bubble), bubble);
 });
 
 test('N63 B9: "I\'m saving that" with no write is dropped; the reply ends with its question', async () => {
-  const reply = 'We\'ll start with the places. I\'m saving that and pulling up the main ones.\n\nWhich place should we picture first?\n\nThat yes isn\'t saved yet. I haven\'t pulled the places either.';
+  const reply = 'We\'ll start with the places. I\'m saving that and pulling up the main ones.\n\nShall I sketch the main place of the story first?\n\nThat yes isn\'t saved yet. I haven\'t pulled the places either.';
   const bubble = await turn({ history: [A('Shall we picture the main places next?')], held: [JULIE()], text: 'Yes, go ahead.', reply });
   assert.ok(!/saving that/i.test(bubble), bubble);
   assert.ok(/isn't saved yet/.test(bubble), bubble);
   assert.ok(oneQuestion(bubble) && endsWithQuestion(bubble), bubble);
-  assert.ok(/Which place should we picture first\?$/.test(bubble.trim()), bubble);
+  assert.ok(/Shall I sketch the main place of the story first\?$/.test(bubble.trim()), bubble);
 });
 
 test('N63 B12: the generic "What would you like to change or add next?" is replaced by a named gap', async () => {
@@ -115,7 +115,7 @@ test('N63 B15: a second generic gate is replaced by the next named gap (Rosa\'s 
 
 test('N63 T20f: a reply whose only "?" is inside curly single quotes gets its question', async () => {
   assert.equal(oneQuestion('Julie asked, ‘who are you?’'), false);
-  assert.equal(oneQuestion('Julie asked, ‘who are you?’ Which place should we picture first?'), true);
+  assert.equal(oneQuestion('Julie asked, ‘who are you?’ Shall I sketch the main place of the story first?'), true);
   assert.equal(lastQuestionOnly('Julie asked, ‘who are you?’'), 'Julie asked, ‘who are you?’');
   const bubble = await turn({ history: [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.')], held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, ‘who are you?’' });
   assert.ok(bubble.startsWith('Julie asked, ‘who are you?’'), bubble);

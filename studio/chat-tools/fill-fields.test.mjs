@@ -179,8 +179,10 @@ test('explore passes the options and returns id and label only, with the fixed t
   }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
-  assert.match(out.tell, /^Here are quick examples\. They are only for choosing, not final pictures\./);
-  assert.match(out.tell, /The images show on a card by themselves; never write links, image addresses or ids\./);
+  assert.match(out.tell, /^Here are quick examples\. The images show on a card by themselves; never write links, image addresses or ids\./);
+  // EJ: a picked sketch goes on its story card at once, through the media link with its explore_id.
+  assert.match(out.tell, /One the person picks goes on its story card at once: media link, explore_id, role icon\./);
+  assert.doesNotMatch(out.tell, /only for choosing/);
 });
 
 test('explore: a name alone sketches from what the story says (no options needed, nothing invented)', async () => {

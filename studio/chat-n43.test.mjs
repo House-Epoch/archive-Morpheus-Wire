@@ -16,7 +16,7 @@ const mkCtx = store => ({
   pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k',
 });
 const SCRIPT = 'Here\'s my script, build it: The Lighthouse Keeper\'s Niece. EXT. CLIFF ROAD - DAWN. Julie, seventeen, cycles up the cliff road with a bag of bread.';
-const SAID = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Which place should we picture first?';
+const SAID = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Shall I sketch the main place of the story first?';
 // The provider error the OpenAI caller throws for an overload on a 200 event stream (N42).
 const capacity = () => new Error('OpenAI server_is_overloaded: The model is currently overloaded.');
 const failing = () => async () => { throw capacity(); };

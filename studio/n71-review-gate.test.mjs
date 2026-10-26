@@ -7,11 +7,11 @@ import { dropSoftSaves, deferralOption, earliestGap, productionSteps, PLACE_QUES
 const note = (id, name, fields) => ({ id, name, fields, text: '', at: '2026-10-25T00:00:00.000Z' });
 
 test('N71 A9: "I am saving X" and "I will save X now" with no landed write are dropped; the other sentences stay', () => {
-  const text = 'The house look is already in. I will not ask for it again, and I am saving the film look you chose.\n\nWhich place should we picture first?';
+  const text = 'The house look is already in. I will not ask for it again, and I am saving the film look you chose.\n\nShall I sketch the main place of the story first?';
   const out = dropSoftSaves(text, { wrote: false });
   assert.doesNotMatch(out, /saving the film look/);
   assert.match(out, /The house look is already in\./);
-  assert.match(out, /Which place should we picture first\?/);
+  assert.match(out, /Shall I sketch the main place of the story first\?/);
   assert.match(dropSoftSaves('I will save the cover now.', { wrote: false }), /^\s*$/);
   assert.equal(dropSoftSaves('I am saving the film look you chose.', { wrote: true }), 'I am saving the film look you chose.');
 });
@@ -32,7 +32,7 @@ test('N71 review steps: the production plan never asks a look-over, ready or mak
 
 test('N71: the earliest open gap is the cast looks while a look is open, then the places, then the last scene step', () => {
   const open = [note('h2', 'Julie', { role: 'lead' })];
-  assert.equal(earliestGap({ making: 'storyboard', held: open, entries: [], script: '' }), 'Who should we picture first?');
+  assert.equal(earliestGap({ making: 'storyboard', held: open, entries: [], script: '' }), 'Shall I sketch the lead character first?');
   const placeOpen = [note('h3', 'Julie', { role: 'lead', look: 'red scarf' })];
   assert.equal(earliestGap({ making: 'storyboard', held: placeOpen, entries: [], script: '' }), PLACE_QUESTION);
   const done = [note('h4', 'Julie', { role: 'lead', look: 'red scarf' }), note('h5', 'Lighthouse', { lighting: 'fog', look: 'white paint' })];

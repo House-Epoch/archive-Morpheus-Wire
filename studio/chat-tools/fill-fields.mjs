@@ -454,7 +454,7 @@ const storyLine = node => {
 
 // The story's world and chosen look for every sketch (EJ loop, Gate B): a sketch from the node alone drew a modern person in
 // jeans for a period story, as a pencil drawing. Read from the built story itself: its setting, world and culture nodes
-// (descriptions) and its media style node (style line, genre, tone). Story-agnostic; cached per project for WORLD_TTL_MS.
+// (descriptions) and its media style node (style line, genre, tone). Story-agnostic; cached per person and project for WORLD_TTL_MS.
 const WORLD_KINDS = ['setting', 'world', 'culture'];
 const WORLD_MAX = 700, WORLD_TTL_MS = 2 * 60 * 1000;
 const worlds = new Map();
@@ -484,8 +484,11 @@ async function heldLookOf(ctx, project) {
   const f = look?.fields ?? {};
   return [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
 }
+// The cache is per person and project: two people's projects can share an id, and one person's story never reaches another's sketch.
+const worldKey = (ctx, project) => `${ctx?.person?.id ?? ''}\u0000${project}`;
 async function graphWorld(ctx, project, now) {
-  const held = worlds.get(project);
+  const key = worldKey(ctx, project);
+  const held = ctx?.person?.id ? worlds.get(key) : null;
   if (held && now - held.at < WORLD_TTL_MS) return held.value;
   const [setting, world, culture, tone, style] = await Promise.all([...WORLD_KINDS, 'tone', 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
   // The story's tone is often only its name ("Intimate and quietly tense"): its description, else its name.
@@ -494,7 +497,7 @@ async function graphWorld(ctx, project, now) {
   const f = style?.fields ?? {};
   const look = [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
   const value = { world: worldText.length > WORLD_MAX ? worldText.slice(0, WORLD_MAX).replace(/\s+\S*$/, '') : worldText, look };
-  worlds.set(project, { at: now, value });
+  if (ctx?.person?.id) worlds.set(key, { at: now, value });
   return value;
 }
 /** The person's held notes (mid-build answers) for one name, matched loosely by name; [] without a store. */
@@ -505,7 +508,7 @@ async function heldFor(ctx, project, name) {
 }
 
 /** Forget a project's world and look (a style write changes the look; the next sketch reads it fresh). */
-export const forgetWorld = project => worlds.delete(project);
+export const forgetWorld = project => { for (const key of worlds.keys()) if (key.endsWith('\u0000' + project)) worlds.delete(key); };
 
 /**
  * The words every sketch prompt ends with: the story's world, the chosen look (or a color concept frame when none is chosen yet),
@@ -584,7 +587,7 @@ async function explore(ctx, project, a) {
     ...about,
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
-    tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.'
+    tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. One the person picks goes on its story card at once: media link, explore_id, role icon.'
       + (savedDetails.length ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
   };
 }

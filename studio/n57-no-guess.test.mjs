@@ -31,9 +31,9 @@ const replyWith = async (text, { person: said = 'Here is my script, build it.' }
 
 // K1: a statement that starts with "How" sits before the one question. It is kept, and the question stays last.
 test('N57 K1: a "How ..." statement before the one question is kept', async () => {
-  const stored = await replyWith('The lighthouse keeps its own hours. How the light falls matters most here. Which place should we picture first?');
+  const stored = await replyWith('The lighthouse keeps its own hours. How the light falls matters most here. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('How the light falls matters most here.'), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
   assert.equal(oneQuestion(stored), true, stored);
 });
 
@@ -52,30 +52,30 @@ test('N57 K1b unit: a reply with no "?" keeps its text and gets the question app
 
 // K2: an exclamatory-looking statement with "What" is kept; only the question stays.
 test('N57 K2: a "What ..." statement is kept', async () => {
-  const stored = await replyWith('What a night it was for Julie. Which place should we picture first?');
+  const stored = await replyWith('What a night it was for Julie. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('What a night it was for Julie.'), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
 });
 
 // K3: a "Who ..." statement is kept.
 test('N57 K3: a "Who ..." statement is kept', async () => {
-  const stored = await replyWith('Who she trusts is the heart of it. Which place should we picture first?');
+  const stored = await replyWith('Who she trusts is the heart of it. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('Who she trusts is the heart of it.'), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
 });
 
 // K4: an auxiliary-led statement ("Is ...") with a period is a statement, so it is kept.
 test('N57 K4: an "Is ..." statement with a period is kept', async () => {
-  const stored = await replyWith('Is it any wonder she runs. Which place should we picture first?');
+  const stored = await replyWith('Is it any wonder she runs. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('Is it any wonder she runs.'), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
 });
 
 // K5: a "Where ..." statement is kept.
 test('N57 K5: a "Where ..." statement is kept', async () => {
-  const stored = await replyWith('Where the road ends, the lighthouse begins. Which place should we picture first?');
+  const stored = await replyWith('Where the road ends, the lighthouse begins. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('Where the road ends, the lighthouse begins.'), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
 });
 
 // K7: a statement with "not saved yet" and a question after it: both kept verbatim.

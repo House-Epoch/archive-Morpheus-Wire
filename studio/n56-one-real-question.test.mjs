@@ -33,27 +33,27 @@ const replyWith = async (text, { person: said = 'Here is my script, build it.' }
 
 // nd-22 turn 1 (B1): two questions, the first one masked to a statement. The model's reply had a "?" after "uncanny".
 test('N56 B1: the masked first question is dropped, not kept as a statement; the last question stays last', async () => {
-  const raw = 'Is this a quiet coastal mystery, or something colder and more uncanny? Which place should we picture first?';
-  const out = localQuestion(raw, 'What should the opening moment feel like?');
+  const raw = 'Is this a quiet coastal mystery, or something colder and more uncanny? Shall I sketch the main place of the story first?';
+  const out = localQuestion(raw, 'Shall I sketch the opening moment next?');
   assert.ok(!/Is this a quiet coastal/.test(out), out);
-  assert.equal(out, 'Which place should we picture first?', out);
+  assert.equal(out, 'Shall I sketch the main place of the story first?', out);
   const stored = await replyWith(raw);
   assert.ok(!/Is this a quiet coastal/.test(stored), stored);
-  assert.ok(stored.endsWith('Which place should we picture first?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
 });
 
 // nd-22 turn 3 (B3): "What is she wearing on the bike." was a question that lost its "?".
 test('N56 B3: a question written as a statement after a swap is dropped; the last question is kept', async () => {
-  const raw = 'That look isn\'t saved yet. Grainy 90s film, cold blue, a quiet mystery with dread underneath.\nWhat is she wearing on the bike? Which place matters most to the story?';
+  const raw = 'That look isn\'t saved yet. Grainy 90s film, cold blue, a quiet mystery with dread underneath.\nWhat is she wearing on the bike? Shall I sketch the place the story keeps returning to?';
   const stored = await replyWith(raw);
   assert.ok(!/What is she wearing/.test(stored), stored);
-  assert.ok(stored.endsWith('Which place matters most to the story?'), stored);
+  assert.ok(stored.endsWith('Shall I sketch the place the story keeps returning to?'), stored);
   assert.equal((stored.match(/\?/g) ?? []).length, 1, stored);
 });
 
 // nd-22 turn 4 (B4): the masked question is "What is she wearing while she mends the net."
 test('N56 B4: the second question is dropped and the last question is asked', async () => {
-  const raw = '**Aunt Mary** is grey-haired and sharp at the kitchen table. What is she wearing while she mends the net? What should the opening moment feel like?';
+  const raw = '**Aunt Mary** is grey-haired and sharp at the kitchen table. What is she wearing while she mends the net? Shall I sketch the opening moment next?';
   const stored = await replyWith(raw);
   assert.ok(!/What is she wearing/.test(stored), stored);
   // One question, last. Which question it is follows the existing opening-question rule (a cast question may take its place).

@@ -57,7 +57,7 @@ const withCalls = (calls, reply) => { let n = 0; return async () => (++n === 1 ?
 test('N48 #3: "noted while the story is still being built" is dropped when the cover hold failed; the not-saved line about the same look stays', async () => {
   const store = createMemoryStore();
   await seed(store);
-  const reply = "Julie's look is noted while the story is still being built. Julie's look is not saved yet. Which place should we picture first?";
+  const reply = "Julie's look is noted while the story is still being built. Julie's look is not saved yet. Shall I sketch the main place of the story first?";
   await runWith(store, withCalls(COVER_FAIL, reply));
   const stored = await lastAssistant(store);
   assert.ok(!/noted while the story/i.test(stored), stored);
@@ -70,7 +70,7 @@ test('N48 #5: "going in with" is dropped when no write succeeded in the turn', a
   const store = createMemoryStore();
   await seed(store);
   const events = [];
-  await runWith(store, withCalls(COVER_FAIL, "That lighthouse look is going in with Julie's. Which place should we picture first?"), { log: guardLog(events) });
+  await runWith(store, withCalls(COVER_FAIL, "That lighthouse look is going in with Julie's. Shall I sketch the main place of the story first?"), { log: guardLog(events) });
   const stored = await lastAssistant(store);
   assert.ok(!/going in with/i.test(stored), stored);
   assert.ok(guardFixes(events).includes('soft_save'), JSON.stringify(events));
@@ -79,7 +79,7 @@ test('N48 #5: "going in with" is dropped when no write succeeded in the turn', a
 test('N48 #5: "going in with" is kept when a successful cover hold is in the turn', async () => {
   const store = createMemoryStore();
   await seed(store);
-  await runWith(store, withCalls(COVER_OK, "That lighthouse look is going in with Julie's. Which place should we picture first?"));
+  await runWith(store, withCalls(COVER_OK, "That lighthouse look is going in with Julie's. Shall I sketch the main place of the story first?"));
   const stored = await lastAssistant(store);
   assert.ok(/going in with/.test(stored), stored);
 });
@@ -124,10 +124,10 @@ test('N48 #14: a question between held names is not a name pick, so it is not re
 // Repeated bullets: the same list the previous reply showed is dropped from the new reply.
 test('N48 repeated bullets: a bullet list identical to one in the previous reply is dropped', async () => {
   const store = createMemoryStore();
-  const prior = { role: 'assistant', content: 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nWhat should the opening moment feel like?', at: at() };
+  const prior = { role: 'assistant', content: 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nShall I sketch the opening moment next?', at: at() };
   await seed(store, [prior]);
   const events = [];
-  const reply = 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nWhich place should we picture first?';
+  const reply = 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nShall I sketch the main place of the story first?';
   await runWith(store, withCalls([], reply), { log: guardLog(events) });
   const stored = await lastAssistant(store);
   assert.ok(!/- Julie: seventeen/.test(stored), stored);
@@ -143,7 +143,7 @@ test('N48 dropSoftSaves: a save sentence is dropped without a write; a negated s
   assert.equal(dropSoftSaves("That look is going in with Julie's.", { wrote: true }), "That look is going in with Julie's.");
 });
 test('N48 dropFailedChecks and isNamePick', () => {
-  assert.equal(dropFailedChecks("That check didn't work. What should the opening moment feel like?"), 'What should the opening moment feel like?');
+  assert.equal(dropFailedChecks("That check didn't work. Shall I sketch the opening moment next?"), 'Shall I sketch the opening moment next?');
   assert.equal(isNamePick('Which one is Lighthouse: Lighthouse Gallery, or someone else?', new Set(['julie'])), true);
   assert.equal(isNamePick('Who should we picture first, Julie or Aunt Mary?', new Set(['julie', 'aunt', 'mary'])), false);
   assert.equal(isNamePick('Which look, bold or pale?', new Set()), false);

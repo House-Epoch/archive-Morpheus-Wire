@@ -69,16 +69,16 @@ test('N55 a loop part with a question, then a later real reply with a question: 
   const callModel = async () => {
     n++;
     if (n === 1) return { text: 'I\'ll check the cast now. Which look do you want?', calls: CALL, usage: {} };
-    return { text: 'The cast is set. Which place matters most to the story?', calls: [], usage: {} };
+    return { text: 'The cast is set. Shall I sketch the place the story keeps returning to?', calls: [], usage: {} };
   };
   await runWith(store, callModel);
   const parts = await turnParts(store);
   const turnText = parts.map(p => p.content).join('\n\n');
   assert.equal(questionsIn(turnText), 1, turnText);
-  assert.ok(parts.at(-1).content.endsWith('Which place matters most to the story?'), turnText);
+  assert.ok(parts.at(-1).content.endsWith('Shall I sketch the place the story keeps returning to?'), turnText);
   const shown = transcript(await store.readChat(U, P)).find(m => m.role === 'assistant');
   assert.equal(questionsIn(shown.content), 1, shown.content);
-  assert.ok(shown.content.endsWith('Which place matters most to the story?'), shown.content);
+  assert.ok(shown.content.endsWith('Shall I sketch the place the story keeps returning to?'), shown.content);
 });
 
 // A stored question earlier in the turn stays: a later real reply's question is taken out, and its statements are kept. The store cannot
@@ -89,7 +89,7 @@ test('N55 an earlier stored question keeps the turn to one question: a later rea
   const callModel = async () => {
     n++;
     if (n === 1) return { text: 'I\'ll build the story from your script now. The look is saved. ', calls: CALL, usage: {} };
-    return { text: 'Noted the cast. Which place matters most to the story?', calls: [], usage: {} };
+    return { text: 'Noted the cast. Shall I sketch the place the story keeps returning to?', calls: [], usage: {} };
   };
   await runWith(store, callModel);
   const parts = await turnParts(store);

@@ -18,8 +18,9 @@ const mkCtx = store => ({
 const reply = text => async () => ({ text, calls: [], usage: {} });
 const assistantTexts = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant' && e.content.trim()).map(e => e.content);
 
-// 1. A folded learning step is said in the person turn's reply, even when the model's reply does not mention it.
-test('N40 folded Learning: a person turn that folded the learning step stores a reply that starts "The first step is done."', async () => {
+// 1. EJ: a build step is never announced (the progress bar shows it). A folded learning step adds no step line to the person turn's reply,
+// and the reply still ends in one question.
+test('N40 folded Learning: a person turn that folded the learning step stores the reply with no step line, one question', async () => {
   const store = createMemoryStore();
   const gate = turnGate();
   const key = 'u1:' + P;
@@ -28,14 +29,16 @@ test('N40 folded Learning: a person turn that folded the learning step stores a 
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx: mkCtx(store), callModel: reply('Which look fits Julie?'), model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const [stored] = await assistantTexts(store);
-  assert.ok(stored.startsWith('The first step is done.'), stored);
+  assert.equal(stored, 'Which look fits Julie?');
+  assert.doesNotMatch(stored, /\bstep is done\b/i, stored);
   assert.ok(oneQuestion(stored), stored);
 });
 
-// The word "learning" in an unrelated sentence does not count as the step being said.
-test('N40 step line: a reply that uses the word "learning" without saying the step is done still gets the Learning line', () => {
-  assert.equal(withStepLines('The learning part is next. Which look fits Julie?', ['learning']), 'The first step is done. The learning part is next. Which look fits Julie?');
-  assert.equal(withStepLines('The first step is done. Which look fits Julie?', ['learning']), 'The first step is done. Which look fits Julie?');
+// The Learning step has no line (NOTICE_LEAD.learning is ''): the reply is kept as it is, whatever words it uses.
+test('N40 step line: the Learning step adds no line; a reply that uses the word "learning" is kept as it is', () => {
+  assert.equal(NOTICE_LEAD.learning, '');
+  assert.equal(withStepLines('The learning part is next. Which look fits Julie?', ['learning']), 'The learning part is next. Which look fits Julie?');
+  assert.equal(withStepLines('Which look fits Julie?', ['learning']), 'Which look fits Julie?');
 });
 
 // 2. A Complete notice whose question the repeat window suppresses still stores its step line and a question.

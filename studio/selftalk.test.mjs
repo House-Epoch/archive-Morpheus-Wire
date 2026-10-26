@@ -45,11 +45,13 @@ test('plain "noted" and "saved" are kept when they are true', () => {
   assert.ok(!WORDS_RE.test(plain));
 });
 
-test('NOTICE_LEAD: each step line is plain, with no build words', () => {
-  for (const [step, line] of Object.entries(NOTICE_LEAD)) {
+test('NOTICE_LEAD: each step line is plain, with no build words; the build steps have none (EJ: never announced)', () => {
+  for (const step of ['learning', 'relating', 'verifying']) assert.equal(NOTICE_LEAD[step], '', step);
+  for (const [step, line] of Object.entries(NOTICE_LEAD).filter(([, l]) => l !== '')) {
     assert.match(line, /\.$/, step);
     assert.doesNotMatch(line, /\bbuild\b|\bbuilt\b|\bnode\b|\bgraph\b/i, step);
   }
+  assert.deepEqual(Object.keys(NOTICE_LEAD).filter(s => NOTICE_LEAD[s] !== ''), ['started', 'complete', 'open', 'skill-success', 'skill-pending', 'skill-failure']);
   assert.equal(NOTICE_LEAD.complete, 'Your story is complete.');
 });
 

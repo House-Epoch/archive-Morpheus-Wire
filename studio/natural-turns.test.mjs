@@ -120,7 +120,7 @@ test('notice + person within 1 s: one assistant reply, and the step fact is in t
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   const lines = seen[0].filter(m => m.role === 'system').map(m => m.content).join('\n');
-  assert.match(lines, /The Learning step just finished - mention it in one short line\./);
+  assert.match(lines, /The Learning step just finished - the progress bar shows it; never mention it\./);
   const entries = await store.readChat('u1', P);
   assert.equal(entries.filter(e => e.role === 'assistant' && e.content.trim()).length, 1, 'exactly one reply');
   assert.equal(entries.filter(e => e.role === 'user' && e.notice).length, 0, 'the notice has no turn of its own');
@@ -142,5 +142,5 @@ test('a notice that folds in during a person turn with a tool call is read on th
   await runChatTurn({ person, project: P, text: 'Julie is about five.', store, ctx, callModel, model: 'm', questionGuard: true, takeFoldedNotices: () => gate.takeFoldedNotices(key) });
   gate.finish(key);
   assert.doesNotMatch(JSON.stringify(seen[0]), /Verifying step just finished/);
-  assert.match(JSON.stringify(seen[1]), /The Verifying step just finished - mention it in one short line\./);
+  assert.match(JSON.stringify(seen[1]), /The Verifying step just finished - the progress bar shows it; never mention it\./);
 });

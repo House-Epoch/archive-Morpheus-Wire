@@ -45,9 +45,9 @@ export const DISPATCH_MS = 15000;
 export const DISPATCH_EFFORT = 'low';
 
 // The stock gap questions a dispatch replaces (kept as text here so this module has no import cycle with chat.mjs).
-const LOOK_Q = 'Which look should the pictures have?';
-const PLACE_QS = ['Which place should we picture first?', 'Which place matters most to the story?'];
-const CAST_Q_RE = /^How does (.+) look\?$/;
+const LOOK_Q = 'Shall I sketch a few looks from the world of the story, so you can pick one?';
+const PLACE_QS = ['Shall I sketch the main place of the story first?', 'Shall I sketch the place the story keeps returning to?'];
+const CAST_Q_RE = /^Shall I sketch how (.+) looks\?$/;
 
 /** The dispatch kind of a stock gap question: { kind: 'look' | 'cast' | 'place', name? }, or null for any other question. */
 export function dispatchTopic(question) {
@@ -63,11 +63,16 @@ export function dispatchTopic(question) {
  * the topic words the answered checks read ("look" with the name, "look", "places").
  */
 export function closingQuestion(kind, name = '', { picture = false } = {}) {
-  // With a picture shown the question anchors to it ("Does that feel close"); without one it asks what the person sees.
-  const lead = picture ? 'Does that feel close to' : 'What do you see for';
-  if (kind === 'cast') return `${lead} **${name}**'s look, and do you have a photo, an actor or a drawing to start from?`;
-  if (kind === 'place') return `${lead} these places, and do you have photos or references to start from?`;
-  return `${lead} the look you want, and do you have films, pictures or artists to start from?`;
+  // With a picture shown the question anchors to it ("Does that feel close"); without one it proposes a first sketch (EJ: never an open
+  // "what do you see"), with references as the other way in.
+  if (!picture) {
+    if (kind === 'cast') return `Shall I sketch a first take on **${name}**'s look, or do you have a photo, an actor or a drawing to start from?`;
+    if (kind === 'place') return 'Shall I sketch a first take on these places, or do you have photos or references to start from?';
+    return 'Shall I sketch a first take on the look, or do you have films, pictures or artists to start from?';
+  }
+  if (kind === 'cast') return `Does that feel close to **${name}**'s look, and do you have a photo, an actor or a drawing to start from?`;
+  if (kind === 'place') return 'Does that feel close to these places, and do you have photos or references to start from?';
+  return 'Does that feel close to the look you want, and do you have films, pictures or artists to start from?';
 }
 // The sentence that weaves the open details in (two at most): never a numbered list of questions.
 const DETAIL_LINE = { cast: name => `To bring **${name}** into focus, tell me about`, place: () => 'To bring the places into focus, tell me about',
