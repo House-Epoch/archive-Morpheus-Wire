@@ -296,8 +296,14 @@ async function styleRef(ctx, project, a) {
   return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
 }
 const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;
+// Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
+// default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
+// STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
 async function linkStyleRef(ctx, project, node, media_id) {
-  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', idempotency_key: linkKey(project, node, media_id, 'style_ref') }));
+  const workspace_id = ctx.workspaceId || (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null;
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}), idempotency_key: linkKey(project, node, media_id, 'style_ref') }));
+  if (workspace_id) await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+  return workspace_id;
 }
 
 async function setCover(ctx, project, a) {

@@ -156,7 +156,17 @@ async function workspaceImageShape(ctx, project_id) {
 // conversation row, so they never reach a Story Atom call.
 const saWorkspaceArgs = ({ runtime_seconds, conversation_id, scope_label, ...rest }) => rest;
 export async function conversationWorkspace(ctx, args) {
-  if (!ctx.conversationId) return sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, project_id: needProject(ctx, args) })));
+  if (!ctx.conversationId) {
+    const project_id = needProject(ctx, args);
+    // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
+    // the look's style reference lives on that node; a workspace without it reads as "style not confirmed").
+    let media_style = args.media_style;
+    if (args.action === 'create' && !media_style) {
+      const found = await sa(ctx, 'story_atom_find', { project_id, kind: 'media_style' }).catch(() => null);
+      media_style = (Array.isArray(found?.nodes) ? found.nodes : []).find(n => (n.kind ?? n.type) === 'media_style')?.node ?? undefined;
+    }
+    return sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, ...(media_style ? { media_style } : {}), project_id })));
+  }
   if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
   if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
     if (!ctx.configureWorkspace) throw new Error('conversation_workspace_unavailable');

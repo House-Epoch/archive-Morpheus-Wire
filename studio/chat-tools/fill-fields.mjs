@@ -437,7 +437,12 @@ const FRAMES = {
   cast: [['Full figure', 'full-body character concept, standing, plain background'], ['Portrait', 'head-and-shoulders portrait, natural light'], ['In the story', 'in a moment from the story, in their setting']],
   location: [['Wide view', 'wide establishing view'], ['Ground level', 'eye-level view, as a person in the scene sees it'], ['Detail', 'close detail of what defines the place']],
   prop: [['Hero shot', 'the object alone, clear studio light'], ['In use', 'the object in use in its story moment'], ['Detail', 'close detail of its material and marks']],
-  style: [['Key frame', 'one key frame in this look'], ['Character', 'a character shot in this look'], ['Place', 'a location shot in this look']],
+  // The style trial (morpheus-media-style): one look across the same four test scenes, people and places of this world but never the
+  // story's own characters or places, so the person judges coverage, not one lucky image.
+  style: [['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story'],
+    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story'],
+    ['Interior', 'an interior of this world in this look, not a named place of the story'],
+    ['Exterior', 'an exterior of this world in this look, not a named place of the story']],
 };
 const STORY_MAX = 900;
 

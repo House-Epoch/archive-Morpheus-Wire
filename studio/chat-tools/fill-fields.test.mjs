@@ -575,7 +575,10 @@ test('explore: "the story look" sketches the look itself (key frame, character a
   const out = await tool.handler(ctx, { action: 'explore', node: 'the story look' });
   assert.equal(out.type, 'style');
   assert.equal(out.node_name, 'the story look');
-  assert.deepEqual(ctx.calls.find(c => c[0] === 'explore')[1].map(o => o.label), ['Key frame', 'Character', 'Place']);
+  // The style trial's four test scenes (morpheus-media-style), never the story's own characters or places.
+  const trial = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(trial.map(o => o.label), ['A person at work', 'Two people', 'Interior', 'Exterior']);
+  for (const o of trial) assert.match(o.prompt, /not (a character|characters|a named place) of the story/);
   forgetWorld(P);
 });
 

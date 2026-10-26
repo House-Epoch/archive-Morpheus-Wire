@@ -583,14 +583,16 @@ const RULES = [
   'A card: say so briefly, never whether it is approved. Say "press Approve" only when the NOW line or this turn\'s build_graph result says a build waits for it.',
   'A "[Build notice" or background-result message is the Studio, not the person: answer from its verified result, never repeat its action, then the next safe step.',
 ];
+// EJ 2026-10-25, the production order: the workspace, the look (checkpoint 1), the cover as the detail gathering, the gaps, then
+// the storyboard (references, frames, each frame reviewed); the person only ever sees and reviews frames.
 const PHASES = [
-  '1 STORY: a mature script stands as is; an idea becomes a visual treatment with the person. Exit: the person approves it.',
-  '2 GRAPH: build_graph. While it builds, checkpoint 1 (mandatory): the style reference. Sketch the look (fill_fields explore, node "the story look"), the person picks one, then cover style_ref; then output settings, cast and places. Hold story writes; never start a second build. Exit: graph done, story details written.',
-  '3 COVER: keep the named output, ask only missing settings, set its workspace, then the cover. Exit: cover approved.',
-  '4 CAST LOOKS: each main character\'s profile and story looks. Exit: looks chosen, references approved.',
-  '5 WORLD: places and props that matter. Exit: references approved.',
-  '6 STORYBOARD: beat by beat frames, reviewed in the Studio, only after 1-5. Exit: storyboard approved.',
-  '7 VIDEO + FINAL CUT: approved frames to clips (to the song for a music video), stitched. Exit: final cut.',
+  '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
+  '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
+  '3 LOOK: checkpoint 1. Sketch candidate looks (fill_fields explore, node "the story look"); on a pick, cover style_ref. Every later picture uses it. Exit: style reference set.',
+  '4 COVER: making the cover gathers the settings, cast bases and main places: save their details; approved pictures go to the story; then the cover image. Exit: cover approved.',
+  '5 GAPS: fill the remaining cast and place details (props only when asked). Exit: minimum details present.',
+  '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed in the Studio (keep, edit, regenerate). Exit: storyboard approved.',
+  '7 VIDEO + FINAL CUT: later. Exit: final cut.',
   'You may swing back to an earlier phase for details.',
 ];
 // Tier 1 of the skills: one trigger line each, in phase order. Full steps load through the skill tool (Tier 2).
@@ -618,19 +620,17 @@ const CATALOG = [
 // The NOW phase key (N30: tools.mjs toolsFor reads it) and the NOW line each key writes.
 const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
-  GRAPH_BUILD: 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)',
+  GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
-  FINISHED: 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (a video or a comic); then its workspace',
+  FINISHED: 'the story is finished; first the workspace: what we make (a video or a comic), scope, shape; then the first phase not done',
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
 };
-// Checkpoint 1 (EJ, mandatory): while no style reference exists, these lines stand in for the phase's own line.
-const SKETCH_LOOK = 'sketch the look now (fill_fields explore, node "the story look"); on a pick, cover style_ref';
-export const CHECKPOINT_LINE = {
-  GRAPH_BUILD: `GRAPH (building; checkpoint 1, no style reference: ${SKETCH_LOOK}; hold story writes; no second build)`,
-  FINISHED: `the story is finished; checkpoint 1, no style reference: ${SKETCH_LOOK}; then what we are making`,
-  COVER: `COVER or later; checkpoint 1, no style reference: ${SKETCH_LOOK}; then the cover`,
-};
+// The production order from state (EJ 2026-10-25): no workspace yet -> phase 2 now; a workspace but no style reference -> phase 3
+// now (checkpoint 1, mandatory). These stand in for the phase's line; the tools stay the phase's.
+const PHASE_BASE = { GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build)', FINISHED: 'the story is finished', COVER: 'COVER or later' };
+export const CHECKPOINT_LINE = Object.fromEntries(Object.entries(PHASE_BASE).map(([k, base]) => [k, base + '; no style reference yet: phase 3 now (checkpoint 1)']));
+export const WORKSPACE_LINE = Object.fromEntries(Object.entries(PHASE_BASE).map(([k, base]) => [k, base + '; no workspace yet: phase 2 now (what we make, scope, shape)']));
 export function phaseKey({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH_WAIT';
@@ -750,13 +750,14 @@ const cardTool = (name, data) => {
  * a build running or waiting, time points past zero). Any error is an unknown fact.
  */
 async function nowState(ctx, project, store, user) {
-  let build = null, timePoints, nodes, unfinished = false, finished = false, making = null;
+  let build = null, timePoints, nodes, workspace, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
     try {
       const overview = await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }));
       timePoints = overview.time_points;
       nodes = overview.nodes;
+      if (Array.isArray(overview.workspaces)) workspace = overview.workspaces.length > 0 || Boolean(overview.current_workspace_id) || Boolean(ctx.workspaceId);
       unfinished = graphUnfinished(overview);
       finished = graphFinished(overview);
     } catch { timePoints = undefined; }
@@ -766,14 +767,15 @@ async function nowState(ctx, project, store, user) {
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
   // Checkpoint 1 (EJ): whether the story has its style reference, while it builds or once built; undefined when unknown (read failed).
   const styleRef = project && (building || Number(timePoints) > 0) ? await styleRefSet(ctx, store, user, project).catch(() => undefined) : undefined;
-  const facts = { project, timePoints, nodes, build, unfinished, finished, styleRef };
+  const facts = { project, timePoints, nodes, workspace, build, unfinished, finished, styleRef };
   return { ...nowOf(facts, making), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 /** The phase key (which tools the model gets, N30) and the NOW line for facts and the making choice. */
 const nowOf = (facts, making) => {
   const phase = phaseKey({ ...facts, making });
   // Checkpoint 1 open (no style reference yet, known for sure): its line stands in for the phase's line; the tools stay the phase's.
-  const line = phase && facts.styleRef === false && CHECKPOINT_LINE[phase] ? CHECKPOINT_LINE[phase] : phase ? PHASE_LINE[phase] : null;
+  const line = !phase ? null : facts.workspace === false && WORKSPACE_LINE[phase] ? WORKSPACE_LINE[phase]
+    : facts.styleRef === false && CHECKPOINT_LINE[phase] ? CHECKPOINT_LINE[phase] : PHASE_LINE[phase];
   return { phase, line };
 };
 /** True when a style reference is held (picked during the build) or linked to the look's node; false when neither. */
