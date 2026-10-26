@@ -13,6 +13,7 @@ import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { foldSameAs } from './same-as.mjs';
+import { stateConfirmed } from './states.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -198,10 +199,17 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   }));
   const seenCast = [...new Set(time_points.flatMap(t => t.cast))];
   const billed = [...seenCast].sort((a, b) => count(b, 'cast') - count(a, 'cast') || seenCast.indexOf(a) - seenCast.indexOf(b));
-  const cast = billed.map((id, i) => ({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1 }));
-  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => ({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }));
+  // States at time T (MEDIA_LOCKED §3): each entity's confirmed, not-dropped states pinned to a time point of this board, with those
+  // time points; a cast member's include the states of the wardrobe it wears. Morpheus Wire resolves each frame to the state covering it.
+  const inBoard = new Set(board);
+  const statesOf = owners => nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && owners.includes(s.fields?.of_node))
+    .map(s => ({ node: s.id, time_points: (s.time_points || []).filter(t => inBoard.has(t)), differences: s.fields?.differences ?? null })).filter(s => s.time_points.length);
+  const worn = id => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).includes(id)).map(w => w.id);
+  const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
+  const cast = billed.map((id, i) => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1 }, [id, ...worn(id)]));
+  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
-  const location = place ? { node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs } : null;
+  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs }, [place]) : null;
   const style = await styleReference(store, project_id, workspace_id);
   return { project_id, workspace_id, node: board[0], time_points, cast, props, location, style_line: style.style_line };
 }

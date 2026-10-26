@@ -161,12 +161,15 @@ export function boardsOf(order, timePoints, locations) {
   return boards;
 }
 
+// A whole sheet's slot (never one of its crops, cast_turnaround_<piece>) or its label: "turnaround", "character sheet".
+const TURNAROUND = /(?:^|\s)(?:cast_turnaround|turnaround_sheet)(?:\s|$)|\bturnaround\b(?!_)|\bcharacter sheet\b/i;
 const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page' };
 const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes(l.role) && (!l.workspace_id || l.workspace_id === ws) && (tp === undefined || !l.time_point || l.time_point === tp));
 
 /**
  * SA → MW required_media(workspace_id) → [{node, slot, kind, time_point?, time_points?}]: every slot the workspace
- * needs and lacks (uploads and promoted media count as filled: any current link with a matching role does).
+ * needs and lacks. Uploads and promoted media fill a slot when their role matches, except a character: it is done only by its
+ * turnaround sheet (the sheet's front crop, a role sheet link, or a reference marked as a turnaround), never by a plain portrait.
  * Scoped to the workspace: only nodes that appear on its time points; boards in its own running order.
  * Slots are Morpheus route names: references, then storyboards, then the output (clip or comic_page) per board.
  */
@@ -207,7 +210,9 @@ export async function requiredMedia(store, project_id, workspace_id) {
       const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
       // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
       // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
-      const sheetDone = currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet') && (!l.workspace_id || l.workspace_id === workspace_id));
+      // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
+      const sheetDone = currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
+        && (!l.workspace_id || l.workspace_id === workspace_id));
       if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
     }
     else if (n.kind === 'props') propItems(n);
