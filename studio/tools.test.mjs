@@ -512,3 +512,14 @@ test('workspace: a read with no id is the project current workspace (the first c
   assert.equal(r.id, 'workspace_film');
   assert.deepEqual(seen.at(-1), ['story_atom_workspace', { action: 'read', project_id: 'project_one', workspace_id: 'workspace_film' }]);
 });
+
+test('the picture list names the records each picture is currently on, never a superseded or stale link', async () => {
+  const { linkedOn } = await import('./tools.mjs');
+  const nodes = { character_ada: [{ media_id: 'media_a', role: 'reference' }, { media_id: 'media_old', role: 'reference', superseded: true }],
+    location_bakery: [{ media_id: 'media_b', role: 'icon' }, { media_id: 'media_s', role: 'final', stale: true }] };
+  const ctx = { sa: async (name, a) => ({ structuredContent: name === 'story_atom_graph'
+    ? { nodes: [{ id: 'character_ada', kind: 'characters', name: 'Ada' }, { id: 'location_bakery', kind: 'locations', name: 'the bakery' }, { id: 'time_x', kind: 'events', name: 'x' }] }
+    : { media: nodes[a.node] ?? [] } }) };
+  const on = await linkedOn(ctx, 'project_x');
+  assert.deepEqual(Object.fromEntries(on), { media_a: ['Ada (reference)'], media_b: ['the bakery (icon)'] });
+});

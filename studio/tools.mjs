@@ -294,6 +294,28 @@ export async function attachedNames(ctx, project) {
   }
   return names;
 }
+const ON_KINDS = new Set(['characters', 'locations', 'props', 'media_style']);
+/**
+ * media_id -> ["<record name> (<role>)", ...] for every current link on a person, place, prop or look (loop 8: with a bare list the chat could
+ * not tell which picture was whose, opened them one by one, ran out of time and asked the person for pictures already linked).
+ */
+export async function linkedOn(ctx, project_id) {
+  const on = new Map();
+  const graph = await sa(ctx, 'story_atom_graph', { project_id });
+  const nodes = (graph?.nodes ?? []).filter(n => ON_KINDS.has(n?.kind));
+  for (let i = 0; i < nodes.length; i += 8) {
+    await Promise.all(nodes.slice(i, i + 8).map(async n => {
+      const r = await sa(ctx, 'story_atom_node', { project_id, node: n.id }).catch(() => null);
+      const media = Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : [];
+      for (const l of media) {
+        if (!l?.media_id || l.superseded || l.stale) continue;
+        const tag = `${n.name ?? n.id} (${l.role})`;
+        on.set(l.media_id, [...new Set([...(on.get(l.media_id) ?? []), tag])]);
+      }
+    }));
+  }
+  return on;
+}
 /** The current icon picture of a story record (by id, or by its exact name among people, places and props), or undefined. */
 async function ownIcon(ctx, project_id, who) {
   let id = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(String(who)) ? who : null;
@@ -452,9 +474,9 @@ const BASE_TOOLS = [
       // Each picture the person attached is listed with its file name (loop 7: with ids and sizes only, "my style picture" was
       // answered twice with another upload). The names come from the chat's own attachment notes.
       const listed = await mw(ctx, 'list_media', args);
-      const names = await attachedNames(ctx, args.project_id);
-      if (!names.size || !Array.isArray(listed?.media)) return listed;
-      return { ...listed, media: listed.media.map(m => (names.has(m?.media_id) ? { ...m, name: names.get(m.media_id) } : m)) };
+      if (!Array.isArray(listed?.media)) return listed;
+      const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
+      return { ...listed, media: listed.media.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },
   },
   {
