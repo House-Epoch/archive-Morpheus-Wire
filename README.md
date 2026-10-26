@@ -624,9 +624,12 @@ A frozen saved wave may be approved either by the existing APPROVE button or by 
 | `PORT` / `SA_PORT` | Listen port, default `3216`. |
 | `SA_PUBLIC_URL` | The service's own origin. In dev mode it defaults to `http://localhost:<port>`, so `open_workspace` returns `_meta.stream` (`GET /sdk/graph-stream` with `Authorization: Bearer <token>`, `text/event-stream`). Plain http is accepted only for `localhost` / `127.0.0.1` in dev mode. |
 | `SA_DEV_STORE_FILE=<path>` | Keeps the in-memory store in this file across restarts and crashes: an append-only JSONL journal of row changes (written before each write returns), replayed at start, compacted when superseded lines outweigh live ones; `<path>.lock` stops a second process using the same file. Refused when `SUPABASE_URL` + `SUPABASE_SECRET_KEY` or `SERVICE_TOKEN` are set. Keep it under `story-atom-data/` (gitignored): it holds local tokens too. |
+| `SA_DEV_INTERNAL_TOKEN=<token>` / `SA_DEV_INTERNAL_TOKEN_FILE=<path>` | The dev internal link to a local Morpheus Wire (`service/sa/dev-link.mjs`): `/internal/*` accept this token, and the press forwards, media reads and native media bridge send it to `MW_INTERNAL_URL`, while dev mode stays on (`SERVICE_TOKEN` unset). Refused with `SERVICE_TOKEN`, without `SA_DEV_USER`, next to Supabase, under `NODE_ENV=production` or on Railway, or when `MW_INTERNAL_URL` is not a loopback origin. At least 32 characters; never logged. |
 
 ```powershell
 $env:SA_DEV_USER = 'user_ejdev'; $env:SA_PORT = '3216'; $env:SA_DEV_STORE_FILE = 'story-atom-data/dev-store.jsonl'
+# optional: link the local Morpheus Wire (scripts/dev-local.mjs started with DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token)
+$env:SA_DEV_INTERNAL_TOKEN_FILE = '..\morpheus-cloud-mcp-main\.dev-local\story-atom-link.token'; $env:MW_INTERNAL_URL = 'http://127.0.0.1:3217'
 node service/server.mjs
 ```
 

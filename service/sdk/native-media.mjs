@@ -1,5 +1,6 @@
 import { ownedProject } from '../sa/projects.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
+import { linkToken } from '../sa/dev-link.mjs';
 
 // The separate Morpheus service owns every schema, price, job and provider call.
 // This adapter is only a typed namespace and verified-identity handoff.
@@ -48,7 +49,9 @@ const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
 export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}){
   const base=env.MW_INTERNAL_URL?.replace(/\/+$/,'');
-  const configured=Boolean(base&&env.SERVICE_TOKEN),cache=new Map();
+  // SERVICE_TOKEN, or in a local dev-mode run the dev internal token (sa/dev-link.mjs).
+  const mwToken=linkToken(env);
+  const configured=Boolean(base&&mwToken),cache=new Map();
   const assemblyResume=(native,args)=>native==='start_assembly'&&typeof args.project_id==='string'&&typeof args.workspace_id==='string'&&typeof args.idempotency_key==='string'
     ?{project_id:args.project_id,workspace_id:args.workspace_id,operation:native,outcome:'unknown',
       next_action:{kind:'poll',tool:PREFIX+'read_assembly',arguments:{project_id:args.project_id,workspace_id:args.workspace_id,idempotency_key:args.idempotency_key},
@@ -61,7 +64,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     try{
     let r;
     try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
-      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
+      headers:{authorization:'Bearer '+mwToken,'x-user-id':who.user_id,'content-type':'application/json'},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
     catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail('MORPHEUS_UNAVAILABLE');}
     metric.http_status=r.status;

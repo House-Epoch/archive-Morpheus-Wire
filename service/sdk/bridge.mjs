@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
 import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
+import { linkToken } from '../sa/dev-link.mjs';
 import { ownedProject } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
 import { currentJob } from '../sa/pass.mjs';
@@ -57,6 +58,8 @@ const jsonResult = out => {
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
+  // The token Story Atom sends to Morpheus Wire's /internal/*: SERVICE_TOKEN, or the local dev internal token (sa/dev-link.mjs).
+  const mwToken=linkToken(env);
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
   // DEV MODE (same rule as app.mjs identify): a local SA_DEV_USER with no SERVICE_TOKEN. Only then may the stream be local http.
   const devMode=Boolean(env.SA_DEV_USER&&!env.SERVICE_TOKEN);
@@ -94,11 +97,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return legacy;
   }
   async function mediaRead(user,path,body,timeout=10000) {
-    if(!env.MW_INTERNAL_URL||!env.SERVICE_TOKEN)throw error('MORPHEUS_NOT_CONFIGURED');
+    if(!env.MW_INTERNAL_URL||!mwToken)throw error('MORPHEUS_NOT_CONFIGURED');
     let r;
     try {r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+path,{
       method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(timeout),
-      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json'},
+      headers:{authorization:'Bearer '+mwToken,'x-user-id':user,'content-type':'application/json'},
       ...(body?{body:JSON.stringify(body)}:{})});}
     catch {throw error('MORPHEUS_UNAVAILABLE');}
     if(!r.ok)throw error('MORPHEUS_READ_FAILED');
@@ -158,9 +161,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     }
     const checks={authentication:{status:'passed'},project_ownership:{status:'passed'},database:{status:'passed'},
       morpheus:{status:'untested'},media_delivery:{status:'untested'},graph_workflow:{status:'untested'},media_generation:{status:'untested'},widget_display:{status:'untested'}};
-    if(env.MW_INTERNAL_URL && env.SERVICE_TOKEN){
+    if(env.MW_INTERNAL_URL && mwToken){
       try {
-        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+env.SERVICE_TOKEN},signal:AbortSignal.timeout(5000)});
+        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+mwToken},signal:AbortSignal.timeout(5000)});
         const data=await r.json();
         checks.morpheus={status:r.ok&&data.status==='ok'?'passed':'failed',...(r.ok?{}:{code:'HANDOFF_REJECTED'})};
       } catch { checks.morpheus={status:'failed',code:'HANDOFF_UNREACHABLE'}; }

@@ -7,10 +7,13 @@ import { createStore } from './sa/store/index.mjs';
 import { sweepInterruptedRuns } from './sa/runs.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { createApp, withDevDefaults } from './app.mjs';
+import { devInternalToken, withDevInternalToken } from './sa/dev-link.mjs';
 
 const PORT = Number(process.env.PORT || process.env.SA_PORT || 3216);
-const env = withDevDefaults(process.env, PORT);
+const env = withDevInternalToken(withDevDefaults(process.env, PORT));
 if (env.SA_PUBLIC_URL !== process.env.SA_PUBLIC_URL) console.error(JSON.stringify({ event: 'dev_public_url', url: env.SA_PUBLIC_URL }));
+// local development only: the dev internal link to a local Morpheus Wire (refused outside dev mode; the token is never logged)
+if (devInternalToken(env)) console.error(JSON.stringify({ event: 'dev_internal_link', morpheus: env.MW_INTERNAL_URL || null }));
 const store = createStore(env);
 
 // commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving, or stop (stale reads otherwise)
