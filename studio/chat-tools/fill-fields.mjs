@@ -404,6 +404,23 @@ export function plainFields(type, given) {
 
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
 /**
+ * The person's own look picture for the look trial: the look's clean pick, else its style reference, else the picture held for the
+ * story look while the story built; { bytes, type } or null. EJ loop 8: the trial's six scenes are drawn in that picture's medium.
+ */
+async function lookPicture(ctx, project) {
+  const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+  const r = look ? await sa(ctx, 'story_atom_node', { project_id: project, node: look.node ?? look.id }).catch(() => null) : null;
+  const media = (Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []).filter(m => m && !m.superseded);
+  let id = media.filter(m => m.role === 'reference').at(-1)?.media_id ?? media.filter(m => m.role === 'style_ref').at(-1)?.media_id ?? null;
+  if (!id && typeof ctx.store?.readHeld === 'function') {
+    const held = await ctx.store.readHeld(ctx.person?.id, project).catch(() => []);
+    id = (held ?? []).find(n => n?.style_ref)?.style_ref ?? null;
+  }
+  const b = id ? await ctx.mediaBytes(id).catch(() => null) : null;
+  return b?.length ? { bytes: b, type: pictureType(b) } : null;
+}
+
+/**
  * The pictures a sketch is drawn from: the look's style reference (the latest current one, else the latest) and the subject's own
  * picture (icon, else reference), as { bytes, type }; read through the Studio's capped picture download. A link a newer one of its
  * role replaced (superseded) is never used (loop 7: a replaced sheet made from a cast portrait was still read as the look).
@@ -635,6 +652,13 @@ async function explore(ctx, project, a) {
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
       + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+  } else if (type === 'style' && typeof ctx.mediaBytes === 'function') {
+    // The look trial in the person's own picture's medium, when they gave one: its scenes are new, only the look is borrowed.
+    const look = await lookPicture(ctx, project).catch(() => null);
+    if (look) {
+      references = [look];
+      refNote = ' The image is the look the person chose: match its medium, light, palette, grain and texture exactly; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
+    }
   }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
   const context = await storyWorld(ctx, project).catch(() => ({}));
