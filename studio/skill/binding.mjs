@@ -17,6 +17,9 @@ import { bestName, bestMember, shortFormGroups, nameTier } from './names.mjs';
 import { surnameMerges, placeMerges, joinMerges } from './merge-rules.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
+import { renderShape, responseFormat, hash } from './schema.mjs';
+// binding-wave.mjs imports this module too (a cycle with no top-level use on either side)
+import { renderTimeGraph, buildKey, warmUp } from './binding-wave.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -73,9 +76,8 @@ const parseCallType = callType => {
  * The answer form (strict JSON schema) of one call type. ids = null -> every id field is a plain string (formatStatic, only used to
  * render Tier 1); ids = {of(kinds) -> snapshot ids, tps} -> id fields are enums of snapshot ids while they fit the budget (formatSent).
  */
-export function answerFormat(defs, callType, ids = null) {
+export function answerFormat(defs, callType, ids = null, budget = { left: ENUM_BUDGET }) {
   const { variant, kind } = parseCallType(callType);
-  const budget = { left: ENUM_BUDGET };
   const id = (kinds, d, nullable = false) => (ids ? idField(ids.of(kinds), d, budget, nullable) : nullable ? S.nstr(d) : S.str(d));
   const tp = d => (ids ? idField(ids.tps, d, budget) : S.str(d));
   const evidence = () => S.arr(S.str('time point id'));
@@ -129,18 +131,73 @@ export function answerFormat(defs, callType, ids = null) {
   }
 }
 
+/** The call type's own instructions as they were before EXP-022 (studio/skill/prompts/binding_<...>.md). */
+const classicPrompt = callType => {
+  const { variant, kind } = parseCallType(callType);
+  return fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+};
+// EXP-022: the call's PROCEDURE block for the shared method (binding_method.md / binding_method_cached.md); null = none (reconcile)
+const PROC = { characters: 'binding_proc_characters', locations: 'binding_proc_locations', time_of_day: 'binding_proc_time_of_day', dialogue: 'binding_proc_dialogue', action: 'binding_proc_action', wardrobe: 'binding_proc_wardrobe' };
+export function procText(callType) {
+  const { variant, kind } = parseCallType(callType);
+  const name = variant === 'mentions' ? `binding_proc_mentions_${kind}` : variant === 'mergecheck' ? 'binding_proc_mergecheck' : variant ? null : PROC[kind];
+  return name ? fill(loadPrompt(name), { KIND: kind, ONE: ONE[kind] }) : null;
+}
+
 const tier1Cache = new WeakMap();
-/** Tier 1 of one call type: schema block, the prompt with its static placeholders filled, the answer form. Identical on every call of that type. */
-export function tier1For(defs, callType) {
+/**
+ * Tier 1 of one call type: schema block, the prompt with its static placeholders filled, the answer form. Identical on every call of
+ * that type. mode 'method' (EXP-022 arm B): the prompt is the shared method + the call's procedure (the classic prompt where none).
+ */
+export function tier1For(defs, callType, mode = 'rounds') {
   if (!tier1Cache.has(defs)) tier1Cache.set(defs, new Map());
   const cache = tier1Cache.get(defs);
-  if (!cache.has(callType)) {
+  const ck = `${mode === 'method' ? 'method' : 'rounds'}|${callType}`;
+  if (!cache.has(ck)) {
     const { variant, kind } = parseCallType(callType);
-    const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    const proc = mode === 'method' ? procText(callType) : null;
+    const prompt = proc ? `${loadPrompt('binding_method')}\n\n${proc}` : classicPrompt(callType);
+    cache.set(ck, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
   }
-  return cache.get(callType);
+  return cache.get(ck);
 }
+
+// ---------------------------------------------------------------- EXP-022: one frozen, cached prefix for every call (arms C and D)
+// The API puts the response schema in front of the system message, so every call over one prefix sends the SAME schema: the union
+// of every call type's answer form, each key nullable. A call fills its own key. Enum ids go first to the owner fields (speakers,
+// doers, wearers, mentions), while the enum budget lasts.
+const UNION_ORDER = ['binding_dialogue', 'binding_action', 'binding_wardrobe', 'binding_mentions_characters', 'binding_mentions_locations', 'binding_characters',
+  'binding_locations', 'binding_time_of_day', 'binding_mergecheck_characters', 'binding_mergecheck_locations', 'binding_reconcile_wardrobe'];
+export function unionFormat(defs, ids = null) {
+  const budget = { left: ENUM_BUDGET };
+  return S.obj(Object.fromEntries(UNION_ORDER.map(t => [t, { anyOf: [answerFormat(defs, t, ids, budget), { type: 'null' }] }])));
+}
+/** The frozen prefix: the shared method, the schema of every binding kind and relation, the whole graph (binding-wave.mjs renderTimeGraph). */
+export function cachedPrefix(defs, g) {
+  const kinds = [...new Set(Object.values(SCHEMA_OPTS).flatMap(o => o.kinds))];
+  const relations = [...new Set([...Object.values(SCHEMA_OPTS), ...Object.values(MENTION_SCHEMA)].flatMap(o => o.relations))];
+  return [loadPrompt('binding_method_cached'), schemaBlock(defs, { kinds, relations, timePoint: true }), renderTimeGraph(g)].join('\n\n');
+}
+/** Sets ctx.cache {prefix, format, key} for the graph g and sends the warm-up, so the wave that follows reads the prefix from the cache. */
+async function openCache(ctx, g, round) {
+  const prefix = cachedPrefix(ctx.defs, g), format = unionFormat(ctx.defs, ctx.snap.idsFor);
+  const key = buildKey(ctx.project, prefix + JSON.stringify(format));
+  ctx.cache = { prefix, format, key };
+  await warmUp(ctx, { round, prefix, format, key });
+}
+// heavy fields a body carries for a call that cannot see the source; over the cached prefix the graph holds them, so they are left out
+const SLIM_KEYS = new Set(['source', 'window', 'evidence', 'context', 'wide', 'cues', 'characters_present', 'last_named_actor', 'present', 'name_evidence', 'characters', 'roster', 'text', 'description']);
+const slim = v => (Array.isArray(v) ? v.map(slim) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !SLIM_KEYS.has(k)).map(([k, x]) => [k, slim(x)])) : v);
+/** The call's list over the cached prefix: whole lists as one line per node, any other body slimmed. */
+function cachedList(kind, body, tools, listNodes) {
+  if (tools) {
+    const lines = listNodes.map(n => `${n.id} | ${oneLineName(n.name)} | ${n.time_points.length} tp: ${n.time_points[0] ?? '-'}..${n.time_points.at(-1) ?? '-'}`);
+    return `FULL LIST (${lines.length} nodes, every node of this type):\n${lines.join('\n')}\n\nCANDIDATES (hints only): ${JSON.stringify(body?.candidates ?? [])}`;
+  }
+  if (kind === 'time_of_day') return JSON.stringify({ time_points_with_a_reading: (body?.time_points ?? []).filter(t => t.time_of_day).map(t => ({ id: t.id, time_of_day: t.time_of_day })), nodes: body?.nodes ?? [] });
+  return JSON.stringify(slim(body));
+}
+const oneLineName = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 const callTypesOf = () => [
   ...BASE_KINDS.map(kind => `binding_${kind}`),
@@ -504,7 +561,8 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   const defs = ctx.defs ??= await loadDefs();
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
-  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, format = snap.format(callType);
+  if (ctx.cache) return cachedCall(ctx, { round, kind, job, variant, callType, body, snap, tools, listNodes });
+  const tier1 = tier1For(defs, callType, bindingModeOf(ctx)), tier2 = snap.tier2, format = snap.format(callType);
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
     ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
@@ -548,10 +606,54 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     kind: 'model', stage: `binding_${round}_${kind}`, mode: 'binding', round, job,
     provider: config.provider, model: config.repairModel, effort, project,
     input_tokens: input, output_tokens: output, total_tokens: input + output, reasoning_tokens: reasoning,
-    ...fields, cached_tokens: cached, uncached_tokens: uncached, ...newVsReused({ refs, news }, snap.ids, snap.names),
+    ...fields, cached_tokens: cached, uncached_tokens: uncached, cache_hit: input ? +(cached / input).toFixed(3) : 0, binding_mode: bindingModeOf(ctx),
+    ...newVsReused({ refs, news }, snap.ids, snap.names),
     ms: Date.now() - t0, attempts, outcome, raw: text.slice(0, 4000), decision,
     ...(tools ? { tool_calls: toolRounds, read_slices: readSlices } : {}),
     started_at: started.toISOString(), ended_at: new Date().toISOString(),
+  });
+  return decision;
+}
+
+/**
+ * EXP-022 (arms C and D): one call over the frozen prefix (ctx.cache): system = the prefix, user = the call's procedure, its own answer
+ * form and its list; the response format is the union form shared by every call of the prefix. No read_slices: the graph is in the
+ * prefix. The answer is the call's own key of the union object. Same model row as callBinding, plus the cache hit rate.
+ */
+async function cachedCall(ctx, { round, kind, job, variant, callType, body, snap, tools, listNodes }) {
+  const { config, ask, record, project, signal } = ctx;
+  const { prefix, format, key } = ctx.cache;
+  const user = [`CALL: ${callType}`, procText(callType) ?? classicPrompt(callType),
+    `YOUR ANSWER: the key "${callType}" of the answer object, in this form; every other key is null.\n${renderShape(answerFormat(ctx.defs, callType, null))}`,
+    cachedList(kind, body, tools, listNodes)].join('\n\n');
+  const effort = config.bindingEffort ?? 'high';
+  const started = new Date(), t0 = Date.now();
+  let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, limited = 0, waited = 0, text = '', decision = null, outcome = 'unparsed', fmt = null;
+  for (let i = 0; i < ATTEMPTS && !signal?.aborted; i++) {
+    attempts++;
+    let out;
+    try {
+      out = await ask({ callType, model: config.repairModel, messages: [{ role: 'system', content: prefix }, { role: 'user', content: user }],
+        responseFormat: responseFormat('binding_answer', format), cacheKey: key, effort, maxTokens: config.repairMaxTokens, signal, config });
+    } catch { outcome = 'failed'; continue; }
+    input += out?.input ?? 0; output += out?.output ?? 0; reasoning += out?.reasoning ?? 0; cached += out?.cached ?? 0;
+    limited += out?.rate_limited ?? 0; waited += out?.rate_wait_ms ?? 0; fmt = out?.format ?? fmt;
+    text = String(out?.text ?? '');
+    try {
+      const own = answerOf(text)?.[callType];
+      if (own && typeof own === 'object' && !Array.isArray(own)) { decision = own; outcome = 'answered'; break; }
+    } catch { /* not JSON: tried again */ }
+    outcome = 'unparsed';
+  }
+  const { refs, news } = refsNews(decision, snap);
+  await record({
+    kind: 'model', stage: `binding_${round}_${kind}`, mode: 'binding', binding_mode: bindingModeOf(ctx), round, job,
+    provider: config.provider, model: config.repairModel, effort, project,
+    input_tokens: input, output_tokens: output, total_tokens: input + output, reasoning_tokens: reasoning,
+    call_type: callType, cached_tokens: cached, uncached_tokens: input - cached, cache_hit: input ? +(cached / input).toFixed(3) : 0, response_format: fmt,
+    cache_key: key, tier1_hash: hash(prefix), tier2_hash: hash(user), prefix_chars: prefix.length, user_chars: user.length,
+    rate_limited: limited, rate_wait_ms: waited, ...newVsReused({ refs, news }, snap.ids, snap.names),
+    ms: Date.now() - t0, attempts, outcome, raw: text.slice(0, 4000), decision, started_at: started.toISOString(), ended_at: new Date().toISOString(),
   });
   return decision;
 }
@@ -577,6 +679,10 @@ async function guard(ctx, label, fn, fallback) {
 }
 
 // ---------------------------------------------------------------- one call per row or chunk
+// EXP-022: the binding arm. rounds = EXP-021 (A), method = shared method prompts (B), cached = method + frozen cached graph in the
+// old round order (C), wave = method + cached graph + one wave + one pass (D), lenses = PLAN-007 lens waves (E).
+export const BINDING_MODES = ['rounds', 'method', 'cached', 'wave', 'lenses'];
+export const bindingModeOf = ctx => (BINDING_MODES.includes(ctx.config?.bindingMode) ? ctx.config.bindingMode : 'rounds');
 // Nik (FINAL): one call per row or chunk; the second full pass is the check (config.bindingPasses / BINDING_PASSES).
 const passesOf = ctx => Math.max(1, Math.floor(Number(ctx.config?.bindingPasses ?? 2)) || 2);
 /**
@@ -654,7 +760,15 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
-  const fam = await codeMerges(ctx, g, ev, kind);
+  // EXP-022 one wave (arm D): the merge check runs beside the kind call, not before it. The list leaves out the code-merged members as
+  // if every merge stands; a member the check splits out keeps no group in this pass.
+  let checking = null, plan = null;
+  if (ctx.oneWave) { plan = codeMergePlan(g, kind); if (plan.check) checking = checkMerges(ctx, g, ev, kind, plan.joined); }
+  const fam = plan ? (plan.check ? mergeFamilies(g, plan, { splits: [], failed: false }) : { ...plan.base, stats: null }) : await codeMerges(ctx, g, ev, kind);
+  return kindRowAfter(ctx, g, ev, kind, fam, checking ? async () => mergeFamilies(g, plan, await checking) : null);
+};
+const kindRowAfter = async (ctx, g, ev, kind, assumed, settle) => {
+  let fam = assumed;
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
@@ -666,6 +780,7 @@ const kindRow = async (ctx, g, ev, kind) => {
     },
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
+  if (settle) fam = await settle();
   const groups = [...fam.groups, ...row.groups];
   if (fam.stats) row.stats = { ...row.stats, code_merges: fam.stats };
   return { ...row, groups: kind === 'characters' ? splitPersonas(groups, row.personas ?? []) : groups };
@@ -678,23 +793,35 @@ const kindRow = async (ctx, g, ev, kind) => {
  * row's list (the call sees one node per merge); a split member goes back on the list for the agents.
  */
 async function codeMerges(ctx, g, ev, kind) {
+  const plan = codeMergePlan(g, kind);
+  if (!plan.check) return { ...plan.base, stats: null };
+  const c = await checkMerges(ctx, g, ev, kind, plan.joined);
+  return mergeFamilies(g, plan, c);
+}
+/** The deterministic name merges of one kind (no model call): {base, joined, extra, check}. */
+function codeMergePlan(g, kind) {
   const base = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
-  if (!MERGECHECK_KINDS.includes(kind)) return { ...base, stats: null };
+  if (!MERGECHECK_KINDS.includes(kind)) return { base, joined: [], extra: [], check: false };
   const extra = kind === 'characters'
     ? surnameMerges(g.byKind('characters').filter(n => !castMention(n.name)), n => nameTier(n) <= 3)
     : placeMerges(g.byKind('locations').filter(n => !headingOnly(n.name)), { isVague: n => mentionClassOf(n) !== null, isPart: isSubPlaceName, keyOf: canonicalKey });
   const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra]);
-  let splits = [], failed = false;
-  if (joined.length) {
-    const body = { merges: joined.map((m, i) => {
-      const { names, counts } = namesOf(g.nodes, m.members);
-      return { merge: `merge_${i + 1}`, canonical: bestName(names, counts), rules: m.rules, why: m.why.filter(Boolean).slice(0, 4), members: m.members.map(id => ev(id)) };
-    }) };
-    const d = await callBinding(ctx, { round: 1, kind, job: `${kind}_mergecheck`, variant: 'mergecheck', body });
-    if (!d) failed = true;   // no answer: the merges stand, as today's families always did
-    const valid = new Set(joined.flatMap(m => m.members));
-    splits = (Array.isArray(d?.splits) ? d.splits : []).filter(s => typeof s?.node === 'string' && valid.has(s.node));
-  }
+  return { base, joined, extra, check: true };
+}
+/** The ONE mergecheck call over the joined merges: {splits, failed}. */
+async function checkMerges(ctx, g, ev, kind, joined) {
+  if (!joined.length) return { splits: [], failed: false };
+  const body = { merges: joined.map((m, i) => {
+    const { names, counts } = namesOf(g.nodes, m.members);
+    return { merge: `merge_${i + 1}`, canonical: bestName(names, counts), rules: m.rules, why: m.why.filter(Boolean).slice(0, 4), members: m.members.map(id => ev(id)) };
+  }) };
+  const d = await callBinding(ctx, { round: 1, kind, job: `${kind}_mergecheck`, variant: 'mergecheck', body });
+  const valid = new Set(joined.flatMap(m => m.members));
+  // no answer: the merges stand, as today's families always did
+  return { splits: (Array.isArray(d?.splits) ? d.splits : []).filter(s => typeof s?.node === 'string' && valid.has(s.node)), failed: !d };
+}
+/** The merges that stand after the check: groups (one per merge) and the members the kind call leaves out (drop). */
+function mergeFamilies(g, { joined, extra }, { splits, failed }) {
   const out = new Set(splits.map(s => s.node));
   const groups = [], drop = new Set();
   for (const m of joined) {
@@ -1237,10 +1364,11 @@ export function pyramidDepths(parentOf) {
 }
 
 /** The env of planPyramid over one graph read (places = canonical location nodes, mention nodes included). */
-export function parentEnv(g) {
+export function parentEnv(g, { asNamed = false } = {}) {
   const canon = canonicalMap(g);
   const locs = g.byKind('locations');
-  const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? canon(id) : null);
+  // EXP-021 (02f0a55): the claim lands on the node it names and points at the node it names; asNamed (EXP-022) keeps placeOf literal too
+  const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? (asNamed ? id : canon(id)) : null);
   return {
     placeOf,
     existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? p : null; },
@@ -1276,13 +1404,13 @@ export function parentEnv(g) {
  * new named places created first (one node per name, born_from the child's allowed parents), then one `parent` value per place
  * (story_atom_change, with the evidence line on the node). Every loser is text on its own node (notes). Nothing is dropped.
  */
-export async function writeLocationParents(ctx, cands) {
+export async function writeLocationParents(ctx, cands, { asNamed = false } = {}) {
   const tally = newTally('binding_1_parents');
   const stats = { candidates: cands.length, places: 0, winners: 0, new_places: 0, losers: 0, refused: {}, placed: 0, notes_written: 0 };
   if (!cands.length) { await recordWrite(ctx, 1, 'parents', tally, { stats }); return stats; }
   ctx.defs ??= await loadDefs();
   let g = await readGraph(ctx);
-  const plan = planPyramid(cands, parentEnv(g));
+  const plan = planPyramid(cands, parentEnv(g, { asNamed }));
   stats.places = new Set(cands.map(c => c.node)).size;
 
   const newNames = uniq(plan.winners.filter(w => w.parent.name).map(w => w.parent.name));
@@ -1416,6 +1544,7 @@ async function runRound1(ctx, pass) {
   const ev = makeEvidence(g);
   const M = await import('./mentions.mjs');
   const out = {};
+  if (bindingModeOf(ctx) === 'cached') await openCache(ctx, g, 1);   // EXP-022 arm C: this round's calls read one frozen prefix
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
   const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
@@ -1425,6 +1554,7 @@ async function runRound1(ctx, pass) {
     charMentions: () => guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
     locMentions: () => guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   });
+  ctx.cache = null;
   if (!wv) return out;
   if (wv.failed.length) return { ...out, incomplete: wv.failed };
   const { chars, locs, tod, charMentions, locMentions } = wv.rows;
@@ -1502,8 +1632,9 @@ function rosterIn(g, entities, lo, hi, withKind) {
  * Owner resolver over a roster: a returned owner may be a canonical id, a member id (-> canonical), or a name / also_called
  * string (normName match to the canonical's name or any member's name; a unique canonical only). resolve(raw) -> {id} | {reason}.
  */
-function ownerResolver(g, canon, entities, rosterSet) {
+function ownerResolver(g, canon, entities, rosterSet, { asNamed = false } = {}) {
   const byName = new Map();
+  const members = new Set([...entities.values()].flatMap(e => e.ids));
   for (const e of entities.values()) {
     if (!rosterSet.has(e.node)) continue;
     for (const id of uniq([e.node, ...e.ids])) {
@@ -1515,6 +1646,8 @@ function ownerResolver(g, canon, entities, rosterSet) {
   }
   const resolve = raw => {
     if (typeof raw !== 'string' || !raw.trim()) return { reason: 'not_a_string' };
+    // asNamed (EXP-022 arm D, EJ: no remapping): an id lands on the node it names, a twin included; the twin stays linked to its canonical
+    if (asNamed && members.has(raw)) return { id: raw };
     if (g.nodes.has(raw)) { const c = canon(raw); return rosterSet.has(c) ? { id: c } : { reason: 'not_in_roster' }; }
     const hit = byName.get(normName(raw));
     if (!hit) return { reason: 'unknown' };
@@ -1540,9 +1673,10 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e && inScope(ctx, t); });
     const inside = nodes.filter(n => n.idx.some(i => i >= s && i <= e) && atOf(n).length > 0);
     const source = g.tps.slice(s, e + 1).map(t => ({ id: t.id, text: t.text }));
-    const roster = rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
+    // over the cached prefix (EXP-022) the model sees the whole graph, so the roster is every entity
+    const roster = ctx.cache ? [...entities.values()].map(x => ({ node: x.node })) : rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
     const rosterSet = new Set(roster.map(r => r.node));
-    const owners = ownerResolver(g, canon, entities, rosterSet);
+    const owners = ownerResolver(g, canon, entities, rosterSet, { asNamed: !!ctx.asNamed });
     const res = await resolveOnce(ctx, {
       round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
@@ -1625,6 +1759,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
   const stats = { unresolved: 0, noted: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   const rosterOf = chunk => {
     const idx = chunk.flatMap(n => n.idx);
+    if (ctx.cache) return [...entities.values()].map(x => ({ node: x.node }));
     return idx.length ? rosterIn(g, entities, Math.min(...idx) - ROSTER_PAD, Math.max(...idx) + ROSTER_PAD) : rosterIn(g, entities, 1, 0);
   };
   const rosters = new Map();
@@ -1633,7 +1768,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
     rowSpec: (chunk, i) => {
       const roster = rosterOf(chunk), set = new Set(roster.map(r => r.node));
       rosters.set(i, set);
-      const owners = ownerResolver(g, canon, entities, set);
+      const owners = ownerResolver(g, canon, entities, set, { asNamed: !!ctx.asNamed });
       chunk.forEach(n => rosters.set(n.id, { set, owners }));
       return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemKeys: ['wardrobe'] };
     },
@@ -1658,11 +1793,13 @@ async function runRound2(ctx, pass) {
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including the wardrobe reconcile)
   const ev = makeEvidence(g), canon = canonicalMap(g);
   const out = {};
+  if (bindingModeOf(ctx) === 'cached') await openCache(ctx, g, 2);
   const wv = await wave(ctx, rkey(pass, 2, 'answers'), {
     dlg: () => guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
     act: () => guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
     ward: () => guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
   });
+  ctx.cache = null;
   if (!wv) return out;
   if (wv.failed.length) return { ...out, incomplete: wv.failed };
   const { dlg, act, ward } = wv.rows;
@@ -1693,6 +1830,111 @@ async function runRound2(ctx, pass) {
   return out;
 }
 
+// ---------------------------------------------------------------- EXP-022 arm D: one cached wave, one pass
+/**
+ * One pass: the graph is read once and frozen into the prefix; a warm-up writes the cache; then EVERY binding call goes out in one
+ * parallel wave (characters, locations and their merge checks, time of day, character and location mentions, dialogue, action,
+ * wardrobe), all answering from the same graph. Then the writes, one writer, in this order: character groups and personas, place
+ * merges, place parents, mentions, time of day, owners (worn_by, then speakers, doers and continuations), open mentions marked.
+ * Every answer lands on the node it names (asNamed): a twin keeps the answer and stays linked to its canonical.
+ */
+async function waveOnce(ctx, pass) {
+  const g = await readGraph(ctx);
+  ctx.defs ??= await loadDefs();
+  ctx.snap = makeSnap(ctx.defs, g);
+  const ev = makeEvidence(g), canon = canonicalMap(g);
+  const M = await import('./mentions.mjs');
+  ctx.oneWave = true; ctx.asNamed = true;
+  const t0 = Date.now();
+  await openCache(ctx, g, `wave${pass}`);
+  const warm_ms = Date.now() - t0;
+  const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
+  const wv = await wave(ctx, `binding.wave.p${pass}.answers`, {
+    chars: () => guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
+    locs: () => guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
+    tod: () => guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
+    charMentions: () => guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
+    locMentions: () => guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
+    dlg: () => guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
+    act: () => guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
+    ward: () => guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
+  });
+  ctx.cache = null;
+  const wave_ms = Date.now() - t0 - warm_ms;
+  if (!wv) return { aborted: true };
+  if (wv.failed.length) throw incompleteRound(1, pass, wv.failed);
+  const { chars, locs, tod, charMentions, locMentions, dlg, act, ward } = wv.rows;
+  const out = { warm_ms, wave_ms };
+  const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
+  const w0 = Date.now();
+
+  let t = newTally('binding_1_characters');
+  await writeCharacterGroups(ctx, t, chars.groups);
+  await writePersonas(ctx, t, chars.personas, g);
+  await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), personas: chars.personas?.length ?? 0, stats: chars.stats });
+  out.characters = { groups: chars.groups.length, personas: chars.personas?.length ?? 0, written: t.written, rejected: t.rejected, stats: chars.stats };
+
+  t = newTally('binding_1_locations');
+  await writeFacts(ctx, t, gg => sameAsFacts(gg, locs.groups));
+  await recordWrite(ctx, 1, 'locations', t, { groups: brief(locs.groups), stats: locs.stats });
+  out.locations = { groups: locs.groups.length, written: t.written, rejected: t.rejected, stats: locs.stats };
+
+  out.parents = await guard(ctx, 'write location parents', () => writeLocationParents(ctx, [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions)], { asNamed: true }), { error: true });
+
+  out.mentions = {};
+  for (const [kind, row] of [['characters', charMentions], ['locations', locMentions]]) {
+    out.mentions[kind] = await guard(ctx, `write ${kind} mentions`, () => M.writeMentions(ctx, kind, row, { asNamed: true }), { error: true });
+  }
+
+  t = newTally('binding_1_time_of_day');
+  const entries = [...tod.readings].map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
+  for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  await writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups));
+  await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
+  out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected };
+
+  t = newTally('binding_2_levels');
+  const fresh = await readGraph(ctx);
+  const levels = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
+  for (const part of chunkOf(levels, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, { sc: fresh.raw });
+  t.notes_written += ward.updates.filter(u => u.notes).reduce((n, u) => n + u.notes.split('\n').length, 0);
+  await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
+  out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
+
+  t = newTally('binding_2_semantic');
+  await writeFacts(ctx, t, gg => {
+    const all = new Map();
+    for (const m of [dlg.facts, act.facts]) for (const [id, list] of m) for (const f of list) factsFor(all, id, f);
+    return sameAsFacts(gg, ward.groups, all);
+  });
+  await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
+  out.semantic = { written: t.written, rejected: t.rejected, notes_written: t.notes_written, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
+
+  out.marked = await guard(ctx, 'mark unresolved', () => M.markUnresolved(ctx), { error: true });
+  out.writes_ms = Date.now() - w0;
+  return out;
+}
+
+/** Arm D entry: BINDING_PASSES waves (EXP-022 runs 1; a second pass is measured by binding the result once more). */
+export async function runWaveBinding(input) {
+  const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  const M = await import('./mentions.mjs');
+  const passes = passesOf(ctx);
+  let prev = await M.emitLoop(ctx, { loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });
+  const t0 = Date.now();
+  let out = null;
+  for (let pass = 1; pass <= passes; pass++) {
+    const t = Date.now();
+    out = await waveOnce(ctx, pass);
+    prev = await M.emitLoop(ctx, { loop: pass === 1 ? 'R1' : `R1.${pass}`, round: 1, label: `one cached wave${pass === 1 ? '' : ` (pass ${pass})`}`, before: prev?.counts, wall_ms: Date.now() - t, extra: { pass, stats: out } }) ?? prev;
+    if (ctx.signal?.aborted) break;
+  }
+  const mvg = { ms_round1: Date.now() - t0, ms_round2: 0, ms_total: Date.now() - t0 };
+  ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
+  await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
+  return { round1: out, round2: null, mvg_ms: mvg.ms_total };
+}
+
 // ---------------------------------------------------------------- entry
 /**
  * ctx = {client, project, ask, config, record, report, signal}. Returns {round1, round2, mvg_ms}.
@@ -1711,6 +1953,13 @@ export async function runBinding(input) {
     ctx.report({ type: 'step_skipped', key: 'binding.done' });
     ctx.report({ type: 'mvg', project: ctx.project, ...finished });
     return { round1: null, round2: null, mvg_ms: finished.ms_total };
+  }
+  // EXP-022 (config.bindingMode): 'lenses' (PLAN-007 lens waves) and 'wave' (one cached wave) run in binding-wave.mjs;
+  // 'rounds' (default, EXP-021), 'method' and 'cached' run the rounds below.
+  const mode = bindingModeOf(ctx);
+  if (mode === 'lenses' || mode === 'wave') {
+    const W = await import('./binding-wave.mjs');
+    return mode === 'lenses' ? W.runLensBinding(ctx) : W.runWaveBinding(ctx);
   }
   const M = await import('./mentions.mjs');
   const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);

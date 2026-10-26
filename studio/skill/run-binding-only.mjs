@@ -40,8 +40,10 @@ const client = {
   },
 };
 const config = { ...CONFIG };
+let recordRef = null;   // EXP-022: every 429 wait is a row in the run log (TPM / RPM pressure of a parallel wave)
+config.onRateLimit = ev => { recordRef?.({ kind: 'rate_limit', ...ev }); };
 const ready = providerReady(config);
-const brief = { project: P, provider: config.provider, model: config.repairModel, effort: config.bindingEffort ?? 'high', passes: config.bindingPasses,
+const brief = { project: P, provider: config.provider, model: config.repairModel, effort: config.bindingEffort ?? 'high', passes: config.bindingPasses, binding_mode: config.bindingMode,
   blocks: config.bindingBlocks === true, block_max: config.bindingBlockMax ?? 'default', provider_ready: ready.ok, out: OUT, store: store.kind ?? 'supabase', transaction: !!store.transaction };
 console.log('binding-only', JSON.stringify(brief));
 if (!ready.ok) throw new Error('model provider not ready: missing ' + ready.missing_key_name);
@@ -62,6 +64,7 @@ if (process.env.PREFLIGHT === '1') {
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 const log = fs.createWriteStream(OUT, { flags: 'a' });
 const record = async row => { log.write(JSON.stringify({ at: new Date().toISOString(), project: P, ...row }) + '\n'); };
+recordRef = record;
 const t0 = Date.now();
 const report = ev => {
   if (ev?.type === 'binding_loop' || ev?.type === 'binding_write' || /fail|error|blocked/.test(String(ev?.type))) console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s`, JSON.stringify(ev).slice(0, 300));

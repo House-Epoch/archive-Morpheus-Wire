@@ -298,6 +298,8 @@ export async function mentionRow(ctx, g, kind) {
     body: { mentions: chunk.map(row) },
   })));
   const first = { mentions, decisions, calls: chunks.length };
+  // EXP-022: over the cached prefix (ctx.cache) the whole graph is in the call, so there is no wider window to send a second time
+  if (ctx.cache) return first;
   const second = await secondPass(ctx, g, kind, first);
   return mergePasses(g, kind, first, second);
 }
@@ -324,7 +326,7 @@ export function mentionParentCands(row) {
  * Write one kind's mention answers after the Round 1 groups: refers_to links + evidence notes, suggestions without evidence as text,
  * whole mention nodes linked to their one identity. Returns the stats.
  */
-export async function writeMentions(ctx, kind, row) {
+export async function writeMentions(ctx, kind, row, { asNamed = false } = {}) {
   const g = await readGraph(ctx), canon = canonicalMap(g);
   const asked = new Set(row.mentions.map(m => `${m.node}|${m.time_point}`));
   const isTarget = id => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
@@ -339,7 +341,8 @@ export async function writeMentions(ctx, kind, row) {
       const key = `${m.node}|${m.time_point}`;
       if (!asked.has(key) || seen.has(key)) continue;   // an answer for a mention that was not asked (or twice): the first one stands
       seen.add(key);
-      const target = isTarget(m.refers_to) ? canon(m.refers_to) : null;
+      // asNamed (EXP-022, EJ: no remapping): the link lands on the node the answer names, even a twin; the twin stays linked to its canonical
+      const target = isTarget(m.refers_to) ? (asNamed ? m.refers_to : canon(m.refers_to)) : null;
       const evidence = quote(m.evidence);
       if (target && tpAsked.has(key) && evidence && m.status !== 'unresolved') {
         tpResolved.push({ ...tpAsked.get(key), target, evidence });

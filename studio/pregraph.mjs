@@ -28,6 +28,10 @@ export const CONFIG = {
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk.
   bindingPasses: num(env.BINDING_PASSES, 2),
+  // EXP-022: which binding runs (studio/skill/binding.mjs BINDING_MODES): rounds (default) | method | cached | wave | lenses.
+  bindingMode: env.BINDING_MODE || 'rounds',
+  // EXP-022 arm E: output budget of one PLAN-007 lens call (a lens answers the whole story in one object).
+  bindingLensMaxTokens: num(env.BINDING_LENS_MAX_TOKENS, 100000),
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
