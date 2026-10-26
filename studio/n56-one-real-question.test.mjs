@@ -28,7 +28,9 @@ const replyWith = async (text, { person: said = 'Here is my script, build it.' }
   });
   const all = await store.readChat(U, P);
   const at = all.findIndex(e => e.role === 'user');
-  return all.slice(at + 1).filter(e => e.role === 'assistant' && e.content?.trim()).map(e => e.content).join('\n');
+  // N83: a part a canonical part supersedes is not shown (transcript() hides it), so it is left out here too.
+  const superseded = new Set(all.flatMap(e => e.supersedes ?? []));
+  return all.slice(at + 1).filter(e => e.role === 'assistant' && e.content?.trim() && !superseded.has(e.id)).map(e => e.content).join('\n');
 };
 
 // nd-22 turn 1 (B1): two questions, the first one masked to a statement. The model's reply had a "?" after "uncanny".
@@ -65,8 +67,10 @@ test('N56 B4: the second question is dropped and the last question is asked', as
 test('N56 A12: the only question moves to the end of the reply, after the statements', async () => {
   const raw = 'The look still isn’t saved. \nAnything you want to change before we go on?\nThe look and who we picture first are not saved yet. I would start with **Evan**, the tired man in the rumpled coat.';
   const stored = await replyWith(raw);
-  assert.ok(stored.endsWith('Anything you want to change before we go on?'), stored);
-  assert.ok(stored.indexOf('I would start with **Evan**') < stored.indexOf('Anything you want'), stored);
+  // N83 (ruling 3): no Verifying step has run in this chat, so the change gate is not kept; the picker's question ends the reply.
+  assert.ok(!stored.includes('Anything you want to change'), stored);
+  assert.ok(stored.endsWith('?'), stored);
+  assert.ok(stored.indexOf('I would start with **Evan**') < stored.lastIndexOf('?'), stored);
   assert.equal((stored.match(/\?/g) ?? []).length, 1, stored);
 });
 

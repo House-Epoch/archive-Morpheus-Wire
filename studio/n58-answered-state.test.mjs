@@ -108,11 +108,14 @@ test('N58 B20: a "still needs" sentence about an answered look is dropped (Aunt 
   }), 'Yes, go ahead.');
   const shown = (await turnParts(store)).map(p => p.content).join('\n');
   assert.doesNotMatch(shown, /still needs/i, shown);
-  assert.equal(lastQ(shown), 'Anything you want to change before we go on?', shown);
+  // N83 (ruling 3): no Verifying step has run in this chat, so the change gate is replaced by the picker's question.
+  assert.notEqual(lastQ(shown), 'Anything you want to change before we go on?', shown);
+  assert.ok(lastQ(shown).endsWith('?'), shown);
 });
 
 // Item 4 (B10): the reply's last question repeats the previous reply's open topic (the opening). It is replaced by a different topic.
-test('N58 B10: a last question on the same open topic as the previous reply is replaced (by topic, not text)', async () => {
+// N83 (ruling 1): a notice keeps the pending question. The same open topic is then the kept question, not a replacement.
+test('N58 B10: a notice keeps the pending question on the same open topic (N83 ruling 1)', async () => {
   const store = createMemoryStore();
   // The open question is the previous reply's (no answer between): a Learning notice turn asks the next one on the same opening topic.
   await store.appendChat(U, P, [
@@ -126,7 +129,7 @@ test('N58 B10: a last question on the same open topic as the previous reply is r
   });
   const stored = (await store.readChat(U, P)).filter(e => e.role === 'assistant' && e.content?.trim()).at(-1).content;
   assert.notEqual(lastQ(stored), 'Which scene should we show next?', stored);
-  assert.equal(sameTopic(lastQ(stored), 'Which moment should we picture first?'), false, stored);
+  assert.equal(lastQ(stored), 'Which moment should we picture first?', stored);
 });
 test('N58 B2: the same look question is the same topic; a look and a place are not', () => {
   assert.equal(sameTopic('Which look should the pictures have?', 'Which look should the pictures have?'), true);

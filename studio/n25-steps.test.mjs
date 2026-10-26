@@ -78,7 +78,8 @@ test('a final reply that repeats the previous reply (stored under 90 s ago) is w
   assert.ok(oneQuestion(texts[1]), texts[1]);
 });
 
-test('a repeat in a notice turn drops only the question (N40): the step line stays, with the next gap question, and the turn stores it', async () => {
+// N83 (ruling 1): a notice keeps the pending question, so the repeat is the kept question, not a replacement.
+test('a repeat in a notice turn keeps the pending question (N83 ruling 1): the step line stays, and the turn stores the same question', async () => {
   const store = createMemoryStore();
   const prev = 'Got it. Which place should we picture first?';
   await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: new Date().toISOString() }]);
@@ -86,7 +87,7 @@ test('a repeat in a notice turn drops only the question (N40): the step line sta
   await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:verifying', step: 'verifying' }, store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
   const texts = await assistantTexts(store);
   assert.equal(texts.length, 2);
-  assert.equal(texts[1], 'The third step is done. Which place matters most to the story?');
+  assert.equal(texts[1], 'The third step is done. Which place should we picture first?');
 });
 
 test('a repeat stored more than 90 s ago is not withdrawn', async () => {

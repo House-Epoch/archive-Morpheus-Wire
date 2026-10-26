@@ -1213,6 +1213,19 @@ function settledPairs(entries = []) {
   return pairs;
 }
 
+// N83 (ruling 1): the question the chat last asked that no person message has answered since (a notice is not a person message), or null.
+// A notice turn keeps it, so the yes that follows answers the question the person was asked (nc-42 B6 replaced the Julie proposal).
+export function pendingQuestion(entries = []) {
+  for (const e of [...(entries ?? [])].reverse()) {
+    if (e?.role === 'user' && !e.notice) return null;
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) {
+      const q = lastQuestion(e.content).trim();
+      if (q) return q;
+    }
+  }
+  return null;
+}
+
 /**
  * The answer a timed-out reply did not save (stored on that reply as `unsaved`), for the one person turn that follows it: the line says
  * to save it first this turn. Notices do not count as a turn; a second person turn after it drops the line.
@@ -1926,8 +1939,8 @@ const optionIn = s => /\bgo with\s+([^.?!]+?)[.?!]*\s*$/i.exec(String(s ?? '').t
 // N79 (ruling 2): an option in its normal form: lower case, no markup (* _ ` and quote marks), no articles. "**The lighthouse**" is "lighthouse".
 // N80 (live36 L36-B): "the opening at lighthouse" is the lighthouse option, so a leading "opening at/of/in" is not part of the option.
 const normOption = s => String(s ?? '').replace(/[*_`"“”‘’]/g, '').toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^opening (at|of|in) /, '');
-/** The number of the first invariant the text breaks (1 to 7), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
-export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false, complete = true, building = false } = {}) {
+/** The number of the first invariant the text breaks (1 to 8), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
+export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false, complete = true, building = false, verified = true } = {}) {
   const out = String(text ?? '');
   if (!out.trim()) return 0;
   const core = coreOf(out);
@@ -1946,7 +1959,9 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10). The picture
   // question repeats per frame by design (N71), so it is not read here.
   const stepDone = (START_Q_RE.test(q) || MOMENT_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer));
-  if (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script))))) return 2;
+  // N83 (ruling 2, B7): a who-first question the first subject already settles is answered, even as the inner question of a yes that started cast looks.
+  const firstSettled = WHO_FIRST_RE.test(q) && answeredTopics(history, held, script).firstSubject;
+  if (firstSettled || (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script)))))) return 2;
   const prev = prevAsk(history);
   // A notice turn has no answer from the person between its questions, so it keeps the question it repeats (N40, the repeat window).
   if (!inner && !notice && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
@@ -1969,13 +1984,15 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   if (building && !complete && MAKING_ASK_RE.test(q)) return 6;
   // N81 (ruling 3, I7): a reply that states the answer to its own "who comes first" question ("**Julie** is first.") does not ask it again.
   if (WHO_FIRST_RE.test(q) && sentenceParts(core).some(s => !s.includes('?') && /\b(is|are) first\b/i.test(s))) return 7;
+  // N83 (ruling 3, I8): the change gate is asked only after the Verifying step is done for the run; before it the picker replaces it.
+  if (q === CHANGE_QUESTION && !verified) return 8;
   return 0;
 }
 /**
  * The one picker of the question choice (N76): the first candidate that passes every invariant against this history, the held notes and the
  * script. `skip` is the questions a loop already tried. Null when no candidate passes.
  */
-export function nextOpenQuestion(history = [], held = [], { making = null, script = '', deferred = false, complete = true, finished = false, building = false, cover = false, notice = false, skip = [] } = {}) {
+export function nextOpenQuestion(history = [], held = [], { making = null, script = '', deferred = false, complete = true, finished = false, building = false, cover = false, notice = false, verified = true, skip = [] } = {}) {
   const answered = answeredTopics(history, held, script);
   const fallback = fallbackQuestion({ making, held, entries: history, script, deferred, complete, finished, building, cover, avoidSameTopic: true });
   const candidates = [
@@ -1991,13 +2008,14 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
     ...(MAKING.includes(making) ? [] : [OPENING_QUESTION, CHANGE_QUESTION, ...GENERIC_QUESTIONS]),
   ];
   // N80: a notice turn keeps the repeat window open as the invariant pass does (I3 reads no notice turn's repeat).
-  const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making, complete, building, notice }) === 0;
+  const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making, complete, building, notice, verified }) === 0;
   return candidates.find(ok) ?? null;
 }
 /** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
 const repairQuestion = (text, q) => {
   const out = String(text ?? '');
-  if (!/\?["'”’*_)\s]*$/.test(endSentence(coreOf(out)))) return [out.trim(), q].filter(Boolean).join('\n\n');
+  // N83 (ruling 3): a question left mid-reply is taken out too, so the picker's question is the only one.
+  if (!/\?["'”’*_)\s]*$/.test(endSentence(coreOf(out)))) return [dropSentences(out, s => isInterrogative(s)).trim(), q].filter(Boolean).join('\n\n');
   if (!oneQuestion(coreOf(out))) return [dropSentences(out, s => isInterrogative(s)).trim(), q].filter(Boolean).join('\n\n');
   return replaceLastQuestion(out, q);
 };
@@ -2241,6 +2259,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (late()) return known.script ?? '';
     // N80 (ruling 4): a script pasted into the chat ("Here's my script, build it: ...") is the script when no script file is attached.
     try { return known.script = (await store.getSource(user, project))?.text || pastedScript(entries); } catch { return pastedScript(entries); }
+  };
+  // N83 (ruling 3): the Verifying step is done for this run (its notice is this turn's, folded, or stored). The change gate waits for it.
+  const verifiedNow = () => {
+    const run = String(notice ? notice.key : [...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
+    return ['verifying', 'complete'].includes(notice?.step) || carried.includes('verifying') || carried.includes('complete')
+      || (run !== '' && (noticeSaid(entries, run + ':verifying') || noticeSaid(entries, run + ':complete')));
   };
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
@@ -2572,7 +2596,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       }
     }
     const last = endingOf(view);
-    if (last && lastQ() && lastQ() === last && lastQ() !== startedQ) {
+    // N83 (ruling 1): a notice keeps the pending question, so its repeat of the last question is the allowed one (not a repeat to replace).
+    if (last && lastQ() && lastQ() === last && lastQ() !== startedQ && !(notice && questionKey(pendingQuestion(view)) === lastQ())) {
       out = replaceLastQuestion(out, await nextQuestion());
       fixes.push('repeat_guard');
       log({ event: 'repeat_guard', turn_id: turnId, path });
@@ -2611,12 +2636,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const agedFinal = heldAgeFix(out, heldNotes, scriptNow);
     if (agedFinal !== out) { fixes.push('held_age'); out = agedFinal; }
     if (questionGuard && out.trim()) {
-      const pick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), building: underBuild, making: madeNow ?? state.making };
+      const pick = { ...state, held: heldNotes, script: await scriptText(), deferred, complete: completeSeenNow(), building: underBuild, making: madeNow ?? state.making, verified: verifiedNow() };
       const tried = [];
       for (let k = 0; k < INVARIANT_LOOPS; k++) {
         // A yes that started a step keeps its inner question; the canonical pass (no startedQ) reads the step the turn started.
         const inner = startedQ ?? (startStep ? questionKey(innerQuestion(startStep, heldNotes)) : null);
-        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText), complete: pick.complete, building: pick.building });
+        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText), complete: pick.complete, building: pick.building, verified: pick.verified });
         if (!broken) break;
         // A re-proposal (I4) is taken out whole: its "I'd go with X." lead goes with its question.
         if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && normOption(optionIn(s)) === normOption(optionIn(lastQuestion(out))));
@@ -2843,7 +2868,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     carried.push(...takeFoldedNow());
     const said = r ? lastQuestion(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
-    const question = usable ? said : makingDue() ? MAKING_QUESTION : await questionFor();
+    // N83 (ruling 1): the pending question (the last one no person message answered) is kept verbatim; the model's own question is not used then.
+    const question = pendingQuestion(entries) ?? (usable ? said : makingDue() ? MAKING_QUESTION : await questionFor());
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });

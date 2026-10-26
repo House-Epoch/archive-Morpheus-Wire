@@ -181,7 +181,8 @@ test('N47 choke point: the "interrupted" path runs the guard on the streamed tex
   assert.notEqual(lastQ(kept.content), CAST_FORWARD, kept.content);
 });
 
-test('N47 choke point: a notice reply runs the guard, and a repeat of the previous question is replaced', async () => {
+// N83 (ruling 1): the notice keeps the pending question (the cast question nobody has answered), verbatim.
+test('N47 choke point: a notice reply runs the guard, and keeps the pending question (N83 ruling 1)', async () => {
   const store = createMemoryStore();
   await seed(store);
   const events = [];
@@ -189,6 +190,6 @@ test('N47 choke point: a notice reply runs the guard, and a repeat of the previo
   await runWith(store, async () => ({ text: CAST_FORWARD, calls: [], usage: {} }), { notice, log: e => events.push(e) });
   assert.ok(guardEvents(events).some(e => e.path === 'notice'), JSON.stringify(events.map(e => e.event)));
   const last = await lastAssistant(store);
-  assert.notEqual(lastQ(last), CAST_FORWARD, last);
+  assert.equal(lastQ(last), CAST_FORWARD, last);
   assert.ok(oneQuestion(last), last);
 });
