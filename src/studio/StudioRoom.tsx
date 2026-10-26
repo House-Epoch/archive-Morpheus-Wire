@@ -832,7 +832,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
         <header className="st-chat-head">
           <div className="st-chat-who">{name ? <><strong className="st-who-name" title={name}>{name}</strong><strong className="st-who-chat" aria-hidden="true">Chat</strong></> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
-          {legacyFallback ? <span className="st-chat-conversation-label">Current conversation</span> : (
+          {/* Conversations off (the server says unavailable): no selector or new-conversation controls; the single chat shows as before. */}
+          {!conversationsAvailable || legacyFallback ? null : (
             <label className="st-chat-conversation-label">Conversation
               <select aria-label="Conversation" data-testid="studio-conversation-select" value={conversationId} disabled={conversationsLoading || busy || conversations.length < 2}
                 onChange={e => selectConversation(e.target.value)}>
@@ -840,11 +841,12 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
               </select>
             </label>
           )}
-          <button type="button" className="cc-btn-quiet st-chat-new" onClick={() => createConversation()} disabled={busy || loading || conversationsLoading || creatingConversation || !conversationsAvailable} data-testid="studio-new-conversation">{creatingConversation ? 'Creating…' : 'New conversation'}</button>
-          <button type="button" className="cc-btn-quiet" onClick={openNewConversation} disabled={busy || loading || conversationsLoading || creatingConversation || !conversationsAvailable} data-testid="studio-conversation-options">Options</button>
+          {conversationsAvailable ? <>
+            <button type="button" className="cc-btn-quiet st-chat-new" onClick={() => createConversation()} disabled={busy || loading || conversationsLoading || creatingConversation} data-testid="studio-new-conversation">{creatingConversation ? 'Creating…' : 'New conversation'}</button>
+            <button type="button" className="cc-btn-quiet" onClick={openNewConversation} disabled={busy || loading || conversationsLoading || creatingConversation} data-testid="studio-conversation-options">Options</button>
+          </> : null}
           <button type="button" className="cc-btn-quiet" onClick={clearConversation} disabled={busy || loading || !messages.length} data-testid="studio-clear-conversation">Clear</button>
         </header>
-        {!conversationsAvailable ? <p role="status">New conversations are unavailable right now.</p> : null}
         {createOpen ? (
           <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
