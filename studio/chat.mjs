@@ -1837,8 +1837,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
+    let storyContextNote = '';
+    if (typeof ctx?.storyContext === 'function') {
+      try {
+        const sc = await ctx.storyContext(project);
+        storyContextNote = typeof sc?.systemNote === 'string' ? sc.systemNote.trim() : '';
+      } catch { storyContextNote = ''; }
+    }
     const answered = answeredNote(heldNotes, entries);
-    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
+    const settled = [...(storyContextNote ? [{ role: 'system', content: storyContextNote }] : []), ...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const taken = takeFoldedNow();
     carried.push(...taken);
@@ -2725,6 +2732,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const landed = landedRow(row);
       log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: landed ? 'ok' : 'failed', ms: Date.now() - toolStarted });
       lastFailed = !landed;
+      if (landed && (isSaveWrite(c.name, c.args) || c.name === 'workspace' || c.name === 'states')) {
+        try { await ctx?.invalidateStoryCache?.(project); } catch { /* non-blocking cache invalidation */ }
+      }
       if (landed && cardTool(c.name, res.data)) cardShown = true;
       if (c.name === 'graph_find') correctionOpen = false;
       if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;

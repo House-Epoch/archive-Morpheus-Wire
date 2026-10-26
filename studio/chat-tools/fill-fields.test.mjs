@@ -203,6 +203,26 @@ test('explore: when the graph is not built yet, a character name still sketches 
   assert.ok(Array.isArray(out.explore) && out.explore.length >= 1);
 });
 
+test('explore: injects project story era and setting context into sketch prompts so historical characters never drift into modern clothes', async () => {
+  const base = fakeCtx({ n: node('characters', 'Mei', { appearance: 'sixteen, watchful' }) });
+  const ctx = {
+    ...base,
+    async storyContext() {
+      return {
+        promptContext: 'Era/Period: Ming Dynasty (period-accurate attire and architecture, no modern jeans or contemporary clothing). Story settings: Lu Xian Pavilion, Flower Shop, Canal',
+      };
+    },
+  };
+  await tool.handler(ctx, { action: 'explore', node: 'Mei' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.equal(sent.length, 3);
+  for (const o of sent) {
+    assert.match(o.prompt, /Ming Dynasty/);
+    assert.match(o.prompt, /Lu Xian Pavilion/);
+    assert.match(o.prompt, /no modern jeans/);
+  }
+});
+
 test('explore: unavailable and failed give a plain tell with the options in words and no explore array', async () => {
   const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
   for (const code of ['explore_unavailable', 'explore_failed']) {

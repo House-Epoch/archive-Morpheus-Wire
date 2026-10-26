@@ -40,18 +40,21 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
       }
       return n;
     },
-    async save({ person, project, id, png, outputTokens, usd }) {
+    async save({ person, project, id, label, prompt, png, outputTokens, usd }) {
       const folder = path.join(dir, ownerHash(person));
       await mkdir(folder, { recursive: true });
       await writeFile(path.join(folder, id + '.png'), png);
+      const row = JSON.stringify({ at: new Date().toISOString(), person_hash: ownerHash(person), project, id, ...(label ? { label } : {}), ...(prompt ? { prompt } : {}), output_tokens: outputTokens, usd }) + '\n';
       if (dir === DEFAULT_DIR && process.env.FILE_DIR) {
         try {
-          const mirror = path.join(process.env.FILE_DIR, 'explore', ownerHash(person));
+          const mirrorDir = path.join(process.env.FILE_DIR, 'explore');
+          const mirror = path.join(mirrorDir, ownerHash(person));
           await mkdir(mirror, { recursive: true });
           await writeFile(path.join(mirror, id + '.png'), png);
+          await appendFile(path.join(mirrorDir, 'cost.log'), row);
         } catch { /* best-effort mirror to FILE_DIR/explore */ }
       }
-      await appendFile(path.join(dir, 'cost.log'), JSON.stringify({ at: new Date().toISOString(), person_hash: ownerHash(person), project, id, output_tokens: outputTokens, usd }) + '\n');
+      await appendFile(path.join(dir, 'cost.log'), row);
     },
     async read({ person, id }) {
       const file = exploreFilePath({ person, id, dir });
@@ -94,7 +97,7 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
       const { png, outputTokens } = await generate(key, fetchImpl, full);
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
-      await store.save({ person, project, id, png, outputTokens, usd });
+      await store.save({ person, project, id, label, prompt: full, png, outputTokens, usd });
       return {
         id,
         url: '/studio-api/explore/' + id,

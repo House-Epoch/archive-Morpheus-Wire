@@ -11,8 +11,12 @@ $env:STUDIO_PORT = '3911'
 $env:STUDIO_STORE = 'file'
 $env:FILE_DIR = '.data-loop'
 $env:STUDIO_HOMEPAGE_ORIGIN = 'https://morpheuswire.io'
-$sa = Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp'
-if (Test-Path $sa) { $env:STAGE2_SA_ROOT = $sa } else { Write-Warning "storyatom-cloud-mcp not found next to this repo ($sa); the graph build needs it." }
+$saCandidates = @(
+  (Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp'),
+  (Join-Path (Split-Path (Split-Path (Split-Path $root -Parent) -Parent) -Parent) 'storyatom-cloud-mcp')
+)
+$sa = $saCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($sa) { $env:STAGE2_SA_ROOT = $sa } else { Write-Warning "storyatom-cloud-mcp not found ($($saCandidates -join ', ')); the graph build needs it." }
 
 function Stop-Port($port) {
   $p = (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
@@ -20,10 +24,13 @@ function Stop-Port($port) {
 }
 
 Stop-Port 3911
-Start-Process -WindowStyle Hidden -FilePath node -ArgumentList '--env-file=.env', 'studio/server.mjs' -RedirectStandardOutput "$root\.data-loop\studio.out.log" -RedirectStandardError "$root\.data-loop\studio.err.log"
+$saExport = if ($sa) { "set `"STAGE2_SA_ROOT=$sa`" && " } else { "" }
+$apiCmd = "cmd.exe /c `"set STUDIO_PORT=3911&& set STUDIO_STORE=file&& set FILE_DIR=.data-loop&& set STUDIO_HOMEPAGE_ORIGIN=https://morpheuswire.io&& ${saExport}node --env-file=.env studio/server.mjs 1>>`"$root\.data-loop\studio.out.log`" 2>>`"$root\.data-loop\studio.err.log`"`""
+Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $apiCmd; CurrentDirectory = $root } | Out-Null
 if ($Only -ne 'api') {
   Stop-Port 5911
-  Start-Process -WindowStyle Hidden -FilePath node -ArgumentList 'node_modules/vite/bin/vite.js', '--mode', 'studio', '--port', '5911', '--strictPort' -RedirectStandardOutput "$root\.data-loop\vite.out.log" -RedirectStandardError "$root\.data-loop\vite.err.log"
+  $viteCmd = "cmd.exe /c `"node node_modules/vite/bin/vite.js --mode studio --port 5911 --strictPort 1>>`"$root\.data-loop\vite.out.log`" 2>>`"$root\.data-loop\vite.err.log`"`""
+  Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $viteCmd; CurrentDirectory = $root } | Out-Null
 }
 for ($i = 0; $i -lt 30; $i++) {
   Start-Sleep -Seconds 1
