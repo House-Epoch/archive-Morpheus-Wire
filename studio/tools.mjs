@@ -39,6 +39,8 @@ function discoverSkills() {
     const file = path.join(MW_ROOT, 'skills', dir, 'SKILL.md');
     if (!existsSync(file)) continue;
     const base = dir.replace(/_/g, '-');
+    // The composed director board is internal only (board-exposure.test.mjs): its skills never reach the chat.
+    if (/\bdirector\b|\bboards?\b/.test(base.replace(/-/g, ' '))) continue;
     out[base in out ? base + '-draft' : base] = file;
   }
   return out;
@@ -261,7 +263,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_find',
-    description: 'Search the project graph by name or words. kind (plural): characters, locations or props; leave it out to search everything.',
+    description: 'Search the graph by name or words; kind: characters, locations or props (omit for all).',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
     handler: (ctx, a) => sa(ctx, 'story_atom_find', clean({ ...a, project_id: needProject(ctx, a) })),
@@ -297,7 +299,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, get a delivery link, or link a media_id to a node in a role. Plain words, never ids.',
+    description: 'List media, get a delivery link, or link a media_id to a node in a role.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
@@ -358,7 +360,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
+    description: 'One image from a prompt and optional references; nothing is spent until Approve. Then link it to its scene.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
       aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
@@ -384,7 +386,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'states',
-    description: 'Once the graph is complete, suggest looks per character; read them in plain words. They choose. Never read ids aloud.',
+    description: 'Once the graph is complete, suggest looks per character in plain words; the person chooses. Never read ids aloud.',
     params: obj({ action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] }, project_id: PID_NOTE,
       suggestions: { type: 'array', items: { type: ['integer', 'string'] }, maxItems: 50 },
       decide: { type: 'boolean' },

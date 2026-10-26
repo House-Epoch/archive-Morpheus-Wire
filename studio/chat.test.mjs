@@ -428,7 +428,10 @@ test('SYSTEM is compact and carries the rules', () => {
   // Nik 2026-10-25 (TASK-215): 7000, for the workspace rule (one workspace per output and shape).
   assert.ok(s.length < 7000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
-  assert.match(s, /story-atom, morpheus-agents/);
+  // The names live in the read_skill tool's enum only (EJ loop: listing them twice pushed SYSTEM past its cap).
+  assert.match(s, /read_skill names: the list in its tool\./);
+  assert.doesNotMatch(s, /story-atom, morpheus-agents/);
+  assert.match(SYSTEM(P, []), /read_skill names: none available\./);
   assert.match(s, /verbatim/);
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
@@ -478,8 +481,8 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
-  // Nik 2026-10-25 (blend): the investigator role inside the Socratic architecture.
-  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter: by Socratic interview, each turn closes the next missing decision and gathers what later steps need.');
+  // Nik 2026-10-25 (goal line): goal-directed Socratic elicitation through imagery, pictures and embedded questions.
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
 test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
@@ -503,10 +506,10 @@ test('PROMPT_VERSION is chat-8 and every model cost record carries it', async ()
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /^You are an investigative screenwriter: by Socratic interview/m);
+  assert.match(s, /^You use goal-directed Socratic elicitation/m);
   assert.match(s, /Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none\./);
   assert.match(s, /Never re-ask a supplied output or runtime\./);
-  assert.match(s, /Ask one focused question when a choice is needed/);
+  assert.match(s, /End with one question; respect stop\/pause and genuine completion\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
   assert.doesNotMatch(s, /You drive and gatekeep/);
 });
@@ -522,7 +525,7 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 13000, 'tool JSON length ' + JSON.stringify(modelTools()).length);
-  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter: by Socratic interview, each turn closes the next missing decision and gathers what later steps need.');
+  assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
@@ -590,7 +593,8 @@ test('SYSTEM states the direct-call rule: the skill tool is called at once, no r
   assert.match(s, /Direct-call rule: a message matching a story skill gets that tool at once; no read_skill or graph reads first\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
-  assert.match(s, /New full script or approved treatment: build_graph\./);
+  // EJ loop (gate 1): a treatment the person sends with "make this" is their approval; the build starts that turn.
+  assert.match(s, /A full script, or a treatment the person sends or approves \("make this"\): build_graph at once\./);
   assert.match(s, /read_skill only explains how\./);
   assert.match(s, /Fill-in \(direct call\):/);
 });
@@ -668,11 +672,16 @@ test('attached script: a short one is answered from the text on the next turn to
 
 test('persona: one focused question when needed, with saved workspace choices reused', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Ask one focused question when a choice is needed/);
+  assert.match(s, /End with one question; respect stop\/pause and genuine completion\./);
   assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
   assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
-  // Nik 2026-10-25 (blend): interview turns investigate; one question carries every sub-question and asks for references.
-  assert.match(s, /Investigate, never invent: one question carries every sub-question its topic needs\./);
+  // EJ loop (anti-abrasion): suggest from the story, then one embedded question; sketch at once; every stated detail is a saved note.
+  assert.match(s, /Suggest, then ask: offer one picture from the story/);
+  assert.match(s, /no question lists; two details per question at most\./);
+  assert.match(s, /Show, don't tell: sketch looks and places from the story \(never offer first\)/);
+  assert.match(s, /Living notes: save each detail the person states or confirms that turn/);
+  assert.match(s, /Never invent plot, people or events\./);
+  assert.doesNotMatch(s, /numbered prompt/);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
@@ -1181,7 +1190,8 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Never say "Noted", "it is" or "set" for a choice the person has not stated\./);
   assert.match(s, /What the person said here wins over the script and your proposals: never re-ask it, never write or propose a contradicting look or age\./);
-  assert.match(s, /Say "press Approve" only when the NOW line says a build waits for it\./);
+  // EJ loop (gate 1): the build card made this turn also counts; the NOW line still reads STORY until the next turn.
+  assert.match(s, /Say "press Approve" only when the NOW line or this turn's build_graph result says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
   assert.match(s, /notes waiting/);
   assert.match(s, /3 COVER: after the graph, keep the named output and ask only missing settings/);
