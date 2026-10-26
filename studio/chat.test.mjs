@@ -478,7 +478,7 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
   const catalog = s.split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
   for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
-  assert.match(s, /Before a skill's first use, call skill load with its name; follow its steps\./);
+  assert.match(s, /Load a skill once per chat \(skill load, its name\); its steps stay above: never load it again\./);
   assert.match(s, /Direct-tool skills \(build_graph, graph_note, add_source, fill_fields\) are called at once; load their steps only when unsure\./);
 });
 

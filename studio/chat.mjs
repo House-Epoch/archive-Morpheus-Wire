@@ -691,7 +691,7 @@ export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}
     '',
     'Skills (full steps load with the skill tool):',
     ...CATALOG.map(([name, when]) => '- ' + name + ': ' + when),
-    'Before a skill\'s first use, call skill load with its name; follow its steps.',
+    'Load a skill once per chat (skill load, its name); its steps stay above: never load it again.',
     'Direct-tool skills (build_graph, graph_note, add_source, fill_fields) are called at once; load their steps only when unsure.',
     ...(notes ? ['', 'How to run the story skills', notes] : []),
   ].join('\n');
@@ -2540,7 +2540,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     superseded = '';
     if (s.trim()) await storeReply({ role: 'assistant', content: s, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: s });
   };
+  // What landed this turn, in the tools' own plain words ("That picture is now on <name> in the story.", "Saved for <name>."): a stand-in
+  // reply says it instead of "Got it." (loop 7: a timed-out turn linked a place picture and saved a look, and said only "Got it.").
+  const landedTells = () => {
+    const rows = entries.slice(Math.max(0, entries.indexOf(userEntry))).filter(e => landedRow(e));
+    const tells = rows.map(e => e.structured).filter(s => s && typeof s.tell === 'string' && (s.linked || s.written || s.noted)).map(s => s.tell.trim());
+    return [...new Set(tells)].slice(0, 2).join(' ');
+  };
   const standInReply = async (lead, path) => {
+    lead = landedTells() || lead;
     const question = await nextQuestion();
     // A stand-in after a question this turn already stored (N55) says only its step lines: the stored question stays the turn's one question.
     const steps = carried.concat(takeFoldedNow());
