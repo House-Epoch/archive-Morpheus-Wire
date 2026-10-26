@@ -17,6 +17,9 @@ const ENDPOINT = 'https://api.openai.com/v1/images/generations';
 const PREFIX = 'Rough concept frame from the story, low detail, not final art: ';
 // Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
 const MAX_PER_CALL = 6;
+// Images made at once, and the wait before the one retry of a rate-limited or failed call.
+const EXPLORE_PARALLEL = 3;
+const RETRY_MS = 2000;
 const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
 const DEFAULT_DIR = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '.data', 'explore');
@@ -99,8 +102,8 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
       });
     }
   } catch { throw explore('explore_failed', 'The image could not be made.'); }
-  if (!res.ok) throw explore('explore_failed', 'The image could not be made.');
   const body = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(explore('explore_failed', 'The image could not be made.'), { status: res.status, reason: body?.error?.code ?? null });
   const b64 = body?.data?.[0]?.b64_json;
   if (typeof b64 !== 'string' || !b64) throw explore('explore_failed', 'The image could not be made.');
   return { png: Buffer.from(b64, 'base64'), outputTokens: Number.isFinite(body?.usage?.output_tokens) ? body.usage.output_tokens : null };
@@ -119,10 +122,24 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of, size, references }) => {
+    // At most EXPLORE_PARALLEL images at once, a rate-limited or failed call retried once, and the images that came are kept (loop 8:
+    // six reference edits at once failed together, and the person got the choices in words only).
+    const slots = Array.from({ length: Math.min(EXPLORE_PARALLEL, prompts.length) }, (_, i) => i);
+    const results = new Array(prompts.length);
+    let next = slots.length;
+    const one = async ({ label, prompt, subject, iteration_of, size, references }) => {
       const full = PREFIX + String(prompt);
       const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
-      const { png, outputTokens } = await generate(key, fetchImpl, full, size, refs);
+      let made;
+      try { made = await generate(key, fetchImpl, full, size, refs); }
+      catch (err) {
+        // A refusal by the image safety check is not the prompt's fault every time (loop 8: three of six identical edits were refused at
+        // random), so it is retried once too.
+        if (!(err.status === 429 || err.status >= 500 || err.reason === 'moderation_blocked')) throw err;
+        await new Promise(r => setTimeout(r, RETRY_MS));
+        made = await generate(key, fetchImpl, full, size, refs);
+      }
+      const { png, outputTokens } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
       await store.save({ person, project, id, png, outputTokens, usd });
@@ -134,7 +151,16 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
         ...(typeof subject === 'string' && subject ? { subject } : {}),
         ...(typeof iteration_of === 'string' && iteration_of ? { iteration_of } : {}),
       };
+    };
+    let firstError = null;
+    await Promise.all(slots.map(async start => {
+      for (let i = start; i < prompts.length; i = next++) {
+        try { results[i] = await one(prompts[i]); } catch (err) { firstError ??= err; }
+      }
     }));
+    const made = results.filter(Boolean);
+    if (!made.length) throw firstError ?? explore('explore_failed', 'The image could not be made.');
+    return made;
   } finally {
     const left = (pending.get(hash) || 0) - prompts.length;
     if (left > 0) pending.set(hash, left); else pending.delete(hash);

@@ -104,3 +104,14 @@ test('dispatch: prompts that are copies of each other are swapped for the plain 
     { field: 'time_of_day', ask: 'Dawn or dusk for the wager scene' }, { field: 'weather', ask: 'Rain on the river, or a dry summer night' } ] });
   assert.match(good, /tell me about name the pavilion and the river bank — and which dynasty the pavilion belongs to\./);
 });
+
+test('loop 8: an ask that opens with "tell me about" is not doubled, and a long reply drops the dispatch recap first', async () => {
+  const { renderDispatch } = await import('./chat-dispatch.mjs');
+  const { capDispatch } = await import('./chat.mjs');
+  const text = renderDispatch('place', '', { known: ['The canal runs past the shop (moment 1).'], picture: 'I picture a canal in morning sun.', open: [{ field: 'look', ask: 'Tell me about the shop front' }] });
+  assert.doesNotMatch(text ?? '', /tell me about tell me about/i);
+  const long = 'Your picture is now the film look. ' + 'word '.repeat(40) + '\n\nHere is what the story gives us about the places. ' + 'fact '.repeat(30) + '\n\nI picture a canal. To bring the places into focus, tell me about the shop.\n\nDoes that feel close?';
+  const capped = capDispatch(long);
+  assert.doesNotMatch(capped, /Here is what the story gives us/);
+  assert.match(capped, /Does that feel close\?$/);
+});

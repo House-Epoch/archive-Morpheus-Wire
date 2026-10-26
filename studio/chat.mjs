@@ -209,6 +209,18 @@ export function unsavedClaim(text, { wrote = false, makingSet = true, earlier = 
     return SAVE_CLAIM_RE.test(s) && (CLAIM_NOUN_RE.test(s) || capNames(s).size > 0) && !savedBefore(s, earlier);
   });
 }
+// The reply word cap (Gate A) for a dispatched question woven into a reply: drop its recap paragraph, then its detail sentence.
+export const REPLY_WORDS = 70;
+const wordCount = t => String(t ?? '').split(/\s+/).filter(Boolean).length;
+export function capDispatch(text) {
+  const src = String(text ?? '');
+  if (wordCount(src) <= REPLY_WORDS) return src;
+  // Only a dispatch part is ever taken out; a reply with none is returned as it is (whitespace included).
+  const RECAP_RE = /(?:^|\n\n)(?:Here is what the story gives us about|The story leaves) [^\n]*(?=\n\n|$)/g;
+  let out = src.replace(RECAP_RE, '');
+  if (wordCount(out) > REPLY_WORDS) out = out.replace(/\s*To (?:bring|settle) [^.]*?tell me about[^.]*\./g, '');
+  return out === src ? src : out.replace(/^\n+/, '').trim();
+}
 /** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
 export function localClaims(text, ctx = {}) {
   return String(text ?? '')
@@ -2368,6 +2380,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // Only after a comma: "not saved yet." and "I think so." end on such words and stay.
     const joined = out.replace(/,\s*(?:but|and|so|yet|though|or)\s*([.!?])(?=\s|$)/gi, '$1');
     if (joined !== out) { fixes.push('dangling_join'); out = joined; }
+    // A dispatched question inside a reply that already says something keeps the reply under the word cap (loop 8: 163 words): the
+    // dispatch's recap of the story goes first, then its detail sentence; the "I picture" guess and the question stay.
+    const capped = capDispatch(out);
+    if (capped !== out) { fixes.push('dispatch_cap'); out = capped; }
     const rows = view.slice(view.indexOf(userEntry));
     const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
@@ -2556,6 +2572,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // cut short is dropped whole. Questions are never fragments, so the closing question stays.
     const whole = dropFragments(out);
     if (whole !== out) { fixes.push('fragment'); out = whole; }
+    // A dispatched question swapped in above keeps the reply under the word cap too.
+    const cappedEnd = capDispatch(out);
+    if (cappedEnd !== out) { fixes.push('dispatch_cap'); out = cappedEnd; }
     return { text: out, fixes };
   };
   // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for

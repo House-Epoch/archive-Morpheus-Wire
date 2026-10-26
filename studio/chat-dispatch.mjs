@@ -143,7 +143,8 @@ export function renderDispatch(kind, name, data, names = new Set()) {
   if (!facets || !data || !Array.isArray(data.open)) return null;
   const labels = new Map(facets);
   const seen = new Set();
-  let open = data.open.map(o => ({ field: String(o?.field ?? ''), ask: clean(o?.ask, 120) }))
+  // An ask that already opens with "tell me about" loses it (loop 8: "tell me about tell me about the wooden counter").
+  let open = data.open.map(o => ({ field: String(o?.field ?? ''), ask: clean(String(o?.ask ?? '').replace(/^\s*(?:tell me about|tell me)\s+/i, ''), 120) }))
     .filter(o => labels.has(o.field) && o.ask && !seen.has(o.field) && seen.add(o.field));
   if (!open.length) return null;
   // Copies are judged over the whole list the model sent (half of four or more share a run), not the two shown.
