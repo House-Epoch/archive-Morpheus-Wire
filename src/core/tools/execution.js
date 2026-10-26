@@ -64,7 +64,13 @@ async function prepareWaveItem(ctx, p) {
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
 const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
 async function itemGraph(ctx, p, request) {
-  const answer = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+  const raw = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+  // Story Atom answers a place with `location` (its slice, which carries the name), a person with `identity`, a prop with `prop_slice`:
+  // the name and the location slice are read from there when the answer has no top-level field (a location draft was refused for a
+  // missing name while the slice held it).
+  const answer = { ...raw,
+    name: raw.name ?? raw.location?.name ?? raw.identity?.character_name ?? raw.prop_slice?.name,
+    location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }
 export const executionTools = [
