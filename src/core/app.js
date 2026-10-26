@@ -25,7 +25,7 @@ import { STORY_ID } from './ids.js';
 const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
   // Round 2 review and storyboard refusals (review.js, waves.js): the person is told the reason, not a retry.
-  'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
+  'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'story_not_confirmed', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
   'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required', 'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed',
   'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error', 'unknown_tool', 'provider_dispatch_disabled',
   'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found', 'provider_prompt_field_invalid', 'video_resolution_above_default',
