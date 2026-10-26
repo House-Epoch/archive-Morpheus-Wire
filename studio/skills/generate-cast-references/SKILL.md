@@ -1,16 +1,23 @@
 ---
 name: generate-cast-references
-description: Makes the base reference sheet of each chosen cast member (a 2048x1152 turnaround built from the locked cast template and the project style). Estimate first; the person approves the wave before anything is made.
+description: Makes the base reference sheet of each chosen cast member, cell by cell (seven single pictures placed into the cast guide and cut into exact pieces; the portrait is the thumbnail). Estimate first; the person approves the wave before anything is made.
 type: skill
 status: built
-tags: [studio, media, references, cast, seedream, locked]
+tags: [studio, media, references, cast, cells, gpt-image, locked]
 relatedTo: [make-references, generate-location-references, generate-prop-references, suggest-states, build-storyboard]
 ---
 
 # generate-cast-references
 
 ## What it does
-Makes the base turnaround of each chosen cast member: one 2048x1152 sheet with a front and back full-body view, a three-quarter face icon, an eye close-up and the head profiles. The sheet is an edit of the locked cast template (Figma 168:2247, shipped as a static PNG, never redrawn), so every identity sits on the same grid. The entry maps the chosen cast onto the chat `wave` tool, wave `references`, as an estimate or as an approval request.
+THE CAST REFERENCE BUILD (EJ 2026-10-26, proven live in loop 8). Each chosen cast member's base sheet is made **cell by cell**: seven single
+pictures, one per cell of the cast guide (Morpheus Wire `assets/guides/cast-guide-2048x1152.png`, 3 px lines), each at its cell's shape.
+Code places them into the guide and cuts those same cells, so every piece is exact every time, whatever the model draws. The portrait
+piece is the node's thumbnail; the other pieces are its details; the whole sheet is never shown. The entry maps the chosen cast onto the
+chat `wave` tool, wave `references`, as an estimate or as an approval request.
+
+Why cells: four whole-sheet edits on the stand-in image model (loop 8) never held the guide's lines, so the cut crossed cells. One picture
+per cell cannot move a line.
 
 ## When to use it
 - The graph has cast members and the person wants their reference sheets, alone or as part of `make-references`.
@@ -22,12 +29,12 @@ Entry `generateCastReferences({ ctx, project_id, cast, step })` in `index.mjs`, 
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`, an existing project. Required.
 - `cast`: array of graph node ids (lowercase snake, like `julie`), 1 to 50, unique. Required.
 - `step`: `estimate` (default) or `request`.
-- No other fields. The cast fields (name, appearance, age, wardrobe, notable mark) and the project style line are read from the graph and the project by Morpheus Wire, not passed in.
+- No other fields. The cast fields (name, appearance, age, wardrobe, notable mark), the project style line, the style reference and the person's approved portrait are read from the graph by Morpheus Wire, not passed in.
 
 ## Outputs
-- `estimate`: the wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`). Writes nothing.
+- `estimate`: the wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`). One item per person, `<node> · cast cells`, 0.7 credits (seven pictures at 0.1). Writes nothing.
 - `request`: the same card with `approve`. The person presses Approve on the card. Nothing is generated before that.
-- What changes in the graph after approval (Morpheus Wire): each piece is stored unmarked and linked to its identity with a role (FRONT, BACK, ICON, EYES, L-PROFILE, R-PROFILE, BACK HEAD, or MARK when a notable mark replaces the back-of-head strip). The node icon is the ICON piece (C).
+- After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are internal working files.
 
 ## How to run it
 ```
@@ -37,37 +44,24 @@ generateCastReferences({ ctx, project_id: 'project_julie', cast: ['julie'], step
 The entry calls the chat tool `wave` (`studio/tools.mjs`) with `{ action: 'estimate' | 'request_approval', wave: 'references', include: ['julie:'] }`. Each chosen node becomes the prefix `<node>:`, which selects all of that node's items.
 
 ## What runs inside
-Step by step, with the model route from MEDIA_LOCKED §8:
-1. **Base turnaround (edit).** Seedream 5 Flash on Higgsfield, 1 credit, one edit call.
-   - Image 1: the template PNG (`_media/templates/cast-turnaround-template-2048x1152.png`, exported from 168:2247 at 1x). Static asset.
-   - Image 2: the style reference image from the L6 EXPRESSION node.
-   - Image 3 (optional): the user's photo of the character, with the line `Match the person in image 3 exactly.`
-   - Prompt (verbatim, Story House text node 420:2381, with the fields filled from the graph):
+Morpheus Wire `src/core/compose/cast-cells.js` (route `cast_cells`, a code route, not a provider job):
+1. **Inputs.** The person's fields from Story Atom; the style reference (image 1, its STYLE REFERENCE band copy); the approved portrait (image 2) when the person picked one: their own base picture, of this workspace, and for a character under eighteen only once the safety look passed it. Refused before anything is made when a field or the style is missing (`preset_field_missing`, `style_not_confirmed`).
+2. **Step 1, two pictures:** the FRONT (full body, 9:16) and the PORTRAIT (three-quarter face, 1:1), each from image 1 and image 2.
+3. **Step 2, five pictures:** BACK (9:16), EYES (wide), LEFT and RIGHT PROFILE and BACK OF HEAD (4:3), each from the style reference and the step 1 front and portrait (images 2 and 3), so every cell is the same person in the same clothes. Each prompt asks for one person in a single view.
+4. **Model:** GPT Image 2.5 (`gpt-image-2.5-flare`) on the OpenAI Images API, quality low, at the supported size nearest the cell (1024x1536, 1024x1024, 1536x1024). About $0.006 a picture at cost.
+5. **Checks:** each picture decodes and is not blank, or the run stops and a flag is raised.
+6. **Place and cut:** each picture is fitted to its cell (cover, centered) and placed into the guide; the sheet is cut at the same cells (computed from the guide's own lines, Morpheus Wire `guides.js`), so each piece is exactly its picture.
+7. **Age variants and states** (later steps) keep their own routes: an edit of the identity's sheet (Nano Banana 2.1).
 
-     > Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, [CHARACTER NAME], into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.
-     > Character: [APPEARANCE]. Age [AGE]. Wearing [WARDROBE].
-     > Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.
-     > Cell B (middle): full-body BACK view, same pose and same scale as A.
-     > Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.
-     > Cell D (top-right strip): close-up of both eyes.
-     > Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.
-     > [IF NOTABLE MARK] Replace the bottom-right strip with one close-up of [NOTABLE MARK].
-     > Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.
-     > Match the art style, palette and rendering of image 2 exactly. [STYLE LINE]
-2. **Output check.** The 2048x1152 result is checked: valid file, 16:9, not blank. One retry, then the item is flagged (`auto_check_failed`). A passing result is stored unmarked (no name tags on the stored original).
-3. **Dissect** at the template's pixel boxes: A 0-645 x 0-1152; B 651-1293 x 0-1152; D 1299-2048 x 0-197; C 1299-2048 x 203-949; E1 1299-1546, E2 1552-1797, E3 1803-2048 (all x 955-1152). Each piece is tagged and linked.
-4. **Age variants** (later step): an edit of the base sheet, Nano Banana 2.1, its own full sheet, same crops.
-5. **States** (later step): an edit of the identity's own sheet, Nano Banana 2.1, differences only, pinned to time points. Chosen by the person in `suggest-states`.
-
-Estimate and approval are the only steps this skill touches. Steps 1 to 3 run in Morpheus Wire after approval.
+Estimate and approval are the only steps this skill touches. Steps 1 to 6 run in Morpheus Wire after approval.
 
 ## Rules it keeps
 - Nothing is generated before the person approves the wave (one approval; a rejected item is redone alone).
 - Only chosen cast nodes are included; the entry never widens the scope.
-- Stored originals carry no tags. Name tags exist only on the temporary copy sent into a generation.
-- Every piece is linked with its role and parent identity. The node icon is never a state.
-- Seedream 5 Flash is the route for the base turnaround; Nano Banana 2.1 for variants and states (MEDIA_LOCKED §8).
-- The 21:9 3024x1296 sheet (node 168:3016) is not used for cast. The 16:9 template 168:2247 is.
+- Stored originals carry no tags; each keeps a private name-tagged copy for generation (store both, EJ 2026-10-26), never shown.
+- Every piece is linked with its role and parent identity. The node icon is the portrait piece, never a state.
+- One run per approved item, at most one retry after a failure (route `max_jobs` 2); a second approval is needed after that.
+- The single-edit sheet (Seedream 5 Flash, MEDIA_LOCKED §3 and §8) stays in the code as `cast_turnaround` for when that route can be reached; the wave uses `cast_cells`. MEDIA_LOCKED in the vault still describes the single edit: EJ updates it.
 
 ## Errors and what they mean
 Coded refusals this skill can return (all from code that exists today):
@@ -86,7 +80,9 @@ Coded refusals this skill can return (all from code that exists today):
 - Known gaps: `cast_turnaround_inputs`, `style_not_confirmed` and `storyboard_not_approved` appear in the locked spec but no code raises them yet. The style gate ("after story and style are confirmed") is not enforced by code.
 
 ## Proof
-pending live proof. No run exists yet. The proof is one real generated sheet with its dissected pieces, on the Story House board.
+Loop 8 (2026-10-26), project `project_loop_8_orchid_gambit_blind_run`: one page card, 0.7 credits, run key `1a6b9e04…`, sheet
+`media_5548aa4a…`. Every piece cut clean with no guide line in it; the thumbnail is the portrait alone; the same person in every cell.
+Seen: the back-of-head cell drew a second figure (prompt fixed after, one person per view). Run log: handoff/runs/RUN-LOG.md.
 
 ## Conversation-driven operation
 For the chat agent. The person never sees the route, the job or the node ids.
@@ -100,7 +96,7 @@ For the chat agent. The person never sees the route, the job or the node ids.
 - When the person agrees to the price: the same call with `step: 'request'`. The card then shows on the chat for the person's Approve.
 
 **What to tell the user** (plain words; no ids, no route names, no file names)
-- Estimate: "The reference sheets for Julie would cost about <estimate_credits> credits, read from the estimate. Want me to send it for your approval?"
+- Estimate: "The reference sheet for Julie would cost <estimate_credits> credits, read from the estimate." Then send the card at once: the person asked for it.
 - After request: "Approve the card to start. Nothing is made until you do."
 - Done (later, from the walk of results): "The sheets for Julie are ready. Check each one, and tell me which to redo."
 - Stopped: "One sheet did not pass its checks. I've flagged it for a look."
