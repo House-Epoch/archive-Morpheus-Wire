@@ -474,7 +474,7 @@ const BASE_TOOLS = [
         if (opened && opened.story_confirmed === false) {
           return { ready: false, needs: ['the person confirms the story'], tell: 'Before the reference pictures, the person confirms the story reads right: ask it once, plainly; on their yes, projects confirm_story, then ask again.' };
         }
-        // The chat names what to make the way the person does ("Mei", "the shop"); the wave selects items by record id (loop 8).
+        // The chat names what to make the way the person does ("Ada", "the bakery"); the wave selects items by record id (loop 8).
         if (Array.isArray(a.include) && a.include.length) {
           const keys = await includeKeys(ctx, args.project_id, a.include);
           if (keys.missing.length) return { ready: false, not_found: keys.missing, tell: `No one or nothing in the story is called ${keys.missing.slice(0, 3).join(', ')}: use the names the story uses.` };

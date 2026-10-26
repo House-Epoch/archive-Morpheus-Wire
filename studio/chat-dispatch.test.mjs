@@ -52,7 +52,7 @@ test('dispatch: with nothing known and no picture, the lead invites shaping it t
 });
 
 test('dispatch: a picture that is not an "I picture" first guess is left out; names keep their capitals mid-sentence', () => {
-  const text = renderDispatch('place', '', { known: [], picture: 'The house is red.', open: [{ field: 'lighting', ask: 'Lantern light in the Harbour House' }, { field: 'weather', ask: 'Harbour House mornings in the rain' }] }, namesIn('Ada watches from the Harbour House across the canal.'));
+  const text = renderDispatch('place', '', { known: [], picture: 'The house is red.', open: [{ field: 'lighting', ask: 'Lantern light in the Harbour House' }, { field: 'weather', ask: 'Harbour House mornings in the rain' }] }, namesIn('Ada watches from the Harbour House across the bay.'));
   assert.doesNotMatch(text, /The house is red/);
   assert.match(text, /tell me about lantern light in the Harbour House — and Harbour House mornings in the rain\./);
   assert.deepEqual([...namesIn('Ada watches Tom from the Harbour House. Tom sells lilies.')], ['Tom', 'Harbour', 'House']);
@@ -100,17 +100,17 @@ test('dispatch: prompts that are copies of each other are swapped for the plain 
   assert.match(text, new RegExp(DEFAULT_ASK.place.what.toLowerCase()));
   // Specific, varied prompts are kept as written.
   const good = renderDispatch('place', '', { known: [], open: [
-    { field: 'what', ask: 'Name the pavilion and the river bank' }, { field: 'era', ask: 'Which dynasty the pavilion belongs to' },
+    { field: 'what', ask: 'Name the lighthouse and the harbour wall' }, { field: 'era', ask: 'Which dynasty the lighthouse belongs to' },
     { field: 'time_of_day', ask: 'Dawn or dusk for the wager scene' }, { field: 'weather', ask: 'Rain on the river, or a dry summer night' } ] });
-  assert.match(good, /tell me about name the pavilion and the river bank — and which dynasty the pavilion belongs to\./);
+  assert.match(good, /tell me about name the lighthouse and the harbour wall — and which dynasty the lighthouse belongs to\./);
 });
 
 test('loop 8: an ask that opens with "tell me about" is not doubled, and a long reply drops the dispatch recap first', async () => {
   const { renderDispatch } = await import('./chat-dispatch.mjs');
   const { capDispatch } = await import('./chat.mjs');
-  const text = renderDispatch('place', '', { known: ['The canal runs past the shop (moment 1).'], picture: 'I picture a canal in morning sun.', open: [{ field: 'look', ask: 'Tell me about the shop front' }] });
+  const text = renderDispatch('place', '', { known: ['The road runs past the bakery (moment 1).'], picture: 'I picture a road in morning sun.', open: [{ field: 'look', ask: 'Tell me about the bakery front' }] });
   assert.doesNotMatch(text ?? '', /tell me about tell me about/i);
-  const long = 'Your picture is now the film look. ' + 'word '.repeat(40) + '\n\nHere is what the story gives us about the places. ' + 'fact '.repeat(30) + '\n\nI picture a canal. To bring the places into focus, tell me about the shop.\n\nDoes that feel close?';
+  const long = 'Your picture is now the film look. ' + 'word '.repeat(40) + '\n\nHere is what the story gives us about the places. ' + 'fact '.repeat(30) + '\n\nI picture a road. To bring the places into focus, tell me about the bakery.\n\nDoes that feel close?';
   const capped = capDispatch(long);
   assert.doesNotMatch(capped, /Here is what the story gives us/);
   assert.match(capped, /Does that feel close\?$/);

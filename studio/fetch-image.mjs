@@ -1,5 +1,7 @@
 // A picture read from a Morpheus Wire delivery link, never trusted for its size: https only (http only to this machine, the local
 // dev storage), an image type only, the declared length checked first, and the body counted as it streams, stopped past the cap.
+import { lookup as dnsLookup } from 'node:dns/promises';
+
 export const IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 // IP literals of loopback, private, link-local and unique-local ranges (v4 and v6).
@@ -22,12 +24,19 @@ export function deliveryUrlOf(result) {
 }
 
 /** { bytes, type } for a png, jpeg or webp picture no larger than `max`, else null. */
-export async function fetchImageCapped(url, { max = IMAGE_MAX_BYTES, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+export async function fetchImageCapped(url, { max = IMAGE_MAX_BYTES, fetchImpl = fetch, timeoutMs = 15000, lookup = dnsLookup } = {}) {
   let u;
   try { u = new URL(String(url)); } catch { return null; }
-  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.test(u.hostname)))) return null;
-  // An https link to an address on a private network is never followed (security review); names are left to the delivery service.
-  if (u.protocol === 'https:' && PRIVATE_IP.test(u.hostname.replace(/^\[|\]$/g, ''))) return null;
+  // http only to this machine's dev storage (blind audit: any local port and path let a bad delivery link read local services).
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.test(u.hostname) && u.pathname.startsWith('/dev-storage/')))) return null;
+  // An https link to an address on a private network is never followed (security review), whether written as one or a name that resolves to one.
+  if (u.protocol === 'https:') {
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    if (PRIVATE_IP.test(host)) return null;
+    let addrs;
+    try { addrs = await lookup(host, { all: true }); } catch { return null; }
+    if (!addrs?.length || addrs.some(a => PRIVATE_IP.test(String(a?.address ?? '')))) return null;
+  }
   const res = await fetchImpl(u.href, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
   if (!res?.ok) return null;
   const type = String(res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();

@@ -549,15 +549,15 @@ test('hold on a built story: grouped look fields are flattened and written to th
   const orig = fillTool.handler;
   fillTool.handler = async (c, args) => { writes.push(args); return { accepted: true }; };
   try {
-    const r = await run(ctx, { action: 'hold', name: 'the story look', fields: { style: { genre: 'period drama', genre_and_tone: 'wistful, quietly tense' } } });
+    const r = await run(ctx, { action: 'hold', name: 'the story look', fields: { style: { genre: 'seaside mystery', genre_and_tone: 'wistful, quietly tense' } } });
     assert.equal(r.written, true);
-    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { style_line: 'genre: period drama; tone: wistful, quietly tense' }, project_id: P }]);
+    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { style_line: 'genre: seaside mystery; tone: wistful, quietly tense' }, project_id: P }]);
     assert.deepEqual(await ctx.store.readHeld('u1', P), [], 'nothing held');
   } finally { fillTool.handler = orig; }
 });
 
 test('plan: the look counts as set from the look node (its style reference picture or style line), genre and tone from it too', async () => {
-  const look = N('media_style_the_story_look', 'media_style', 'The story look', { genre: 'period drama', tone: 'wistful' });
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { genre: 'seaside mystery', tone: 'wistful' });
   look.media = [{ role: 'style_ref', media_id: 'media_' + 'e'.repeat(32) }];
   const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
   const r = await run(ctx, { action: 'plan' });
@@ -577,10 +577,10 @@ test('hold on a built story: look fields written, an unknown detail noted for th
   const orig = fillTool.handler;
   fillTool.handler = async () => ({ accepted: true });
   try {
-    const r = await run(ctx, { action: 'hold', name: 'The Story', fields: { genre: 'period drama', tone: 'quietly tense', main_place: 'the pavilion across the canal' } });
+    const r = await run(ctx, { action: 'hold', name: 'The Story', fields: { genre: 'seaside mystery', tone: 'quietly tense', main_place: 'the lighthouse across the bay' } });
     assert.equal(r.written, true);
     assert.equal(r.noted, true);
-    assert.deepEqual(ctx.notes, [{ text: 'The Story: main place: the pavilion across the canal', kind: 'note' }]);
+    assert.deepEqual(ctx.notes, [{ text: 'The Story: main place: the lighthouse across the bay', kind: 'note' }]);
   } finally { fillTool.handler = orig; }
 });
 

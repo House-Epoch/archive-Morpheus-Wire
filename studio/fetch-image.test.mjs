@@ -1,3 +1,4 @@
+const pub = async () => [{ address: '93.184.216.34', family: 4 }];
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchImageCapped } from './fetch-image.mjs';
@@ -8,14 +9,14 @@ const reply = ({ type = 'image/png', length = null, chunks = [[1, 2, 3]], ok = t
 });
 
 test('a picture is read from https, or http on this machine only, as an image, under the cap', async () => {
-  assert.deepEqual((await fetchImageCapped('https://cdn.example/a.png', { fetchImpl: reply() }))?.bytes, Buffer.from([1, 2, 3]));
-  assert.ok(await fetchImageCapped('http://localhost:3217/a.png', { fetchImpl: reply() }));
-  assert.equal(await fetchImageCapped('http://example.com/a.png', { fetchImpl: reply() }), null, 'plain http elsewhere');
-  assert.equal(await fetchImageCapped('file:///etc/passwd', { fetchImpl: reply() }), null);
-  assert.equal(await fetchImageCapped('https://cdn.example/a', { fetchImpl: reply({ type: 'text/html' }) }), null, 'not an image');
-  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { max: 2, fetchImpl: reply({ length: '3' }) }), null, 'declared too large');
-  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { max: 4, fetchImpl: reply({ chunks: [[1, 2, 3], [4, 5]] }) }), null, 'streamed past the cap');
-  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { fetchImpl: reply({ ok: false }) }), null);
+  assert.deepEqual((await fetchImageCapped('https://cdn.example/a.png', { lookup: pub, fetchImpl: reply() }))?.bytes, Buffer.from([1, 2, 3]));
+  assert.ok(await fetchImageCapped('http://localhost:3217/dev-storage/a.png', { lookup: pub, fetchImpl: reply() }));
+  assert.equal(await fetchImageCapped('http://example.com/a.png', { lookup: pub, fetchImpl: reply() }), null, 'plain http elsewhere');
+  assert.equal(await fetchImageCapped('file:///etc/passwd', { lookup: pub, fetchImpl: reply() }), null);
+  assert.equal(await fetchImageCapped('https://cdn.example/a', { lookup: pub, fetchImpl: reply({ type: 'text/html' }) }), null, 'not an image');
+  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { max: 2, lookup: pub, fetchImpl: reply({ length: '3' }) }), null, 'declared too large');
+  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { max: 4, lookup: pub, fetchImpl: reply({ chunks: [[1, 2, 3], [4, 5]] }) }), null, 'streamed past the cap');
+  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: pub, fetchImpl: reply({ ok: false }) }), null);
 });
 
 test('the delivery link is found wherever Morpheus puts it', async () => {
@@ -40,7 +41,14 @@ test('an https link to a private or loopback address is never fetched', async ()
   let called = 0;
   const fetchImpl = async () => { called++; return { ok: true, headers: { get: () => 'image/png' }, body: null }; };
   for (const url of ['https://10.0.0.5/a.png', 'https://192.168.1.2/a.png', 'https://169.254.169.254/latest', 'https://127.0.0.1/a.png', 'https://[::1]/a.png', 'https://[fd00::1]/a.png']) {
-    assert.equal(await fetchImageCapped(url, { fetchImpl }), null, url);
+    assert.equal(await fetchImageCapped(url, { lookup: pub, fetchImpl }), null, url);
   }
   assert.equal(called, 0);
+});
+
+test('a local http link outside dev storage, and an https name that resolves to a private address, are never fetched', async () => {
+  const ok = async () => ({ ok: true, headers: new Map([['content-type', 'image/png']]), body: [new Uint8Array([1])] });
+  assert.equal(await fetchImageCapped('http://localhost:3911/studio-api/x.png', { lookup: pub, fetchImpl: ok }), null);
+  const inside = async () => [{ address: '10.0.0.5', family: 4 }];
+  assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: inside, fetchImpl: ok }), null);
 });

@@ -410,7 +410,7 @@ export async function keeperSaid(ctx, project, A, B) {
   const text = String(said?.display ?? said?.content ?? '');
   const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const keeps = n => new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(n.name)}\\b(?!\\s*\\w*\\s*into)|\\b${esc(n.name)}\\s+stays\\b|\\binto\\s+${esc(n.name)}\\b`, 'i').test(text);
-  // A name inside the other ("Lin" in "Master Lin") must not count for both: the longer name is tested on the text without it first.
+  // A name inside the other ("Tom" in "Uncle Tom") must not count for both: the longer name is tested on the text without it first.
   const [long, short] = A.name.length >= B.name.length ? [A, B] : [B, A];
   const keepLong = keeps(long);
   const keepShort = new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(short.name)}\\b|\\b${esc(short.name)}\\s+stays\\b|\\binto\\s+(?:him|her|them|${esc(short.name)})\\b`, 'i')
