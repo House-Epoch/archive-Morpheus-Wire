@@ -545,7 +545,32 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
 // Morpheus Wire and linked to the story's look (the media style node) as its style reference; before that node exists (the build
 // runs, or no look node yet) it waits with the held story look, and match links it.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
+// One sheet per look trial at a time: the chat sometimes links every sketch of a trial as the look, one call each, at once (loop 8: six
+// sheets were made and uploaded; the last landed). Calls for sketches of the same trial share the first call's run for a short while.
+const SHEET_RUNS = new Map();
+const SHEET_RUN_MS = 120000;
+async function trialIdsOf(ctx, project) {
+  const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+  const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
+  return (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)));
+}
 async function styleRef(ctx, project, a) {
+  if (EXPLORE_ID.test(String(a.explore_id ?? ''))) {
+    const ids = await trialIdsOf(ctx, project).catch(() => []);
+    if (ids.includes(a.explore_id)) {
+      const key = `${ctx.person?.id}|${project}|${ids.join(',')}`;
+      const run = SHEET_RUNS.get(key);
+      if (run && Date.now() - run.at < SHEET_RUN_MS) return run.promise;
+      const promise = styleRefOnce(ctx, project, a);
+      SHEET_RUNS.set(key, { at: Date.now(), promise });
+      if (SHEET_RUNS.size > 200) SHEET_RUNS.delete(SHEET_RUNS.keys().next().value);
+      promise.catch(() => SHEET_RUNS.delete(key));
+      return promise;
+    }
+  }
+  return styleRefOnce(ctx, project, a);
+}
+async function styleRefOnce(ctx, project, a) {
   // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id); with neither, the
   // look's own clean picture (its reference, else its style reference) is made into the sheet again (loop 7: "set my picture as the
   // style reference" was answered with the newest upload, a place's picture).

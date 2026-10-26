@@ -773,3 +773,18 @@ test('references wait for the graph notes: a cast member with no look, age or ou
   assert.ok(!needs.some(n => n.startsWith('Mei')), 'Mei has her look, age and outfit');
   assert.equal(needs.at(-1), "how Lin's shop looks");
 });
+
+test('style_ref: several sketches of the same trial linked as the look at once make one sheet, not one each', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  let uploads = 0;
+  ctx.exploreMedia = async id => ({ media_id: 'media_' + id.slice(-1).repeat(32) });
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async () => { uploads++; return { media_id: 'media_' + 'f'.repeat(32) }; };
+  await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_0000000000a' + i, label: 'cell ' + i })) } }]);
+  const out = await Promise.all([1, 2, 3, 4, 5, 6].map(i => run(ctx, { action: 'style_ref', explore_id: 'ex_0000000000a' + i })));
+  assert.equal(uploads, 1);
+  assert.ok(out.every(r => r.linked === true));
+});
