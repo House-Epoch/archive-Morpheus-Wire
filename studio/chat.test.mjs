@@ -1800,3 +1800,19 @@ test('checkpoint 1: a finished story with no style reference gets the checkpoint
   await runChatTurn({ person, project: P, text: 'And now?', store, ctx, callModel, model: 'm' });
   assert.doesNotMatch(String(seen[0][0].content), /no style reference yet/);
 });
+
+test('quick saves run past the tool budget: links, workspace settings, cover holds and style, detail writes, notes; not builds or sketches', async () => {
+  const { isQuickSave } = await import('./chat.mjs');
+  const J = o => JSON.stringify(o);
+  assert.equal(isQuickSave('media', J({ action: 'link', media_id: 'm', role: 'style_ref' })), true);
+  assert.equal(isQuickSave('media', J({ action: 'list' })), false);
+  assert.equal(isQuickSave('workspace', J({ action: 'create', output: 'film' })), true);
+  assert.equal(isQuickSave('workspace', J({ action: 'read' })), false);
+  assert.equal(isQuickSave('cover', J({ action: 'style_ref', media_id: 'm' })), true);
+  assert.equal(isQuickSave('cover', J({ action: 'plan' })), false);
+  assert.equal(isQuickSave('fill_fields', J({ action: 'write' })), true);
+  assert.equal(isQuickSave('fill_fields', J({ action: 'explore' })), false);
+  assert.equal(isQuickSave('graph_note', J({ action: 'note', text: 'x' })), true);
+  assert.equal(isQuickSave('build_graph', J({})), false);
+  assert.equal(isQuickSave('read_skill', J({ name: 'x' })), false);
+});

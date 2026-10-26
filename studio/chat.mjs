@@ -42,6 +42,21 @@ export const SKETCH_WAIT_MS = 20000;
 const argsObj = a => { if (a && typeof a === 'object') return a; try { return JSON.parse(String(a ?? '{}')); } catch { return {}; } };
 /** Whether a tool call is a sketch: fill_fields with action explore. */
 export const isSketchCall = (name, args) => name === 'fill_fields' && argsObj(args).action === 'explore';
+/** A quick save takes well under a second, so it runs past the tool budget while this much of the turn is left for the reply. */
+export const SAVE_ROOM_MS = 10000;
+/**
+ * A quick save the person asked for (EJ loop 7: "use my picture as the look" was skipped twice for the tool budget, the link itself
+ * takes milliseconds): a picture or the look linked, the workspace set, a cover hold, style or match, a detail or a note saved.
+ * Builds, new pages and sketches are not quick saves.
+ */
+export function isQuickSave(name, args) {
+  const a = argsObj(args);
+  if (name === 'media') return a.action === 'link';
+  if (name === 'workspace') return ['create', 'aspect', 'style', 'select'].includes(a.action);
+  if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
+  if (name === 'fill_fields') return a.action === 'write';
+  return name === 'graph_note' && a.action === 'note';
+}
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
 /** The lead of a reply the final model call could not finish by the deadline (the gap question is added after it). Says nothing about time or saving. */
@@ -2675,7 +2690,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       `Visit: ${visited ? 'a return (the chat has messages)' : 'the first visit (the chat is empty)'}.`,
       `Project stage now: ${now ?? 'unknown'}.`,
       `What we are making: ${MAKING.includes(state.making) ? state.making : 'not chosen yet'}.`,
-      `Overall look and style: ${a.look ? 'decided' : 'not decided'}. Places: ${a.place ? 'decided' : 'not decided'}.` + (a.lookless?.length ? ` Characters still without a look: ${a.lookless.slice(0, 6).join(', ')}.` : ''),
+      `Overall look and style: ${a.look ? 'talked about' : 'not decided'}. Places: ${a.place ? 'decided' : 'not decided'}.` + (a.lookless?.length ? ` Characters still without a look: ${a.lookless.slice(0, 6).join(', ')}.` : ''),
+      // What is stored, not only what was said (EJ loop 7: the opener moved on to places while the style picture was not set).
+      `Stored now: workspace ${state.facts?.workspace === true ? 'set' : state.facts?.workspace === false ? 'not set' : 'unknown'}; style reference picture ${state.facts?.styleRef === true ? 'set' : state.facts?.styleRef === false ? 'NOT set (the first thing still needed, before places or cast)' : 'unknown'}.`,
       `Steps not started yet: ${fwd.phases.filter(p => p.open && !p.accepted).map(p => STEP_LABEL[p.step]).join(', ') || 'none'}.`,
       answeredNote(heldNow, entries) || 'Nothing is settled in the chat yet.',
       recent.length ? 'The chat so far (latest last):\n' + recent.join('\n') : 'The chat is empty: this is the first visit.',
@@ -2852,7 +2869,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
       // A sketch (fill_fields explore) is never skipped for the tool budget: the person asked to see it (Nik 2026-10-25).
       const sketch = isSketchCall(c.name, c.args);
-      if (timeUp || (outOfTime() && !sketch)) {
+      // A quick save the person asked for runs past the tool budget while the reply still has its room (SAVE_ROOM_MS).
+      const quick = isQuickSave(c.name, c.args) && DEADLINE_MS - elapsed() >= SAVE_ROOM_MS;
+      if ((timeUp && !quick) || (outOfTime() && !sketch && !quick)) {
         send('tool', { id: c.id, name: c.name, args: c.args });
         send('tool_result', { id: c.id, ok: false, skipped: true, text: NOT_RUN, structured: null });
         await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
