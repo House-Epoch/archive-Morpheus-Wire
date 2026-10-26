@@ -93,3 +93,13 @@ test('a reference linked to a story record by id is its base (rebase), like one 
   const links = calls.filter(c => c[0] === 'link_node_media').map(c => c[1].rebase);
   assert.deepEqual(links, [true, undefined]);
 });
+
+test('a wave named only by moments of the story is the storyboards wave, each moment a key prefix', async () => {
+  const calls = [];
+  const ctx = { person: { id: 'u1' }, project: 'project_x', store: null, idempotencyKey: () => 'k',
+    async sa() { return ok({}); }, async morpheus(native, args) { calls.push([native, args]); return ok({ items: [] }); } };
+  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', workspace_id: 'workspace_x', include: ['time_point_0001', 'time_point_0002'] }));
+  const est = calls.find(c => c[0] === 'estimate_wave')[1];
+  assert.equal(est.wave, 'storyboards');
+  assert.deepEqual(est.include, ['time_point_0001:', 'time_point_0002:']);
+});

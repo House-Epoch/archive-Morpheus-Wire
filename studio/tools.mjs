@@ -492,9 +492,17 @@ const BASE_TOOLS = [
     async handler(ctx, a) {
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
+      // A wave named only by moments of the story is the storyboards wave (loop 8: the chat left the wave out for "the storyboard of
+      // the opening", got the references wave and 0 items). Storyboard items are keyed "<time point>:storyboard:...", so each id
+      // becomes a prefix.
+      const moments = Array.isArray(a.include) && a.include.length && a.include.every(k => /^time_point_\d+$/.test(String(k)));
+      if (moments && (a.wave ?? 'storyboards') === 'storyboards') {
+        args.wave = 'storyboards';
+        args.include = a.include.map(k => k + ':');
+      }
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
-      if ((a.wave ?? 'references') === 'references' && action !== 'read') {
+      if ((args.wave ?? 'references') === 'references' && action !== 'read') {
         args.wave = 'references';
         const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: args.project_id }).catch(() => null);
         if (opened && opened.story_confirmed === false) {
