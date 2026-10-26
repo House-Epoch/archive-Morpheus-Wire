@@ -92,7 +92,7 @@ test('dispatch: a slow call times out to the stock question', async () => {
 
 test('dispatch: prompts that are copies of each other are swapped for the plain per-detail prompts', async () => {
   const { renderDispatch, DEFAULT_ASK } = await import('./chat-dispatch.mjs');
-  const same = f => `What ${f.replace('_', ' ')} are the main places in the short film about Ada and Min Zhu`;
+  const same = f => `What ${f.replace('_', ' ')} are the main places in the short film about Ada and Ravi`;
   const open = ['what', 'era', 'time_of_day', 'weather', 'lighting', 'palette'].map(field => ({ field, ask: same(field) }));
   const text = renderDispatch('place', '', { known: [], open });
   assert.ok(text);

@@ -59,3 +59,10 @@ test('carrier-grade NAT, benchmark and NAT64 addresses are private too', async (
     assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address }], fetchImpl: ok }), null, address);
   assert.ok(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address: '100.128.0.1' }], fetchImpl: ok }));
 });
+
+test('multicast and reserved addresses are never fetched', async () => {
+  const ok = async () => ({ ok: true, headers: new Map([['content-type', 'image/png']]), body: [new Uint8Array([1])] });
+  for (const address of ['224.0.0.1', '239.255.255.250', '240.0.0.1', '255.255.255.255'])
+    assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address }], fetchImpl: ok }), null, address);
+  assert.ok(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address: '203.0.113.9' }], fetchImpl: ok }));
+});
