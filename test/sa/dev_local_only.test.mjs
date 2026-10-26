@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { devOpen, devRequestAllowed, isLoopbackUrl } from '../../service/sa/dev-local.mjs';
+import { previewUrlOk } from '../../service/sdk/graph-media.mjs';
+import { createApp } from '../../service/app.mjs';
+import { createStore } from '../../service/sa/store/index.mjs';
+
+const req = ({ addr = '127.0.0.1', host = 'localhost:3216', origin } = {}) => ({ socket: { remoteAddress: addr }, headers: { host, ...(origin === undefined ? {} : { origin }) } });
+
+test('dev mode is tokenless local dev only', () => {
+  assert.equal(devOpen({ SA_DEV_USER: 'user_dev' }), true);
+  assert.equal(devOpen({ SA_DEV_USER: 'user_dev', SERVICE_TOKEN: 'x' }), false);
+  assert.equal(devOpen({}), false);
+});
+
+test('a dev request is served only from this machine: loopback peer, loopback Host, no Origin or a loopback one', () => {
+  assert.equal(devRequestAllowed(req()), true);
+  assert.equal(devRequestAllowed(req({ addr: '::1', host: '[::1]:3216' })), true);
+  assert.equal(devRequestAllowed(req({ origin: 'http://localhost:5911' })), true);
+  assert.equal(devRequestAllowed(req({ addr: '192.168.1.20' })), false, 'another machine on the network');
+  assert.equal(devRequestAllowed(req({ host: 'attacker.example:3216' })), false, 'DNS rebinding');
+  assert.equal(devRequestAllowed(req({ origin: 'https://attacker.example' })), false, 'another website');
+  assert.equal(devRequestAllowed(req({ origin: 'null' })), false, 'an opaque origin');
+});
+
+test('preview URLs: https always; a loopback http URL only in local dev', () => {
+  assert.equal(previewUrlOk('https://cdn.example/a.webp'), true);
+  assert.equal(previewUrlOk('http://localhost:3217/dev-storage/a.png'), false);
+  assert.equal(previewUrlOk('http://localhost:3217/dev-storage/a.png', { localPreviews: true }), true);
+  assert.equal(previewUrlOk('http://example.com/a.png', { localPreviews: true }), false);
+  assert.equal(previewUrlOk('javascript:alert(1)', { localPreviews: true }), false);
+  assert.equal(isLoopbackUrl('http://127.0.0.1:1/x'), true);
+  assert.equal(isLoopbackUrl('http://localhost.attacker.example/x'), false);
+});
+
+test('a tokenless dev service refuses a request from another website with 403', async () => {
+  const store = createStore({}, { log: () => {} });
+  const server = createServer(createApp({ store, env: { SA_DEV_USER: 'user_dev' } }));
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/mcp`;
+  try {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const evil = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://attacker.example' }, body });
+    assert.equal(evil.status, 403);
+    const local = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:5911' }, body });
+    assert.notEqual(local.status, 403);
+  } finally { server.close(); }
+});

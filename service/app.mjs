@@ -14,6 +14,7 @@ import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
 import { linkToken } from './sa/dev-link.mjs';
+import { devOpen, devRequestAllowed } from './sa/dev-local.mjs';
 
 const MAX_BODY = 1024 * 1024;
 const ERROR_STAGES = [
@@ -125,6 +126,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
 
   return async function handler(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
+    // Tokenless local dev answers this machine only (sa/dev-local.mjs); a hosted service never takes this path.
+    if (devOpen(env) && !devRequestAllowed(req)) return send(res, 403, { error: 'DEV_LOCAL_ONLY' });
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
       if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);

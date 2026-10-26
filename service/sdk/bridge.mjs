@@ -1,6 +1,6 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
-import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio} from './graph-media.mjs';
+import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -143,7 +143,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       }
       const media=cached.media;
       media_status='ready';media_count=media.media.length;
-      decorateGraphMedia(graph,media,workspaces,nodes,tps);
+      decorateGraphMedia(graph,media,workspaces,nodes,tps,{localPreviews:devMode});
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
     // the active workspace's shape applies even when media is unavailable (time points with no frame show it)
     // cast identities are graph facts, not media: they apply whether or not the media handoff answered
@@ -235,7 +235,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     const frames=state.frames.map((f,index)=>{
       const link=catalog.links.find(l=>l.media_id===f.media_id&&l.role==='frame'&&l.variant==='clean'&&l.workspace_id===state.workspace_id&&(l.time_point===f.time_point||l.node===f.time_point)&&l.is_current!==false&&!l.stale&&!l.is_stale);
       const url=link&&media.has(f.media_id)&&!f.stale?catalog.previews[f.media_id]:null;
-      return {...f,title:'Frame '+(index+1),ready:typeof url==='string'&&url.startsWith('https://'),...(typeof url==='string'&&url.startsWith('https://')?{url}:{})};
+      const ok=previewUrlOk(url,{localPreviews:devMode});
+      return {...f,title:'Frame '+(index+1),ready:ok,...(ok?{url}:{})};
     });
     const view={...state,frames,all_ready:frames.length>0&&frames.every(f=>f.ready),ticket_expires_at:new Date(t.expires_at).toISOString()};
     const publicState={...view,frames:frames.map(({url,...f})=>f)};
