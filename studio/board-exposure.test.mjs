@@ -94,12 +94,13 @@ test('a reference linked to a story record by id is its base (rebase), like one 
   assert.deepEqual(links, [true, undefined]);
 });
 
-test('a wave named only by moments of the story is the storyboards wave, each moment a key prefix', async () => {
+test('a wave named only by moments of the story is the storyboards wave; each moment finds the board that holds it', async () => {
   const calls = [];
+  const items = [{ key: 'time_point_0001:storyboard:time_point_0001' }, { key: 'time_point_0004:storyboard:time_point_0004' }];
   const ctx = { person: { id: 'u1' }, project: 'project_x', store: null, idempotencyKey: () => 'k',
-    async sa() { return ok({}); }, async morpheus(native, args) { calls.push([native, args]); return ok({ items: [] }); } };
-  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', workspace_id: 'workspace_x', include: ['time_point_0001', 'time_point_0002'] }));
-  const est = calls.find(c => c[0] === 'estimate_wave')[1];
+    async sa() { return ok({}); }, async morpheus(native, args) { calls.push([native, args]); return ok({ items: args.include ? items.filter(i => args.include.some(p => i.key.startsWith(p))) : items }); } };
+  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', workspace_id: 'workspace_x', include: ['time_point_0001', 'time_point_0003', 'time_point_0005'] }));
+  const est = calls.filter(c => c[0] === 'estimate_wave').at(-1)[1];
   assert.equal(est.wave, 'storyboards');
-  assert.deepEqual(est.include, ['time_point_0001:', 'time_point_0002:']);
+  assert.deepEqual(est.include, ['time_point_0001:', 'time_point_0004:'], '0003 is on the board starting 0001, 0005 on the one starting 0004');
 });

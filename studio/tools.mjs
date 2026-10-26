@@ -493,12 +493,18 @@ const BASE_TOOLS = [
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // A wave named only by moments of the story is the storyboards wave (loop 8: the chat left the wave out for "the storyboard of
-      // the opening", got the references wave and 0 items). Storyboard items are keyed "<time point>:storyboard:...", so each id
-      // becomes a prefix.
-      const moments = Array.isArray(a.include) && a.include.length && a.include.every(k => /^time_point_\d+$/.test(String(k)));
-      if (moments && (a.wave ?? 'storyboards') === 'storyboards') {
+      // the opening", got the references wave and 0 items). A storyboard item is keyed by its board's FIRST moment
+      // ("<time point>:storyboard:..."), so each named moment becomes the prefix of the board that holds it: the latest board start at
+      // or before it (blind audit: a later moment of a board matched nothing).
+      const MOMENT = /^time_point_\d+$/;
+      const moments = Array.isArray(a.include) && a.include.length && a.include.every(k => MOMENT.test(String(k)));
+      if (moments && (a.wave ?? 'storyboards') === 'storyboards' && action !== 'read') {
         args.wave = 'storyboards';
-        args.include = a.include.map(k => k + ':');
+        const all = await mw(ctx, 'estimate_wave', { ...args, include: undefined, exclude: undefined }).catch(() => null);
+        const starts = [...new Set((all?.items ?? []).map(it => String(it?.key ?? '').split(':')[0]).filter(k => MOMENT.test(k)))].sort();
+        const boardOf = m => starts.filter(s => s <= m).at(-1) ?? m;
+        args.include = [...new Set(a.include.map(m => boardOf(String(m)) + ':'))];
+        if (Array.isArray(a.exclude)) args.exclude = a.exclude.map(k => (MOMENT.test(String(k)) ? boardOf(String(k)) + ':' : k));
       }
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
