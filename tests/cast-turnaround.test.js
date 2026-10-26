@@ -143,3 +143,26 @@ test('the template grid lines sit where the dissect boxes assume: x 645, 1293, 1
   assert.deepEqual(runs(strip).filter(([a]) => a < 1800 && a > 1290), [[1293, 1298], [1546, 1551], [1797, 1802]]);
   assert.deepEqual(runs(horizontal).filter(([a]) => a > 150 && a < 1000), [[197, 202], [949, 954]]);
 });
+
+test('a cast sheet left to the graph takes the style reference and the approved portrait as image 3, never an old sheet crop', async () => {
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => action === 'node_links'
+    ? { links: [{ media_id: 'media_' + 'c'.repeat(32), role: 'reference', slot: 'cast_turnaround_front', is_stale: false },
+      { media_id: PHOTO, role: 'reference', slot: null, rebase: true, is_stale: false },
+      { media_id: 'media_' + 'd'.repeat(32), role: 'reference', slot: null, is_stale: true }] }
+    : media(owner, action, p);
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
+  await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE, PHOTO]);
+  assert.ok(h.spec().arguments.params.prompt.includes('image 3'));
+});
+
+test('a cast sheet with no approved portrait is made from the words and the style alone', async () => {
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links: [] } : media(owner, action, p));
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
+  await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE]);
+});

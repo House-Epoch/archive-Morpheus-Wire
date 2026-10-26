@@ -130,8 +130,10 @@ async function slotLink(ctx, project_id, node, slot) {
 }
 
 // Routes whose caller may leave a parent image out and let the graph supply it (the dependency tree). Caller inputs win.
-// cast_turnaround takes Story Atom's STYLE REFERENCE; the others take the graph's own step images (chainedImage).
-const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style'], ...PRESET_STEPS });
+// cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
+// image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). The others take the graph's own step images.
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], ...PRESET_STEPS });
+const OPTIONAL_STEPS = new Set(['photo']);
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
 const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
@@ -143,6 +145,15 @@ async function chainedImage(ctx, p, step, answer) {
   if (step === 'style') {
     if (!answer.style_ref) throw fail('style_not_confirmed', 409);
     return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
+  }
+  // The approved portrait: the node's current picture linked as its reference or icon, a base link first, never a crop of a sheet
+  // made earlier (slot cast_turnaround_*) and never a stale one.
+  if (step === 'photo') {
+    if (!p.node) return { skip: true };
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+    const own = links.filter(l => ['reference', 'icon'].includes(l.role) && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround'))
+      .sort((a, b) => Number(Boolean(b.rebase)) - Number(Boolean(a.rebase)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
+    return own.length ? { image: { role: 'image_references', media_id: own[0].media_id, node: p.node, step } } : { skip: true };
   }
   // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
   const parentDraft = step === 'draft' && p.route === 'sublocation';
@@ -195,6 +206,7 @@ async function requestedInputs(ctx, p, answer) {
   for (const step of steps) {
     if (given.some(i => i.step === step)) continue;
     const found = await chainedImage(ctx, p, step, answer);
+    if (found.skip && OPTIONAL_STEPS.has(step)) continue;
     if (found.waiting) waiting.push(found.waiting); else filled.push(found.image);
   }
   // The step shape is checked on what is known; a waiting step is a placeholder that carries only its step name.
@@ -215,7 +227,7 @@ export async function prepareProviderJob(ctx, p) {
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let prompt = p.prompt, route = base, answer = {};
+  let prompt = p.prompt, route = base, answer = {}, readInputs = null;
   if (preset) {
     const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
     const read = await presetFields(ctx, p, style);
@@ -228,11 +240,14 @@ export async function prepareProviderJob(ctx, p) {
       route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
     }
     const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.verbatim, dialogue: tp.dialogue ?? [] })) : undefined;
-    const photo = (p.inputs || []).some(i => i.step === 'photo');
+    // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
+    const chosen = await requestedInputs(ctx, p, answer);
+    readInputs = chosen;
+    const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     prompt = presetPrompt(p.route, { ...fields, frames, photo });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
-  const { requested, waiting } = await requestedInputs(ctx, p, answer);
+  const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);
   const inputs = [];
   // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
   if (!waiting.length) {
