@@ -48,7 +48,7 @@ Fixes: storyboard never offered first, style checkpoint enforced from state, wor
 card-first replies, hard aversion to open picks and step reports (7606f48), pictures link to graph nodes by name and wait for the build (7606f48),
 header = workspace (c85d45a, a2b2033), conversations on in local dev, graph navigator = Story Atom build (c85d45a).
 
-## Loop 7 - 2026-10-25 22:52 MST - EJ (Claude Code) - blind page run, fresh project (in progress)
+## Loop 7 - 2026-10-25 22:52 MST - EJ (Claude Code) - blind page run, fresh project (closed 2026-10-26 01:22 MST)
 Project: `project_loop_7_orchid_gambit_blind_run` (fresh; page chat only; local Story Atom 3216, local Morpheus Wire 3217 with Higgsfield platform adapter)
 Commit under test at start: a2b2033
 | Gate / mark | Result | Evidence |
@@ -87,4 +87,30 @@ Open: graph labels show raw note names ("time_point_0005 notes") from Story Atom
 | Reply hygiene | fixed | "is noted, but." / "but it is.": the model stuck between "say it is not saved" and the no-status rule; a skipped look-up is never news (9f28ed6); ", but." tidy (f386b75). Workspace reads give the look in words and the file name, not raw ids (4e50d98) |
 | Cast sketches (Gate B) | fail -> pass | ex_109154… / ex_edeb17… / ex_64ade1…: Lin (a man in the story: "he", "Master Lin") drawn as a woman with the style picture's face. f03e461: the sketch says "a man"/"a woman" from the look words or the pronouns of the story's mentions; the style reference's people are never copied. ex_aaf565… / ex_19abff… / ex_d194c7… viewed: a lean man, indigo work robe, flower basket, canal town, warm film look |
 | Turn time | fixed | three reference sketches took ~32 s (past the turn; delivered by a background notice) -> references shrunk to 1024 px (fbb6136) |
-Loop 7 closed at EJ's call (2026-10-26 01:25 MST): the project carries wrong early picks (the pavilion picture EJ rated "not great"); Loop 8 restarts fresh with the fixes, the style set first, gates evaluated from there.
+Loop 7 closed at EJ's call (2026-10-26 01:22 MST, commit 08808cc): the project carries wrong early picks (the pavilion picture EJ rated "not great"); Loop 8 restarts fresh with the fixes, the style set first, gates evaluated from there.
+
+### Loop 7 corrections (blind audit, 2026-10-26)
+| Row | Correction | Evidence |
+|---|---|---|
+| Notice replies (aversion) | overstated: one notice reply called an unaccepted look set ("... is the visual direction ... I'll carry that look forward"), and a later reply called the style undecided | stored chat entries 23 and 27 (06:01Z) |
+| Opener checkpoint (99077ed) | overstated, regression unlogged: four openers proposed the storyboard as the next step while the cover was pending | stored chat entries 128, 182, 198, 208 (07:16-07:47Z); open |
+| Style from a given picture | corrected: the cover style_ref call was skipped for time ("Not run"), not refused; "only sketch ids were accepted" is not supported by the chat | stored chat entry 37 |
+| M4 place reference | corrected: Lin's look was saved by a cover hold, not a fill write | stored chat entries 144, 146 |
+| Turn time (fbb6136) | partly contradicted: in loop 8 the six look sketches still ran past the turn and arrived by background notice (a different sketch kind) | loop 8, 08:45Z |
+| Reply hygiene (9f28ed6) | not re-tested live yet | - |
+| Genre and tone | the fix commit is d1d5ce4 | git log |
+
+## Loop 8 - 2026-10-26 01:26 MST - EJ (Claude Code) - fresh page run, style first, then notes, references and the moodboard (in progress)
+Project: `project_loop_8_orchid_gambit_blind_run` (fresh; page chat only; local Story Atom 3216, local Morpheus Wire 3217)
+EJ goal for this loop: a successful Morpheus Wire run that makes an accurate moodboard, rated 80/100 or more; before it, accurate cast and location references built from graph notes the chat adds.
+| Gate / mark | Result | Evidence |
+|---|---|---|
+| G1 intake + build | pass | PDF + "I want to make this story." -> build card, Approve pressed on the page, build complete notice (pg_3533d936, complete) |
+| G2 workspace | pass | "Yes, a video of the whole story, widescreen." -> workspace set in the same turn; style picture held during the build |
+| Look sketches (first try) | fail -> fixed | "The example pictures did not come through": six reference edits, three refused at random by the image safety check (moderation_blocked), one refusal failed the card -> b4c2b3d (three at a time, one retry, partial results kept) |
+| Reply length | fail -> fixed | 163 words: a dispatched place question ("tell me about tell me about") swapped into a full reply -> b4c2b3d |
+| M1 look sketches in the person's picture (Gate B) | pass | ex_5765581bada2 ... ex_cdc4208eb51b viewed: warm golden-hour film photography of a period canal town (bridge and boats, hair being combed at a lattice window, a woman at work, a young woman and man by the water, a lantern-lit night terrace, a lacquered box on blue silk) |
+| M2 style reference sheet (Gate B) | pass | media_c6ca605a... viewed: 1920x1080, six story-world cells, yellow STYLE REFERENCE band; Story Atom style_ref fresh. The chat linked all six sketches one call each, so six sheets were uploaded -> b7ac063 (one sheet per trial) |
+| Cast picture safety | fixed | mei.png (plunging neckline, a man's hands on her shoulders) was linked to a character the story says is sixteen before the chat refused it. It is not used. 5fc3878 + 62909a3: every link onto a minor character's record passes a safety look first, fails closed |
+| Graph notes | open | the build left every look and place description empty and duplicate people (two records for the flower seller, two for the madam) |
+| Security (blind audit) | fixed | Studio dev API on loopback with an origin check, dev server no longer serves .data-loop (403 verified), private-IP https fetches refused (62909a3); contamination only in comments and fixtures, reworded (c93d0c9) |
