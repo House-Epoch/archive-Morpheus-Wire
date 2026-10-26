@@ -28,6 +28,8 @@ export const CONFIG = {
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk.
   bindingPasses: num(env.BINDING_PASSES, 2),
+  // EXP-019: the pre-binding evidence gate (skill/evidence-gate.mjs). '' = off (main), '014' = explicit 'A (B)' only, 'wide' = E1-E4.
+  bindingEvidenceGate: env.BINDING_EVIDENCE_GATE || '',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

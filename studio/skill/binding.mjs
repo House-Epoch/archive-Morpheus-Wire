@@ -15,6 +15,7 @@ import {
 import { mentionClass as mentionClassOf } from './mentions.mjs';
 import { bestName, bestMember, shortFormGroups, nameTier } from './names.mjs';
 import { surnameMerges, placeMerges, joinMerges } from './merge-rules.mjs';
+import { provenPairs, gateMerges, gateMode } from './evidence-gate.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 
@@ -676,6 +677,8 @@ const kindRow = async (ctx, g, ev, kind) => {
  * Today's code families (shortFormFamilies / nameFamilies) plus merge-rules.mjs (surnames; named place fragments) are joined, then ONE
  * mergecheck call sees every merge with each member's evidence and may split a member out (never add). Confirmed members leave the
  * row's list (the call sees one node per merge); a split member goes back on the list for the agents.
+ * EXP-019 (BINDING_EVIDENCE_GATE=014|wide): pairs the source itself writes as one (evidence-gate.mjs) join the merges first; a merge
+ * proven end to end by the source is kept without the check, so the check call carries only the merges a name rule alone proposed.
  */
 async function codeMerges(ctx, g, ev, kind) {
   const base = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
@@ -683,30 +686,45 @@ async function codeMerges(ctx, g, ev, kind) {
   const extra = kind === 'characters'
     ? surnameMerges(g.byKind('characters').filter(n => !castMention(n.name)), n => nameTier(n) <= 3)
     : placeMerges(g.byKind('locations').filter(n => !headingOnly(n.name)), { isVague: n => mentionClassOf(n) !== null, isPart: isSubPlaceName, keyOf: canonicalKey });
-  const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra]);
+  // EXP-019: source-proven pairs (evidence-gate.mjs) join the code merges; a merge proven end to end by the source skips the check
+  const mode = gateMode(String(ctx.config?.bindingEvidenceGate ?? ''));
+  const gateNodes = kind === 'characters' ? g.byKind(kind).filter(n => !castMention(n.name)) : g.byKind(kind).filter(n => !headingOnly(n.name));
+  const tpText = id => { const i = g.tpIdx.get(id); return i === undefined ? '' : String(g.tps[i].text ?? ''); };
+  const nextTp = id => { const i = g.tpIdx.get(id); return i === undefined ? null : g.tps[i + 1]?.id ?? null; };
+  const t0 = Date.now();
+  const proven = mode ? provenPairs(gateNodes, tpText, { mode, kind, nextTp }) : [];
+  const fromSource = proven.map(p => ({ target: p.a, members: [p.a, p.b], rule: p.rule, why: [`source ${p.time_point}: "${p.quote}"`] }));
+  const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra, ...fromSource]);
+  const { auto, check } = mode ? gateMerges(joined, proven) : { auto: [], check: joined };
+  const gate = mode ? { mode, ms: Date.now() - t0, proven_pairs: proven.length, auto_merges: auto.length, auto_members: auto.reduce((s, m) => s + m.members.length, 0),
+    check_merges: check.length, check_members: check.reduce((s, m) => s + m.members.length, 0),
+    pairs: proven.map(p => ({ a: p.a, b: p.b, rule: p.rule, time_point: p.time_point })) } : null;
+  if (gate) await ctx.record({ kind: 'binding_gate', mode: 'binding', project: ctx.project, round: 1, phase: kind, ...gate });
   let splits = [], failed = false;
-  if (joined.length) {
-    const body = { merges: joined.map((m, i) => {
+  if (check.length) {
+    const body = { merges: check.map((m, i) => {
       const { names, counts } = namesOf(g.nodes, m.members);
       return { merge: `merge_${i + 1}`, canonical: bestName(names, counts), rules: m.rules, why: m.why.filter(Boolean).slice(0, 4), members: m.members.map(id => ev(id)) };
     }) };
     const d = await callBinding(ctx, { round: 1, kind, job: `${kind}_mergecheck`, variant: 'mergecheck', body });
     if (!d) failed = true;   // no answer: the merges stand, as today's families always did
-    const valid = new Set(joined.flatMap(m => m.members));
+    const valid = new Set(check.flatMap(m => m.members));
     splits = (Array.isArray(d?.splits) ? d.splits : []).filter(s => typeof s?.node === 'string' && valid.has(s.node));
   }
   const out = new Set(splits.map(s => s.node));
   const groups = [], drop = new Set();
-  for (const m of joined) {
+  for (const m of [...auto, ...check]) {
     const members = m.members.filter(id => !out.has(id));
     if (members.length < 2) continue;
     const { names, counts } = namesOf(g.nodes, members);
     const canonical = bestName(names, counts);
-    groups.push({ canonical, members, evidence: `code merge (${m.rules.join(', ')}), kept by the merge check` });
+    groups.push({ canonical, members, evidence: m.proof ? `code merge (${m.rules.join(', ')}), proven by the source: ${m.proof.map(p => `${p.rule} ${p.time_point} "${p.quote}"`).join('; ')}`
+      : `code merge (${m.rules.join(', ')}), kept by the merge check` });
     const keep = pickCanonical({ canonical, members }, g.nodes);
     for (const id of members) if (id !== keep) drop.add(id);
   }
   return { groups, drop, stats: { merges: joined.length, from_rules: extra.length, split: out.size, groups: groups.length, dropped: drop.size, check_failed: failed,
+    ...(gate ? { gate: { mode: gate.mode, proven_pairs: gate.proven_pairs, auto_merges: gate.auto_merges, check_merges: gate.check_merges } } : {}),
     splits: splits.slice(0, 10).map(s => ({ node: s.node, name: g.nodes.get(s.node)?.name, why: String(s.why ?? '').slice(0, 160) })) } };
 }
 
