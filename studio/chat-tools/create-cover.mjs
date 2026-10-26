@@ -5,10 +5,10 @@
 // (link_node_media, the same call and args shape as the media tool). ctx.activeBuild() and ctx.builds() come from chatCtx; absent = no build.
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
-import { FIELDS, TOOLS as FILL_TOOLS, normName } from './fill-fields.mjs';
+import { FIELDS, TOOLS as FILL_TOOLS, normName, sketchContext, storyWorld } from './fill-fields.mjs';
 import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 
-const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'set', 'style_ref'];
+const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
 const MAIN = 3;
 // The error a choice gets when no new person message has come since the ask (or no ask was made): the model asks, then matches again.
@@ -67,45 +67,78 @@ async function mainCast(ctx, project) {
   return pool.slice(0, MAIN);
 }
 
+// A node read with its pictures: Story Atom returns a node's media links beside the node, not inside it.
+const readFull = (ctx, project, id) => sa(ctx, 'story_atom_node', { project_id: project, node: id })
+  .then(r => (r ? { ...(r.node ?? r), media: Array.isArray(r.media) ? r.media : Array.isArray(r.node?.media) ? r.node.media : [] } : null)).catch(() => null);
+const PICTURE_ORDER = ['icon', 'reference', 'sheet'];
+const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && !m.stale && PICTURE_ORDER.includes(m.role))
+  .sort((a, b) => PICTURE_ORDER.indexOf(a.role) - PICTURE_ORDER.indexOf(b.role))[0]?.media_id ?? null;
+const describeOf = node => txt(node?.fields?.appearance) || txt(node?.fields?.description) || txt(node?.description);
+
 async function plan(ctx, project) {
   if (await buildFor(ctx, project)) return { building: true, needs: COVER_NEEDS, main_cast: [], tell: null };
   const ov = await overviewOf(ctx, project);
   const main_cast = [];
+  const castNodes = [];
   for (const c of await mainCast(ctx, project)) {
     const chk = (await fill().handler(ctx, { action: 'check', node: c.id, project_id: project })) ?? {};
-    main_cast.push({ name: c.name, missing: (chk.missing ?? []).map(f => LABEL[f] ?? f) });
+    const node = await readFull(ctx, project, c.id);
+    castNodes.push({ name: c.name, node });
+    main_cast.push({ name: c.name, missing: (chk.missing ?? []).map(f => LABEL[f] ?? f), pictured: Boolean(pictureOf(node)) });
   }
   // The look lives on the story's look node (its style reference picture, style line, genre and tone), not on the project: loop 7's
   // plan said "style" was missing after the person's picture became the look, and the chat told them it was not saved.
   const lookNode = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
-  const look = lookNode ? await sa(ctx, 'story_atom_node', { project_id: project, node: lookNode.id }).then(r => r?.node ?? r).catch(() => null) : null;
+  const look = lookNode ? await readFull(ctx, project, lookNode.id) : null;
   const lf = look?.fields ?? {};
-  const styled = hasText(ov.style) || hasText(lf.style_line) || (Array.isArray(look?.media) && look.media.some(m => m?.role === 'style_ref'));
-  const needs = [];
-  if (!styled) needs.push('style (look, palette, rendering)');
+  const styled = hasText(ov.style) || hasText(lf.style_line) || (look?.media ?? []).some(m => m?.role === 'style_ref');
   // Genre and tone: the project's, the look's own fields, the look line that carries them, or the story's tone node.
   const toneNode = (await nodesOf(ctx, project, 'tone').catch(() => [])).some(n => n.kind === 'tone');
   const toned = ((hasText(ov.genre) || hasText(lf.genre)) && (hasText(ov.tone) || hasText(lf.tone))) || /\btone\b/i.test(txt(lf.style_line)) || toneNode;
+  // The main places, the most used first, with what they look like.
+  const places = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 3);
+  const placeNodes = await Promise.all(places.map(async p => ({ name: p.name, node: await readFull(ctx, project, p.id) })));
+  // EJ: the cover waits until the main cast's appearance and a main place are locked in (saved, or a picture given); the rest is optional.
+  const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured || !c.missing.includes('look'));
+  const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(p.node?.fields?.description) || hasText(p.node?.fields?.lighting));
+  const needs = [];
+  if (!styled) needs.push('style (look, palette, rendering)');
+  for (const c of main_cast) if (!c.pictured && c.missing.includes('look')) needs.push(`${c.name}'s look`);
+  if (!placeLocked) needs.push(placeNodes[0] ? `how ${placeNodes[0].name} looks` : 'a main place');
   if (!toned) needs.push('genre and tone');
-  for (const c of main_cast) if (c.missing.length) needs.push(`${c.name}'s ${words(c.missing)}`);
-  needs.push('notable props and places');
-  // The pictures the cover is made from (EJ loop 7: the plan only listed needs, and "please make the cover image now" never reached the
-  // image): the look's style reference first, then the main cast's and the main places' pictures, four at most.
-  const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && !m.stale && ['icon', 'reference', 'sheet'].includes(m.role))
-    .sort((a, b) => ['icon', 'reference', 'sheet'].indexOf(a.role) - ['icon', 'reference', 'sheet'].indexOf(b.role))[0]?.media_id ?? null;
-  const readNode = id => sa(ctx, 'story_atom_node', { project_id: project, node: id }).then(r => r?.node ?? r).catch(() => null);
-  const styleRefId = (Array.isArray(look?.media) ? look.media : []).filter(m => m?.role === 'style_ref' && !m.stale).at(-1)?.media_id ?? null;
-  const castPics = (await Promise.all((await mainCast(ctx, project)).map(c => readNode(c.id)))).map(pictureOf).filter(Boolean);
-  const places = await nodesOf(ctx, project, 'locations').catch(() => []);
-  const topPlaces = [...places].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 3);
-  const placePics = (await Promise.all(topPlaces.map(p => readNode(p.id)))).map(pictureOf).filter(Boolean);
-  const references = [...new Set([styleRefId, ...castPics, ...placePics].filter(Boolean))].slice(0, 4);
-  const castShown = castPics.length > 0 || main_cast.some(c => !c.missing.includes('look'));
-  const ready = styled && castShown;
+  for (const c of main_cast) { const rest = c.missing.filter(m => m !== 'look'); if (rest.length) needs.push(`${c.name}'s ${words(rest)}`); }
+  const ready = styled && castLocked && placeLocked;
+  // The pictures and words a cover is made from: the look's style reference first, then the cast's and places' pictures, four at most.
+  const styleRefId = (look?.media ?? []).filter(m => m?.role === 'style_ref' && !m.stale).at(-1)?.media_id ?? null;
+  const references = [...new Set([styleRefId, ...castNodes.map(c => pictureOf(c.node)), ...placeNodes.map(p => pictureOf(p.node))].filter(Boolean))].slice(0, 4);
+  const cover_cast = castNodes.map(c => ({ name: c.name, looks: describeOf(c.node) })).filter(c => c.looks);
+  const cover_place = placeNodes.map(p => ({ name: p.name, looks: describeOf(p.node) })).find(p => p.looks) ?? (placeNodes[0] ? { name: placeNodes[0].name, looks: '' } : null);
   const tell = ready
-    ? `Enough for the cover: make it now with generate_image and these references (the look first)${needs.length > 1 ? `; still open but optional: ${words(needs.slice(0, 3))}` : ''}.`
-    : `The cover still needs: ${words(needs)}.`;
-  return { building: false, ready, needs, references, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
+    ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${cover_place?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open but optional: ${words(needs.slice(0, 2))}` : ''}.`
+    : `Before the cover: ${words(needs.slice(0, 3))}.`;
+  return { building: false, ready, needs, references, cover_cast, cover_place, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
+}
+
+// Cover options (EJ): cheap portrait sketches from what is locked in (the look, the main cast's appearance, the main place), shown as a card
+// the person picks from; the picked one becomes the cover (set with its explore_id). Nothing is spent.
+async function coverSketch(ctx, project) {
+  if (typeof ctx.explore !== 'function') throw new Error('explore_unavailable');
+  const p = await plan(ctx, project);
+  if (p.building) return { ready: false, tell: 'Cover options come once your story is ready.' };
+  if (!p.ready) return { ready: false, needs: p.needs, tell: `Before cover options: ${words(p.needs.slice(0, 3))}.` };
+  const { world, look } = await storyWorld(ctx, project).catch(() => ({ world: '', look: '' }));
+  const cast = p.cover_cast.slice(0, 2).map(c => `${c.name} (${c.looks})`);
+  const place = p.cover_place ? `${p.cover_place.name}${p.cover_place.looks ? ` (${p.cover_place.looks})` : ''}` : 'the main place';
+  const base = `A film cover in portrait format, one strong image, no text or lettering. ${sketchContext({ world, look })}`;
+  const options = [
+    { label: 'The lead in front', prompt: `${base} ${cast[0] ?? 'The lead'} in the foreground, ${place} behind.`, size: '1024x1536' },
+    ...(cast[1] ? [{ label: 'Two of them', prompt: `${base} ${cast[0]} and ${cast[1]} together, ${place} around them.`, size: '1024x1536' }] : []),
+    { label: 'The place', prompt: `${base} ${place} at its most telling moment, ${cast[0] ?? 'the lead'} small within it.`, size: '1024x1536' },
+  ];
+  const got = await ctx.explore(options);
+  const images = Array.isArray(got) ? got : got?.explore ?? [];
+  return { node_name: 'the cover', type: 'cover', explore: images.map(({ id, label }) => ({ id, label })),
+    tell: 'Here are cover options. The images show on a card by themselves; never write links or ids. The one the person picks becomes the cover: cover set with its explore_id.' };
 }
 
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
@@ -479,20 +512,25 @@ async function linkStyleRef(ctx, project, node, media_id) {
 }
 
 async function setCover(ctx, project, a) {
-  const nodes = await nodesOf(ctx, project, 'media_style');
-  const style = nodes.find(n => String(n.kind ?? '') === 'media_style');
+  // The cover: an approved image (media_id) or a picked cover option (explore_id, stored in Morpheus Wire first).
+  const media_id = await mediaOf(ctx, a);
+  if (!media_id) throw new Error('media_id_required');
+  const style = (await nodesOf(ctx, project, 'media_style')).find(n => String(n.kind ?? '') === 'media_style') ?? await ensureStyleNode(ctx, project).catch(() => null);
   if (!style) return { linked: false, tell: null, note: 'no style node yet' };
-  for (const role of ['cover', 'style_ref']) {
-    const args = { project_id: project, media_id: a.media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, a.media_id, role) };
+  // A look already set from the person's picture stays the look: the cover only joins it (EJ: the cover must not replace the style picture).
+  const styled = ((await readFull(ctx, project, style.id))?.media ?? []).some(m => m?.role === 'style_ref' && !m.stale);
+  const roles = styled ? ['cover'] : ['cover', 'style_ref'];
+  for (const role of roles) {
+    const args = { project_id: project, media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, media_id, role) };
     unwrap(await ctx.morpheus('link_node_media', args));
   }
-  return { linked: true, roles: ['cover', 'style_ref'], tell: 'The picture is now the cover and the look of the story.' };
+  return { linked: true, roles, tell: styled ? 'That picture is now the cover of the story.' : 'The picture is now the cover and the look of the story.' };
 }
 
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story look and cover. plan: what is missing. hold: an answer or sketch mid-build. held: list. progress: names mid-build. match: write held answers (a choice once asked). set: link the approved cover. style_ref: a sketch or given picture as the look.',
+    description: 'Story look and cover. plan: what is missing. hold: an answer or sketch mid-build. held: list. progress: names mid-build. match: held answers (choice once asked). sketch: cover options; set: the picked one. style_ref: sketch or picture as the look.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },
@@ -512,7 +550,7 @@ export const TOOLS = [
       if (a.action === 'progress') return progress(ctx, project);
       if (a.action === 'match') return match(ctx, project, a);
       if (a.action === 'style_ref') return styleRef(ctx, project, a);
-      if (!/^media_[0-9a-f]{32}$/.test(String(a.media_id ?? ''))) throw new Error('media_id_required');
+      if (a.action === 'sketch') return coverSketch(ctx, project);
       return setCover(ctx, project, a);
     },
   },

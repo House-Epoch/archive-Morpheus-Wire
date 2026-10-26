@@ -61,13 +61,15 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
   };
 }
 
-async function generate(key, fetchImpl, prompt) {
+// The sizes the image model makes: square, portrait (a cover, 2:3) and landscape (3:2).
+export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
+async function generate(key, fetchImpl, prompt, size = '1024x1024') {
   let res;
   try {
     res = await fetchImpl(ENDPOINT, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: '1024x1024', n: 1 }),
+      body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: EXPLORE_SIZES.includes(size) ? size : '1024x1024', n: 1 }),
     });
   } catch { throw explore('explore_failed', 'The image could not be made.'); }
   if (!res.ok) throw explore('explore_failed', 'The image could not be made.');
@@ -90,9 +92,9 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of }) => {
+    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of, size }) => {
       const full = PREFIX + String(prompt);
-      const { png, outputTokens } = await generate(key, fetchImpl, full);
+      const { png, outputTokens } = await generate(key, fetchImpl, full, size);
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
       await store.save({ person, project, id, png, outputTokens, usd });

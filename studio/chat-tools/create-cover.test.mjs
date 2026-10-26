@@ -58,7 +58,7 @@ test('the cover tool is one closed schema with its seven actions and a short des
   assert.equal(tool.params.type, 'object');
   assert.equal(tool.params.additionalProperties, false);
   // EJ checkpoint 1: style_ref sets the picked sketch as the story's style reference.
-  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'set', 'style_ref']);
+  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref']);
   assert.ok(tool.description.length < 260, String(tool.description.length));
   const json = JSON.stringify({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.params } });
   assert.ok(json.length <= 750, 'cover tool JSON is ' + json.length);
@@ -83,8 +83,10 @@ test('plan after the build: needs and the main cast come from the graph and the 
   assert.ok(r.needs.includes('style (look, palette, rendering)'));
   assert.ok(r.needs.includes('genre and tone'));
   assert.ok(r.needs.includes("Julie's age, outfit and any marks"));
-  assert.ok(r.needs.includes('notable props and places'));
-  assert.match(r.tell, /^The cover still needs: /);
+  // EJ: the cover waits for the cast's looks and a main place; with no place in the graph, "a main place" is a need.
+  assert.ok(r.needs.includes('a main place'));
+  assert.equal(r.ready, false);
+  assert.match(r.tell, /^Before the cover: /);
   assert.equal(JSON.stringify(r).includes('character_julie'), false, 'no ids in the result text');
 });
 
@@ -590,5 +592,38 @@ test('plan: with the look set and the cast pictured, the cover is ready and the 
   const r = await run(ctx, { action: 'plan' });
   assert.equal(r.ready, true);
   assert.deepEqual(r.references, [STYLE, MEI, PLACE]);
-  assert.match(r.tell, /^Enough for the cover: make it now with generate_image/);
+  assert.match(r.tell, /^Ready for cover options: cover sketch now/);
+  assert.deepEqual(r.cover_place, { name: 'Hall', looks: '' });
+});
+
+test('cover sketch: portrait options from the locked look, cast and place; refused with what is missing until then', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];
+  const hero = N('character_hero', 'characters', 'Hero', { appearance: 'tall, grey coat' }, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
+  const hall = N('location_hall', 'locations', 'Hall', { description: 'a lantern-lit hall' }, { time_points: 5 });
+  const sent = [];
+  const ctx = fakeCtx({ graph: [look, hero, hall], overview: { time_points: 9 } });
+  ctx.explore = async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
+  const r = await run(ctx, { action: 'sketch' });
+  assert.equal(r.explore.length, sent.length);
+  assert.ok(sent.every(o => o.size === '1024x1536'), 'portrait');
+  assert.match(sent[0].prompt, /Hero \(tall, grey coat\)/);
+  assert.match(sent[0].prompt, /Hall \(a lantern-lit hall\)/);
+  assert.match(sent[0].prompt, /no text or lettering/);
+  const bare = fakeCtx({ graph: [look, N('character_x', 'characters', 'X', {}, { time_points: 3 })], overview: { time_points: 3 } });
+  bare.explore = async () => { throw new Error('not called'); };
+  const no = await run(bare, { action: 'sketch' });
+  assert.equal(no.ready, false);
+  assert.match(no.tell, /^Before cover options: /);
+});
+
+test('cover set from a picked option keeps the person\'s style picture as the look', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  ctx.exploreMedia = async () => ({ media_id: 'media_' + '9'.repeat(32) });
+  const r = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
+  assert.deepEqual(r.roles, ['cover']);
+  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover']);
 });
