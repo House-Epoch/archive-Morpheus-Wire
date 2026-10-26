@@ -445,6 +445,13 @@ export async function storyWorld(ctx, project, now = Date.now()) {
   worlds.set(project, { at: now, value });
   return value;
 }
+/** The person's held notes (mid-build answers) for one name, matched loosely by name; [] without a store. */
+async function heldFor(ctx, project, name) {
+  if (!ctx?.store?.readHeld || !ctx?.person?.id) return [];
+  const key = String(name ?? '').trim().toLowerCase();
+  return (await ctx.store.readHeld(ctx.person.id, project)).filter(h => String(h?.name ?? '').trim().toLowerCase() === key);
+}
+
 /** Forget a project's world and look (a style write changes the look; the next sketch reads it fresh). */
 export const forgetWorld = project => worlds.delete(project);
 
@@ -485,6 +492,11 @@ async function explore(ctx, project, a) {
   }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
   const context = await storyWorld(ctx, project).catch(() => ({}));
+  // Details the person gave while the story was building wait as held notes (cover hold): they belong in the sketch too.
+  if (node) {
+    const held = await heldFor(ctx, project, node.name).catch(() => []);
+    if (held.length) node = { ...node, fields: { ...node.fields, ...Object.assign({}, ...held.map(h => h.fields ?? {})) } };
+  }
   if (!options.length) {
     if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
     options = sketchOptions(node, type, context);
@@ -505,10 +517,14 @@ async function explore(ctx, project, a) {
     if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
     throw err;
   }
+  // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).
+  const savedDetails = node ? Object.entries(node.fields ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k]) => k) : [];
   return {
     ...about,
     explore: images.map(({ id, label }) => ({ id, label })),
-    tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.',
+    drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
+    tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.'
+      + (savedDetails.length ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
   };
 }
 

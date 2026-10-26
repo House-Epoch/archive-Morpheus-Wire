@@ -515,3 +515,19 @@ test('explore: every sketch carries the story world and the chosen look; with no
   assert.match(sketchContext({}), /^Render as a rough color concept frame of a film still, not a pencil drawing\./);
   forgetWorld('project_world');
 });
+
+test('explore: held mid-build details join the sketch, and the result says what the sketches were drawn from', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const held = [{ id: 'held_1', name: 'Lena Voss', fields: { wardrobe: 'a moss-green rain cape' } }];
+  const ctx = { ...fakeCtx({ n: lena() }), store: { readHeld: async () => held } };
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) assert.match(o.prompt, /moss-green rain cape/);
+  assert.deepEqual(out.drawn_from.saved_details.sort(), ['appearance', 'wardrobe']);
+  assert.doesNotMatch(out.tell, /no saved details/);
+  const bare = await tool.handler({ ...fakeCtx({ n: node('characters', 'Ash', {}) }), store: { readHeld: async () => [] } }, { action: 'explore', node: 'Ash' });
+  assert.deepEqual(bare.drawn_from.saved_details, []);
+  assert.match(bare.tell, /They carry no saved details for this one yet: save what the person said, then sketch again\./);
+  forgetWorld(P);
+});
