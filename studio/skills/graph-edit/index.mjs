@@ -104,7 +104,10 @@ async function pick(ctx, project, name, role = 'node', pin = null) {
   const want = String(name ?? '').trim();
   if (!want) throw new Error('name_required');
   const found = await findNamed(ctx, project, want);
-  const exact = found.filter(n => norm(n.name) === norm(want));
+  // The exact name, else the name without a leading article ("pavilion" is "the pavilion"; loop 8 offered story passages instead).
+  const bare = s => norm(s).replace(/^(?:the|a|an)\s+/, '');
+  const same = found.filter(n => norm(n.name) === norm(want));
+  const exact = same.length ? same : found.filter(n => bare(n.name) === bare(want));
   if (exact.length === 1) {
     const full = await readNode(ctx, project, idOf(exact[0]));
     if (full) return { node: full };
