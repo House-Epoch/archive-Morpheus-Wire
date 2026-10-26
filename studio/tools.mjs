@@ -454,7 +454,8 @@ export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name)))
 // The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)
 // sends every model tool. The phase keys are the ones chat.mjs phaseKey returns. runTool still runs any tool by name.
 const ANY_PHASE = ['graph_note', 'graph_find', 'projects', 'skill', 'read_skill'];
-const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status'];
+// The workspace too (EJ order: what we make, its scope and shape are set first, even while the story builds).
+const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace'];
 const BUILD_TOOLS = ['build_graph', 'build_graph_status'];
 const PHASE_ONLY = {
   // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
@@ -490,6 +491,8 @@ export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
   catch { logFailure(ctx, name, 'parse', 'invalid_json_arguments'); return { ok: false, data: { error: 'invalid_json_arguments' } }; }
   // A Studio skill name read with read_skill is that skill's steps (live: "read_skill pre-graph" failed and cost the turn a call).
   if (name === 'read_skill' && tools === TOOLS && CHAT_SKILL_NAMES.includes(args?.name)) return runTool(ctx, 'skill', JSON.stringify({ action: 'load', name: args.name }), tools);
+  // And the other way: a guide name (story-atom, morpheus-...) loaded with the skill tool is read with read_skill.
+  if (name === 'skill' && tools === TOOLS && args?.action === 'load' && !CHAT_SKILL_NAMES.includes(args?.name) && Object.hasOwn(SKILLS, args?.name ?? '')) return runTool(ctx, 'read_skill', JSON.stringify({ name: args.name }), tools);
   const v = validateArgs(tool.params, args);
   if (!v.ok) { logFailure(ctx, name, 'validate', 'invalid_arguments: ' + v.errors.slice(0, 3).join('; ')); return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } }; }
   try { return { ok: true, data: await tool.handler(guardCtx(ctx), args) }; }

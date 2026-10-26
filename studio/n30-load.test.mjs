@@ -36,8 +36,9 @@ test('toolsFor: STORY sends the story tools, the build start, and the any-phase 
 test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build start is not sent', () => {
   for (const phase of ['GRAPH_WAIT', 'GRAPH_BUILD', 'UNFINISHED']) {
     const list = names(phase);
-    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
-    for (const n of ['media', 'wave', 'states', 'workspace', 'generate_image', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
+    // EJ order: the workspace (what we make, scope, shape) is set first, even while the story builds.
+    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
+    for (const n of ['media', 'wave', 'states', 'generate_image', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
   }
   assert.ok(names('UNFINISHED').includes('build_graph'), 'a cut-off graph resumes with build_graph');
   assert.ok(!names('GRAPH_BUILD').includes('build_graph'));
