@@ -32,6 +32,16 @@ if ($Dev) {
   if (Test-Path $saMain) { $env:STAGE2_SA_ROOT = $saMain }
   # Its data survives restarts in a journal file (storyatom-cloud-mcp SA_DEV_STORE_FILE, PR #38), under its gitignored folder.
   $env:SA_DEV_STORE_FILE = 'story-atom-data/dev-store.jsonl'
+  # Local Morpheus Wire (morpheus-cloud-mcp scripts/dev-local.mjs, PR #26), started first: it writes the dev link token that Story
+  # Atom's internal endpoints accept (SA_DEV_INTERNAL_TOKEN_FILE), so waves (references, cover, storyboards) run locally.
+  $mw = Join-Path (Split-Path $root -Parent) 'morpheus-cloud-mcp-main'
+  $mwToken = Join-Path $mw '.dev-local\story-atom-link.token'
+  if ((Test-Path $mw) -and -not (Get-NetTCPConnection -LocalPort 3217 -State Listen -ErrorAction SilentlyContinue)) {
+    $env:DEV_SERVICE_TOKEN_FILE = '.dev-local/story-atom-link.token'
+    Start-Process -WindowStyle Hidden -WorkingDirectory $mw -FilePath node -ArgumentList "--env-file=`"$root\.env`"", 'scripts/dev-local.mjs' -RedirectStandardOutput "$mw\.dev-local\dev.log" -RedirectStandardError "$mw\.dev-local\dev.err.log"
+    for ($i = 0; $i -lt 30 -and -not (Test-Path $mwToken); $i++) { Start-Sleep 1 }
+  }
+  if (Test-Path $mwToken) { $env:SA_DEV_INTERNAL_TOKEN_FILE = $mwToken; $env:MW_INTERNAL_URL = 'http://127.0.0.1:3217' }
   if ($env:STUDIO_RESTART_SA -eq '1') { Stop-Port 3216 }
   if (-not (Get-NetTCPConnection -LocalPort 3216 -State Listen -ErrorAction SilentlyContinue)) {
     $env:SA_DEV_USER = 'user_ejdev'; $env:SA_PORT = '3216'
