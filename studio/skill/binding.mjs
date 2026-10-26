@@ -903,7 +903,6 @@ async function writeCharacterGroups(ctx, tally, groups) {
 const PLACE_NOTE = 'parent (Binding Round 1)';
 const quoteOf = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
 const tokenKey = s => nameTokens(s).sort().join(' ');
-const inText = (text, words) => { const w = normName(words); return !!w && ` ${normName(text)} `.includes(` ${w} `); };
 
 // ---------------------------------------------------------------- directive 64: the parent evidence of every place (v4)
 // Evidence in the Round 1 location calls, all built in code: (a) name evidence (a slash or possessive name names its parts: 'THE LAST LIGHT /
@@ -1182,12 +1181,13 @@ export function splitSubPlaces(g, groups, ev, canon = x => x) {
 
 /**
  * The pyramid rule (directive 59), pure. cands: [{node, parent (text), evidence (text), time_point, ...}] from every answer.
- * env: {placeOf(nodeId) -> place id | null, existingParent(place) -> place id | null, evidenceIn(cand) -> time point id | null,
- *       resolve(text, cand, tp) -> {id: place id} | {name: new place name} | null}.
+ * env: {placeOf(nodeId) -> place id | null, existingParent(place) -> place id | null, tpOf(cand) -> time point id,
+ *       resolve(text) -> {id: place id} | {name: new place name} | null}.
+ * EXP-021 (EJ, 2026-10-26): no code override on the model's decisions. The model's parent stands as given: a claim on a merged
+ * member is its place's claim, there is no evidence or quote check, and a later pass replaces an earlier pass's parent.
  * One parent per place: candidates of a place are ranked by votes (how many answers gave the same parent), then by evidence words;
- * the first that has evidence in the text, a resolvable parent and no cycle wins; every other candidate is a loser (kept as text).
- * A place that already has a parent keeps it (append-only). Returns {winners: [{place, parent: {id}|{name}, cand, votes, tp}],
- * losers: [{place, cand, votes, reason}]}.
+ * the first with a resolvable parent that is not the place itself and makes no cycle wins; the others are text on their node.
+ * Returns {winners: [{place, parent: {id}|{name}, cand, votes, tp}], losers: [{place, cand, votes, reason}]}.
  */
 export function planPyramid(cands, env) {
   const winners = [], losers = [], groups = new Map(), votes = new Map(), planned = new Map(), claims = new Set();
@@ -1195,10 +1195,6 @@ export function planPyramid(cands, env) {
     if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;
     const place = env.placeOf(c.node);
     if (!place) continue;
-    if (place !== c.node) {   // the node is merged into another place (same_as): its claim is not that place's claim, so it stays text
-      losers.push({ place, cand: c, votes: 1, reason: 'the node is the same place as another node: the claim is kept as text' });
-      continue;
-    }
     const vk = place + '|' + normName(c.parent);
     votes.set(vk, (votes.get(vk) ?? 0) + 1);   // every answer that gave this parent is a vote ...
     const claim = [c.node, normName(c.parent), normName(c.evidence), c.time_point ?? ''].join('|');
@@ -1220,33 +1216,23 @@ export function planPyramid(cands, env) {
   });
   ranked.sort((a, b) => b.items[0].votes - a.items[0].votes || b.items[0].words - a.items[0].words || a.place.localeCompare(b.place));
   for (const { place, items } of ranked) {
-    const existing = env.existingParent(place);
-    if (existing) {
-      planned.set(place, existing);
-      for (const { c, votes: v } of items) losers.push({ place, cand: c, votes: v, reason: 'the place already has a parent (kept)' });
-      continue;
-    }
     let won = false, wonText = null;
     for (const { c, votes: v } of items) {
       const rec = { place, cand: c, votes: v };
       if (won && normName(c.parent) === wonText) continue;   // the same parent again: a vote for the winner, not a claim to keep
-      if (won) { losers.push({ ...rec, reason: 'one parent per place: a better-evidenced parent was kept' }); continue; }
-      // directive 64: a parent is evidenced by a verified quote, or by name evidence (its parent is one of the place's name matches)
-      const named = env.nameEvidence ? env.nameEvidence(c) : null;
-      if (!normName(c.evidence) && !named) { losers.push({ ...rec, reason: 'no evidence: stays top level' }); continue; }
-      const quoted = normName(c.evidence) ? env.evidenceIn(c) : null;
-      if (!quoted && !named) { losers.push({ ...rec, reason: 'evidence is not in the time point text' }); continue; }
-      if (quoted && env.namesIn && !env.namesIn(c, quoted)) { losers.push({ ...rec, reason: 'the quote window does not name the place: kept as text' }); continue; }
-      const cc = quoted ? c : { ...c, evidence: named };
-      const tp = quoted ?? c.time_point;
+      if (won) { losers.push({ ...rec, reason: 'one parent per place: a parent with more votes was kept' }); continue; }
+      const named = !normName(c.evidence) && env.nameEvidence ? env.nameEvidence(c) : null;
+      const cc = named ? { ...c, evidence: named } : c;
+      const tp = env.tpOf ? env.tpOf(c) : c.time_point;
       const r = env.resolve(cc.parent, cc, tp);
-      if (!r) { losers.push({ ...rec, reason: 'parent is not an existing place and is not named in the time point text' }); continue; }
+      if (!r) { losers.push({ ...rec, reason: 'the parent name matches more than one place' }); continue; }
       if (r.id) {
         const pp = env.placeOf(r.id);
         if (!pp) { losers.push({ ...rec, reason: 'parent is not a known node' }); continue; }
         if (pp === place) { losers.push({ ...rec, reason: 'a place cannot sit inside itself' }); continue; }
         if (up(pp, place)) { losers.push({ ...rec, reason: 'would create a cycle' }); continue; }
         planned.set(place, pp);
+        if (env.existingParent(place) === pp) { won = true; wonText = normName(c.parent); continue; }   // already its parent: nothing to write
         winners.push({ place, parent: { id: pp }, cand: cc, votes: v, tp });
       } else {
         planned.set(place, 'new:' + normName(r.name));
@@ -1275,27 +1261,11 @@ export function parentEnv(g) {
   const canon = canonicalMap(g);
   const locs = g.byKind('locations');
   const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? canon(id) : null);
-  const tpText = id => { const i = g.tpIdx.get(id); return i === undefined ? null : String(g.tps[i].text ?? ''); };
   return {
     placeOf,
     existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? placeOf(p) : null; },
-    // verbatim check: each part of the quote (parts split on an ellipsis) must sit in the cited moment or its neighbours, since a quote
-    // often starts in the scene heading one moment before the cited one; the cited moment (else the node's own moments) is the anchor
-    // the window of the quote must also name the place: the node's name or the name of a node merged into it (its absorbed mention
-    // names); a name counts when at least half of its significant words (at least one) are in the window
-    namesIn: (c, tp) => {
-      const i = g.tpIdx.get(tp);
-      if (i === undefined) return false;
-      const win = ` ${[g.tps[i - 1], g.tps[i], g.tps[i + 1]].filter(Boolean).map(t => normName(t.text)).join(' ')} `;
-      const place = placeOf(c.node);
-      const ids = [c.node, ...locs.filter(n => n.id !== c.node && canon(n.id) === place).map(n => n.id)];
-      return ids.some(id => {
-        const toks = nameTokens(g.nodes.get(id)?.name);
-        if (!toks.length) return false;
-        const hit = toks.filter(t => win.includes(` ${t} `)).length;
-        return hit >= Math.max(1, Math.ceil(toks.length / 2));
-      });
-    },
+    // the moment a claim is written at: the cited time point, else the node's first
+    tpOf: c => (g.tpIdx.has(c.time_point) ? c.time_point : (g.nodes.get(c.node)?.time_points ?? [])[0] ?? c.time_point),
     // directive 64: the claimed parent is one of the place's name matches (a slash or possessive name); the match is the evidence
     nameEvidence: c => {
       const ev = nameEvidenceOf(g, c.node, canon);
@@ -1306,18 +1276,7 @@ export function parentEnv(g) {
       if (hit.via === 'possessive') return chainFor(g, c.node, hit.id);
       return `name "${hit.part}" names ${hit.name} (${hit.via})`;
     },
-    evidenceIn: c => {
-      const parts = String(c.evidence ?? '').split(/\.\.\.|…/).map(normName).filter(Boolean);
-      if (!parts.length) return null;
-      for (const tp of [c.time_point, ...(g.nodes.get(c.node)?.time_points ?? [])]) {
-        const i = g.tpIdx.get(tp);
-        if (i === undefined) continue;
-        const win = ` ${[g.tps[i - 1], g.tps[i], g.tps[i + 1]].filter(Boolean).map(t => normName(t.text)).join(' ')} `;
-        if (parts.every(p => win.includes(` ${p} `))) return tp;
-      }
-      return null;
-    },
-    resolve: (text, c, tp) => {
+    resolve: text => {
       const t = String(text).trim();
       if (g.nodes.get(t)?.kind === 'locations') return { id: canon(t) };
       const byName = uniq(locs.filter(n => nameKey(n.name) === nameKey(t)).map(n => canon(n.id)));
@@ -1327,7 +1286,7 @@ export function parentEnv(g) {
       const byTokens = uniq(locs.filter(n => tk && tokenKey(n.name) === tk).map(n => canon(n.id)));
       if (byTokens.length === 1) return { id: byTokens[0] };
       if (byTokens.length > 1) return null;
-      return inText(tpText(tp) ?? '', t) ? { name: t } : null;   // a new place: only when the time point text names it
+      return { name: t };   // a place the model names that is not a node yet: a new place
     },
   };
 }

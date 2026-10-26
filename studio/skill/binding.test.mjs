@@ -787,8 +787,7 @@ test('binding_loop rows carry the table fields and no cost fields', async () => 
 const pyramidEnv = (places, existing = {}) => ({
   placeOf: id => places[id] ?? null,
   existingParent: place => existing[place] ?? null,
-  evidenceIn: c => (String(c.evidence).includes('bad') ? null : c.time_point),
-  resolve: (text, c) => (places[text] ? { id: text } : { name: text }),
+  resolve: text => (places[text] ? { id: text } : { name: text }),
 });
 
 test('pyramid: one parent per place (most votes, then evidence), a losing parent is a loser, nothing dropped', () => {
@@ -820,39 +819,36 @@ test('pyramid: a cycle is refused and kept as text; the place keeps no parent', 
   assert.equal(plan.losers[0].place, 'bar');
 });
 
-test('pyramid: no evidence (or evidence not in the text) stays top level, a self-parent is refused', () => {
+test('pyramid (EXP-021): the model\'s parent stands with no quote or a quote the text lacks; a self-parent is not written', () => {
   const places = { bar: 'bar', k: 'k' };
   const plan = planPyramid([
     { node: 'k', parent: 'bar', evidence: '', time_point: 't4' },
-    { node: 'k', parent: 'bar', evidence: 'a bad quote', time_point: 't4' },
+    { node: 'k', parent: 'bar', evidence: 'a quote the text does not hold', time_point: 't4' },
     { node: 'bar', parent: 'bar', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ], pyramidEnv(places));
-  assert.equal(plan.winners.length, 0);
-  assert.deepEqual(plan.losers.map(l => l.reason).sort(), ['a place cannot sit inside itself', 'evidence is not in the time point text', 'no evidence: stays top level']);
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['k', 'bar', 2]]);
+  assert.deepEqual(plan.losers.map(l => l.reason), ['a place cannot sit inside itself']);
 });
 
-test('pyramid: a place that already has a parent keeps it (append-only); a new parent name is a new place', () => {
-  const places = { bar: 'bar', stairs: 'stairs' };
+test('pyramid (EXP-021): a later answer replaces an earlier parent; the same parent again writes nothing; a new parent name is a new place', () => {
+  const places = { bar: 'bar', stairs: 'stairs', k: 'k' };
   const plan = planPyramid([
     { node: 'stairs', parent: 'Chicago', evidence: 'up the stairs', time_point: 't9' },
     { node: 'bar', parent: 'Asbury Park', evidence: 'in Asbury Park', time_point: 't9' },
-  ], pyramidEnv(places, { stairs: 'bar' }));
-  assert.equal(plan.winners.length, 1);
-  assert.deepEqual(plan.winners[0].parent, { name: 'Asbury Park' });
-  assert.equal(plan.losers[0].place, 'stairs');
-  assert.equal(plan.losers[0].reason, 'the place already has a parent (kept)');
+    { node: 'k', parent: 'bar', evidence: 'the kitchen', time_point: 't9' },
+  ], pyramidEnv(places, { stairs: 'bar', k: 'bar' }));
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.name]).sort(), [['bar', 'Asbury Park'], ['stairs', 'Chicago']]);
+  assert.equal(plan.losers.length, 0);
 });
 
-test('pyramid: a claim from a node merged into another place (same_as) is kept as text, never the other place\'s parent', () => {
+test('pyramid (EXP-021): a claim from a node merged into another place (same_as) is that place\'s claim', () => {
   const places = { x: 'bar', bar: 'bar', end: 'end' };   // x is merged into bar
   const plan = planPyramid([
     { node: 'x', parent: 'end', evidence: 'the shop front', time_point: 't1' },
     { node: 'bar', parent: 'end', evidence: 'THE LAST LIGHT BAR', time_point: 't0' },
   ], pyramidEnv(places));
-  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id]), [['bar', 'end']]);
-  assert.equal(plan.losers.length, 1);
-  assert.match(plan.losers[0].reason, /same place as another node/);
-  assert.equal(plan.losers[0].cand.node, 'x');
+  assert.deepEqual(plan.winners.map(w => [w.place, w.parent.id, w.votes]), [['bar', 'end', 2]]);
+  assert.equal(plan.losers.length, 0);
 });
 
 test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported as -1, never looped', () => {
@@ -864,7 +860,7 @@ test('pyramid: depth of a chain (top level = 1); a cycle in the map is reported 
   assert.equal(pyramidDepths(new Map([['a', 'b'], ['b', 'a']])).get('a'), -1);
 });
 
-test('writer: one parent per place at fresh versions, cycle and no-evidence kept as text, a new named place created, chains of depth 2', async () => {
+test('writer: one parent per place at fresh versions, a cycle kept as text, a new named place created, chains of depth 2', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: [
@@ -890,9 +886,9 @@ test('writer: one parent per place at fresh versions, cycle and no-evidence kept
     { node: 'end', parent: 'THE LAST LIGHT BAR', evidence: 'far end of the bar', time_point: t(2) },
     { node: 'bar', parent: 'the far end of the bar', evidence: 'THE LAST LIGHT BAR', time_point: t(0) },   // cycle with end -> bar
     { node: 'walk', parent: 'Asbury Park', evidence: 'toward Asbury Park', time_point: t(3) },           // a NEW place, named in the text
-    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: '', time_point: t(4) },                       // no evidence
-    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: 'the kitchen is above the bar', time_point: t(4) }, // not in the text
-    { node: 'kit', parent: 'Chicago', evidence: 'kitchen door swings', time_point: t(4) },                // not named in the text
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: '', time_point: t(4) },                       // no quote: still the model's answer
+    { node: 'kit', parent: 'THE LAST LIGHT BAR', evidence: 'the kitchen is above the bar', time_point: t(4) }, // a quote the text lacks: same
+    { node: 'kit', parent: 'Chicago', evidence: 'kitchen door swings', time_point: t(4) },                // fewer votes: text on the node
   ];
   const stats = await writeLocationParents(ctx, cands);
   const node = id => sa.st.nodes.get(id);
@@ -902,15 +898,14 @@ test('writer: one parent per place at fresh versions, cycle and no-evidence kept
   assert.equal(node('end').fields.parent, 'bar');
   assert.equal(node('walk').fields.parent, asbury.id);
   assert.equal(node('bar').fields.parent, undefined, 'the cycle is refused');
-  assert.equal(node('kit').fields.parent, undefined, 'no evidence: top level');
+  assert.equal(node('kit').fields.parent, 'bar', 'the model\'s parent stands without a verified quote');
   assert.match(node('bar').fields.notes, /not kept \(would create a cycle\)/);
   assert.match(node('reg').fields.notes, /parent \(Binding Round 1\): THE LAST LIGHT BAR \(bar\)/);
-  assert.match(node('kit').fields.notes, /not kept \(no evidence/);
-  assert.match(node('kit').fields.notes, /not kept \(parent is not an existing place and is not named/);
-  const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id]]));
+  assert.match(node('kit').fields.notes, /Chicago not kept \(one parent per place/);
+  const depths = pyramidDepths(new Map([['reg', 'bar'], ['end', 'bar'], ['walk', asbury.id], ['kit', 'bar']]));
   assert.ok([...depths.values()].every(d => d === 2));
   assert.equal(stats.new_places, 1);
-  assert.equal(stats.winners, 3);
+  assert.equal(stats.winners, 4);
   assert.equal(records.filter(r => r.kind === 'binding_write' && r.stage === 'binding_1_parents').length, 1);
   assert.equal(records.filter(r => r.kind === 'binding_error').length, 0);
 });
@@ -937,7 +932,7 @@ test('location answer forms carry PARENTS; mention form carries parent only for 
   assert.doesNotMatch(tier1.binding_characters, /"parents"/);
 });
 
-test('writer: a quote may start one moment earlier (scene heading), an ellipsis needs each part verbatim in the window', async () => {
+test('writer (EXP-021): the model\'s parent stands whatever its quote (heading one moment earlier, an ellipsis spanning moments)', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: ['Julie sits at the bar.', 'INT. THE LAST LIGHT BAR - NIGHT Rosa lands the', 'plates at a corner booth. Evan watches.'],
@@ -953,12 +948,11 @@ test('writer: a quote may start one moment earlier (scene heading), an ellipsis 
     { node: 'stool', parent: 'corner booth', evidence: 'Julie sits at the bar ... Evan watches', time_point: t(0) },   // 'Evan watches' is two moments on
   ]);
   assert.equal(sa.st.nodes.get('booth').fields.parent, 'bar');
-  assert.equal(sa.st.nodes.get('stool').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('stool').fields.notes, /not kept \(evidence is not in the time point text\)/);
-  assert.equal(stats.winners, 1);
+  assert.equal(sa.st.nodes.get('stool').fields.parent, 'booth');
+  assert.equal(stats.winners, 2);
 });
 
-test('writer: a quote whose window does not name the place stays text; one that names it (a word of its name) is accepted', async () => {
+test('writer (EXP-021): the model\'s parent stands whether or not the quote window names the place', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: ['INT. THE LAST LIGHT BAR - NIGHT. Julie sits at the bar.', 'Evan stands near the stairs and counts cash.'],
@@ -973,26 +967,26 @@ test('writer: a quote whose window does not name the place stays text; one that 
     { node: 'side', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
     { node: 'drawer', parent: 'THE LAST LIGHT BAR', evidence: 'counts cash', time_point: t(1) },
   ]);
-  assert.equal(sa.st.nodes.get('side').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('side').fields.notes, /the quote window does not name the place: kept as text/);
+  assert.equal(sa.st.nodes.get('side').fields.parent, 'bar');
   assert.equal(sa.st.nodes.get('drawer').fields.parent, 'bar');
-  assert.equal(stats.winners, 1);
+  assert.equal(stats.winners, 2);
 });
 
-test('wiring: a location grouping answer parents reach the Round 1 writer; a parent the text does not name is text on the node', async () => {
+test('wiring (EXP-021): a location grouping answer parents reach the Round 1 writer; a parent name that is no node yet is a new place', async () => {
   const sa = scenario();
   const respond = x => (x.type === 'locations'
     ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])], parents: [{ node: 'l1', parent: 'nowhere', evidence: 'INT. JULIE APARTMENT', time_point: 'time_point_0001' }] }
     : fullRespond(x));
   const r = run(sa, fakeAsk(respond).ask);
   const out = await r.go();
-  assert.equal(out.round1.parents.losers, 1);
-  assert.equal(out.round1.parents.winners, 0);
-  assert.equal(sa.st.nodes.get('l1').fields.parent, undefined);
-  assert.match(sa.st.nodes.get('l1').fields.notes, /parent \(Binding Round 1\) candidate: nowhere not kept \(parent is not an existing place and is not named/);
+  assert.equal(out.round1.parents.losers, 0);
+  assert.equal(out.round1.parents.winners, 1);
+  const nowhere = [...sa.st.nodes.values()].find(n => n.kind === 'locations' && n.name === 'nowhere');
+  assert.ok(nowhere, 'the named parent is a new place');
+  assert.equal(sa.st.nodes.get('l1').fields.parent, nowhere.id);
   const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
   assert.equal(row.parent_links, undefined);   // the parent count rides on links.parent (places with a parent)
-  assert.equal(row.links.parent, 0);
+  assert.equal(row.links.parent, 1);
 });
 
 
