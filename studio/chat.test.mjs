@@ -1816,3 +1816,13 @@ test('quick saves run past the tool budget: links, workspace settings, cover hol
   assert.equal(isQuickSave('build_graph', J({})), false);
   assert.equal(isQuickSave('read_skill', J({ name: 'x' })), false);
 });
+
+test('a quick save that landed backs its claim: a picture or look link, a workspace setting, a cover style', async () => {
+  const { isSaveWrite } = await import('./chat.mjs');
+  const J = o => JSON.stringify(o);
+  assert.equal(isSaveWrite('media', J({ action: 'link', media_id: 'm', role: 'style_ref' })), true);
+  assert.equal(isSaveWrite('workspace', J({ action: 'create', output: 'film' })), true);
+  assert.equal(isSaveWrite('cover', J({ action: 'style_ref', media_id: 'm' })), true);
+  assert.equal(isSaveWrite('media', J({ action: 'list' })), false);
+  assert.equal(isSaveWrite('read_skill', J({ name: 'x' })), false);
+});

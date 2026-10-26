@@ -1647,7 +1647,9 @@ const SAVE_WRITE_TOOLS = new Set(['graph_note', 'add_source', 'build_graph']);
 export const landedRow = e => e?.role === 'tool' && Boolean(e.ok) && !e.skipped && !(e.structured?.accepted === false && !e.structured?.already);
 /** A call that saves something (N51): a note, a picture detail written (fill_fields write), a cover hold, a project making, create or rename, a source or a graph build. */
 export function isSaveWrite(name, args) {
-  if (SAVE_WRITE_TOOLS.has(name) || isCoverHold(name, args)) return true;
+  // A quick save (a picture or the look linked, a workspace setting, a cover style or match) is a save too: loop 7's "That picture is now
+  // the look of the story." was dropped as an unbacked claim after the link landed.
+  if (SAVE_WRITE_TOOLS.has(name) || isCoverHold(name, args) || isQuickSave(name, args)) return true;
   let a = null;
   try { a = JSON.parse(args || '{}'); } catch { return false; }
   if (name === 'fill_fields') return a?.action === 'write';
