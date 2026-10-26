@@ -1086,7 +1086,7 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (comic, storyboard or video); then its workspace';
+  const ASK = 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (a video or a comic); then its workspace';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');

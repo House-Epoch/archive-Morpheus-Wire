@@ -63,7 +63,8 @@ test('the complete notice asks what we are making: a comic, a storyboard or a vi
   const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build is complete. What are we making: a comic, a storyboard or a video?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm' });
   // EJ loop (gate 1): it also names who and where the story is about and suggests the next step; the making question stays.
-  assert.match(seen[0].at(-1).content, /if what we are making is not chosen, ask one question with three options listed above it: a comic, a storyboard or a video/);
+  // EJ: finished products only; a storyboard is a later production step, never offered first.
+  assert.match(seen[0].at(-1).content, /if what we are making is not chosen, ask one question with two options listed above it: a video or a comic\./);
   assert.match(seen[0].at(-1).content, /names who and where the story is about, only from names already in this chat or its facts/);
 });
 

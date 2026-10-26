@@ -342,7 +342,7 @@ const NOTICE_LINES = {
   verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
   open: 'Greet the person in one short line. Then a short rundown in plain story words: where we left off (what is decided so far) and, as a short list, what is still needed. End with the one question for the first thing still needed.',
   // EJ loop (gate 1): the greeting after the build acknowledges the story and suggests the next creative step, warmly.
-  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the look (style, genre, tone, setting) is not settled, suggest one from the world of the story and ask if it feels right; else, if what we are making is not chosen, ask one question with three options listed above it: a comic, a storyboard or a video.',
+  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the look (style, genre, tone, setting) is not settled, suggest one from the world of the story and ask if it feels right; else, if what we are making is not chosen, ask one question with two options listed above it: a video or a comic.',
   'skill-success': 'A background step has returned a successful result. Read that exact result in the conversation, report only what it verifies, and continue to the next useful action or missing choice. Do not rerun the step. If it claims a save, require the tool result or readback to verify the save.',
   'skill-pending': 'A background step returned a pending status or receipt, not a terminal result. Tell the person exactly what is still waiting and whether their input is needed. Do not say the work is complete or saved, and do not repeat the action. Give the next safe check or action available.',
   'skill-failure': 'A background step has returned a failed or refused result. Explain the failure in plain words, do not claim it was saved, and give one safe recovery action or the exact choice needed to proceed. Do not rerun the step without the person asking.',
@@ -510,7 +510,9 @@ export function noticeOf(raw) {
 export const CARD_QUESTION = 'Shall I make it, or change something first?';
 export const NEXT_QUESTION = 'What would you like to change or add next?';
 // The fallback questions, one per gap (see fallbackQuestion). The second wording of an item is used when the first repeats.
-export const MAKING_QUESTION = 'What are we making: a comic, a storyboard or a video?';
+// EJ: the question names finished products only. A storyboard is a production step after the look, cover, cast and places, so it is
+// never offered as what we make first ("storyboard" stays a valid making when the person asks for one outright).
+export const MAKING_QUESTION = 'What are we making in the end: a video or a comic?';
 export const LOOK_QUESTION = 'Which look should the pictures have?';
 export const PLACE_QUESTION = 'Which place should we picture first?';
 export const PLACE_QUESTION_2 = 'Which place matters most to the story?';
@@ -585,8 +587,8 @@ const PHASES = [
   '3 COVER: keep the named output, ask only missing settings, set its workspace, then the cover. Exit: cover approved.',
   '4 CAST LOOKS: each main character\'s profile and story looks. Exit: looks chosen, references approved.',
   '5 WORLD: places and props that matter. Exit: references approved.',
-  '6 STORYBOARD: beat by beat frames, reviewed in the Studio. Exit: storyboard approved.',
-  '7 VIDEO + FINAL CUT: approved frames to clips (timed to the song for a music video), stitched. Exit: final cut approved.',
+  '6 STORYBOARD: beat by beat frames, reviewed in the Studio, only after 1-5. Exit: storyboard approved.',
+  '7 VIDEO + FINAL CUT: approved frames to clips (to the song for a music video), stitched. Exit: final cut.',
   'You may swing back to an earlier phase for details.',
 ];
 // Tier 1 of the skills: one trigger line each, in phase order. Full steps load through the skill tool (Tier 2).
@@ -616,7 +618,7 @@ const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
   GRAPH_BUILD: 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
-  FINISHED: 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (comic, storyboard or video); then its workspace',
+  FINISHED: 'the story is finished; first the look and its style reference (checkpoint 1) unless set; then, unless named, what we are making (a video or a comic); then its workspace',
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
 };
