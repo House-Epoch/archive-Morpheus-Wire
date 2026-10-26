@@ -197,7 +197,7 @@ test('wiring: chat link goes to the SDK tool morpheus_link_node_media when the S
   assert.equal(log.length, 1);
   assert.equal(log[0][0], 'sdk');
   assert.equal(log[0][1], 'morpheus_link_node_media');
-  assert.equal(log[0][2].idempotency_key, linkKey(P, N, MEDIA, 'sheet', undefined));
+  assert.equal(log[0][2].idempotency_key, linkKey(P, N, MEDIA, 'sheet:base', undefined), 'a sheet on a story record is its base');
 });
 
 test('wiring: falls back to Morpheus Wire native link_node_media when the SDK does not list it', async () => {

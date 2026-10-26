@@ -639,19 +639,19 @@ test('explore after the look: refused until the style reference is set, then dra
 
 test('an age in words counts with "aged" or "years old", never a number word alone; clothes count as an outfit', async () => {
   const { ageIn } = await import('./fill-fields.mjs');
-  assert.equal(ageIn('Aged sixteen; wearing ceremonial red clothes'), 'Aged sixteen');
+  assert.equal(ageIn('Aged sixteen; wearing a green wool coat'), 'Aged sixteen');
   assert.equal(ageIn('a forty-two-year-old merchant'), 'forty-two-year-old');
   assert.equal(ageIn('two people walk in'), null);
 });
 
 test('a character is sketched as the man or woman the story shows: a word in its look, else the pronouns of its mentions', async () => {
   const { personOf, sketchOptions } = await import('./fill-fields.mjs');
-  const lin = { name: 'Tom', description: '', fields: { appearance: 'Lean baker, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
-  assert.equal(personOf(lin), 'man');
-  assert.equal(personOf({ fields: { appearance: 'From the picture: young adult woman, black hair pinned up' } }), 'woman');
+  const tom = { name: 'Tom', description: '', fields: { appearance: 'Lean baker, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
+  assert.equal(personOf(tom), 'man');
+  assert.equal(personOf({ fields: { appearance: 'From the picture: young adult woman, brown hair in a plait' } }), 'woman');
   assert.equal(personOf({ fields: { appearance: 'Lean baker' } }), null, 'unknown when the story does not say');
-  assert.match(sketchOptions(lin, 'cast')[0].prompt, /^Tom, a man\. /);
-  assert.doesNotMatch(sketchOptions(lin, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
+  assert.match(sketchOptions(tom, 'cast')[0].prompt, /^Tom, a man\. /);
+  assert.doesNotMatch(sketchOptions(tom, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
 });
 
 test('explore: a minor character\'s own picture is used only when the safety look finds nothing suggestive', async () => {

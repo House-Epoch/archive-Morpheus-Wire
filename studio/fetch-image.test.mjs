@@ -52,3 +52,10 @@ test('a local http link outside dev storage, and an https name that resolves to 
   const inside = async () => [{ address: '10.0.0.5', family: 4 }];
   assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: inside, fetchImpl: ok }), null);
 });
+
+test('carrier-grade NAT, benchmark and NAT64 addresses are private too', async () => {
+  const ok = async () => ({ ok: true, headers: new Map([['content-type', 'image/png']]), body: [new Uint8Array([1])] });
+  for (const address of ['100.64.0.1', '100.127.255.1', '198.18.0.1', '64:ff9b::a00:1'])
+    assert.equal(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address }], fetchImpl: ok }), null, address);
+  assert.ok(await fetchImageCapped('https://cdn.example/a.png', { lookup: async () => [{ address: '100.128.0.1' }], fetchImpl: ok }));
+});

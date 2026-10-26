@@ -168,7 +168,7 @@ test('N66 B16 e2e: the reply to the place description pins nothing, asks no "whi
 
 test('loop 8: "pin down" and a hairpin are not filing talk; a look question naming someone is that person\'s look', async () => {
   const { questionTopics } = await import('./chat.mjs');
-  assert.equal(PIN_TALK_RE.test("Let's pin down how Ada looks first: a slight sixteen-year-old in a deep-blue robe."), false);
+  assert.equal(PIN_TALK_RE.test("Let's pin down how Ada looks first: a slight sixteen-year-old in a grey wool coat."), false);
   assert.equal(PIN_TALK_RE.test('A strand of hair has escaped its pin.'), false);
   assert.equal(PIN_TALK_RE.test('Her silver hair is pinned back.'), false);
   assert.equal(PIN_TALK_RE.test('I pinned it to the wrong place.'), true);
