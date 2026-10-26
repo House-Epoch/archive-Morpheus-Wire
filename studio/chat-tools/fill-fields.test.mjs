@@ -643,3 +643,13 @@ test('an age in words counts with "aged" or "years old", never a number word alo
   assert.equal(ageIn('a forty-two-year-old merchant'), 'forty-two-year-old');
   assert.equal(ageIn('two people walk in'), null);
 });
+
+test('a character is sketched as the man or woman the story shows: a word in its look, else the pronouns of its mentions', async () => {
+  const { personOf, sketchOptions } = await import('./fill-fields.mjs');
+  const lin = { name: 'Lin', description: '', fields: { appearance: 'Lean flower seller, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
+  assert.equal(personOf(lin), 'man');
+  assert.equal(personOf({ fields: { appearance: 'From the picture: young adult woman, black hair pinned up' } }), 'woman');
+  assert.equal(personOf({ fields: { appearance: 'Lean flower seller' } }), null, 'unknown when the story does not say');
+  assert.match(sketchOptions(lin, 'cast')[0].prompt, /^Lin, a man\. /);
+  assert.doesNotMatch(sketchOptions(lin, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
+});

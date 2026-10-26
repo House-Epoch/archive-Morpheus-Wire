@@ -2177,7 +2177,19 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }).filter(Boolean).at(-1);
     return name ? `Shall I sketch how ${name} looks?` : null;
   };
-  const questionFor = async () => (sketchesShown ? SKETCH_QUESTION : cardShown ? CARD_QUESTION : focusQuestion() ? dispatchOf(focusQuestion()) : gapQuestion());
+  // The sketch card's question proposes its first sketch for the subject drawn (EJ: one named option to confirm or change, never an open
+  // "which of these" pick); the stock question only when the card names no subject.
+  const sketchQuestion = () => {
+    const rows = entries.slice(Math.max(0, entries.indexOf(userEntry)));
+    const body = rows.filter(e => e?.role === 'tool' && e.name === 'fill_fields').map(e => unwrapOutput(e.content)).filter(b => /"explore"\s*:\s*\[/.test(b)).at(-1);
+    let out = null;
+    try { out = JSON.parse(body); } catch { out = null; }
+    const name = out?.node_name, label = String(out?.explore?.[0]?.label ?? '').toLowerCase();
+    if (!name || !label) return SKETCH_QUESTION;
+    return out.type === 'style' ? `Shall I make the ${label} sketch the look of the story, or change something first?`
+      : `Shall I put the ${label} sketch on ${name}, or change something first?`;
+  };
+  const questionFor = async () => (sketchesShown ? sketchQuestion() : cardShown ? CARD_QUESTION : focusQuestion() ? dispatchOf(focusQuestion()) : gapQuestion());
   // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
   // Whether the build's Complete step is seen: this turn's notice, a folded step, or a Complete notice stored for this run (N58, B14).
   const completeSeenNow = () => {
@@ -2251,7 +2263,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
   // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
   const repeatFreeQuestion = async () => {
-    if (sketchesShown) return SKETCH_QUESTION;
+    if (sketchesShown) return sketchQuestion();
     if (cardShown) return CARD_QUESTION;
     const held = await heldOf();
     const q = await fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });

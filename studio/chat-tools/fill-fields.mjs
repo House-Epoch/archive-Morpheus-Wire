@@ -574,10 +574,26 @@ export function sketchContext({ world = '', look = '' } = {}) {
   ].filter(Boolean).join(' ');
 }
 
+// Who a character is, as the story's own words show it: a word in its description or look ("woman", "man", "girl", "boy"), else the
+// pronouns its mentions use (Story Atom keeps them in the node's notes as 'absorbs mention "He"'). Loop 7: "Lean flower seller" was
+// drawn as a woman, and earlier a man as women; the story calls him "he" and "Master Lin" throughout. Null when the story does not say.
+const HE_RE = /\babsorbs mention "(?:he|him|his|himself)"/gi;
+const SHE_RE = /\babsorbs mention "(?:she|her|hers|herself)"/gi;
+export function personOf(node) {
+  const word = /\b(woman|man|girl|boy)\b/i.exec([node?.description, node?.fields?.appearance].filter(Boolean).join(' '))?.[1]?.toLowerCase();
+  if (word) return word;
+  const notes = String(node?.fields?.notes ?? '');
+  const he = (notes.match(HE_RE) ?? []).length, she = (notes.match(SHE_RE) ?? []).length;
+  if (he >= 2 && he >= 2 * she) return 'man';
+  if (she >= 2 && she >= 2 * he) return 'woman';
+  return null;
+}
+
 /** Sketch options for a node from the story alone: one per framing. A node the story says nothing about still gets its name and type. */
 export function sketchOptions(node, type, context = {}) {
   const said = storyLine(node);
-  const what = { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
+  const person = type === 'cast' ? personOf(node) : null;
+  const what = person ? `a ${person}` : { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
   const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
   return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
     label,
@@ -602,7 +618,7 @@ async function explore(ctx, project, a) {
       const raw = a.node.trim();
       const cleanName = raw.replace(/^(character|location|prop|style)_/i, '').replace(/_/g, ' ').trim() || raw;
       // "the story look" (or any name about the look or style) sketches the look itself: key frame, character and place in it.
-      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_|(look|style)/i.test(raw) ? 'style' : 'cast';
+      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_|\b(look|style)\b/i.test(raw) ? 'style' : 'cast';
       node = { name: cleanName, description: '', fields: {} };
     }
   }
@@ -616,7 +632,8 @@ async function explore(ctx, project, a) {
         tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
     }
     references = [refs.style, ...(refs.subject ? [refs.subject] : [])];
-    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never draw the sheet, its band or its text.'
+    // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
+    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
       + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
   }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
@@ -631,7 +648,7 @@ async function explore(ctx, project, a) {
     options = sketchOptions(node, type, context);
   } else {
     // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
-    const said = node ? storyLine(node) : '';
+    const said = node ? [type === 'cast' && personOf(node) ? `a ${personOf(node)}` : '', storyLine(node)].filter(Boolean).join('; ') : '';
     options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''} ${sketchContext(context)}` }));
   }
   if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));

@@ -125,7 +125,9 @@ async function plan(ctx, project) {
   const placeNodes = await Promise.all(places.map(async p => ({ name: p.name, node: await readFull(ctx, project, p.id) })));
   // EJ: the cover waits until the main cast's appearance and a main place are locked in (saved, or a picture given); the rest is optional.
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured || !c.missing.includes('look'));
-  const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(p.node?.fields?.description) || hasText(p.node?.fields?.lighting));
+  // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: the garden's saved look
+  // was asked for again).
+  const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(describeOf(p.node)) || hasText(p.node?.fields?.lighting));
   const needs = [];
   if (!styled) needs.push('style (look, palette, rendering)');
   for (const c of main_cast) if (!c.pictured && c.missing.includes('look')) needs.push(`${c.name}'s look`);
