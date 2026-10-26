@@ -94,9 +94,11 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
       if (same.stale || same.superseded) {
         // It moves to the end: the links stay in the order they were chosen.
         const others = target.row.media.filter(l => l !== same).map(l => (same.superseded && replaces(l) ? { ...l, superseded: true } : l));
-        await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, stale: false, stale_reason: null, superseded: false, at }] });
+        // Handed again as the base, it becomes the base (a re-hand never drops it back), so its own words no longer make it stale.
+        await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, rebase: Boolean(same.rebase || rebase), stale: false, stale_reason: null, superseded: false, at }] });
         return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
       }
+      if (rebase && !same.rebase) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, rebase: true } : l)) });
       return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
     }
     const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));

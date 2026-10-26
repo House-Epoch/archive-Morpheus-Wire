@@ -106,3 +106,19 @@ test('a replaced style reference handed again is current again and replaces the 
   const media = (await store.get('sa_nodes', { project_id: P, id: 'media_style_look' })).media;
   assert.deepEqual(media.map(l => [l.media_id, Boolean(l.superseded)]), [[M('b'), true], [M('a'), false]]);
 });
+
+test('a person picture handed again as the base becomes the base, so later words on the record never make it stale', async () => {
+  const { linkMedia } = await import('../../service/sa/media.mjs');
+  const { updateNode } = await import('../../service/sa/nodes.mjs');
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_base_again';
+  const M = 'media_' + 'd'.repeat(32), L = 'link_' + 'd'.repeat(32);
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  await store.insert('sa_nodes', { project_id: P, id: 'character_ada', kind: 'characters', level: 4, name: 'Ada', fields: {}, version: 1, media: [
+    { link_id: L, node: 'character_ada', media_id: M, role: 'reference', rebase: false, stale: true, stale_reason: 'changed' }] });
+  const again = await linkMedia(store, { project_id: P, link_id: L, node: 'character_ada', media_id: M, role: 'reference', rebase: true });
+  assert.equal(again.refreshed, true);
+  await updateNode(store, { project_id: P, id: 'character_ada', expected_version: 1, patch: { fields: { appearance: 'From the picture: tall.' } } });
+  const link = (await store.get('sa_nodes', { project_id: P, id: 'character_ada' })).media[0];
+  assert.deepEqual([link.rebase, Boolean(link.stale)], [true, false]);
+});
