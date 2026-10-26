@@ -418,17 +418,21 @@ async function fold(ctx, project, a) {
   if (p.stop) return p.stop;
   const { from: A, to: B } = p;
   if (A.node === B.node || A.kind !== B.kind) return outcome([], [`${A.name} and ${B.name} can't be joined.`]);
-  // The name decides the winner, whichever way the person put it. Two of the same kind of name: the person's own last message decides when
-  // it names the one that stays ("keep Lin", "fold X into Lin"; loop 8 asked again and then refused the answer given in the same turn);
-  // otherwise ask which stays.
-  const kept = proper(A.name) === proper(B.name) ? await keeperSaid(ctx, project, A, B) : null;
+  // The name decides the winner, whichever way the person put it. Two of the same kind of name: the plan the person is answering keeps its
+  // winner, else their own last message decides when it names the one that stays ("keep Ada", "fold X into Ada"; loop 8 asked again on
+  // the yes, and refused an answer given in the same turn); otherwise ask which stays.
+  const plan = await ctx.store.readGraphPlan(ctx.person.id, project).catch(() => null);
+  const planned = plan?.op === 'fold' && Array.isArray(plan.nodes) && plan.nodes.includes(A.node) && plan.nodes.includes(B.node) && [A.node, B.node].includes(plan.nodes[0])
+    ? (plan.nodes[0] === A.node ? A : B) : null;
+  const kept = proper(A.name) === proper(B.name) ? planned ?? await keeperSaid(ctx, project, A, B) : null;
   if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
   const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
+  // The plan is stored winner first, so the yes applies it whichever way round the two names come back.
   if (a.confirm !== true) {
-    await planFor(ctx, project, 'fold', [A.node, B.node]);
+    await planFor(ctx, project, 'fold', [W.node, L.node]);
     return { plan: `${L.name} will be folded into ${W.name}: its moments and links move to ${W.name}, and ${L.name} drops out of the story. This cannot be undone.`, ask: 'Shall I do that?' };
   }
-  await applyPlan(ctx, project, 'fold', [A.node, B.node]);
+  await applyPlan(ctx, project, 'fold', [W.node, L.node]);
   return foldApply(ctx, project, W, L);
 }
 
