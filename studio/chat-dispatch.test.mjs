@@ -76,3 +76,18 @@ test('dispatch: a slow call times out to the stock question', async () => {
   const slow = ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
   assert.equal(await dispatchQuestion({ question: LOOK_QUESTION, callModel: slow, ms: 20 }), LOOK_QUESTION);
 });
+
+test('dispatch: prompts that are copies of each other are swapped for the plain per-detail prompts', async () => {
+  const { renderDispatch, DEFAULT_ASK } = await import('./chat-dispatch.mjs');
+  const same = f => `What ${f.replace('_', ' ')} are the main places in the short film about Mei and Min Zhu`;
+  const open = ['what', 'era', 'time_of_day', 'weather', 'lighting', 'palette'].map(field => ({ field, ask: same(field) }));
+  const text = renderDispatch('place', '', { known: [], open });
+  assert.ok(text);
+  assert.doesNotMatch(text, /main places in the short film/);
+  assert.match(text, new RegExp(DEFAULT_ASK.place.weather));
+  // Specific, varied prompts are kept as written.
+  const good = renderDispatch('place', '', { known: [], open: [
+    { field: 'what', ask: 'Name the pavilion and the river bank' }, { field: 'era', ask: 'Which dynasty the pavilion belongs to' },
+    { field: 'time_of_day', ask: 'Dawn or dusk for the wager scene' }, { field: 'weather', ask: 'Rain on the river, or a dry summer night' } ] });
+  assert.match(good, /Which dynasty the pavilion belongs to/);
+});

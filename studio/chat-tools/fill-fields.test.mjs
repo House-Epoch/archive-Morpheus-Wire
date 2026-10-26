@@ -176,9 +176,28 @@ test('explore passes the options and returns id and label only, with the fixed t
   assert.match(out.tell, /The images show on a card by themselves; never write links, image addresses or ids\./);
 });
 
-test('explore: limit, unavailable and failed give a plain tell with the options in words and no explore array', async () => {
+test('explore: a name alone sketches from what the story says (no options needed, nothing invented)', async () => {
+  const ctx = fakeCtx({ n: lena() });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(sent.map(o => o.label), ['Full figure', 'Portrait', 'In the story']);
+  for (const o of sent) {
+    assert.match(o.prompt, /^Lena Voss, a character\./);
+    assert.match(o.prompt, /The story says: /);
+    assert.match(o.prompt, /invent no extra traits/);
+  }
+  assert.equal(out.node_name, 'Lena Voss');
+  assert.equal(out.type, 'cast');
+  assert.ok(Array.isArray(out.explore));
+});
+
+test('explore: with no options and no name it asks for who to sketch', async () => {
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'explore' }), /node_required/);
+});
+
+test('explore: unavailable and failed give a plain tell with the options in words and no explore array', async () => {
   const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
-  for (const code of ['explore_limit', 'explore_unavailable', 'explore_failed']) {
+  for (const code of ['explore_unavailable', 'explore_failed']) {
     const err = Object.assign(new Error(code), { code });
     const out = await tool.handler(fakeCtx({ explore: err }), { action: 'explore', options });
     assert.equal('explore' in out, false, code);

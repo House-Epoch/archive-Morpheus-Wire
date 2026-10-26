@@ -152,6 +152,26 @@ test('turn budget: a call that starts after the time is up is not run; its resul
   assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
 });
 
+test('turn budget: a sketch (fill_fields explore) past the 18 s budget still runs (Nik 2026-10-25: exploration is never restricted)', async () => {
+  const store = createMemoryStore();
+  const clock = { t: 0, toolMs: 9000 };
+  let round = 0;
+  const callModel = async ({ tools }) => {
+    clock.t += 4000;
+    if (!tools.length) return { text: 'Here are quick sketches of Mei. Which one is closest?', calls: [], usage: {} };
+    if (round++) return { text: 'Here are quick sketches of Mei. Which one is closest?', calls: [], usage: {} };
+    return { text: '', calls: [toolCall('a', 'projects', { action: 'list' }), toolCall('b', 'projects', { action: 'list' }),
+      toolCall('s', 'fill_fields', { action: 'explore', options: [{ label: 'Portrait', prompt: 'Mei, head and shoulders' }] })], usage: {} };
+  };
+  const ctx = { ...budgetCtx(store, clock), explore: async () => [{ id: 'ex_aaaaaaaaaaaa', label: 'Portrait' }] };
+  await runChatTurn({ person, project: P, text: 'show me what Mei should look like', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t });
+  const entries = await store.readChat('u1', P);
+  const sketch = entries.find(e => e.role === 'tool' && e.tool_call_id === 's');
+  assert.ok(sketch, 'the sketch call has a result');
+  assert.doesNotMatch(String(sketch.content), /ran out of time/);
+  assert.match(String(sketch.content), /ex_aaaaaaaaaaaa/);
+});
+
 // The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs (5 s by default: the first two rounds end at 20 s, so a rewrite still has its 12 s from the 40 s deadline).
 // noTools holds every call with no tools (the final reply, then any rewrite); a rewrite gets rewriteText.
 async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 5000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
@@ -421,7 +441,7 @@ test('SYSTEM carries the media rules: storyboard review in the Studio, reference
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
   // TASK-215 (Nik 2026-10-25): references first, then sketches of what the story says; only what the person confirms is written.
-  assert.match(s, /Ask for references first; with none, show sketches of what the story says \(explore\); write back only what the person confirms\./);
+  assert.match(s, /To show or see a look: explore with node at once; else ask for references first\. Write back only what the person confirms\./);
   assert.match(s, /Looks \(outfits, injuries, character pictures\): use states;/);
 });
 

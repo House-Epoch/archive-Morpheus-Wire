@@ -402,21 +402,60 @@ async function check(ctx, project, a) {
   return out;
 }
 
-async function explore(ctx, a) {
-  const options = a.options;
+// Sketch framings per type: each shows only what the story says, framed a different way (Nik 2026-10-25: demonstrate from context).
+const FRAMES = {
+  cast: [['Full figure', 'full-body character concept, standing, plain background'], ['Portrait', 'head-and-shoulders portrait, natural light'], ['In the story', 'in a moment from the story, in their setting']],
+  location: [['Wide view', 'wide establishing view'], ['Ground level', 'eye-level view, as a person in the scene sees it'], ['Detail', 'close detail of what defines the place']],
+  prop: [['Hero shot', 'the object alone, clear studio light'], ['In use', 'the object in use in its story moment'], ['Detail', 'close detail of its material and marks']],
+  style: [['Key frame', 'one key frame in this look'], ['Character', 'a character shot in this look'], ['Place', 'a location shot in this look']],
+};
+const STORY_MAX = 900;
+
+/** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
+const storyLine = node => {
+  const t = allText(node).replace(/\s+/g, ' ').trim();
+  return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
+};
+
+/** Sketch options for a node from the story alone: one per framing. A node the story says nothing about still gets its name and type. */
+export function sketchOptions(node, type) {
+  const said = storyLine(node);
+  const what = { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
+  const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain and neutral.';
+  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
+    label,
+    prompt: `${node.name}, ${what}. ${frame}. ${facts} Show only what the story states; invent no extra traits, logos or text.`,
+  }));
+}
+
+async function explore(ctx, project, a) {
+  let options = a.options;
+  let node = null, type = null;
+  if (typeof a.node === 'string' && a.node.trim()) {
+    try { node = await readNode(ctx, project, a.node); type = TYPE_OF_KIND[node.kind] ?? null; } catch { node = null; }
+  }
+  if (!options.length) {
+    if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
+    options = sketchOptions(node, type);
+  } else if (node) {
+    // The chat's own options are kept, tied to what the story says so the sketch never drifts from it.
+    const said = storyLine(node);
+    if (said) options = options.map(o => ({ ...o, prompt: `${o.prompt} (${node.name} in the story: ${said})` }));
+  }
   const labels = options.map(o => o.label);
+  const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
   try {
     const got = await ctx.explore(options);
     images = Array.isArray(got) ? got : got?.explore ?? [];
   } catch (err) {
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
-    if (err?.code === 'explore_limit') return { tell: `We have used today's examples. ${inWords}`, options: labels };
-    if (err?.code === 'explore_unavailable') return { tell: `I can't make example pictures right now. ${inWords}`, options: labels };
-    if (err?.code === 'explore_failed') return { tell: `The example pictures did not come through. ${inWords}`, options: labels };
+    if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
+    if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
     throw err;
   }
   return {
+    ...about,
     explore: images.map(({ id, label }) => ({ id, label })),
     tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.',
   };
@@ -506,7 +545,7 @@ async function receipt(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'fill_fields',
-    description: 'Picture details for a character, place or prop. check: what is missing. explore: example images for options (label, prompt). write: picked details via Graph Note. receipt: outcome.',
+    description: 'Picture details for a character, place or prop. check: what is missing. explore: sketches of node from the story (options optional). write: picked details via Graph Note. receipt: outcome.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       node: { type: 'string' },
@@ -526,10 +565,12 @@ export const TOOLS = [
         if (typeof a.note_id !== 'string' || !/^inbox_\d+$/.test(a.note_id)) throw new Error('invalid_id');
         return receipt(ctx, project, a);
       }
+      // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4.
       const options = Array.isArray(a.options) ? a.options : [];
-      if (options.length < 1 || options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
+      if (options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
+      if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');
-      return explore(ctx, { options });
+      return explore(ctx, project, { options, node: a.node });
     },
   },
 ];

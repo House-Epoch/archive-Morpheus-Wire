@@ -4,7 +4,7 @@
 //   exploreFile({ person, id, store }) -> { path, contentType } | { bytes, contentType } | null (any backend)
 //   createFileExploreStore(dir) -> { usedToday, save, read }; the Supabase store is in db/money.mjs
 // Never uploaded to Morpheus Wire, never linked, never a reference or job input. File storage is <repo>/.data/explore/<owner>/.
-// Errors carry .code: explore_limit | explore_unavailable | explore_failed. The key never appears in logs or errors.
+// Errors carry .code: explore_unavailable | explore_failed (no daily cap; more than four prompts keeps the first four). The key never appears in logs or errors.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,9 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const MODEL = 'gpt-image-2';
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
-const PREFIX = 'Quick concept sketch for a film look option, not final: ';
+const PREFIX = 'Quick concept sketch from the story, not final: ';
 const MAX_PER_CALL = 4;
-const MAX_PER_DAY = 24;
 const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
 const DEFAULT_DIR = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '.data', 'explore');
@@ -24,7 +23,7 @@ const explore = (code, message) => Object.assign(new Error(message), { code });
 const ownerHash = person => createHash('sha256').update(String(person)).digest('hex').slice(0, 16);
 const today = () => new Date().toISOString().slice(0, 10);
 
-// Process-local reservations so two calls in flight cannot both pass the daily cap.
+// Process-local count of images in flight per person (kept for the money records; there is no cap).
 const pending = new Map();
 
 /** File backend: PNGs under <dir>/<owner hash>/, one JSON row per image in <dir>/cost.log. */
@@ -74,27 +73,100 @@ async function generate(key, fetchImpl, prompt) {
  * Makes up to four concept images for one person and one project. Saves each PNG under the owner's folder,
  * logs one cost row per image, and returns the records the chat card needs (URL, label, prompt).
  */
-export async function makeExploreImages({ person, project, prompts, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
-  if (!Array.isArray(prompts) || prompts.length < 1) throw explore('explore_failed', 'No options were given.');
-  if (prompts.length > MAX_PER_CALL) throw explore('explore_limit', 'Up to four options at a time.');
+export async function makeExploreImages({ person, project, prompts: asked, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
+  if (!Array.isArray(asked) || asked.length < 1) throw explore('explore_failed', 'No options were given.');
   if (!key) throw explore('explore_unavailable', 'Image examples are not available right now.');
+  // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds four.
+  const prompts = asked.slice(0, MAX_PER_CALL);
   const hash = String(person);
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    if (await store.usedToday(person) + reserved + prompts.length > MAX_PER_DAY) throw explore('explore_limit', 'Daily limit reached for example images. Try again tomorrow.');
-    return await Promise.all(prompts.map(async ({ label, prompt }) => {
+    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of }) => {
       const full = PREFIX + String(prompt);
       const { png, outputTokens } = await generate(key, fetchImpl, full);
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
       await store.save({ person, project, id, png, outputTokens, usd });
-      return { id, url: '/studio-api/explore/' + id, prompt: full, label };
+      return {
+        id,
+        url: '/studio-api/explore/' + id,
+        prompt: full,
+        label,
+        ...(typeof subject === 'string' && subject ? { subject } : {}),
+        ...(typeof iteration_of === 'string' && iteration_of ? { iteration_of } : {}),
+      };
     }));
   } finally {
     const left = (pending.get(hash) || 0) - prompts.length;
     if (left > 0) pending.set(hash, left); else pending.delete(hash);
   }
+}
+
+/**
+ * Synthesizes 1–4 low-quality concept sketch prompts from current story/graph context
+ * for visual-first Socratic elicitation (character, style, lighting, scene, or iterative refinement).
+ */
+export function buildContextualExplorePrompts({
+  subject = '',
+  node = null,
+  storyStyle = '',
+  lighting = '',
+  sceneSummary = '',
+  iterationNote = '',
+  mode = 'character',
+} = {}) {
+  const f = node?.fields ?? {};
+  const name = String(subject || node?.name || 'Story concept').trim();
+  const rawFacts = [
+    node?.description,
+    f.appearance,
+    f.wardrobe ? `wearing ${f.wardrobe}` : '',
+    f.lighting || lighting ? `lighting: ${f.lighting || lighting}` : '',
+    f.style_line || storyStyle ? `style: ${f.style_line || storyStyle}` : '',
+    sceneSummary ? `scene: ${sceneSummary}` : '',
+  ].map(x => String(x ?? '').trim()).filter(Boolean).join('. ');
+  const facts = rawFacts ? `The story says: ${rawFacts}.` : 'The story gives no detailed description yet; keep it plain and grounded.';
+  const tweak = String(iterationNote ?? '').trim();
+  const iterClause = tweak ? ` Refinement to test: ${tweak}.` : '';
+  const tail = ' Show only what the story states; invent no extra traits, logos or text.';
+
+  if (mode === 'style') {
+    const look = String(storyStyle || f.style_line || name).trim();
+    return [
+      { label: 'Key frame', prompt: `${name}, key frame in ${look} visual style. ${facts}${iterClause}${tail}` },
+      { label: 'Character in style', prompt: `${name}, character portrait rendered in ${look} visual style. ${facts}${iterClause}${tail}` },
+      { label: 'Place in style', prompt: `${name}, environment shot rendered in ${look} visual style. ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'lighting') {
+    const lightBase = String(lighting || f.lighting || 'natural story light').trim();
+    return [
+      { label: 'Story lighting', prompt: `${name}, lit by ${lightBase}. ${facts}${iterClause}${tail}` },
+      { label: 'High contrast', prompt: `${name}, dramatic high-contrast key and shadow lighting. ${facts}${iterClause}${tail}` },
+      { label: 'Warm atmospheric', prompt: `${name}, warm practical and atmospheric glow. ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'scene') {
+    const scene = String(sceneSummary || node?.description || name).trim();
+    return [
+      { label: 'Establishing wide', prompt: `${name}, wide establishing concept of ${scene}. ${facts}${iterClause}${tail}` },
+      { label: 'Character moment', prompt: `${name}, medium shot in the scene (${scene}). ${facts}${iterClause}${tail}` },
+      { label: 'Key detail', prompt: `${name}, close atmospheric detail of the scene (${scene}). ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'iterate') {
+    return [
+      { label: 'Refined concept', prompt: `${name}, updated low-quality concept sketch.${iterClause} ${facts}${tail}` },
+      { label: 'Closer variation', prompt: `${name}, head-and-shoulders variation with the requested adjustment.${iterClause} ${facts}${tail}` },
+      { label: 'In another scene', prompt: `${name}, shown in an alternate story moment to test the look.${iterClause} ${facts}${tail}` },
+    ];
+  }
+  return [
+    { label: 'Full figure', prompt: `${name}, a character. full-body character concept, standing, plain background. ${facts}${iterClause}${tail}` },
+    { label: 'Portrait', prompt: `${name}, a character. head-and-shoulders portrait, natural light. ${facts}${iterClause}${tail}` },
+    { label: 'In the story', prompt: `${name}, a character. in a moment from the story, in their setting. ${facts}${iterClause}${tail}` },
+  ];
 }
 
 /** The PNG path for this owner's image, or null. Another person's id resolves to their own folder, where it does not exist. */

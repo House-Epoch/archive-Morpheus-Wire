@@ -12,6 +12,32 @@ export const FACETS = {
   place: [['what', 'What it is'], ['era', 'Era'], ['time_of_day', 'Time of day'], ['weather', 'Weather'], ['lighting', 'Lighting'], ['palette', 'Palette'],
     ['materials', 'Materials'], ['scale', 'Scale'], ['sound', 'Sound'], ['landmark', 'Landmark']],
 };
+// A plain, specific prompt per detail: used when the model's prompts are copies of each other ("What era are the main places…" ten times).
+export const DEFAULT_ASK = {
+  look: { medium: 'Live action, animation, or a mix', touchstones: 'Films, shows or artists it should feel like', palette: 'The main colours, and any colour to keep out',
+    light: 'Soft or hard light, and day or night mostly', texture: 'Clean digital, film grain, painterly or rough', camera: 'Still and composed, or handheld and close',
+    era: 'When it is set, and whether the look follows that period', mood: 'The feeling a single frame should give', genre: 'The genre and how serious or playful it is',
+    avoid: 'Anything the pictures must never look like' },
+  cast: { age: 'How old they are in the story, and at which moments', build: 'Height and body build', face: 'Face shape, skin tone and complexion', hair: 'Hair colour, length and style',
+    eyes: 'Eye colour and how they look at people', wardrobe: 'What they wear on an ordinary day', key_outfit: 'What they wear in their most important scene',
+    colour: 'A colour that belongs to them', marks: 'Scars, tattoos, jewellery or anything they always carry', presence: 'How they stand, walk and move',
+    era: 'How their look fits the time the story is set in' },
+  place: { what: 'Which places matter most, and what each one is', era: 'The period each place belongs to', time_of_day: 'The time of day we see each place',
+    weather: 'The weather or season there', lighting: 'Where the light comes from: sun, lamps, neon, fire', palette: 'The main colours of each place',
+    materials: 'What the walls, floors and surfaces are made of', scale: 'How big each place feels, cramped or vast', sound: 'What you would hear standing there',
+    landmark: 'One thing in each place we would recognise at a glance' },
+};
+// Prompts are copies when one five-word run (label words removed) is in half of them or more.
+const runsOf = (ask, label) => {
+  const drop = new Set(String(label).toLowerCase().split(/\W+/).filter(Boolean));
+  const w = String(ask).toLowerCase().split(/[^a-z0-9']+/).filter(x => x && !drop.has(x));
+  return new Set(w.slice(0, Math.max(0, w.length - 4)).map((_, i) => w.slice(i, i + 5).join(' ')));
+};
+export const repetitive = (open, labels) => {
+  const count = new Map();
+  for (const o of open) for (const r of runsOf(o.ask, labels.get(o.field))) count.set(r, (count.get(r) || 0) + 1);
+  return Math.max(0, ...count.values()) >= Math.ceil(open.length / 2);
+};
 export const DISPATCH_MS = 15000;
 // The dispatch and the opening message run on the chat's model at a low reasoning effort, so they come back in seconds
 // (CHAT_DISPATCH_EFFORT overrides it); the interview itself runs at medium.
@@ -61,6 +87,7 @@ export function dispatchSystem(kind, name = '') {
     '- open: one entry for every listed detail the facts do not settle, in the order listed. ask: a short, specific prompt in plain words (under 18 words) that names the story\'s own people, places or moments, so the person knows exactly what to tell you. No question marks. Never suggest an answer.',
     kind === 'place' ? '- Places: name the two or three places that matter most in the facts inside the prompts (for example "the bar at closing time").' : '',
     '- Never ask about a detail the person already settled; never repeat a known fact as a prompt.',
+    '- Every ask is about its own detail and starts differently; never repeat the topic sentence ("the main places in the film") in each ask.',
     '- Plain words. Never ids, tool names or internal words (graph, node, held, pipeline, time point).',
   ].filter(Boolean).join('\n');
 }
@@ -90,9 +117,10 @@ export function renderDispatch(kind, name, data) {
   if (!facets || !data || !Array.isArray(data.open)) return null;
   const labels = new Map(facets);
   const seen = new Set();
-  const open = data.open.map(o => ({ field: String(o?.field ?? ''), ask: clean(o?.ask, 140) }))
+  let open = data.open.map(o => ({ field: String(o?.field ?? ''), ask: clean(o?.ask, 140) }))
     .filter(o => labels.has(o.field) && o.ask && !seen.has(o.field) && seen.add(o.field));
   if (open.length < 4) return null;
+  if (repetitive(open, labels)) open = open.map(o => ({ ...o, ask: DEFAULT_ASK[kind]?.[o.field] ?? o.ask }));
   const known = (Array.isArray(data.known) ? data.known : []).map(k => clean(k, 200)).filter(Boolean).slice(0, 4);
   const who = kind === 'cast' ? `**${name}**` : kind === 'place' ? 'the places' : 'the look';
   const lead = known.length

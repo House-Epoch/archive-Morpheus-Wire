@@ -8,6 +8,9 @@ import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
 import { dispatchQuestion } from './chat-dispatch.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
+import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
+
+export { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace };
 
 /** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name, YAML frontmatter removed. A missing folder adds nothing. */
 export function loadSkillNotes(dir) {
@@ -32,6 +35,11 @@ export const TOOL_WAIT_MS = 30000;
 export const REWRITE_MS = 12000;
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
+/** The least wait a sketch call (fill_fields explore) gets, even past the tool budget: low-quality images take seconds, and the card shows them. */
+export const SKETCH_WAIT_MS = 20000;
+const argsObj = a => { if (a && typeof a === 'object') return a; try { return JSON.parse(String(a ?? '{}')); } catch { return {}; } };
+/** Whether a tool call is a sketch: fill_fields with action explore. */
+export const isSketchCall = (name, args) => name === 'fill_fields' && argsObj(args).action === 'explore';
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
 /** The lead of a reply the final model call could not finish by the deadline (the gap question is added after it). Says nothing about time or saving. */
@@ -529,7 +537,7 @@ const RULES = [
   'Looks (outfits, injuries, character pictures): use states; read suggested looks in plain words; make only the chosen.',
   'Storyboard: frames are reviewed in the Studio, never in chat. Never show or describe the internal frame sheets.',
   'References (character, place, prop pictures) start only after the graph is built and look and style are confirmed.',
-  'Fill-in (direct call): how a character, place or prop looks or wears, an undecided look ("I haven\'t decided", "make her older"), or picture details: fill_fields at once, no graph_find. Ask for references first; with none, show sketches of what the story says (explore); write back only what the person confirms.',
+  'Fill-in (direct call): how a character, place or prop looks or wears, an undecided look ("I haven\'t decided", "make her older"), or picture details: fill_fields at once, no graph_find. To show or see a look: explore with node at once; else ask for references first. Write back only what the person confirms.',
   'Workspaces: read the selected workspace before asking; reuse saved output/aspect. Save confirmed values; ask the shape unless said. Runtime is not a workspace field; do not say it is saved.',
   'Source dialogue: quote verbatim, never paraphrase.',
   'Attached files: pass the note\'s att_ id as attachment_id; never copy it.',
@@ -1938,7 +1946,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return { wrote, makingSet, noteOk, noteFailed, savedEver, completeSeen, earlier };
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
-  const questionFor = async () => (cardShown ? CARD_QUESTION : gapQuestion());
+  // A turn about one character (a fill_fields call this turn named a cast node) keeps its question on that character, never a stock place or look gap.
+  const focusQuestion = () => {
+    const rows = entries.slice(Math.max(0, entries.indexOf(userEntry)));
+    const name = rows.filter(e => e?.role === 'tool' && e.name === 'fill_fields').map(e => {
+      const body = unwrapOutput(e.content);
+      return /"type"\s*:\s*"cast"/.test(body) ? /"node_name"\s*:\s*"([^"]+)"/.exec(body)?.[1] ?? null : null;
+    }).filter(Boolean).at(-1);
+    return name ? `How does ${name} look?` : null;
+  };
+  const questionFor = async () => (cardShown ? CARD_QUESTION : focusQuestion() ? dispatchOf(focusQuestion()) : gapQuestion());
   // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
   // Whether the build's Complete step is seen: this turn's notice, a folded step, or a Complete notice stored for this run (N58, B14).
   const completeSeenNow = () => {
@@ -2666,7 +2683,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     for (const c of calls) {
       if (signal?.aborted) break;
       // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
-      if (timeUp || outOfTime()) {
+      // A sketch (fill_fields explore) is never skipped for the tool budget: the person asked to see it (Nik 2026-10-25).
+      const sketch = isSketchCall(c.name, c.args);
+      if (timeUp || (outOfTime() && !sketch)) {
         send('tool', { id: c.id, name: c.name, args: c.args });
         send('tool_result', { id: c.id, ok: false, skipped: true, text: NOT_RUN, structured: null });
         await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
@@ -2679,7 +2698,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const work = interviewHost && interviewPrepared
         ? interviewHost.runToolForTurn({ ctx: toolCtx, prepared: interviewPrepared, phase: state.phase, name: c.name, args: c.args })
         : runTool(toolCtx, c.name, c.args);
-      const res = await within(work, toolWaitMs - elapsed());
+      const res = await within(work, sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed());
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
         timeUp = true;
