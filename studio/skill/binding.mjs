@@ -1184,7 +1184,8 @@ export function splitSubPlaces(g, groups, ev, canon = x => x) {
  * env: {placeOf(nodeId) -> place id | null, existingParent(place) -> place id | null, tpOf(cand) -> time point id,
  *       resolve(text) -> {id: place id} | {name: new place name} | null}.
  * EXP-021 (EJ, 2026-10-26; vault Rule-No-Code-Checks): the graph is purely semantic and the model's parent lands as given. No
- * evidence, quote, self-parent or cycle check; a claim on a merged member is its place's claim; a later pass replaces an earlier
+ * evidence, quote, self-parent or cycle check; each edge is written on the node the model named, to the node it named (no remap to
+ * a merged identity); a later pass replaces an earlier
  * parent. A place holds one parent: when answers differ, the parent most answers gave is written and the others are text on the node.
  * Returns {winners: [{place, parent: {id}|{name}, cand, votes, tp}], losers: [{place, cand, votes, reason}]}.
  */
@@ -1192,8 +1193,8 @@ export function planPyramid(cands, env) {
   const winners = [], losers = [], groups = new Map(), votes = new Map(), claims = new Set();
   for (const c of Array.isArray(cands) ? cands : []) {
     if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;
-    const place = env.placeOf(c.node);
-    if (!place) continue;
+    if (!env.placeOf(c.node)) continue;   // a location node
+    const place = c.node;
     const vk = place + '|' + normName(c.parent);
     votes.set(vk, (votes.get(vk) ?? 0) + 1);   // every answer that gave this parent is a vote ...
     const claim = [c.node, normName(c.parent), normName(c.evidence), c.time_point ?? ''].join('|');
@@ -1216,7 +1217,7 @@ export function planPyramid(cands, env) {
       if (!r) { losers.push({ ...rec, reason: 'the parent name matches more than one place' }); continue; }
       wonText = normName(c.parent);
       if (r.name) { winners.push({ place, parent: { name: r.name }, cand: cc, votes: v, tp }); continue; }
-      const pp = env.placeOf(r.id) ?? r.id;
+      const pp = r.id;
       if (env.existingParent(place) !== pp) winners.push({ place, parent: { id: pp }, cand: cc, votes: v, tp });   // already its parent: nothing to write
     }
   }
@@ -1242,7 +1243,7 @@ export function parentEnv(g) {
   const placeOf = id => (g.nodes.get(id)?.kind === 'locations' ? canon(id) : null);
   return {
     placeOf,
-    existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? placeOf(p) : null; },
+    existingParent: place => { const p = g.nodes.get(place)?.fields?.parent; return typeof p === 'string' && g.nodes.has(p) ? p : null; },
     // the moment a claim is written at: the cited time point, else the node's first
     tpOf: c => (g.tpIdx.has(c.time_point) ? c.time_point : (g.nodes.get(c.node)?.time_points ?? [])[0] ?? c.time_point),
     // directive 64: the claimed parent is one of the place's name matches (a slash or possessive name); the match is the evidence
@@ -1257,7 +1258,7 @@ export function parentEnv(g) {
     },
     resolve: text => {
       const t = String(text).trim();
-      if (g.nodes.get(t)?.kind === 'locations') return { id: canon(t) };
+      if (g.nodes.get(t)?.kind === 'locations') return { id: t };   // the node the model named
       const byName = uniq(locs.filter(n => nameKey(n.name) === nameKey(t)).map(n => canon(n.id)));
       if (byName.length === 1) return { id: byName[0] };
       if (byName.length > 1) return null;
