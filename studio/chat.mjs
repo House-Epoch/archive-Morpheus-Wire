@@ -99,15 +99,15 @@ const dropSentences = (text, drop) => {
 const talkSentence = s => TALK_RE.test(s) && !s.includes('?') && s.trim() !== BUILDING_NOW;
 export const localWords = text => WORD_MAP.reduce((t, [re, to]) => t.replace(re, m => sameCase(m, to)), dropSentences(String(text ?? '').replace(TOOL_TALK_RE, m => (m.startsWith(' ') ? ' ' : '')), talkSentence));
 /**
- * The last-line safety for a reply: a sentence of 25 characters or more that repeats is kept at its first occurrence only (N20).
- * Returns the text unchanged when nothing repeats.
+ * The last-line safety for a reply: a sentence that repeats is kept at its first occurrence only (N20; N85 ruling 4: any length, normalised
+ * for case, bold and spacing, so "A storyboard it is." said three times leaves one). Returns the text unchanged when nothing repeats.
  */
 export function dedupeSentences(text) {
   const src = String(text ?? '');
   const seen = new Set();
   const out = src.replace(/[ \t]*[^.!?\n]+[.!?]?/g, s => {
-    const key = s.trim().toLowerCase();
-    if (key.length < 25) return s;
+    const key = s.replace(/[*_]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!key) return s;
     if (seen.has(key)) return '';
     seen.add(key);
     return s;
@@ -826,7 +826,8 @@ export function answeredTopics(entries = [], held = [], script = '') {
   const direct = pairs.filter(p => !p.proposed && substantiveAnswer(p.answer)).flatMap(p => questionTopics(p.topic, notes).filter(k => k !== 'look'));
   // N74 (ruling 1): a yes to a proposal that a deferral asked for answers the question the deferral passed on ("Your call" -> "I'd go with X" -> yes).
   // The topic is read from the whole reply that asked (its options and lead), since "Which of those fits?" names no topic by itself.
-  const passed = pairs.flatMap((p, i) => (p.proposed && i > 0 && isDeferral(pairs[i - 1].answer) ? topicKeys(pairs[i - 1].question).filter(k => k === 'look') : []));
+  // N85 (B9): the deferred question's topic is read from its lead too (the reply a notice turn repeated).
+  const passed = pairs.flatMap((p, i) => (p.proposed && i > 0 && isDeferral(pairs[i - 1].answer) ? topicKeys(`${pairs[i - 1].question} ${pairs[i - 1].lead ?? ''}`).filter(k => k === 'look') : []));
   const answering = [...direct, ...passed];
   const answeredNames = answering.filter(k => k.startsWith('look:')).map(k => k.slice(5));
   const cast = notes.filter(n => n?.name && isCastNote(n) && !STYLE_NAME_RE.test(n.name));
@@ -1199,15 +1200,25 @@ const pastedScript = (entries = []) => (entries ?? []).filter(e => e?.role === '
 function settledPairs(entries = []) {
   const pairs = [];
   let asked = null;
+  // N85 (B9): a notice reply repeats the question of the reply it follows ("The second step is done. Which of those ...?"). The asked
+  // question keeps the reply the notice chain started from as its lead, so the topics of the deferred question are still read.
+  let lead = '';
+  let afterNotice = false;
   for (const e of entries ?? []) {
-    if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) {
+      if (!afterNotice) lead = '';
+      else if (!lead) lead = asked ?? '';
+      asked = String(e.content).trim();
+      afterNotice = false;
+    } else if (e?.role === 'user' && e.notice) afterNotice = true;
     else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
       const answer = answerOf(e);
       const topic = asked.split(/(?<=[.!?])\s+/).pop();
       const proposal = isYes(answer) ? proposalOf(asked) : null;
-      if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true });
-      else if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer });
+      if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true, lead });
+      else if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer, lead });
       asked = null;
+      lead = '';
     }
   }
   return pairs;
@@ -1726,6 +1737,14 @@ const savedBefore = (sentence, earlier = []) => {
   const names = [...capNames(sentence)].map(n => n.toLowerCase());
   const detail = [...new Set((String(sentence).toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(w => !SAVE_DETAIL_STOP.has(w) && !names.includes(w)))];
   return names.some(n => earlier.some(a => new RegExp(`\\b${n}\\b`).test(a) && detail.every(w => a.includes(w))));
+};
+// N85 (ruling 3, B13): "<X> is still waiting to be noted" or "<X> still needs ..." is about X only when an earlier landed save (a cover hold, a note
+// or a fill, savedArgs) holds X: every word of 4+ letters before "still" is a whole word in one of those saves. Lowercase subjects count too.
+const STILL_WAIT_RE = /\bstill (?:waiting|needs?)\b/i;
+export const heldBySave = (sentence, earlier = []) => {
+  const words = [...new Set((String(sentence ?? '').split(/\bstill\b/i)[0].toLowerCase().match(/[a-z]{4,}/g) ?? []))];
+  // The words may be held by different earlier saves (a cover hold for "quiet mystery", a note for "look"): each word must be in one of them.
+  return words.length > 0 && words.every(w => earlier.some(a => new RegExp(`\\b${w}\\b`).test(a)));
 };
 /** True when a sentence claims a save that the turn does not back (N51): a save-state sentence with no landed save write (wrote) and no earlier save of its name. A question or a negated sentence is not a claim. */
 export function unbackedSave(sentence, { wrote = false, earlier = [] } = {}) {
@@ -2465,7 +2484,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N59 (B14): a notice turn asks the making question only once Complete is seen (the same rule as the person's turn, read from the notices).
     const beforeComplete = Boolean(notice) && !completeSeenNow() && !MAKING.includes(state.making);
     const askedForm = (!notice && answered.form) || beforeComplete ? dropSentences(out, s => s.includes('?') && MAKING_ASK_RE.test(s)) : out;
-    const stillNeeds = dropSentences(askedForm, s => STILL_NEEDS_RE.test(s) && !s.includes('?') && questionTopics(s, heldNotes).length > 0 && isAnsweredQuestion(s, view, heldNotes));
+    // N85 (ruling 3): a "still waiting to be noted" / "still needs" sentence about something an earlier landed save holds is dropped too.
+    const stillNeeds = dropSentences(askedForm, s => (STILL_NEEDS_RE.test(s) && !s.includes('?') && questionTopics(s, heldNotes).length > 0 && isAnsweredQuestion(s, view, heldNotes))
+      || (STILL_WAIT_RE.test(s) && !s.includes('?') && heldBySave(s, earlier)));
     const settled = stillNeeds !== out ? stillNeeds : askedForm;
     if (settled !== out) {
       fixes.push(settled === stillNeeds ? 'still_needs' : 'form_asked');
@@ -2904,7 +2925,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N84: an invalid pending question is corrected (correctedPending), the same correction the previous reply's guard makes.
     const asked = [...entries].reverse().find(e => e?.role === 'assistant' && lastQuestion(String(e.content ?? '')));
     const pickNow = { held: await heldOf(), script: await scriptText(), making: state.making, complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow(), due: makingDue() ? MAKING_QUESTION : null };
-    const question = correctedPending(String(asked?.content ?? ''), entries, pickNow) ?? (usable ? said : makingDue() ? MAKING_QUESTION : await questionFor());
+    // N85 (ruling 2): a question a rule names (the making question after Complete, N59) beats the pending question; the pending rule applies only when none does.
+    const question = (makingDue() ? MAKING_QUESTION : null) ?? correctedPending(String(asked?.content ?? ''), entries, pickNow) ?? (usable ? said : await questionFor());
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
