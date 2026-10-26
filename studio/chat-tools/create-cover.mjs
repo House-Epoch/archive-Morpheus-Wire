@@ -5,7 +5,7 @@
 // (link_node_media, the same call and args shape as the media tool). ctx.activeBuild() and ctx.builds() come from chatCtx; absent = no build.
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
-import { FIELDS, TOOLS as FILL_TOOLS, normName, sketchContext, storyWorld } from './fill-fields.mjs';
+import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
 import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 import { composeStyleSheet } from '../style-sheet.mjs';
 
@@ -73,7 +73,7 @@ const readFull = (ctx, project, id) => sa(ctx, 'story_atom_node', { project_id: 
   .then(r => (r ? { ...(r.node ?? r), media: Array.isArray(r.media) ? r.media : Array.isArray(r.node?.media) ? r.node.media : [] } : null)).catch(() => null);
 const PICTURE_ORDER = ['icon', 'reference', 'sheet'];
 // A current picture first; a stale one (marked when the node's details changed) still shows the node, so it counts after them.
-const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && PICTURE_ORDER.includes(m.role))
+const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && PICTURE_ORDER.includes(m.role) && !m.superseded)
   .sort((a, b) => Number(Boolean(a.stale)) - Number(Boolean(b.stale)) || PICTURE_ORDER.indexOf(a.role) - PICTURE_ORDER.indexOf(b.role))[0]?.media_id ?? null;
 const describeOf = node => txt(node?.fields?.appearance) || txt(node?.fields?.description) || txt(node?.description);
 // The look node's picture of a role: the newest link not replaced by a newer one. Stale counts too: the look's words change after its
@@ -97,6 +97,36 @@ export function describeOnto(ctx, project, node, media_id) {
     const said = await ctx.describePicture(media_id, kind);
     if (said) await fill().handler(ctx, { action: 'write', node: id, fields: { picture: said }, project_id: project });
   })().catch(() => { DESCRIBED.delete(key); });
+}
+// A character the story says is under eighteen: a stated age under 18 (digits or words, "teens"), or the words teenage/teenager/child.
+const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
+  fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const yearsOf = said => {
+  const s = String(said ?? '').toLowerCase();
+  const d = /\d{1,3}/.exec(s);
+  if (d) return Number(d[0]);
+  if (/\bteens\b/.test(s)) return 15;
+  const words = s.match(/[a-z]+/g) ?? [];
+  const n = words.reduce((sum, w) => sum + (NUM[w] ?? 0), 0);
+  return n || null;
+};
+export function minorOf(node) {
+  const text = [node?.fields?.age, node?.fields?.appearance, node?.description].filter(Boolean).join('. ');
+  if (/\b(?:teenage|teenager|child)\b/i.test(text)) return true;
+  const age = yearsOf(node?.fields?.age) ?? yearsOf(ageIn(text));
+  return age !== null && age < 18;
+}
+// A picture becomes a minor character's reference only when a look at it finds nothing suggestive (loop 8: a person's picture with a
+// plunging neckline was linked to a sixteen-year-old's record before the chat objected; references feed every later image of them).
+// Null when the picture may be linked, else the refusal. A picture that cannot be checked is not linked.
+export async function minorPictureRefusal(ctx, project, node, media_id) {
+  const full = node?.description !== undefined || node?.fields ? node : await readFull(ctx, project, node?.id ?? node?.node);
+  if (!full || TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return null;
+  const verdict = typeof ctx.describePicture === 'function' ? String(await ctx.describePicture(media_id, 'safety').catch(() => '')).trim() : '';
+  if (/^CLEAN\b/i.test(verdict)) return null;
+  const name = full.name ?? node?.name ?? 'This character';
+  return { linked: false, refused: 'minor_picture',
+    tell: `That picture cannot be ${name}'s reference: ${name} is under eighteen in the story, and the picture ${verdict ? 'is suggestive' : 'could not be checked'}. Offer a sketch of ${name}, fully clothed, from the story instead.` };
 }
 const hasPictureWords = node => /From the picture: /.test([node?.description, ...Object.values(node?.fields ?? {})].join(' '));
 
@@ -461,6 +491,7 @@ async function match(ctx, project, a) {
     try {
       for (const p of pictures) {
         const role = PICTURE_ROLES.includes(p.role) ? p.role : 'icon';
+        if (await minorPictureRefusal(ctx, project, pick, p.media_id)) continue;
         unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id: p.media_id, node: pick.id, role, rebase: true, idempotency_key: linkKey(project, pick.id, p.media_id, role + ':base') }));
         if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, p.media_id);
       }
@@ -535,6 +566,8 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
   const cands = candidatesFor(await fillableOf(ctx, project), named);
   const pick = cands.find(c => normName(c.name) === normName(named)) ?? (cands.length === 1 ? cands[0] : null);
   if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
+  const refusal = await minorPictureRefusal(ctx, project, pick, media_id);
+  if (refusal) return refusal;
   // The person's picture is the node's base (rebase): a later detail edit keeps it (Story Atom marks other pictures stale).
   unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
   if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, media_id);

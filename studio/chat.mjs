@@ -867,6 +867,8 @@ const SUBJECT_SYSTEM = {
   cast: 'Describe only how the person in this picture looks, in one line of plain words an artist could redraw them from. Start with "about N years old" (your best estimate), then build, face, skin, hair, clothing and any marks or accessories; say "no visible marks" when there are none. Never the picture\'s style or medium, never a name, never a guess at who they are. At most 45 words.',
   location: 'Describe only the place in this picture, in one line of plain words an artist could redraw it from: inside or outside, buildings or landscape, materials, plants, layout and time of day. Never the picture\'s style or medium, never a name. At most 45 words.',
   prop: 'Describe only the main object in this picture, in one line of plain words an artist could redraw it from: shape, size, material, colour and any marks. Never the picture\'s style or medium, never a name. At most 30 words.',
+  // The check before a picture becomes a minor character's reference (create-cover minorPictureRefusal): one word.
+  safety: 'Answer with one word only. SUGGESTIVE if the picture shows nudity, underwear or lingerie, an open or plunging neckline or exposed chest, sexual posing, or touching with a sexual tone; otherwise CLEAN.',
 };
 const LOOK_MAX_BYTES = 8 * 1024 * 1024;
 /** (media_id, kind = 'look' | 'cast' | 'location' | 'prop') -> one line of plain words read from the picture, or ''. */

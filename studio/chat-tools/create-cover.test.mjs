@@ -693,24 +693,24 @@ test('the look picture is the newest link not replaced: a stale newer one beats 
 
 // EJ: a picture on a character, place or prop is kept in words too, so the story can be redrawn from text and the chat knows the look.
 test('a picture linked to a character is read into words on its record once, in the background', async () => {
-  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, ceremonial red clothes.' });
+  const mei = N('character_nora', 'characters', 'Nora', { appearance: 'Aged sixteen, ceremonial red clothes.' });
   const ctx = fakeCtx({ graph: [mei], overview: { time_points: 4 } });
   const MEDIA = 'media_' + 'e'.repeat(32);
   const asked = [];
   let done;
   const landed = new Promise(r => { done = r; });
-  ctx.describePicture = async (id, kind) => { asked.push([id, kind]); setTimeout(done, 0); return 'A slight young woman, black hair pinned up. Red silk jacket.'; };
+  ctx.describePicture = async (id, kind) => { if (kind === 'safety') return 'CLEAN'; asked.push([id, kind]); setTimeout(done, 0); return 'A slight young woman, black hair pinned up. Red silk jacket.'; };
   const { pictureTo } = await import('./create-cover.mjs');
-  const r = await pictureTo(ctx, P, { name: 'Mei', media_id: MEDIA, role: 'icon' });
+  const r = await pictureTo(ctx, P, { name: 'Nora', media_id: MEDIA, role: 'icon' });
   assert.equal(r.linked, true);
   await landed;
   await new Promise(r2 => setTimeout(r2, 5));
   assert.deepEqual(asked, [[MEDIA, 'cast']]);
   assert.equal(ctx.notes.length, 1);
-  assert.match(ctx.notes[0].text, /Mei's appearance is now: "Aged sixteen, ceremonial red clothes\. From the picture: A slight young woman, black hair pinned up, Red silk jacket\."/);
+  assert.match(ctx.notes[0].text, /Nora's appearance is now: "Aged sixteen, ceremonial red clothes\. From the picture: A slight young woman, black hair pinned up, Red silk jacket\."/);
   // The same picture again is not read twice; a state (another look) is never read into the base words.
-  await pictureTo(ctx, P, { name: 'Mei', media_id: MEDIA, role: 'icon' });
-  await pictureTo(ctx, P, { name: 'Mei', media_id: 'media_' + 'f'.repeat(32), role: 'state' });
+  await pictureTo(ctx, P, { name: 'Nora', media_id: MEDIA, role: 'icon' });
+  await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + 'f'.repeat(32), role: 'state' });
   await new Promise(r2 => setTimeout(r2, 5));
   assert.equal(asked.length, 1);
 });
@@ -750,13 +750,13 @@ test('hold with names inside the keys ("garden_appearance", "Mei_visible_marks")
 });
 
 test('a picture read onto a character keeps the person\'s stated age: the picture\'s estimate is dropped', async () => {
-  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
+  const mei = N('character_nora', 'characters', 'Nora', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
   const ctx = fakeCtx({ graph: [mei], overview: { time_points: 4 } });
   let done;
   const landed = new Promise(r => { done = r; });
-  ctx.describePicture = async () => { setTimeout(done, 0); return 'about 22 years old, slight build, black hair pinned up, no visible marks'; };
+  ctx.describePicture = async (id, kind) => { if (kind === 'safety') return 'CLEAN'; setTimeout(done, 0); return 'about 22 years old, slight build, black hair pinned up, no visible marks'; };
   const { pictureTo } = await import('./create-cover.mjs');
-  await pictureTo(ctx, P, { name: 'Mei', media_id: 'media_' + 'd'.repeat(32), role: 'reference' });
+  await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + 'd'.repeat(32), role: 'reference' });
   await landed;
   await new Promise(r => setTimeout(r, 5));
   assert.match(ctx.notes.at(-1).text, /"Aged sixteen, wearing ceremonial red clothes\. From the picture: slight build, black hair pinned up, no visible marks\."/);
@@ -787,4 +787,28 @@ test('style_ref: several sketches of the same trial linked as the look at once m
   const out = await Promise.all([1, 2, 3, 4, 5, 6].map(i => run(ctx, { action: 'style_ref', explore_id: 'ex_0000000000a' + i })));
   assert.equal(uploads, 1);
   assert.ok(out.every(r => r.linked === true));
+});
+
+test('a minor character takes a picture only when the safety look finds nothing suggestive; an adult needs no look', async () => {
+  const { pictureTo } = await import('./create-cover.mjs');
+  const kid = N('character_nora', 'characters', 'Nora', { appearance: 'Aged fifteen, plain grey dress.' });
+  const adult = N('character_ines', 'characters', 'Ines', { appearance: 'A woman in her forties.' });
+  const ctx = fakeCtx({ graph: [kid, adult], overview: { time_points: 4 } });
+  const seen = [];
+  let verdict = 'SUGGESTIVE';
+  ctx.describePicture = async (id, kind) => { seen.push(kind); return kind === 'safety' ? verdict : ''; };
+  const refused = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '1'.repeat(32), role: 'reference' });
+  assert.equal(refused.linked, false);
+  assert.equal(refused.refused, 'minor_picture');
+  assert.equal(ctx.links.length, 0, 'nothing linked');
+  verdict = 'CLEAN';
+  const ok = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '2'.repeat(32), role: 'reference' });
+  assert.equal(ok.linked, true);
+  const before = seen.filter(k => k === 'safety').length;
+  await pictureTo(ctx, P, { name: 'Ines', media_id: 'media_' + '3'.repeat(32), role: 'reference' });
+  assert.equal(seen.filter(k => k === 'safety').length, before, 'an adult is not checked');
+  // No way to look at the picture: a minor's picture is not linked.
+  delete ctx.describePicture;
+  const unchecked = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '4'.repeat(32), role: 'reference' });
+  assert.equal(unchecked.linked, false);
 });

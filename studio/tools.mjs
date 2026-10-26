@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
+import { describeOnto, minorPictureRefusal, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -296,6 +296,10 @@ async function linkMedia(ctx, a) {
   if (a.role === 'frame' && !time_point) {
     if (!TIME_POINT_ID.test(a.node)) throw new Error('time_point_required_for_frame');
     time_point = a.node;
+  }
+  if (['icon', 'reference', 'sheet', 'state'].includes(a.role) && !time_point) {
+    const refusal = await minorPictureRefusal(ctx, project_id, { id: a.node }, a.media_id);
+    if (refusal) return refusal;
   }
   const args = clean({ project_id, media_id: a.media_id, node: a.node, role: a.role, time_point, label: a.label, workspace_id: a.workspace_id,
     rebase: a.rebase === true ? true : undefined,
