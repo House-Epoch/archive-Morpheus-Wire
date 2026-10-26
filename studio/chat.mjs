@@ -237,7 +237,8 @@ export const STALE_BUILD_RE = /\bon a card\b|\bready to build\b|\buntil you (?:d
 /** True when a sentence of a reply is a stale build line (the Approve line or a card-ready line). */
 export const isStaleBuildLine = s => APPROVE_TELL_RE.test(s) || STALE_BUILD_RE.test(s);
 // While a build runs (N51b), a question that asks to make, start, approve or build the story is not asked, and a sentence that offers to start is dropped.
-export const BUILD_ASK_RE = /\b(shall|should|want me to|do you want me to|would you like me to|can i|may i|ready to|approve)\b[^.!?\n]*\b(make|start|build|approve|begin)\b|\b(make|start|build|approve)\s+(it|this|that|the story|the build)\b[^.!?\n]*\?/i;
+// N79 (ruling 3): "change something first?" is the same approval question once the build runs (the make-or-change choice of the card).
+export const BUILD_ASK_RE = /\b(shall|should|want me to|do you want me to|would you like me to|can i|may i|ready to|approve)\b[^.!?\n]*\b(make|start|build|approve|begin)\b|\b(make|start|build|approve)\s+(it|this|that|the story|the build)\b[^.!?\n]*\?|\bchange something( else)? (first|before we go on)\b/i;
 export const BUILD_OFFER_RE = /\b(i can|i could|i['’]ll|i will|i['’]m ready to|say the word and i['’]ll)\s+(start|make|build|begin|approve)\b/i;
 // A reply that says something did not land or is not saved, and in the same reply says the same names are noted or saved.
 const NO_LAND_RE = /\b(didn['’]t|did not|hasn['’]t|has not|haven['’]t|have not|not yet|not) (yet )?(land|landed|save|saved|go through|gone through)\b|\bnot (yet )?(saved|landed)\b/i;
@@ -766,6 +767,20 @@ const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g
 const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
 // N74 (ruling 1): a substantive answer is not a question, not a deferral and not a yes, and has more than two words.
 const substantiveAnswer = a => { const t = String(a ?? '').trim(); return !t.includes('?') && t.split(/\s+/).length > 2 && !isYes(t) && !isDeferral(t); };
+// N79 (ruling 1): "Who should we picture first?" is the first-subject topic. Its answer settles it: a name the person gave ("Julie is seventeen ..."),
+// a yes to a person the reply proposed after a deferral ("**Evan** is the one to start with ... Shall we go with the lighthouse?" + yes), or the
+// deferral itself ("your call"): the person handed the pick over, so the same question is not asked again (live38 L38-A-cast, L38-B-cast).
+const WHO_FIRST_RE = /\bwho should we picture (first|next)\b|\bwhich character should we picture (first|next)\b/i;
+// The person names a text holds: a bold name ("**Evan**") or a held cast name. Capitalised words alone are not names here ("Saving", "The").
+const personNamesIn = (text, notes) => [...new Set([
+  ...[...String(text ?? '').matchAll(/\*\*(\p{Lu}[\p{L}'-]*)\*\*/gu)].map(m => m[1]),
+  ...(notes ?? []).filter(n => n?.name && String(text ?? '').includes(n.name)).map(n => n.name),
+])];
+const firstSubjectSettled = (pairs, notes) => pairs.some((p, i) => {
+  if (p.proposed) return i > 0 && WHO_FIRST_RE.test(pairs[i - 1].topic) && isDeferral(pairs[i - 1].answer) && personNamesIn(p.question, notes).length > 0;
+  if (!WHO_FIRST_RE.test(p.topic)) return false;
+  return isDeferral(p.answer) || (substantiveAnswer(p.answer) && (questionNames(p.answer).length > 0 || personNamesIn(p.answer, notes).length > 0));
+});
 /**
  * Every topic the chat has settled (N58), in one place, read from the settled pairs and the held notes. A topic is answered when the person
  * gave it (a message that names the form, a character's look, a place, the opening, the overall look), when a yes or deferral accepted a
@@ -810,6 +825,8 @@ export function answeredTopics(entries = [], held = [], script = '') {
     cast: cast.length > 0 && lookless.length === 0 && !unlookedCue,
     // N64 (A5, A8): the cover is answered by a yes to a cover proposal (a settled pair about the cover).
     cover: pairs.some(p => pairKeys(p).includes('cover')),
+    // N79 (ruling 1): the first subject is answered by a name the person gave or a yes to a person the reply proposed (see firstSubjectSettled).
+    firstSubject: firstSubjectSettled(pairs, notes),
     // N64 (A5): a character whose age was approved ("Shall we go with thirty-something?" + yes): its name, for the cover questions about it.
     // N67 (A5): an age proposal that names no one is about the held cast notes still missing an age (the names a cover question would use).
     ageNames: [...new Set(pairs.filter(p => !forwardStep(p.topic) && AGE_RE.test(p.topic) && (p.proposed || isYes(p.answer))).flatMap(p => {
@@ -856,6 +873,8 @@ export function isAnsweredQuestion(question, entries = [], held = [], script = '
   // N74 (ruling 1): an age the person answered in the chat ("How old is Julie?" -> "She is seventeen") settles that character's age.
   const named = questionNames(question);
   if (AGE_Q_RE.test(String(question ?? '')) && named.length && settledPairs(entries).some(p => !p.proposed && AGE_Q_RE.test(p.topic) && substantiveAnswer(p.answer) && questionNames(p.topic).some(n => named.includes(n)))) return true;
+  // N79 (ruling 1): a question that asks who comes first is answered once the first subject is settled, whatever the cast gaps say.
+  if (WHO_FIRST_RE.test(String(question ?? '')) && answeredTopics(entries, held, script).firstSubject) return true;
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
   // N72 (B1): "How does <Name> look?" for a script cue name that no held note or look pair carries is open, though its topic (the overall look) is answered.
@@ -939,8 +958,10 @@ const backedBy = (word, script, held) => new RegExp(`\\b${word.replace(/[^\p{L}]
 // N67 (CN66 B16): an option never names the look once the look is answered ("the style and the lighthouse" is two things already chosen).
 const namesAnswered = (option, answered) => Boolean(answered?.look) && /\b(style|look|looks|tone|palette)\b/i.test(String(option ?? ''));
 // `character` (N66, B14): a character question's option is never a place name.
-const usableOption = (option, { said = [], script = '', held = [], character = false, answered = null } = {}) => {
+const usableOption = (option, { said = [], script = '', held = [], character = false, answered = null, accepted = [] } = {}) => {
   if (!option || FILLER_OPTION_RE.test(option)) return null;
+  // N79 (ruling 2): an option the person already accepted ("Shall we go with X?" + yes) is not proposed again.
+  if (accepted.includes(normOption(option))) return null;
   if (character && isPlaceName(option)) return null;
   if (namesAnswered(option, answered)) return null;
   const words = option.toLowerCase().match(/[\p{L}']+/gu) ?? [];
@@ -970,12 +991,14 @@ const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
   return /\b(?:at|aged?)\s+(\d{1,3})\b/i.exec(String(reply ?? ''))?.[1] ?? 'thirty-something';
 };
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
-export const deferralOption = (question, { held = [], reply = '', script = '', said = [], answered = null } = {}) => {
+export const deferralOption = (question, { held = [], reply = '', script = '', said = [], answered = null, accepted = [] } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
   const character = CHARACTER_Q_RE.test(String(question ?? ''));
   const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
-  return candidates.find(o => usableOption(o, { said, script, held, character, answered })) ?? null;
+  return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted })) ?? null;
 };
+// N79 (ruling 2): the options the person accepted: the "Shall we go with X?" proposals a yes answered, in their normal form.
+const acceptedOptions = (entries = []) => settledPairs(entries).filter(p => isYes(p.answer)).map(p => normOption(optionIn(lastQuestion(p.question)))).filter(Boolean);
 /**
  * The proposal of a deferral reply, fixed to an option that answers the open question (N63, A4, A10): a proposal whose option is a filler word,
  * an opener word, or (for an age question) not an age is rewritten to the option deferralOption gives; with none, the proposal is taken out and
@@ -1761,6 +1784,8 @@ const coreOf = text => String(text ?? '').replace(BULLET_TAIL_RE, '').trimEnd();
 const endSentence = text => sentenceParts(text).filter(p => p.trim()).at(-1)?.trim() ?? '';
 // The option a "go with X" sentence or question names (lower case), or null (N76, I4).
 const optionIn = s => /\bgo with\s+([^.?!]+?)[.?!]*\s*$/i.exec(String(s ?? '').trim())?.[1]?.toLowerCase() ?? null;
+// N79 (ruling 2): an option in its normal form: lower case, no markup (* _ ` and quote marks), no articles. "**The lighthouse**" is "lighthouse".
+const normOption = s => String(s ?? '').replace(/[*_`"“”‘’]/g, '').toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
 /** The number of the first invariant the text breaks (1 to 5), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
 export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false } = {}) {
   const out = String(text ?? '');
@@ -1780,11 +1805,14 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   const prev = prevAsk(history);
   // A notice turn has no answer from the person between its questions, so it keeps the question it repeats (N40, the repeat window).
   if (!inner && !notice && (questionKey(q) === endingOf(history) || (prev && sameTopic(q, prev, held)))) return 3;
-  const option = /\b(?:go with|with)\s+([^?]+?)\?$/i.exec(q.trim())?.[1]?.toLowerCase();
-  // A scene proposal the production plan still lists as open is not a re-proposal: productionSteps already leaves out the scenes done (N65).
+  // N79 (ruling 2): only a "go with" proposal is a re-proposal, its option in normal form ("a lighthouse" = "**the lighthouse**" = "Lighthouse").
+  // An open production scene is no exemption when the person accepted that proposal itself: the plan lists the place-named scene while its yes
+  // still stands. A step question ("... the next frame with Kitchen?") is never a re-proposal (N71 asks the last step while the scene is open).
+  const option = normOption(/\bgo with\s+([^?]+?)\?$/i.exec(q.trim())?.[1]);
   const scene = PROPOSAL_Q_RE.exec(q.trim())?.[1];
   const openScene = Boolean(scene) && MAKING.includes(making) && productionSteps({ making, held, entries: history, script }).some(s => s.name === scene);
-  if (option && !openScene && settledPairs(history).some(p => lastQuestion(p.question).toLowerCase().includes(option) && (isYes(p.answer) || DECLINE_RE.test(String(p.answer).trim())))) return 4;
+  const settled = option ? settledPairs(history).filter(p => normOption(lastQuestion(p.question)).includes(option) && (isYes(p.answer) || DECLINE_RE.test(String(p.answer).trim()))) : [];
+  if (settled.some(p => !openScene || PROPOSAL_Q_RE.test(lastQuestion(p.question).trim()))) return 4;
   const answered = answeredTopics(history, held, script);
   const formOpen = !MAKING.includes(making) && !answered.form;
   const gapsOpen = formOpen || !answered.place || !answered.look || answered.lookless.length > 0;
@@ -1807,8 +1835,9 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
     ...stepQuestions({ making, held, entries: history, script }),
     innerQuestion('cast_looks', held),
     ...answered.lookless.map(n => `How does ${n.name} look?`),
-    PLACE_QUESTION, PLACE_QUESTION_2, MAKING_QUESTION, LOOK_QUESTION, CAST_FORWARD, WORLD_FORWARD,
-    ...Object.values(FORWARD_QUESTION),
+    PLACE_QUESTION, PLACE_QUESTION_2, ...(MAKING.includes(making) ? [] : [MAKING_QUESTION]), LOOK_QUESTION, CAST_FORWARD, WORLD_FORWARD,
+    // N79: a set form offers its own forward question only (a comic run never offers the storyboard's), else each form's.
+    ...(MAKING.includes(making) ? [FORWARD_QUESTION[making]] : Object.values(FORWARD_QUESTION)),
     // The generic gates and the opening question are never picked once a form is set (N64 items 1, 6): the concrete steps answer instead.
     ...(MAKING.includes(making) ? [] : [OPENING_QUESTION, CHANGE_QUESTION, ...GENERIC_QUESTIONS]),
   ];
@@ -2092,11 +2121,23 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const sentences = out.match(/[^.!?\n]+[.!?]?/g) ?? [];
     const askBuild = sentences.some(s => s.includes('?') && BUILD_ASK_RE.test(s));
     const offerBuild = sentences.some(s => !s.includes('?') && BUILD_OFFER_RE.test(s));
-    if (!(askBuild || offerBuild) || !(await buildingNow())) return null;
-    const kept = dropSentences(out, s => (s.includes('?') ? BUILD_ASK_RE.test(s) : BUILD_OFFER_RE.test(s)));
+    if (!askBuild && !offerBuild) return null;
+    const underWay = await buildingNow();
+    // N79 (ruling 3): a build_graph write that landed in this turn counts as under way for the questions (even when a late turn skips the run read),
+    // unless the reply asks the person to press Approve: then the card waits, and its question (the approval question) is the one asked.
+    // The offer sentence ("I'll build ... now") is dropped only while the build runs, as before.
+    const fns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
+    const buildWroteHere = entries.slice(entries.indexOf(userEntry)).some(e => landedRow(e) && (fns.get(e.tool_call_id)?.name ?? e.name) === 'build_graph');
+    // A reply that says the build starts now ("I'll build the story from your script now.") is under way too: its make-or-change question contradicts it
+    // (the replayed live turn has no write row to read, live38 L38-B1).
+    const buildsNow = sentences.some(s => !s.includes('?') && BUILD_OFFER_RE.test(s) && /\bnow\b/i.test(s));
+    const askNow = askBuild && (underWay || buildsNow || (buildWroteHere && !APPROVE_TELL_RE.test(out)));
+    const offerNow = offerBuild && underWay;
+    if (!askNow && !offerNow) return null;
+    const kept = dropSentences(out, s => (s.includes('?') ? askNow && BUILD_ASK_RE.test(s) : offerNow && BUILD_OFFER_RE.test(s)));
     const gap = await gapQuestion();
     const hasQ = Boolean(lastQuestion(kept));
-    return hasQ && !askBuild ? kept : hasQ ? replaceLastQuestion(kept, gap) : [kept, gap].filter(Boolean).join('\n\n');
+    return hasQ && !askNow ? kept : hasQ ? replaceLastQuestion(kept, gap) : [kept, gap].filter(Boolean).join('\n\n');
   };
   // The question this turn already stored (N55): the last question of its earlier parts, or '' when none. The store is append-only, so a
   // stored part is never rewritten; the one-question rule below reads this to leave the later parts without a question.
@@ -2138,7 +2179,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (deferredQ) {
       const said = view.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
       const heldNow = await heldOf();
-      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, script: await scriptText(), said, answered: answeredTopics(view, heldNow) });
+      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view) });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
@@ -2403,7 +2444,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText) });
         if (!broken) break;
         // A re-proposal (I4) is taken out whole: its "I'd go with X." lead goes with its question.
-        if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && optionIn(s) === optionIn(lastQuestion(out)));
+        if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && normOption(optionIn(s)) === normOption(optionIn(lastQuestion(out))));
         const q = nextOpenQuestion(view, heldNotes, { ...pick, skip: tried });
         if (!q) break;
         tried.push(q);
@@ -2483,7 +2524,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (confirmed) { deferConfirm = confirm; await safeRecord({ kind: 'proposal_confirm_fix', ok: true }); send('replace', { from: r.text ?? '', text: kept }); r.text = kept; }
     // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
     // N60 (a1, b1): the option is named ("I'd go with X. Shall we go with X?"), never "that".
-    const optionCtx = async reply => ({ held: await heldOf(), reply, script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')) });
+    const optionCtx = async reply => ({ held: await heldOf(), reply, script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')), accepted: acceptedOptions(entries) });
     if (!confirmed && passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
       const option = deferralOption(passive, await optionCtx(r.text ?? ''));
       if (option) {

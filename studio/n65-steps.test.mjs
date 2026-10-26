@@ -80,7 +80,14 @@ function checkRun(form, { rows, stored }) {
   assert.ok(stored.every(s => s.trim() !== NEXT_QUESTION && !GENERIC.test(s) && !s.includes(CHANGE_QUESTION)), 'no generic gate is stored');
   for (const r of rows) {
     assert.ok(/\?["'”’*_)\s]*$/.test(r.reply.trim()), `reply ends with a question: ${r.reply}`);
-    if (r.person.startsWith('Your call')) assert.match(r.reply, /I'd go with [^.]+\. Shall we go with /, `"your call" proposes: T${r.turn} ${r.reply}`);
+    if (r.person.startsWith('Your call')) {
+      // N79 (ruling 2): a proposal never names an option an earlier proposal already got a yes for (I4). Once every scene is proposed (and accepted),
+      // the deferral asks the next gap instead of proposing one again.
+      const before = rows.slice(0, rows.indexOf(r)).map(x => /I'd go with ([^.]+)\. Shall we go with /.exec(x.reply)?.[1]?.toLowerCase()).filter(Boolean);
+      const proposed = /I'd go with ([^.]+)\. Shall we go with /.exec(r.reply)?.[1]?.toLowerCase();
+      if (proposed) assert.ok(!before.includes(proposed), `"your call" re-proposes ${proposed}: T${r.turn} ${r.reply}`);
+      else assert.ok(SCENES.every(s => before.includes(s.toLowerCase())), `"your call" proposes: T${r.turn} ${r.reply}`);
+    }
     const q = qOutside(r.reply);
     const sentences = q.match(/[^.!?\n]+\?/g) ?? [];
     for (const s of sentences) assert.ok(!FORM_WORDS[form].test(s), `wrong form word in T${r.turn}: ${s}`);
