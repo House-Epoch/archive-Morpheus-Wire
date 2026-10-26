@@ -63,26 +63,48 @@ export async function prepareWaveItem(ctx, p) {
   return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 // A storyboard item of an approved wave builds its own inputs (EJ 2026-10-26): Story Atom gives the board holding the item's time point
-// (cells with verbatim source, location, cast, props, style line); this service resolves each entity's pictures from its own links
-// (cast sheet crops, the location's icon and top-down, sub-location icons, prop cells); compose_board_sheets builds the cell guide and
-// the location, cast and prop sheets; the cut plan freezes the cells, the sidebar cast and the top-down for the director board. A
-// missing reference refuses the item before anything is stored (references_missing).
+// (cells with verbatim source, location, cast, props, style line, and each entity's confirmed states with their time points); this
+// service resolves each entity's pictures from its own links in this workspace (cast sheet crops, the location's icon and top-down,
+// sub-location icons, prop cells, the same for each state); compose_board_sheets builds the cell guide and the location, cast and prop
+// sheets, each entity at the state covering its time points (MEDIA_LOCKED §3); the cut plan freezes the cells, the sidebar cast and the
+// top-down for the director board. A missing reference refuses the item before anything is stored (references_missing).
 const CAST_CROPS = { front: 'front', back: 'back', icon: 'icon', eyes: 'eyes', back_of_head: 'back_head', mark: 'mark' };
-async function currentSlots(ctx, project_id, node) {
-  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+// A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
+async function currentSlots(ctx, project_id, node, workspace_id = null) {
+  const all = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+  const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
+  const links = all.filter(l => !l.workspace_id || !workspace_id || mine(l)).sort((a, b) => Number(mine(b)) - Number(mine(a)));
   const by = new Map();
   for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
   return { slot: s => by.get(s)?.media_id, links };
 }
+// A state's pictures, in the shape of its base's: a state sheet is cut at the base sheet's lines and its icon is state_icon; a place
+// state is an edit of the top-down and keeps the base's eye-level icon; a prop state is its grid cell.
+async function stateImages(kind, state, slotsOf, base) {
+  const { links, slot } = await slotsOf(state.node);
+  const cur = links.filter(l => !l.is_stale);
+  const crop = suffix => cur.find(l => l.slot && l.slot !== 'state_icon' && l.slot.endsWith('_' + suffix))?.media_id;
+  const pick = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+  if (kind === 'cast') return pick({ ...Object.fromEntries(Object.entries(CAST_CROPS).filter(([k]) => k !== 'icon').map(([k, v]) => [k, crop(v)])), icon: slot('state_icon') });
+  if (kind === 'location') return pick({ topdown: cur.find(l => l.slot === 'location_state' || l.role === 'state')?.media_id, icon: base.icon });
+  return pick({ cell: cur.find(l => l.slot === 'prop_grid_cell')?.media_id ?? slot('prop_base') });
+}
+async function statesOf(kind, entity, slotsOf, base) {
+  const out = [];
+  for (const s of entity.states ?? []) out.push({ node: s.node, time_points: s.time_points ?? [], differences: s.differences ?? null, images: await stateImages(kind, s, slotsOf, base) });
+  return out;
+}
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
+// omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
-  const cast = [], sidebar = [];
+  const cast = [], sidebar = [], omitted = [];
   for (const c of bi.cast ?? []) {
     const { slot } = await slotsOf(c.node);
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
     const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
-    cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) } });
+    const states = await statesOf('cast', c, slotsOf);
+    cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
     sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}) });
   }
   let location;
@@ -92,28 +114,43 @@ export async function storyboardPlan(bi, slotsOf) {
     for (const s of bi.location.sublocations ?? []) {
       const icon = (await slotsOf(s.node)).slot('location_icon');
       if (icon) subs.push({ node: s.node, icon, connections: s.connections ?? 0 });
+      else omitted.push({ node: s.node, kind: 'sublocation' });
     }
-    location = { node: bi.location.node, name: bi.location.name, topdown: slot('location_topdown') ?? slot('location_draft'), icon: slot('location_icon'), sublocations: subs };
+    // The top-down is step 3, or step 1 when the person chose to keep it (that choice is linked in the same slot, preset-links.js).
+    // The draft is never taken on its own: a place with neither is refused (references_missing).
+    const base = { topdown: slot('location_topdown'), icon: slot('location_icon') };
+    const states = await statesOf('location', bi.location, slotsOf, base);
+    location = { node: bi.location.node, name: bi.location.name, ...base, sublocations: subs, ...(states.length ? { states } : {}) };
   }
   const props = [];
   for (const pr of bi.props ?? []) {
     const { links, slot } = await slotsOf(pr.node);
     const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
-    if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell });
+    const states = await statesOf('prop', pr, slotsOf);
+    if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
+    else omitted.push({ node: pr.node, kind: 'prop' });
   }
   const time_points = bi.time_points.map(t => ({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
     ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.source ? { source: t.source } : {}), cast: t.cast ?? [], props: t.props ?? [], ...(t.action ? { action: t.action } : {}) }));
   const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
   const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', dialogue: t.dialogue ?? [] })),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
-  return { compose, dissect };
+  return { compose, dissect, omitted };
 }
+// The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
+// graph is refused (board_changed) rather than prepared from a board the person did not approve.
 async function prepareStoryboardItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
-  const { compose, dissect } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node));
+  const now = (bi.time_points ?? []).map(t => t.time_point);
+  if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
+  const { compose, dissect, omitted } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
-  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
+  const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  if (!omitted.length || !r?.data) return r;
+  const count = kind => omitted.filter(o => o.kind === kind).length;
+  const said = [count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(' and ');
+  return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give

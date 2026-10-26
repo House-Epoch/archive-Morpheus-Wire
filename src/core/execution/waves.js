@@ -46,7 +46,8 @@ export function priceSlot(workspace_id, entry) {
   const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
   const main = tablePrice(params, seconds);
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
-  // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2).
+  // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2). Its time
+  // points are frozen on the item, so the prepare builds exactly the board that was approved.
   const frames = route.wave === 'storyboards' ? (entry.time_points?.length ?? null) : null;
   const extend = name === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
@@ -57,7 +58,7 @@ export function priceSlot(workspace_id, entry) {
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
     ...(seconds ? { seconds } : {}), ...(extend ? { extension_credits: extend } : {}),
-    ...(frames ? { frames, credits_per_frame: round2(main / frames) } : {}),
+    ...(frames ? { frames, credits_per_frame: round2(main / frames), time_points: [...entry.time_points] } : {}),
     max_jobs: route.max_jobs, output_key: [workspace_id, key.replace(/:/g, '_')].join(':'),
     ...(entry.media_id ? { stale_media_id: entry.media_id, reason: entry.reason ?? null } : {}),
   };
@@ -142,6 +143,7 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     route: routeName(item), tool: item.tool, node: item.node,
     ...(item.parent ? { parent_node: item.parent } : {}),
     ...(item.time_point ? { time_point: item.time_point } : {}),
+    ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };
