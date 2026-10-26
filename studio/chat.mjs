@@ -23,6 +23,8 @@ export const PROMPT_VERSION = 'chat-8';
 export const DEADLINE_MS = 40000;
 /** A person turn's tool work stops taking new calls after this many ms (from the arrival of the message) or this many rounds with tools; the reply is then written with no tools. */
 export const TOOL_BUDGET_MS = 18000;
+/** N92: a write tool (anything that is not a read) is not skipped by the tool budget; it runs when the deadline leaves this many ms for its own timeout. */
+export const WRITE_TOOL_MS = 15000;
 export const TOOL_ROUNDS = 3;
 /** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
 export const TOOL_WAIT_MS = 30000;
@@ -30,6 +32,8 @@ export const TOOL_WAIT_MS = 30000;
 export const REWRITE_MS = 12000;
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
+/** N92: the question a reply asks when a build_graph call was not run for lack of time and no build is running or started. */
+export const BUILD_RETRY_QUESTION = 'Shall I try building it again?';
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
 /** The lead of a reply the final model call could not finish by the deadline (the gap question is added after it). Says nothing about time or saving. */
@@ -2242,6 +2246,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // N75: past the deadline the guards make no store or project read; they use the held notes and script this turn already read (known).
   const late = () => elapsed() >= DEADLINE_MS;
   const known = { held: null, script: null };
+  // N92 (guard cost): each guard read of the turn is made once and reused. A landed write clears the reads (readOnce), so a later read sees it.
+  const reads = new Map();
+  const readOnce = (kind, read) => { if (!reads.has(kind)) reads.set(kind, read()); return reads.get(kind); };
   // A model call's signal: the person's abort, and a timer that ends the call at endsBy ms from the message (timedOut() tells the timer from the abort).
   const timed = endsBy => {
     const timer = new AbortController();
@@ -2431,7 +2438,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const noteOk = notes.some(landedRow), noteFailed = notes.some(e => !landedRow(e));
     let makingSet = true;
     // N75: past the deadline the making is the one this turn already read (no project read).
-    if (!wrote && MAKING_CLAIM_RE.test(reply)) { if (late()) makingSet = MAKING.includes(state.making); else try { makingSet = Boolean((await store.getProjects(user))[project]?.making); } catch { makingSet = true; } }
+    if (!wrote && MAKING_CLAIM_RE.test(reply)) { if (late()) makingSet = MAKING.includes(state.making); else try { makingSet = Boolean((await readOnce('projects', () => store.getProjects(user)))[project]?.making); } catch { makingSet = true; } }
     // A write in this turn or a stored earlier one backs a save (N40). The Complete step is seen when this run's Complete notice is in the chat or folded in this turn.
     const allFns = new Map(entries.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     // A save that landed (N51b): a refused fill or graph_note does not back the positive half of a save sentence.
@@ -2449,13 +2456,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const heldOf = async () => {
     if (late()) return known.held ?? [];
-    try { return known.held = await store.readHeld(user, project); } catch { return []; }
+    return readOnce('held', async () => { try { return known.held = await store.readHeld(user, project); } catch { return []; } });
   };
   // The attached script's text (N60): a deferral reads its place names from it.
   const scriptText = async () => {
     if (late()) return known.script ?? '';
     // N80 (ruling 4): a script pasted into the chat ("Here's my script, build it: ...") is the script when no script file is attached.
-    try { return known.script = (await store.getSource(user, project))?.text || pastedScript(entries); } catch { return pastedScript(entries); }
+    return readOnce('script', async () => { try { return known.script = (await store.getSource(user, project))?.text || pastedScript(entries); } catch { return pastedScript(entries); } });
   };
   // N83 (ruling 3): the Verifying step is done for this run (its notice is this turn's, folded, or stored). The change gate waits for it.
   const verifiedNow = () => {
@@ -2479,7 +2486,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const nextQuestion = async () => (makingDue() ? MAKING_QUESTION : questionFor());
   // Whether a build is running now (N51b): the card reads running, or the latest run's started notice is stored and its Complete is not.
   const buildingNow = async () => {
-    if (!late() && await buildRunning(ctx, project)) return true;
+    if (!late() && await readOnce('build', () => buildRunning(ctx, project))) return true;
     const run = String([...entries].reverse().find(e => e?.notice_key)?.notice_key ?? '').split(':')[0];
     return run !== '' && noticeSaid(entries, run + ':started') && !noticeSaid(entries, run + ':complete');
   };
@@ -2878,8 +2885,17 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for
   // it, '' when none) to the guarded text, and the reply is persisted. The forward field of a finished reply is stored with it.
+  // N92 (ruling 3): a build the deadline kept from running is offered again as the reply's question, only while no build runs or started.
+  const retryBuildAsk = async text => {
+    if (!text.trim() || !entries.slice(entries.indexOf(userEntry)).some(e => e.role === 'tool' && e.skipped && e.name === 'build_graph')) return null;
+    if (await buildStarted()) return null;
+    return lastQuestion(text) ? replaceLastQuestion(text, BUILD_RETRY_QUESTION) : [text.trim(), BUILD_RETRY_QUESTION].join('\n\n');
+  };
   const storeReply = async (entry, { path, shown = '' }) => {
-    const { text, fixes } = await guardReply(entry.content ?? '', path);
+    const guarded = await guardReply(entry.content ?? '', path);
+    const retried = await retryBuildAsk(guarded.text);
+    const text = retried ?? guarded.text;
+    const fixes = retried ? [...guarded.fixes, 'build_retry'] : guarded.fixes;
     // A tool-call message with no text is not a reply: nothing is logged for it.
     if (String(entry.content ?? '').trim()) log({ event: 'reply_guard', turn_id: turnId, path, fixes });
     if (fixes.includes('repeat_guard')) await safeRecord({ kind: 'repeat_question_fix', ok: true });
@@ -3012,8 +3028,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (!questionGuard || signal?.aborted) return;
     const cctx = await claimCtx(reply);
     // "You said / chose / confirmed ..." is backed only by an answer or a held note in this chat (N28).
-    let held = [];
-    try { held = await store.readHeld(user, project); } catch { held = []; }
+    const held = await heldOf();
     const saidCtx = { held, pairs: settledPairs(entries) };
     const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx), said: unsaidClaim(reply, saidCtx) };
     // A note claim with no note that worked is fixed locally, with no rewrite call (N39).
@@ -3211,8 +3226,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     toolRounds++;
     for (const c of calls) {
       if (signal?.aborted) break;
-      // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
-      if (timeUp || outOfTime()) {
+      // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved. N92: only a read is skipped by
+      // the tool budget; a write runs while the deadline leaves room for its own timeout (WRITE_TOOL_MS).
+      const skipped = timeUp || (readOnlyCall(c.name, c.args) ? outOfTime() : DEADLINE_MS - elapsed() < WRITE_TOOL_MS);
+      if (skipped) {
         send('tool', { id: c.id, name: c.name, args: c.args });
         send('tool_result', { id: c.id, ok: false, skipped: true, text: NOT_RUN, structured: null });
         await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(NOT_RUN), structured: null, at: new Date().toISOString() });
@@ -3244,6 +3261,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
       send('tool_result', { id: c.id, ok: landed, text: clean.slice(0, 4000), structured: data });
       await persist(row);
+      // N92: a landed write may change the held notes, the making or the build run, so the guard reads are made again (readOnce).
+      if (landed) reads.clear();
       await safeRecord({ kind: 'tool', service: 'studio', tool: c.name, ms: Date.now() - toolStarted });
     }
   }
