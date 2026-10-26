@@ -258,6 +258,9 @@ async function linkMedia(ctx, a) {
     a = { ...a, media_id };
   }
   if (!a.media_id) throw new Error('media_id_required');
+  // The look: any style reference goes to the story's look node (found, or filed when the story has none), whatever node the chat
+  // named (live: node "media_style", not a node id, was refused and the look never set).
+  if (a.role === 'style_ref') return pictureTo(ctx, project_id, { name: 'the story look', media_id: a.media_id, role: 'style_ref' });
   // By name (no node id yet): before the story is ready the picture waits and lands then; once ready it is linked now.
   if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon' });
   if (!a.node) throw new Error('node_required');

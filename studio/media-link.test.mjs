@@ -254,3 +254,26 @@ test('allowlist: link_node_media is NOT on the page /studio-api/call route, and 
   assert.equal(FORBIDDEN.has('link_node_media'), false);
   assert.equal(FORBIDDEN.has('morpheus_link_node_media'), false);
 });
+
+test('link: a style reference goes to the story look node whatever node the chat named', async () => {
+  const links = [], sas = [];
+  const MEDIA_S = 'media_' + 'd'.repeat(32);
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' }, conversationId: null,
+    activeBuild: () => null,
+    store: { readHeld: async () => [], writeHeld: async () => {} },
+    sa: async (name, args) => {
+      sas.push([name, args]);
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_projects') return { structuredContent: { current_workspace_id: 'workspace_film', time_points: 4 } };
+      return { structuredContent: {} };
+    },
+    morpheus: async (name, args) => { links.push([name, args]); return { structuredContent: { ok: true } }; },
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA_S, node: 'media_style', role: 'style_ref' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  assert.equal(links.length, 1);
+  assert.equal(links[0][1].node, 'media_style_look');
+  assert.equal(links[0][1].role, 'style_ref');
+  assert.equal(links[0][1].workspace_id, 'workspace_film');
+});
