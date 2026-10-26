@@ -184,3 +184,10 @@ test('queue: with dispatch switched off the runner touches nothing', async () =>
   assert.deepEqual(await runner.tick(), { skipped: 'dispatch_disabled' });
   assert.equal(scanned, 0);
 });
+
+test('a timed-out submit is kept for the next tick, never cancelled as unspent', async () => {
+  const { transientDispatch } = await import('../src/core/queue.js');
+  assert.equal(transientDispatch('MCP error -32001: Request timed out'), true);
+  assert.equal(transientDispatch('provider_unavailable'), true);
+  assert.equal(transientDispatch('preset_field_missing'), false);
+});

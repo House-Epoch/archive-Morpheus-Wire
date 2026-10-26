@@ -8,6 +8,9 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob } from './exe
 // nothing new starts; after a minute each affected project gets a held flag. When Story Atom returns the held links and
 // flags are delivered and the queue resumes.
 const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
+// A timed-out submit may or may not have reached the provider, so it is never cancelled as "nothing was spent": it stays queued for the next tick.
+const TIMED_OUT = /timed out|timeout|ETIMEDOUT|ECONNRESET/i;
+export const transientDispatch = message => TRANSIENT.has(message) || TIMED_OUT.test(String(message ?? ''));
 
 export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;
@@ -36,7 +39,7 @@ export function queueRunner(deps) {
         try { await executeProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }); started++; }
         catch (error) {
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
-          if (TRANSIENT.has(error.message)) continue;
+          if (transientDispatch(error.message)) continue;
           // Never submitted, so nothing was spent: cancel it and flag it (01 rule 3). The item can be requested again.
           await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }).catch(() => {});
           await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,
