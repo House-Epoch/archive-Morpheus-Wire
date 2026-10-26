@@ -36,7 +36,7 @@ export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;
   const ctxFor = owner => ({ ...deps, owner, identity: { owner, scopes: [] } });
   let timer = null, busy = false;
-  const tried = new Map(), timeouts = new Map();
+  const tried = new Map(), timeouts = new Map(), flagged = new Set();
 
   async function tick() {
     if (busy) return { skipped: 'busy' };
@@ -62,6 +62,12 @@ export function queueRunner(deps) {
           if (error.message === 'parent_not_ready') {
             const r = await requeueWaiting(ctx, q, { tried }).catch(e => ({ error: e.message }));
             if (!r.skipped) log({ event: 'queue_parent_waiting', job_id: q.job_id, ...r });
+            // A re-prepare the wave refuses (the item's jobs used up, say) would otherwise retry quietly forever: flag it once (blind audit).
+            if (r.error && !flagged.has(q.job_id)) {
+              flagged.add(q.job_id);
+              await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,
+                message: 'An approved media job (' + q.job_id + ') is waiting for its parent picture and could not be prepared again (' + r.error + '). Nothing was spent.' }).catch(() => {});
+            }
             continue;
           }
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
