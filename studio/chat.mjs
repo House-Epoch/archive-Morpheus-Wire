@@ -554,6 +554,8 @@ export const CHANGE_QUESTION = 'Anything you want to change before we go on?';
 const GENERIC_GATE_RE = /\bwhat would you like to change or add next\b|\banything else\b|\bwhat next\b|\bchange or add\b/i;
 // N63 (A8, A10): the chat's own tool talk that reaches a reply ("timed out", "the save goes through", "the write"). A sentence with a question is kept.
 const TECH_TALK_RE = /\b(timed out|time out|the save goes through|the right place to write|write the|the write)\b/i;
+// "Here's a (quick | visual | rough) sketch (of X):" said with no sketch drawn in the turn.
+export const SKETCH_CLAIM_RE = /\b[Hh]ere(?:['’]s| is) (?:a |my )?(?:quick |visual |rough |first )?sketch(?: of [^:.!?]{1,60})?:\s*/;
 const STEP_LABEL = { cast_looks: 'cast looks', world: 'places', storyboard: 'storyboard' };
 // The pictures a waiting step names to the reply (the example in the per-turn line).
 const WAIT_HINT = { cast_looks: 'cast pictures', world: 'place pictures' };
@@ -2280,6 +2282,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const attributed = dropMadeUpAttribution(out, view.filter(e => e?.role === 'user').map(e => String(e.content ?? '')).join(' '));
     if (attributed !== out) { fixes.push('attribution'); out = attributed; }
     // N63 (A8, A10): a sentence about the chat's own tool work ("timed out", "the save goes through", "the write") is dropped; a question is kept.
+    // No sketch was drawn this turn: "Here's a visual sketch: <words>" is a proposal in words, said as one (loop 7 claimed a sketch it never made).
+    if (!sketchesShown && SKETCH_CLAIM_RE.test(out)) { out = out.replace(SKETCH_CLAIM_RE, 'I picture '); fixes.push('sketch_claim'); }
     const techFree = dropSentences(out, s => TECH_TALK_RE.test(s) && !s.includes('?'));
     if (techFree !== out) { fixes.push('tech_talk'); out = techFree; }
     // N71 (L31-B11, B12, B13): a review step is never asked, since no frame exists yet. Its sentences are dropped; a reply left without a question,

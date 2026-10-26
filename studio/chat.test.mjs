@@ -1845,3 +1845,10 @@ test('lookDescriber reads the look picture through its Morpheus delivery link an
   const none = lookDescriber({ call: async () => { throw new Error('no call'); }, morpheus: async () => ({ structuredContent: {} }), project: 'p', fetchImpl });
   assert.equal(await none('m'), '');
 });
+
+test('a sketch claimed in words with no sketch drawn is said as a proposal', async () => {
+  const { SKETCH_CLAIM_RE } = await import('./chat.mjs');
+  const said = 'For the merchant, here’s a visual sketch: a middle-aged man in a neat, dark robe. Does that feel close?';
+  assert.equal(said.replace(SKETCH_CLAIM_RE, 'I picture '), 'For the merchant, I picture a middle-aged man in a neat, dark robe. Does that feel close?');
+  assert.equal(SKETCH_CLAIM_RE.test('Here are four sketches of the look.'), false, 'a card of sketches is not this claim');
+});

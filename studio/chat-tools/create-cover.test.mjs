@@ -107,11 +107,15 @@ test('hold while a build runs: appended as a held note with the contract shape',
   assert.equal(ctx.notes.length, 0, 'nothing is written mid-build');
 });
 
-test('hold after the graph exists and no build runs: refused with write_now, nothing held', async () => {
+test('hold after the graph exists and no build runs: written now on the node of that name, nothing held', async () => {
   const ctx = fakeCtx({ graph: [julie], overview: { time_points: 5 } });
   const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { age: 'mid 30s' } });
-  assert.deepEqual(r, { held: false, write_now: true, tell: null });
+  assert.equal(r.written, true);
+  assert.equal(r.node_name, 'Julie');
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+  // No node of that name: the chat is told to write it itself.
+  const none = await run(ctx, { action: 'hold', name: 'Nobody Here', fields: { age: '40' } });
+  assert.deepEqual(none, { held: false, write_now: true, tell: null });
 });
 
 test('hold before any graph exists is allowed without a build', async () => {

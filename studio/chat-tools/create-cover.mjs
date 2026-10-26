@@ -157,6 +157,25 @@ async function hold(ctx, project, a) {
           tell: [lookDone && 'The look of the story now carries that.', noted && 'The rest is noted for the story.'].filter(Boolean).join(' ') };
       }
       const picture = media_id ? await pictureTo(ctx, project, { name, media_id, role }) : null;
+      // A character's, place's or prop's details on a built story are written now on the node of that name (loop 7: "Yes, the red outfit
+      // for Mei" answered write_now and the chat never made the write). An unclear name is asked; no node at all keeps write_now.
+      if (Object.keys(fields).length && !isStyleNote(fields)) {
+        const kinds = kindsForFields(fields);
+        const cands = candidatesFor((await fillableOf(ctx, project)).filter(n => n.kind !== 'media_style' && (!kinds || kinds.includes(n.kind))), name);
+        const exact = cands.filter(c => normName(c.name) === normName(name));
+        const pick = exact.length === 1 ? exact[0] : cands.length === 1 ? cands[0] : null;
+        if (pick) {
+          const type = TYPE_OF_KIND[pick.kind];
+          const own = Object.fromEntries(Object.entries(fields).filter(([k]) => FIELDS[type].includes(k)));
+          const r = Object.keys(own).length ? await fill().handler(ctx, { action: 'write', node: pick.id, fields: own, project_id: project }) : null;
+          if (r && (r.accepted !== false || r.already)) {
+            const noteId = text ? await storyNote(ctx, project, `${pick.name}: ${text}`) : null;
+            return { held: false, written: true, node_name: pick.name, ...(noteId ? { noted: true, inbox: noteId } : {}), ...(picture ? { picture } : {}), tell: `Saved for ${pick.name}.` };
+          }
+        } else if (cands.length > 1) {
+          return { held: false, written: false, ask: { name, candidates: cands.map(c => c.name) }, tell: askTell({ name, candidates: cands.map(c => c.name) }) };
+        }
+      }
       return { held: false, write_now: Boolean(Object.keys(fields).length || text), ...(picture ? { picture } : {}), tell: picture?.tell ?? null };
     }
   }
