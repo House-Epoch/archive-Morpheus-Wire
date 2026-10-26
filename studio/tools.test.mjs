@@ -499,3 +499,16 @@ test('workspace create sends only real time point ids (none left = the whole sto
   await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Film', output: 'film', aspect_ratio: '16:9', time_points: ['the opening'] }));
   assert.equal('time_points' in calls.find(c => c[0] === 'story_atom_workspace')[1], false);
 });
+
+test('workspace: a read with no id is the project current workspace (the first conversation)', async () => {
+  const seen = [];
+  const ctx = { project: 'project_one', person: { id: 'u1' }, sa: async (name, args) => {
+    seen.push([name, args]);
+    if (name === 'story_atom_projects') return { structuredContent: { current_workspace_id: 'workspace_film' } };
+    return { structuredContent: { id: args.workspace_id } };
+  } };
+  const { conversationWorkspace } = await import('./tools.mjs');
+  const r = await conversationWorkspace(ctx, { action: 'read' });
+  assert.equal(r.id, 'workspace_film');
+  assert.deepEqual(seen.at(-1), ['story_atom_workspace', { action: 'read', project_id: 'project_one', workspace_id: 'workspace_film' }]);
+});

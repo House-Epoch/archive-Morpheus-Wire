@@ -167,6 +167,12 @@ export async function conversationWorkspace(ctx, args) {
       const ids = Array.isArray(args.time_points) ? args.time_points.filter(t => /^time_point_\d{4}$/.test(String(t))) : undefined;
       args = { ...args, time_points: ids?.length ? ids : undefined, media_style: /^media_style_[a-z0-9_]+$/.test(String(args.media_style ?? '')) ? args.media_style : undefined };
     }
+    // A call about "the workspace" with no id is about the project's current one (live: a read without an id came back "not found" and
+    // the chat asked the person to reopen their workspace).
+    if (['read', 'aspect', 'style', 'reorder'].includes(args.action) && !args.workspace_id) {
+      const current = (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
+      if (current) args = { ...args, workspace_id: current };
+    }
     let media_style = args.media_style;
     if (args.action === 'create' && !media_style) {
       const found = await sa(ctx, 'story_atom_find', { project_id, kind: 'media_style' }).catch(() => null);

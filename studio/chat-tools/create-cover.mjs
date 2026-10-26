@@ -350,20 +350,16 @@ async function styleRef(ctx, project, a) {
   const media_id = await mediaOf(ctx, a);
   if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
   const building = Boolean(await buildFor(ctx, project));
-  const style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  // A built story has no look node of its own (the build makes none): the chosen look is filed as one now, so the picture is linked
+  // where Story Atom reads a style reference. The link goes through Morpheus, which checks the picture is this person's.
+  if (!style && !building) style = await ensureStyleNode(ctx, project, a.fields?.style_line ?? a.text).catch(() => null);
   if (!style) {
     const held = await ctx.store.readHeld(ctx.person.id, project);
     const at = held.findIndex(n => isLookNote(n));
     const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id } : n))
       : [...held, { id: nextId(held), name: STORY_LOOK, fields: {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
     await ctx.store.writeHeld(ctx.person.id, project, next);
-    // A built story with no look node yet takes the picture now, as its workspace's style reference (Story Atom reads it there until
-    // a look node exists; the held note links it to that node later).
-    const workspace_id = building ? null : await workspaceOf(ctx, project);
-    if (workspace_id) {
-      await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, style_ref: media_id });
-      return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
-    }
     return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
   await linkStyleRef(ctx, project, style.id, media_id);
@@ -373,6 +369,14 @@ const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || Strin
 // Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
 // default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
 // STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
+/** The story's look node, filed through Story Atom's forms when the story has none (its style line: the person's words, else plain). */
+async function ensureStyleNode(ctx, project, styleLine = '') {
+  const found = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  if (found) return found;
+  const line = txt(styleLine).slice(0, 500) || 'The look of the person\'s style reference picture.';
+  unwrap(await ctx.sa('story_atom_change', { project_id: project, forms: { media_style: [{ name: 'The story look', style_line: line, description: line }] } }));
+  return (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style') ?? null;
+}
 // A conversation is bound to its own workspace only (never the project's current one); without a conversation, the project's.
 const workspaceOf = async (ctx, project) => (ctx.conversationId ? (ctx.workspaceId || null)
   : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null);

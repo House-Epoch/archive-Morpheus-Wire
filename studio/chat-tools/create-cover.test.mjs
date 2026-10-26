@@ -492,23 +492,34 @@ test('match: a held picture-only note is linked as the icon of the node with exa
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
 });
 
-// EJ: a picture the person gives can be the look too. Once the story is built with no look node yet, it is the workspace's style
-// reference at once (Story Atom reads it there), and "the story look" by name goes the same way.
-test('style_ref: a given picture (media_id) on a built story with no look node becomes the workspace style reference now', async () => {
+// EJ: a picture the person gives can be the look too. A built story has no look node (the build makes none), so one is filed through
+// Story Atom's forms, the picture is linked to it as the style reference through Morpheus (which checks the picture is the person's),
+// and the workspace is pointed at it. "the story look" by name goes the same way.
+test('style_ref: a given picture on a built story with no look node files the look node and links the picture to it', async () => {
   const ctx = fakeCtx({ overview: { current_workspace_id: 'workspace_film', time_points: 10 } });
   const sa = ctx.sa.bind(ctx);
-  ctx.sa = async (name, args) => (name === 'story_atom_workspace' ? (ctx.calls.push(['sa', name, args]), { structuredContent: { id: args.workspace_id } }) : sa(name, args));
+  ctx.sa = async (name, args) => {
+    if (name === 'story_atom_change') { ctx.calls.push(['sa', name, args]); ctx.graph.push(N('media_style_the_story_look', 'media_style', 'The story look', {})); return { structuredContent: { written: 1 } }; }
+    if (name === 'story_atom_workspace') { ctx.calls.push(['sa', name, args]); return { structuredContent: { id: args.workspace_id } }; }
+    return sa(name, args);
+  };
   const MEDIA = 'media_' + 'c'.repeat(32);
-  const r = await run(ctx, { action: 'style_ref', media_id: MEDIA });
+  const r = await run(ctx, { action: 'style_ref', media_id: MEDIA, fields: { style_line: 'warm sunlit film photograph, grain, deep indigo and red' } });
   assert.equal(r.linked, true);
-  const ws = ctx.calls.filter(([, name]) => name === 'story_atom_workspace');
-  assert.deepEqual(ws.map(([, , args]) => args), [{ project_id: P, action: 'style', workspace_id: 'workspace_film', style_ref: MEDIA }]);
-  // Held as well, so a look node made later gets the link.
-  const [note] = await ctx.store.readHeld('u1', P);
-  assert.equal(note.style_ref, MEDIA);
-  // By name: "the story look" is the style reference, not a node picture.
+  const change = ctx.calls.find(([, name]) => name === 'story_atom_change');
+  assert.deepEqual(change[2].forms.media_style[0], { name: 'The story look', style_line: 'warm sunlit film photograph, grain, deep indigo and red', description: 'warm sunlit film photograph, grain, deep indigo and red' });
+  // The picture goes through Morpheus's link (its ownership check), never written raw into Story Atom.
+  assert.equal(ctx.links.length, 1);
+  assert.equal(ctx.links[0][0], 'link_node_media');
+  assert.equal(ctx.links[0][1].node, 'media_style_the_story_look');
+  assert.equal(ctx.links[0][1].role, 'style_ref');
+  assert.equal(ctx.links[0][1].media_id, MEDIA);
+  const ws = ctx.calls.filter(([, name]) => name === 'story_atom_workspace').map(([, , args]) => args);
+  assert.deepEqual(ws, [{ project_id: P, action: 'style', workspace_id: 'workspace_film', media_style: 'media_style_the_story_look' }]);
+  assert.equal(ws.some(args => 'style_ref' in args), false, 'no raw media id written to the workspace');
+  // By name: "the story look" is the style reference, not a node picture (the look node now exists, so it is linked again, keyed).
   const { pictureTo } = await import('./create-cover.mjs');
   const again = await pictureTo(ctx, P, { name: 'the story look', media_id: MEDIA, role: 'icon' });
   assert.equal(again.linked, true);
-  assert.equal(ctx.links.length, 0, 'no node picture link');
+  assert.equal(ctx.links.every(([, args]) => args.role === 'style_ref'), true);
 });
