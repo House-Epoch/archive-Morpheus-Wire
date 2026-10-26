@@ -991,6 +991,7 @@ const openerWordsOf = said => new Set(String(said?.[0] ?? '').toLowerCase().matc
 const backedBy = (word, script, held) => new RegExp(`\\b${word.replace(/[^\p{L}]/gu, '')}\\b`, 'iu').test(String(script ?? '')) || (held ?? []).some(n => String(n?.name ?? '').toLowerCase() === word.toLowerCase());
 // N67 (CN66 B16): an option never names the look once the look is answered ("the style and the lighthouse" is two things already chosen).
 const namesAnswered = (option, answered) => Boolean(answered?.look) && /\b(style|look|looks|tone|palette)\b/i.test(String(option ?? ''));
+const ARTICLE_WORDS = new Set(['a', 'an', 'the']);
 // `character` (N66, B14): a character question's option is never a place name.
 const usableOption = (option, { said = [], script = '', held = [], character = false, answered = null, accepted = [] } = {}) => {
   if (!option || FILLER_OPTION_RE.test(option)) return null;
@@ -1000,7 +1001,8 @@ const usableOption = (option, { said = [], script = '', held = [], character = f
   if (accepted.includes(normOption(option))) return null;
   if (character && isPlaceName(option)) return null;
   if (namesAnswered(option, answered)) return null;
-  const words = option.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+  // N82: articles are not words of the opener ("a quiet mystery" in the opener does not bar "a worn wool coat").
+  const words = (option.toLowerCase().match(/[\p{L}']+/gu) ?? []).filter(w => !ARTICLE_WORDS.has(w));
   const opener = openerWordsOf(said);
   return words.some(w => opener.has(w) && !backedBy(w, script, held)) ? null : option;
 };
@@ -1026,12 +1028,98 @@ const ageOption = (question, { held = [], reply = '', script = '' } = {}) => {
   if (scripted) return scripted.toLowerCase();
   return /\b(?:at|aged?)\s+(\d{1,3})\b/i.exec(String(reply ?? ''))?.[1] ?? 'thirty-something';
 };
+// N82 (ruling: option types): the type a question asks for. The rules run in order, so "What color is Julie's coat?" is a colour, and
+// "Who wears the coat?" is a person. A question with no type returns null and keeps the N60 chain.
+const COLOUR_NAME = 'red|blue|navy|grey|gray|green|olive|ochre|amber|gold|golden|black|white|brown|yellow|orange|pink|purple|teal|cream|rust|bronze|silver|sepia|maroon|khaki|tan|beige|crimson';
+const COLOUR_NAME_RE = new RegExp(`\\b(${COLOUR_NAME})\\b`, 'i');
+const CLOTHING_NOUN = 'coat|jacket|overcoat|cardigan|sweater|scarf|dress|shirt|blouse|trousers|jeans|boots|hat|cloak|raincoat|vest|skirt|gloves|shoes';
+const CLOTHING_RE = new RegExp(`\\b(${CLOTHING_NOUN})\\b`, 'i');
+const HAIR_RE = /\b(hair|tangled|braided|curly|cropped|blonde)\b/i;
+const TYPE_RULES = [
+  ['age', AGE_Q_RE],
+  ['colour', /\bcolou?rs?\b/i],
+  ['hair', /\bhair\b/i],
+  ['person', /^who\b/i],
+  ['clothing', /\b(wear|wears|wearing|outfit|wardrobe|clothes|clothing)\b/i],
+  ['clothing', CLOTHING_RE],
+  ['form', /\b(what are we making|comic|storyboard|video)\b/i],
+  ['place', /\b(where|places?|locations?|settings?)\b/i],
+  ['moment', /\b(opening|moments?|scenes?|first shot)\b/i],
+  ['person', CHARACTER_Q_RE],
+  ['tone', /\b(look|feel|mood|tone|genre|palette|style)\b/i],
+  ['yesno', /^(shall|should|do|does|is|are|can|would|will)\b/i],
+];
+/** The option type of a question (N82): 'age', 'colour', 'hair', 'clothing', 'form', 'place', 'moment', 'person', 'tone', 'yesno', or null. */
+export const questionType = question => TYPE_RULES.find(([, re]) => re.test(String(question ?? '')))?.[0] ?? null;
+// N82 (ruling: option types): a colour, clothing or hair option names that thing and nothing else. A place, a person name or a scene is never
+// an option for a colour, clothing, hair or age question, and a colour, clothing or hair word is never an option for a place or a person.
+const typeFits = (type, option) => {
+  const text = String(option ?? '');
+  if (type === 'colour') return COLOUR_NAME_RE.test(text) && !CLOTHING_RE.test(text);
+  if (type === 'clothing') return CLOTHING_RE.test(text);
+  if (type === 'hair') return HAIR_RE.test(text) && !CLOTHING_RE.test(text);
+  if (type === 'age') return AGE_RE.test(text) && !isPlaceName(text);
+  if (type === 'place') return !COLOUR_NAME_RE.test(text) && !CLOTHING_RE.test(text) && !HAIR_RE.test(text);
+  if (type === 'person') return !isPlaceName(text) && !COLOUR_NAME_RE.test(text) && !CLOTHING_RE.test(text);
+  return true;
+};
+// N82 (b): the palette the person already gave in this chat ("Grainy 90s film, cold blue" -> "faded navy"), from the first message that gives a look word.
+const PALETTE_SHADES = [
+  [/\b(blue|navy|cold|teal|slate|steel)\b/i, 'faded navy'],
+  [/\b(warm|amber|ochre|gold|golden|orange|sepia|brown)\b/i, 'faded ochre'],
+  [/\b(green|olive|moss)\b/i, 'faded olive'],
+  [/\b(red|rust|brick|crimson)\b/i, 'faded rust'],
+  [/\b(grey|gray|noir|muted|monochrome)\b/i, 'faded grey'],
+];
+const paletteShade = (said = []) => {
+  for (const t of said ?? []) {
+    const text = String(t ?? '');
+    if (!/\b(film|look|palette|feel|mood|tone|grade|grain\w*|noir)\b/i.test(text)) continue;
+    const hit = PALETTE_SHADES.find(([re]) => re.test(text));
+    if (hit) return hit[1];
+  }
+  return null;
+};
+// N82 (a): the value the script states for the question's character and attribute ("Julie ... a red coat" -> "red"; "Julie ... dark hair" -> "dark hair").
+const scriptValue = (type, names = [], noun = null, script = '') => {
+  if (!names.length) return null;
+  for (const line of String(script ?? '').split(/[\n.]/)) {
+    if (!names.some(n => new RegExp(`\\b${n}\\b`, 'i').test(line))) continue;
+    if (type === 'colour') {
+      const m = noun ? new RegExp(`\\b(${COLOUR_NAME})\\b(?:\\s+[\\w-]+){0,2}\\s+${noun}\\b`, 'i').exec(line) : COLOUR_NAME_RE.exec(line);
+      if (m) return (m[1] ?? m[0]).toLowerCase();
+    } else if (type === 'clothing') {
+      const m = new RegExp(`(?:\\b(${COLOUR_NAME})\\s+)?\\b(${CLOTHING_NOUN})\\b`, 'i').exec(line);
+      if (m) return `a ${m[1] ? `${m[1]} ` : ''}${m[2]}`.toLowerCase();
+    } else if (type === 'hair') {
+      const m = /\b([\w-]+)\s+hair\b/i.exec(line);
+      if (m) return `${m[1]} hair`.toLowerCase();
+    }
+  }
+  return null;
+};
+const TYPED_DEFAULT = { colour: 'faded navy', clothing: 'a worn wool coat', hair: 'dark, wind-tangled' };
+/** The option of a colour, clothing or hair question (N82): (a) the script's value, (b) the chat's palette, (c) the plain default for the type. */
+const typedOption = (type, question, { held = [], script = '', said = [], answered = null, accepted = [] } = {}) => {
+  const shade = paletteShade(said);
+  const noun = CLOTHING_RE.exec(String(question ?? ''))?.[1]?.toLowerCase() ?? null;
+  const picks = [
+    scriptValue(type, questionNames(question), noun, script),
+    type === 'colour' && shade,
+    type === 'clothing' && shade && `a ${shade} wool coat`,
+    TYPED_DEFAULT[type],
+  ];
+  return picks.find(o => o && usableOption(o, { said, script, held, answered, accepted }) && typeFits(type, o)) ?? null;
+};
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
 export const deferralOption = (question, { held = [], reply = '', script = '', said = [], answered = null, accepted = [] } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
+  const type = questionType(question);
+  // N82 (ruling: option types): a colour, clothing or hair question takes its option from its own type only, never from the reply's chain.
+  if (type === 'colour' || type === 'clothing' || type === 'hair') return typedOption(type, question, { held, script, said, answered, accepted });
   const character = CHARACTER_Q_RE.test(String(question ?? ''));
   const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
-  return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted })) ?? null;
+  return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted }) && typeFits(type, o)) ?? null;
 };
 // N79 (ruling 2): the options the person accepted: the "Shall we go with X?" proposals a yes answered, in their normal form.
 const acceptedOptions = (entries = []) => settledPairs(entries).filter(p => isYes(p.answer)).map(p => normOption(optionIn(lastQuestion(p.question)))).filter(Boolean);
@@ -1047,7 +1135,9 @@ export function optionRepair(text, question, ctx = {}) {
   const current = proposalSubject(proposal);
   const isAge = AGE_Q_RE.test(question);
   const character = CHARACTER_Q_RE.test(question);
-  const bad = o => !usableOption(o, { ...ctx, character }) || (isAge && !AGE_RE.test(o));
+  // N82: a proposal whose option is the wrong type for the question ("Lighthouse" for "What color is Julie's coat?") is rewritten too.
+  const type = questionType(question);
+  const bad = o => !usableOption(o, { ...ctx, character }) || !typeFits(type, o) || (isAge && !AGE_RE.test(o));
   if (!current || !bad(current)) return src;
   const option = deferralOption(question, ctx);
   // N67: the subject's words, joined by spaces (a multi-word option such as "the cliff path" is found in the reply as written).
