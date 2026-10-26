@@ -269,7 +269,7 @@ export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the base picture, shown in its dot (never a state). state = another look. frame = a time point frame.';
+const LINK_ROLE_HELP = 'icon = base picture, in its dot (never a state). state = another look. frame = a time point frame. reference, no picture: its icon.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -294,6 +294,18 @@ export async function attachedNames(ctx, project) {
   }
   return names;
 }
+/** The current icon picture of a story record (by id, or by its exact name among people, places and props), or undefined. */
+async function ownIcon(ctx, project_id, who) {
+  let id = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(String(who)) ? who : null;
+  if (!id) for (const kind of ['characters', 'locations', 'props']) {
+    const found = await sa(ctx, 'story_atom_find', { project_id, query: who, kind }).catch(() => null);
+    const hit = (found?.nodes ?? []).find(n => String(n.name).toLowerCase() === String(who).toLowerCase());
+    if (hit) { id = hit.node ?? hit.id; break; }
+  }
+  const r = id ? await sa(ctx, 'story_atom_node', { project_id, node: id }).catch(() => null) : null;
+  const media = Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : [];
+  return media.filter(m => m?.role === 'icon' && !m.superseded).at(-1)?.media_id;
+}
 // EJ: any picture can go to the story, a picked sketch too: its id (explore_id) is stored in Morpheus Wire first, then linked.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function linkMedia(ctx, a) {
@@ -305,6 +317,9 @@ async function linkMedia(ctx, a) {
     if (!/^media_[0-9a-f]{32}$/.test(String(media_id ?? ''))) throw new Error('explore_upload_failed');
     a = { ...a, media_id };
   }
+  // A reference or sheet with no picture named is the record's own icon (loop 8: the person said "her icon picture as her reference"
+  // and the chat could not find the picture among the uploads).
+  if (!a.media_id && ['reference', 'sheet'].includes(a.role) && (a.node || a.name)) a = { ...a, media_id: await ownIcon(ctx, project_id, a.node ?? a.name) };
   if (!a.media_id) throw new Error('media_id_required');
   // The look: any style reference goes to the story's look node (found, or filed when the story has none), whatever node the chat
   // named (live: node "media_style", not a node id, was refused and the look never set).
@@ -417,7 +432,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, a delivery link, or link a picture (media_id, or picked sketch explore_id) to a node or name in a role. Never say ids.',
+    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },

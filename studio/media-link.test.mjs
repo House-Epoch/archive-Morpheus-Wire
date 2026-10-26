@@ -116,7 +116,7 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
   assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
-  assert.match(media.params.properties.role.description, /icon = the base picture, shown in its dot \(never a state\)/);
+  assert.match(media.params.properties.role.description, /icon = base picture, in its dot \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
   assert.match(media.params.properties.role.description, /frame = a time point frame\./);
   assert.match(media.description, /Never say ids\./);
@@ -330,4 +330,25 @@ test('wave: a call with no wave name is the references wave, its names become re
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].wave, 'references');
   assert.deepEqual(sent[0][1].include, ['character_ada:']);
+});
+
+test('link: a reference with no picture named is the record\'s own icon', async () => {
+  const sent = [];
+  const ICON = 'media_' + 'c'.repeat(32);
+  const ctx = {
+    person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k',
+    describePicture: async (_id, kind) => (kind === 'safety' ? 'CLEAN' : ''),
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return ok({ nodes: args.kind === 'characters' ? [{ node: 'character_ada', name: 'Ada', kind: 'characters' }] : [] });
+      if (name === 'story_atom_node') return ok({ node: { id: 'character_ada', node: 'character_ada', kind: 'characters', name: 'Ada', fields: { appearance: 'A woman of thirty.' } }, media: [{ role: 'icon', media_id: ICON }] });
+      if (name === 'story_atom_projects') return ok({ time_points: 4 });
+      return ok({});
+    },
+    activeBuild: () => null,
+    morpheus: async (native, args) => { sent.push([native, args]); return ok({ linked: true }); },
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', name: 'Ada', role: 'reference' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  assert.equal(sent.at(-1)[1].media_id, ICON);
+  assert.equal(sent.at(-1)[1].role, 'reference');
 });
