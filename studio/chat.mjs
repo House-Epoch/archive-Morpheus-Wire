@@ -2012,6 +2012,34 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
   return candidates.find(ok) ?? null;
 }
 /** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
+// N84 (lead ruling): a reply's own proposal as its question ("I'd go with Julie." is "Shall we go with Julie?"), or null when it holds none.
+const proposalQuestion = text => {
+  const sentence = proposalOf(coreOf(text));
+  const option = sentence ? /\bgo with\s+([^.?!]+?)[.?!]*$/i.exec(sentence.trim())?.[1] : null;
+  return option ? `Shall we go with ${option}?` : null;
+};
+/**
+ * N84: the question a reply should have ended with. Its own proposal, as a question, when that passes every invariant and was not tried (`pick.skip`);
+ * else the one picker's question (nextOpenQuestion). `check` holds the brokenInvariant options, `pick` the nextOpenQuestion options.
+ */
+export function correctedQuestion(previousReply = '', check = {}, pick = {}) {
+  const own = proposalQuestion(previousReply);
+  if (own && !(pick.skip ?? []).includes(own) && !brokenInvariant(own, { ...check, started: null, confirm: null, partial: false })) return own;
+  return nextOpenQuestion(check.history, check.held, pick);
+}
+/**
+ * N84: the pending question a notice keeps (N83 ruling 1) when it passes every invariant. One that breaks one (the pre-Verifying change gate, an
+ * answered topic) is corrected with correctedQuestion, so the notice ends with the question the previous reply should have ended with.
+ * Null when nothing is pending.
+ */
+export function correctedPending(previousReply = '', history = [], pick = {}) {
+  const pending = pendingQuestion(history);
+  if (!pending) return null;
+  const check = { history, held: pick.held ?? [], script: pick.script ?? '', making: pick.making ?? null, complete: pick.complete ?? true, building: pick.building ?? false, verified: pick.verified ?? true, notice: true };
+  if (!brokenInvariant(pending, check)) return pending;
+  return correctedQuestion(previousReply, check, { ...pick, notice: true });
+}
+
 const repairQuestion = (text, q) => {
   const out = String(text ?? '');
   // N83 (ruling 3): a question left mid-reply is taken out too, so the picker's question is the only one.
@@ -2641,11 +2669,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       for (let k = 0; k < INVARIANT_LOOPS; k++) {
         // A yes that started a step keeps its inner question; the canonical pass (no startedQ) reads the step the turn started.
         const inner = startedQ ?? (startStep ? questionKey(innerQuestion(startStep, heldNotes)) : null);
-        const broken = brokenInvariant(out, { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText), complete: pick.complete, building: pick.building, verified: pick.verified });
+        const check = { history: view, held: heldNotes, script: pick.script, making: pick.making, started: inner, notice: Boolean(notice), partial: path !== 'canonical', confirm: deferConfirm ? questionKey(deferConfirm) : null, proposalTurn: !notice && isDeferral(personText), complete: pick.complete, building: pick.building, verified: pick.verified };
+        const broken = brokenInvariant(out, check);
         if (!broken) break;
         // A re-proposal (I4) is taken out whole: its "I'd go with X." lead goes with its question.
         if (broken === 4) out = dropSentences(out, s => /\bgo with\b/i.test(s) && normOption(optionIn(s)) === normOption(optionIn(lastQuestion(out))));
-        const q = nextOpenQuestion(view, heldNotes, { ...pick, notice: Boolean(notice), skip: tried });
+        // N84: the repair is the reply's own proposal as its question, else the picker's (the same correction a notice keeps, correctedPending).
+        const q = correctedQuestion(out, check, { ...pick, notice: Boolean(notice), skip: tried });
         if (!q) break;
         tried.push(q);
         out = repairQuestion(out, q);
@@ -2868,8 +2898,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     carried.push(...takeFoldedNow());
     const said = r ? lastQuestion(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
-    // N83 (ruling 1): the pending question (the last one no person message answered) is kept verbatim; the model's own question is not used then.
-    const question = pendingQuestion(entries) ?? (usable ? said : makingDue() ? MAKING_QUESTION : await questionFor());
+    // N83 (ruling 1): the pending question (the last one no person message answered) is kept when valid; the model's own question is not used then.
+    // N84: an invalid pending question is corrected (correctedPending), the same correction the previous reply's guard makes.
+    const asked = [...entries].reverse().find(e => e?.role === 'assistant' && lastQuestion(String(e.content ?? '')));
+    const pickNow = { held: await heldOf(), script: await scriptText(), making: state.making, complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow() };
+    const question = correctedPending(String(asked?.content ?? ''), entries, pickNow) ?? (usable ? said : makingDue() ? MAKING_QUESTION : await questionFor());
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
