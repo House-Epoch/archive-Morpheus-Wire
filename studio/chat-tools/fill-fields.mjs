@@ -588,7 +588,9 @@ async function explore(ctx, project, a) {
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. One the person picks goes on its story card at once: media link, explore_id, role icon.'
-      + (savedDetails.length ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
+      // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
+      // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
+      + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
   };
 }
 
@@ -699,7 +701,9 @@ export const TOOLS = [
         return receipt(ctx, project, a);
       }
       // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4.
-      const options = Array.isArray(a.options) ? a.options : [];
+      // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
+      const options = (Array.isArray(a.options) ? a.options : []).map(o => (o && typeof o === 'object'
+        ? { ...o, label: o.label ?? o.name, prompt: o.prompt ?? o.description } : o));
       if (options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
       if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');

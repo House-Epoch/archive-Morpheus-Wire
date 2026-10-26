@@ -592,3 +592,18 @@ test('explore before the build: the world read from the story text (ctx.preWorld
   for (const o of ctx.calls.find(c => c[0] === 'explore')[1]) assert.match(o.prompt, /The story's world: A walled harbour town of the age of sail\./);
   forgetWorld(P);
 });
+
+test('explore takes candidate looks written as { name, description } and adds no save-first note to a look', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const sent = [];
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    sa: async (name) => (name === 'story_atom_find' ? { nodes: [] } : {}),
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  const r = await tool.handler(ctx, { action: 'explore', node: 'the story look', options: [{ name: 'Soft ink', description: 'muted ink-wash textures' }, { name: 'Bright fable', description: 'saturated storybook colour' }] });
+  assert.deepEqual(r.explore.map(e => e.label), ['Soft ink', 'Bright fable']);
+  assert.match(sent[0].prompt, /^muted ink-wash textures/);
+  assert.doesNotMatch(r.tell, /save what the person said/);
+});

@@ -644,6 +644,14 @@ const conversations = createConversationService({
   enabled: env.STUDIO_CONVERSATIONS_ENABLED === 'true',
   assertProject: (person, project) => findProject(person, project),
   workspace: async (person, args) => unwrap(await (await mcp(person, 'sa')).call('story_atom_workspace', args)),
+  // The first conversation's header reads the project's current workspace (and the story's time point count for its scope).
+  currentWorkspace: async (person, project_id) => {
+    const sa = await mcp(person, 'sa');
+    const overview = unwrap(await sa.call('story_atom_projects', { action: 'open', project_id })) ?? {};
+    if (!overview.current_workspace_id) return null;
+    const workspace = unwrap(await sa.call('story_atom_workspace', { action: 'read', project_id, workspace_id: overview.current_workspace_id }));
+    return { workspace, time_points: overview.time_points };
+  },
 });
 const conversationRuntimes = new Map();
 function runtimeFor(person, project, conversation) {

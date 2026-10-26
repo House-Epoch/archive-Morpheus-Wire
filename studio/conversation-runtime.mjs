@@ -91,7 +91,25 @@ export function conversationInfrastructure({ gate, busy, user, project, id }) {
   return { key, gate: gateView, busy: busyView };
 }
 
-export function createConversationService({ store, workspace, assertProject, enabled = false }) {
+/**
+ * The first conversation's settings (EJ 2026-10-25): it has no workspace of its own and works on the project's current one, so the
+ * header shows that workspace's output, aspect, look and scope ("Whole story" when it holds every time point). Nothing when unset.
+ */
+export async function projectWorkspaceFields(current) {
+  const ws = current?.workspace;
+  if (!workspaceIdOf(ws)) return {};
+  const held = Array.isArray(ws.time_points) ? ws.time_points.length : 0;
+  const total = Number(current.time_points) || 0;
+  return {
+    workspace_id: workspaceIdOf(ws),
+    output: OUTPUTS.includes(ws.output) ? ws.output : null,
+    aspect_ratio: aspectOf(ws),
+    media_style: styleNode(ws.media_style) ? ws.media_style : null,
+    scope_label: held && total ? (held >= total ? 'Whole story' : 'Part of the story') : null,
+  };
+}
+
+export function createConversationService({ store, workspace, assertProject, currentWorkspace = null, enabled = false }) {
   const legacy = () => ({ id: LEGACY_CONVERSATION_ID, title: 'Original chat', workspace_id: null });
   async function resolve(person, project, raw) {
     const id = conversationId(raw);
@@ -204,6 +222,12 @@ export function createConversationService({ store, workspace, assertProject, ena
         .sort((a, b) => String(b.updated_at ?? b.created_at ?? '').localeCompare(String(a.updated_at ?? a.created_at ?? '')));
       const activeWorkspaceConv = recent[0];
       if (!rows.some(row => row.id === LEGACY_CONVERSATION_ID)) rows.unshift(legacy());
+      // The first conversation shows the project's current workspace (read only; a failed read leaves it unset).
+      const first = rows.findIndex(row => row.id === LEGACY_CONVERSATION_ID);
+      if (first >= 0 && typeof currentWorkspace === 'function') {
+        const fields = await projectWorkspaceFields(await currentWorkspace(person, project).catch(() => null));
+        rows[first] = { ...rows[first], ...fields };
+      }
       return {
         conversations: rows,
         default_conversation_id: activeWorkspaceConv ? activeWorkspaceConv.id : LEGACY_CONVERSATION_ID,

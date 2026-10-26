@@ -154,3 +154,27 @@ test('4-Pillar deferral spawns a new workspace conversation when any core pillar
   assert.ok([A, B, C].includes(afterList.default_conversation_id));
   assert.equal(pillarsChanged(inPlace.conversation, { aspect_ratio: '9:16' }).changed, true);
 });
+
+test('the first conversation shows the project current workspace: output, aspect, look and scope', async () => {
+  const { projectWorkspaceFields } = await import('./conversation-runtime.mjs');
+  assert.deepEqual(await projectWorkspaceFields(null), {});
+  assert.deepEqual(await projectWorkspaceFields({ workspace: { id: 'not_a_workspace' }, time_points: 3 }), {});
+  const whole = { workspace: { id: 'workspace_film', output: 'film', aspect_ratio: null, media_style: 'media_style_soft_ink', time_points: ['a', 'b', 'c'] }, time_points: 3 };
+  assert.deepEqual(await projectWorkspaceFields(whole), { workspace_id: 'workspace_film', output: 'film', aspect_ratio: '16:9', media_style: 'media_style_soft_ink', scope_label: 'Whole story' });
+  const part = { workspace: { id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: 'anime', time_points: ['a'] }, time_points: 3 };
+  assert.deepEqual(await projectWorkspaceFields(part), { workspace_id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: null, scope_label: 'Part of the story' });
+
+  const rows = new Map();
+  const store = { listConversations: async () => [...rows.values()] };
+  const current = { workspace: whole.workspace, time_points: 3 };
+  const service = createConversationService({ store, workspace: async () => ({}), assertProject: async () => {}, enabled: true, currentWorkspace: async () => current });
+  const listed = await service.list(person, project);
+  const first = listed.conversations.find(c => c.id === LEGACY_CONVERSATION_ID);
+  assert.equal(first.output, 'film');
+  assert.equal(first.scope_label, 'Whole story');
+  // A failed read leaves the first conversation unset, never fails the list.
+  const failing = createConversationService({ store, workspace: async () => ({}), assertProject: async () => {}, enabled: true, currentWorkspace: async () => { throw new Error('down'); } });
+  const quiet = (await failing.list(person, project)).conversations.find(c => c.id === LEGACY_CONVERSATION_ID);
+  assert.equal(quiet.workspace_id, null);
+  assert.equal(quiet.output, undefined);
+});

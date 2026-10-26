@@ -603,10 +603,10 @@ test('SYSTEM states the direct-call rule: the skill tool is called at once, no r
 
 test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question\. Status or receipt once per turn, when asked\./);
+  // EJ: everything is guided natural conversation: react, then guide; system status only when asked; the tell once, in the chat's words.
+  assert.match(s, /Natural talk: react to what you just showed or heard, then guide on\. No system status \(building, saved or not\) unless asked or a save they asked for failed; a build_graph or graph_note "tell" once, in your words; status or receipt calls once per turn, when asked\./);
   assert.doesNotMatch(s, /during a build, a cover question/);
   assert.doesNotMatch(s, /END THE TURN/);
-  assert.match(s, /Status or receipt once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
@@ -1194,8 +1194,8 @@ test('stale Approve: a reply that says press Approve while the build runs gets o
 
 test('N11 wording: no invented choices, no repeats, the making question waits for a finished graph, plain words', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Never say "Noted", "it is" or "set" for a choice the person has not stated\./);
-  assert.match(s, /What the person said here wins over the script and your proposals: never re-ask it, never write or propose a contradicting look or age\./);
+  assert.match(s, /Never call a choice the person has not stated noted or set\./);
+  assert.match(s, /What they said wins over the script and your proposals: never re-ask or contradict it\./);
   // EJ loop (gate 1): the build card made this turn also counts; the NOW line still reads STORY until the next turn.
   assert.match(s, /Say "press Approve" only when the NOW line or this turn's build_graph result says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
