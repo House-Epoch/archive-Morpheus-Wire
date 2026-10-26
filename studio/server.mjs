@@ -1123,12 +1123,21 @@ const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 's
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
+/**
+ * A wave's item keys (`<node>:<route>`) read from its table when the result carries no structured items: each row is
+ * "<node> · <label> | <route> | ...". Loop 8: read_wave came back with the table only, so nothing was prepared.
+ */
+function waveTableItems(table) {
+  return String(table ?? '').split('\n').map(l => l.split('|').map(c => c.trim()))
+    .filter(c => c.length >= 4 && /^[a-z0-9_]+ · /.test(c[1]) && /^[a-z0-9_]+$/.test(c[2]))
+    .map(c => c[1].split(' · ')[0] + ':' + c[2]);
+}
 /** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
 async function prepareWaveItems(person, project_id, wave_id) {
   if (!project_id) return;
   const tools = mediaTools(person, mcp);
   const read = await tools.call('read_wave', { project_id, wave_id });
-  const items = read?.structuredContent?.items ?? read?.items ?? [];
+  const items = read?.structuredContent?.items ?? read?.items ?? waveTableItems(read?._meta?.returnDisplay ?? read?.structuredContent?._meta?.returnDisplay);
   for (const it of items) {
     const item = it?.key ?? it;
     if (typeof item !== 'string') continue;
