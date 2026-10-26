@@ -399,14 +399,31 @@ async function foldApply(ctx, project, W, L) {
     : outcome(done, [`${L.name} is still in the story.`]);
 }
 
+/** Which of two names the person's last message keeps ("keep B", "B stays", "fold A into B"): that node, or null when it does not say one. */
+export async function keeperSaid(ctx, project, A, B) {
+  const said = [...(await ctx.store.readChat(ctx.person.id, project).catch(() => []))].reverse().find(e => e?.role === 'user' && !e.notice);
+  const text = String(said?.display ?? said?.content ?? '');
+  const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const keeps = n => new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(n.name)}\\b(?!\\s*\\w*\\s*into)|\\b${esc(n.name)}\\s+stays\\b|\\binto\\s+${esc(n.name)}\\b`, 'i').test(text);
+  // A name inside the other ("Lin" in "Master Lin") must not count for both: the longer name is tested on the text without it first.
+  const [long, short] = A.name.length >= B.name.length ? [A, B] : [B, A];
+  const keepLong = keeps(long);
+  const keepShort = new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(short.name)}\\b|\\b${esc(short.name)}\\s+stays\\b|\\binto\\s+(?:him|her|them|${esc(short.name)})\\b`, 'i')
+    .test(text.replace(new RegExp(esc(long.name), 'gi'), ' '));
+  return keepLong !== keepShort ? (keepLong ? long : short) : null;
+}
+
 async function fold(ctx, project, a) {
   const p = await pair(ctx, project, a);
   if (p.stop) return p.stop;
   const { from: A, to: B } = p;
   if (A.node === B.node || A.kind !== B.kind) return outcome([], [`${A.name} and ${B.name} can't be joined.`]);
-  // The name decides the winner, whichever way the person put it. Two of the same kind of name: ask which stays.
-  if (proper(A.name) === proper(B.name)) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
-  const [W, L] = proper(A.name) ? [A, B] : [B, A];
+  // The name decides the winner, whichever way the person put it. Two of the same kind of name: the person's own last message decides when
+  // it names the one that stays ("keep Lin", "fold X into Lin"; loop 8 asked again and then refused the answer given in the same turn);
+  // otherwise ask which stays.
+  const kept = proper(A.name) === proper(B.name) ? await keeperSaid(ctx, project, A, B) : null;
+  if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
+  const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
   if (a.confirm !== true) {
     await planFor(ctx, project, 'fold', [A.node, B.node]);
     return { plan: `${L.name} will be folded into ${W.name}: its moments and links move to ${W.name}, and ${L.name} drops out of the story. This cannot be undone.`, ask: 'Shall I do that?' };

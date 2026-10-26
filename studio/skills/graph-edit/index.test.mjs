@@ -627,3 +627,13 @@ test('an answer with no question on record: refused, nothing written', async () 
   await assert.rejects(graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'The one in most of the story.' }) }), /no_pending_choice/);
   assert.equal(g.writes().length, 0);
 });
+
+test('fold: the person\'s own words name the one that stays, so the which-one question is not asked again', async () => {
+  const { keeperSaid } = await import('./index.mjs');
+  const ctxSaying = text => ({ person: { id: 'u1' }, store: { readChat: async () => [{ role: 'user', content: text }] } });
+  const A = { name: 'Master Tom' }, B = { name: 'Tom' };
+  assert.equal(await keeperSaid(ctxSaying('Keep Tom, fold Master Tom into him.'), 'p', A, B), B);
+  assert.equal(await keeperSaid(ctxSaying('Fold Tom into Master Tom.'), 'p', A, B), A);
+  assert.equal(await keeperSaid(ctxSaying('Master Tom stays.'), 'p', A, B), A);
+  assert.equal(await keeperSaid(ctxSaying('They are the same man.'), 'p', A, B), null);
+});
