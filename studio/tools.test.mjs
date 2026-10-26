@@ -482,3 +482,20 @@ test('graph_window and graph_find send time point ids, clamped to the story and 
   await runTool(ctx, 'graph_find', JSON.stringify({ kind: 'locations' }));
   assert.deepEqual(calls.at(-1), ['story_atom_find', { kind: 'locations', project_id: 'project_x' }]);
 });
+
+// EJ loop: the model sent scene names as time_points and Story Atom refused the whole create.
+test('workspace create sends only real time point ids (none left = the whole story) and adopts the story look', async () => {
+  const calls = [];
+  const ctx = { project: 'project_x', sa: async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'story_atom_find') return { structuredContent: { nodes: [{ node: 'media_style_painterly', kind: 'media_style', name: 'Painterly' }] } };
+    return { structuredContent: { ok: true } };
+  } };
+  await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Film', output: 'film', aspect_ratio: '16:9', time_points: ['morning in the garden', 'time_point_0003'] }));
+  const create = calls.find(c => c[0] === 'story_atom_workspace')[1];
+  assert.deepEqual(create.time_points, ['time_point_0003']);
+  assert.equal(create.media_style, 'media_style_painterly');
+  calls.length = 0;
+  await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Film', output: 'film', aspect_ratio: '16:9', time_points: ['the opening'] }));
+  assert.equal('time_points' in calls.find(c => c[0] === 'story_atom_workspace')[1], false);
+});

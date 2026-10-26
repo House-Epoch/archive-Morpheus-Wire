@@ -160,6 +160,12 @@ export async function conversationWorkspace(ctx, args) {
     const project_id = needProject(ctx, args);
     // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
     // the look's style reference lives on that node; a workspace without it reads as "style not confirmed").
+    // On create, only real ids reach Story Atom (live: scene names as time_points refused the whole create); none left = the whole
+    // story, Story Atom's default. A media_style that is not a node id is dropped and looked up below.
+    if (args.action === 'create') {
+      const ids = Array.isArray(args.time_points) ? args.time_points.filter(t => /^time_point_\d{4}$/.test(String(t))) : undefined;
+      args = { ...args, time_points: ids?.length ? ids : undefined, media_style: /^media_style_[a-z0-9_]+$/.test(String(args.media_style ?? '')) ? args.media_style : undefined };
+    }
     let media_style = args.media_style;
     if (args.action === 'create' && !media_style) {
       const found = await sa(ctx, 'story_atom_find', { project_id, kind: 'media_style' }).catch(() => null);
