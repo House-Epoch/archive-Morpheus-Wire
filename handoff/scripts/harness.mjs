@@ -32,6 +32,13 @@ function candidateDataDirs() {
 
 function findLocalChatJsonl(projectId) {
   for (const dir of candidateDataDirs()) {
+    // The file store's layout: chats/<person>/<project>.jsonl (local dev mode: chats/dev-no-auth/).
+    try {
+      for (const person of readdirSync(path.join(dir, 'chats'), { withFileTypes: true })) {
+        const p = path.join(dir, 'chats', person.name, `${projectId}.jsonl`);
+        if (person.isDirectory() && existsSync(p)) return p;
+      }
+    } catch {}
     try {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
@@ -86,9 +93,8 @@ async function fetchProjectMessages(token, projectId) {
     try {
       const remote = await api(token, '/chat?project=' + encodeURIComponent(projectId));
       const apiMsgs = remote?.messages ?? [];
-      if (apiMsgs.length >= local.messages.length) {
-        return { source: local.file ? `api+jsonl (${local.file})` : 'api', messages: local.messages.length ? local.messages : apiMsgs };
-      }
+      // The API's per-turn messages (text plus the turn's tools) are the shape every check reads; the raw store is the fallback.
+      if (apiMsgs.length) return { source: 'api', messages: apiMsgs };
     } catch {}
   }
   return { source: local.file || 'none', messages: local.messages };
@@ -346,7 +352,9 @@ async function cmdSetup(args) {
 
 async function gatherDiagnostics(projectId, turns = 4) {
   let token = null;
-  try {
+  // Local dev mode (start-studio.ps1 -Dev): the Studio takes no sign-in, so no cloud sign-in is made here either.
+  if (process.env.STUDIO_DEV_NO_AUTH === '1') token = 'dev-no-auth';
+  else try {
     token = await signIn();
   } catch {}
   const chatData = await fetchProjectMessages(token, projectId);
@@ -459,15 +467,17 @@ async function cmdInspect(projectId, turnsArg = '4') {
 export function evaluateProjectScorecard(diag) {
   const msgs = diag.chatData.messages;
   const assistantMsgs = msgs.filter(m => m.role === 'assistant');
+  // Checks 1 and 2 read replies with words; a turn's tool-only entry is not a reply.
+  const replies = assistantMsgs.filter(m => String(m.content ?? '').trim());
   const checks = [];
 
   // 1. ui_clean_language
   const leakedTokens = [];
-  for (let i = 0; i < assistantMsgs.length; i++) {
-    const text = String(assistantMsgs[i].content ?? '');
+  for (let i = 0; i < replies.length; i++) {
+    const text = String(replies[i].content ?? '');
     const idMatch = text.match(/\b(project_[a-z0-9_]+|ex_[a-z0-9_]+|media_[a-z0-9_]+|inbox_[a-z0-9_]+|node_[a-z0-9_]+|fill_fields|story_atom_[a-z_]+|graph_note|request_image)\b/i);
     if (idMatch) leakedTokens.push(`msg#${i + 1}: "${idMatch[0]}"`);
-    const jargonMatch = text.match(/\b(story\s+graph|graph\s+node|nodes|pipeline|board)\b/i);
+    const jargonMatch = text.match(/\b(graphs?|nodes?|pipeline|director|boards?)\b/i);
     if (jargonMatch) leakedTokens.push(`msg#${i + 1} jargon: "${jargonMatch[0]}"`);
   }
   checks.push({
@@ -483,8 +493,8 @@ export function evaluateProjectScorecard(diag) {
 
   // 2. guided_momentum
   const deadEndTurns = [];
-  for (let i = 0; i < assistantMsgs.length; i++) {
-    const text = String(assistantMsgs[i].content ?? '').trim();
+  for (let i = 0; i < replies.length; i++) {
+    const text = String(replies[i].content ?? '').trim();
     const hasQuestionOrInvite = /\?|\b(tell me|let me know|share|upload|pick|choose|which|what|how|shall we|want to|would you like)\b/i.test(text);
     if (!hasQuestionOrInvite) deadEndTurns.push(`assistant#${i + 1}`);
   }
@@ -558,7 +568,8 @@ export function evaluateProjectScorecard(diag) {
 
   // 5. workspace_and_media_tasks
   const allFiles = msgs.flatMap(m => m.files ?? []);
-  const failedUploads = allFiles.filter(f => !f.media_id || f.media_error);
+  // Only images go to Morpheus Wire; a PDF or a text script stays a Studio attachment by design.
+  const failedUploads = allFiles.filter(f => /^image\//.test(String(f.type ?? '')) && (!f.media_id || f.media_error));
   const allTools = assistantMsgs.flatMap(m => (m.tools ?? []).map(normalizeToolCall));
   const wsTools = allTools.filter(t => t.name === 'workspace' || t.args?.scope === 'workspace');
   const mediaTools = allTools.filter(t => /request_image|media|storyboard|shot|build/i.test(t.name));

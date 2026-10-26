@@ -62,7 +62,9 @@ test('the complete notice asks what we are making: a comic, a storyboard or a vi
   const seen = [];
   const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build is complete. What are we making: a comic, a storyboard or a video?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm' });
-  assert.match(seen[0].at(-1).content, /what are we making, a comic, a storyboard or a video\?/);
+  // EJ loop (gate 1): it also names who and where the story is about and suggests the next step; the making question stays.
+  assert.match(seen[0].at(-1).content, /ask one question with three options listed above it: a comic, a storyboard or a video/);
+  assert.match(seen[0].at(-1).content, /names who and where the story is about, only from names already in this chat or its facts/);
 });
 
 // N33: a notice turn makes one model call. Its statement is left out; the reply is the step line and one question (the gap question).
