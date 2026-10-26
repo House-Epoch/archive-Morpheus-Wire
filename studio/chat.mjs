@@ -60,6 +60,9 @@ export function isQuickSave(name, args) {
   if (name === 'workspace') return ['create', 'aspect', 'style', 'select'].includes(a.action);
   if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
   if (name === 'fill_fields') return a.action === 'write';
+  // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
+  // fold the person spelled out was "not run" after two slow model rounds).
+  if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && typeof a.input?.op === 'string';
   return name === 'graph_note' && a.action === 'note';
 }
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
