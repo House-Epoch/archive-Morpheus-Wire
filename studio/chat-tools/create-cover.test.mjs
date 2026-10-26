@@ -120,7 +120,10 @@ test('hold before any graph exists is allowed without a build', async () => {
 
 test('hold refuses fields that fill_fields does not know, and empty holds', async () => {
   const ctx = fakeCtx({ build: { project: P, status: 'running' } });
-  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { hair: 'red' } }), /invalid_field/);
+  // "hair" is an everyday name for appearance now (EJ loop); a word with no field is still refused.
+  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { favourite_song: 'red' } }), /invalid_field/);
+  await assert.doesNotReject(run(ctx, { action: 'hold', name: 'Julie', fields: { hair: 'red' } }));
+  await assert.doesNotReject(run(ctx, { action: 'hold', fields: { visual_style: 'grainy live action', mood: 'tense' } }));
   await assert.rejects(run(ctx, { action: 'hold', name: 'Julie' }), /nothing_to_hold/);
   await assert.rejects(run(ctx, { action: 'hold', fields: { age: 'x' } }), /name_required/);
 });

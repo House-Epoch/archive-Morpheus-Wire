@@ -149,3 +149,14 @@ test('two identical notices 1 s apart: the second is dropped before any model ca
   assert.equal(calls, 1, 'the model was called once for the two notices');
   assert.equal((await store.readChat('u1', P)).length, after, 'the repeat appended nothing');
 });
+
+// EJ loop: the notice reply kept only the model's question, so "Does that feel close to how you imagine her?" pointed at nothing.
+test('a notice reply keeps the suggestion its question leans on, without restating the build step', async () => {
+  const { noticeBeat } = await import('./chat.mjs');
+  assert.equal(noticeBeat('Your story is being made now. I picture her at a rain-streaked window, ink on her fingers. Does that feel close to how you imagine her?'),
+    'I picture her at a rain-streaked window, ink on her fingers. Does that feel close to how you imagine her?');
+  assert.equal(noticeBeat('The first step is done. Which look should the pictures have?'), 'Which look should the pictures have?');
+  assert.equal(noticeBeat('No question here.'), '');
+  const long = 'I picture ' + 'a very long description '.repeat(20) + '. Does that fit?';
+  assert.equal(noticeBeat(long), 'Does that fit?');
+});

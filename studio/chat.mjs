@@ -463,6 +463,21 @@ const sentenceLines = text => {
 };
 /** The last sentence of a model reply that asks (ends with "?"), or '' (N33). A question under a bullet list or a bold label is its own line (N49, N50). */
 const lastQuestion = text => sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).filter(s => unquoted(s).endsWith('?')).pop() ?? '';
+// A sentence that only restates the build's progress: the notice's own step line already says it.
+const BUILD_STATUS_RE = /\b(step|build|built|building|being made|is ready|is done|has started|underway|in progress|is complete)\b/i;
+/**
+ * A notice reply's closing beat: the model's last question and the sentences just before it that it leans on ("I picture ..."),
+ * at most two of them and 50 words in all, with any sentence that only restates the build's progress left out. Else the question.
+ */
+export function noticeBeat(text) {
+  const sentences = sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).map(s => s.trim()).filter(Boolean);
+  const at = sentences.findLastIndex(s => unquoted(s).endsWith('?'));
+  if (at < 0) return '';
+  // Only a sentence with substance (five words or more) is kept: "Got it." is filler, not what the question leans on.
+  const before = sentences.slice(Math.max(0, at - 2), at).filter(s => !BUILD_STATUS_RE.test(s) && !s.endsWith('?') && s.split(/\s+/).length >= 5);
+  const beat = [...before, sentences[at]].join(' ');
+  return beat.split(/\s+/).length <= 50 ? beat : sentences[at];
+}
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
 export function sameReply(a, b) {
@@ -2611,7 +2626,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     }
     carried.push(...takeFoldedNow());
-    const said = r ? lastQuestion(r.text) : '';
+    // EJ loop: the model's closing beat (its "I picture ..." suggestion and the question about it) is kept, not the question alone:
+    // "Does that feel close to how you imagine her?" with its suggestion dropped pointed at nothing.
+    const said = r ? noticeBeat(r.text) : '';
     const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
     const question = usable ? said : makingDue() ? MAKING_QUESTION : await questionFor();
     // The build steps are said in build order (N54); any other step (a background result) follows them.

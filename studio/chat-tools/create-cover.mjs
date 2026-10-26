@@ -87,7 +87,10 @@ async function plan(ctx, project) {
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
 
 // Field names the model often uses for a field the tool already has. "look" means the story's look only when the note has no name.
-const ALIAS = { style: 'style_line', outfit: 'wardrobe', clothes: 'wardrobe', clothing: 'wardrobe', mark: 'marks', inside: 'interior_exterior', outside: 'interior_exterior' };
+// EJ loop (live): "visual_style" for the look was refused and cost the turn a retry; the look's everyday names map to style_line/tone.
+const ALIAS = { style: 'style_line', visual_style: 'style_line', visual: 'style_line', medium: 'style_line', aesthetic: 'style_line', mood: 'tone',
+  outfit: 'wardrobe', clothes: 'wardrobe', clothing: 'wardrobe', mark: 'marks', inside: 'interior_exterior', outside: 'interior_exterior',
+  hair: 'appearance', face: 'appearance', light: 'lighting' };
 /** Maps the aliases above to the field names; any other key stays as it was. */
 function aliased(given, named) {
   return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === 'look' ? (named ? 'appearance' : 'style_line') : (ALIAS[k] ?? k), v]));
