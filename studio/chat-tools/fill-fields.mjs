@@ -41,11 +41,14 @@ const LABEL = {
 };
 
 // Age in the text: digits ("34 years old", "age 34", "30s", "early 30s") or words ("early thirties", "in his fifties", "thirty-something").
-const AGE_RE = /\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b/i;
+// A number in words counts only with "aged" before it or "years old" after it ("aged sixteen", "sixteen-year-old"; loop 7: "Aged sixteen"
+// was asked again as a missing age), never alone ("two people").
+const AGE_WORD = '(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)';
+const AGE_RE = new RegExp(String.raw`\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b|\baged?\s+${AGE_WORD}\b|\b${AGE_WORD}[- ]years?[- ]old\b`, 'i');
 // An age entry written by write: "At 8: ..." (one sentence per age). Not used for setAge, which replaces the stated age only.
 const AT_AGE_RE = /\bAt\s+\d{1,3}\s*:/i;
 // Clothing words: an outfit is named in the appearance or description text.
-const CLOTHING = 'coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
+const CLOTHING = 'clothes|clothing|outfit|attire|garments|coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
 const CLOTH_RE = new RegExp(`\\b(?:${CLOTHING})s?\\b`, 'i');
 // Up to three words before a clothing word, so "black driver's coat" is one phrase.
 const CLOTH_PHRASE_RE = new RegExp(`((?:[A-Za-z'’-]+ ){0,3})(${CLOTHING})s?\\b`, 'i');
@@ -249,10 +252,17 @@ function buildCast(node, items) {
     for (const e of agesOf(it.value)) text = [text.trim(), `At ${e.age}: ${e.text}.`].filter(Boolean).join(' ');
     changed = true;
   }
+  // The person's stated age wins: the picture's estimate ("about 25 years old") is kept only when no age is stated.
   for (const it of items) {
-    if (it.field === 'picture') { text = withPicture(text, it.value); changed = true; }
+    if (it.field !== 'picture') continue;
+    const stated = AGE_RE.test(text.replace(PICTURE_SENTENCE_RE, ''));
+    text = withPicture(text, stated ? it.value.replace(/^\s*about \d{1,3} years old[,;]?\s*/i, '') : it.value);
+    changed = true;
   }
-  const marks = items.filter(it => it.field === 'marks' && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
+  // "No marks" is a clause of the look, never "has a no marks" (loop 7).
+  const noMarks = it => it.field === 'marks' && /^(?:no|none|nothing|without)\b/i.test(it.value);
+  for (const it of items) if (noMarks(it) && !/\bno (?:visible )?marks\b/i.test(text)) { text = addClause(text, 'no visible marks'); changed = true; }
+  const marks = items.filter(it => it.field === 'marks' && !noMarks(it) && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
   const parts = [];
   if (changed) parts.push(`${node.name}'s appearance is now: "${text}".`);
   parts.push(...marks);

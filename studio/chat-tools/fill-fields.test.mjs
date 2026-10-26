@@ -636,3 +636,10 @@ test('explore after the look: refused until the style reference is set, then dra
   assert.match(sent[0].prompt, /The first image is the style reference only/);
   assert.match(sent[0].prompt, /The second image is Hero's own picture/);
 });
+
+test('an age in words counts with "aged" or "years old", never a number word alone; clothes count as an outfit', async () => {
+  const { ageIn } = await import('./fill-fields.mjs');
+  assert.equal(ageIn('Aged sixteen; wearing ceremonial red clothes'), 'Aged sixteen');
+  assert.equal(ageIn('a forty-two-year-old merchant'), 'forty-two-year-old');
+  assert.equal(ageIn('two people walk in'), null);
+});

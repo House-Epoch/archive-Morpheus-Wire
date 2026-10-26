@@ -193,7 +193,26 @@ function aliased(given, named) {
   return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === 'look' ? (named ? 'appearance' : 'style_line') : (ALIAS[k] ?? k), v]));
 }
 
+// One hold per name, but the chat sometimes sends several in one with the name in each key ("garden_appearance", "Mei_visible_marks",
+// loop 7: both went to the story's notes, not their records): each such key is held under its own name.
+const PER_NAME_KEY = /^(.+?)_(?:visible_)?(appearance|looks?|marks?|outfit|clothes|clothing|wardrobe|age|description|lighting|light|material|details|hair|face)$/i;
+const perNameKey = k => !ALL_FIELDS.includes(k) && !ALIAS[k] && PER_NAME_KEY.exec(k);
 async function hold(ctx, project, a) {
+  const flat = flatFields(a.fields && typeof a.fields === 'object' ? a.fields : {});
+  if (Object.keys(flat).some(perNameKey)) {
+    const groups = new Map();
+    for (const [k, v] of Object.entries(flat)) {
+      const m = perNameKey(k);
+      if (!m) continue;
+      const who = m[1].replace(/_/g, ' ').trim();
+      groups.set(who, { ...(groups.get(who) ?? {}), [m[2].toLowerCase() === 'looks' ? 'look' : m[2].toLowerCase()]: v });
+    }
+    const rest = Object.fromEntries(Object.entries(flat).filter(([k]) => !perNameKey(k)));
+    const parts = [];
+    for (const [who, fields] of groups) parts.push(await hold(ctx, project, { name: who, fields }).catch(e => ({ name: who, error: e.message, tell: null })));
+    if (Object.keys(rest).length || txt(a.text) || a.media_id || a.explore_id) parts.push(await hold(ctx, project, { ...a, fields: rest }));
+    return { held: parts.some(p => p.held), written: parts.some(p => p.written), parts, tell: parts.map(p => p.tell).filter(Boolean).join(' ') || null };
+  }
   const named = txt(a.name);
   const given = aliased(flatFields(a.fields && typeof a.fields === 'object' ? a.fields : {}), named && named.toLowerCase() !== STORY_LOOK);
   // EJ loop 7: a word with no field is kept in the person's words as note text, never refused (the chat retried refused holds until its

@@ -411,12 +411,15 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(later.waiting, []);
 });
 
-test('hold with no name still asks for one; an unknown field under a name is kept as text', async () => {
+test('hold with no name still asks for one; a name inside a key is that name; an unknown field under a name is kept as text', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
-  await assert.rejects(run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } }), /name_required/);
-  const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } });
+  await assert.rejects(run(ctx, { action: 'hold', fields: { appearance: 'seventeen' } }), /name_required/);
+  const r = await run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } });
   assert.equal(r.held, true);
-  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'julie look: seventeen');
+  assert.deepEqual((await ctx.store.readHeld('u1', P)).at(-1).fields, { appearance: 'seventeen' });
+  const t = await run(ctx, { action: 'hold', name: 'Julie', fields: { mood_today: 'quiet' } });
+  assert.equal(t.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'mood today: quiet');
 });
 
 test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Aunt Mary', async () => {
@@ -731,4 +734,30 @@ test('hold on a built story: how a place looks (appearance) is written as the pl
   assert.equal(r.written, true);
   assert.equal(r.node_name, 'garden');
   assert.match(ctx.notes.at(-1).text, /garden's description is now: "Clay pots of orchids beside the shed, warm afternoon light\."/);
+});
+
+test('hold with names inside the keys ("garden_appearance", "Mei_visible_marks"): each saved on its own record', async () => {
+  const garden = N('location_garden', 'locations', 'garden', {});
+  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
+  const ctx = fakeCtx({ graph: [garden, mei], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'hold', name: 'garden and Mei', fields: { garden_appearance: 'Clay pots of orchids beside the shed.', Mei_visible_marks: 'No marks.' } });
+  assert.equal(r.written, true);
+  assert.deepEqual(r.parts.map(p => p.node_name), ['garden', 'Mei']);
+  const texts = ctx.notes.map(n => n.text).join('\n');
+  assert.match(texts, /garden's description is now: "Clay pots of orchids beside the shed\."/);
+  assert.match(texts, /Mei's appearance is now: "Aged sixteen, wearing ceremonial red clothes, no visible marks\."/);
+  assert.doesNotMatch(texts, /has a no marks/i);
+});
+
+test('a picture read onto a character keeps the person\'s stated age: the picture\'s estimate is dropped', async () => {
+  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
+  const ctx = fakeCtx({ graph: [mei], overview: { time_points: 4 } });
+  let done;
+  const landed = new Promise(r => { done = r; });
+  ctx.describePicture = async () => { setTimeout(done, 0); return 'about 22 years old, slight build, black hair pinned up, no visible marks'; };
+  const { pictureTo } = await import('./create-cover.mjs');
+  await pictureTo(ctx, P, { name: 'Mei', media_id: 'media_' + 'd'.repeat(32), role: 'reference' });
+  await landed;
+  await new Promise(r => setTimeout(r, 5));
+  assert.match(ctx.notes.at(-1).text, /"Aged sixteen, wearing ceremonial red clothes\. From the picture: slight build, black hair pinned up, no visible marks\."/);
 });

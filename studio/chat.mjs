@@ -847,7 +847,8 @@ const LOOK_SYSTEM = 'Describe only the visual style of this picture in one line 
 // EJ: a person's, place's or object's picture is also kept in words on its record, so the story can be drawn again from text alone
 // (and the chat reads the look without the picture). What is in it only, never its style, which the look line holds.
 const SUBJECT_SYSTEM = {
-  cast: 'Describe only how the person in this picture looks, in one line of plain words an artist could redraw them from: apparent age, build, face, skin, hair, clothing and any marks or accessories. Never the picture\'s style or medium, never a name, never a guess at who they are. At most 45 words.',
+  // The details the cast checklist asks for, in the words it reads: "about N years old", the clothing, and "no visible marks" when none.
+  cast: 'Describe only how the person in this picture looks, in one line of plain words an artist could redraw them from. Start with "about N years old" (your best estimate), then build, face, skin, hair, clothing and any marks or accessories; say "no visible marks" when there are none. Never the picture\'s style or medium, never a name, never a guess at who they are. At most 45 words.',
   location: 'Describe only the place in this picture, in one line of plain words an artist could redraw it from: inside or outside, buildings or landscape, materials, plants, layout and time of day. Never the picture\'s style or medium, never a name. At most 45 words.',
   prop: 'Describe only the main object in this picture, in one line of plain words an artist could redraw it from: shape, size, material, colour and any marks. Never the picture\'s style or medium, never a name. At most 30 words.',
 };
@@ -2342,6 +2343,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
     const once = oneLast(out);
     if (once !== out) { fixes.push('one_question'); out = once; }
+    // A sentence left ending on a joining word loses it (loop 7: "are noted, but." when the model stopped short of a save status).
+    // Only after a comma: "not saved yet." and "I think so." end on such words and stay.
+    const joined = out.replace(/,\s*(?:but|and|so|yet|though|or)\s*([.!?])(?=\s|$)/gi, '$1');
+    if (joined !== out) { fixes.push('dangling_join'); out = joined; }
     const rows = view.slice(view.indexOf(userEntry));
     const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
     const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
