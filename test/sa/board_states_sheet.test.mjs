@@ -51,3 +51,14 @@ test('a character is done by a whole sheet the person linked (role sheet, or a r
   assert.equal(await need([ref(null, 'Nia turnaround')]), false);
   assert.equal(await need([{ ...ref(null), role: 'sheet' }]), false);
 });
+
+test('a cast identity\'s age said only in words reads back as written; a stated number still wins', async () => {
+  const { graphFields } = await import('../../service/sa/media-inputs.mjs');
+  const store = await seed([
+    { id: 'character_ena', kind: 'characters', name: 'Ena', fields: { appearance: 'A tall woman in her mid-thirties with cropped hair.' } },
+    { id: 'character_ole', kind: 'characters', name: 'Ole', fields: { appearance: 'A 52-year-old man with a grey beard.' } },
+  ]);
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ena' })).identity.age, 'mid-thirties');
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ole' })).identity.age, 52);
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ivo' })).identity.age, null);
+});

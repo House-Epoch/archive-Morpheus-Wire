@@ -105,9 +105,13 @@ export async function locationSlice(store, project_id, nodeId) {
   return { node: loc.id, contents: [...new Set(tags)], slice: { ...slice, lighting }, lighting };
 }
 
+// An age said in words, as written: "mid-twenties", "late teens", "in her forties", "elderly". Null when none is said.
+const AGE_WORDS = /\b(?:(?:early|mid|late)[- ]?)?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:elderly|middle[- ]aged|young adult|teenage|teenager|child|infant|toddler)\b/i;
+const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] ?? null : null);
+
 /**
  * A cast identity's fields. Age: the age field, else the age stated in the appearance (an age variant falls back to its base's
- * appearance). Wardrobe: the wardrobe nodes worn by this identity or its base. Notable mark: the lasting marks, joined.
+ * appearance): a number when one is stated, else the age as worded ("mid-twenties"). Wardrobe: the wardrobe nodes worn by this identity or its base. Notable mark: the lasting marks, joined.
  */
 export async function identityFields(store, project_id, nodeId) {
   const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
@@ -116,7 +120,7 @@ export async function identityFields(store, project_id, nodeId) {
   const base = n.fields?.identity_of ? nodes.find(x => x.id === n.fields.identity_of) : null;
   const appearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance);
   const own = Number(n.fields?.age);
-  const age = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own) ? own : (splitLook(appearance)?.age ?? null);
+  const age = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own) ? own : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance));
   const owners = new Set([n.id, base?.id].filter(Boolean));
   const wardrobe = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
     .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
