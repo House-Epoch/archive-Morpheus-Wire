@@ -653,3 +653,31 @@ test('a character is sketched as the man or woman the story shows: a word in its
   assert.match(sketchOptions(lin, 'cast')[0].prompt, /^Tom, a man\. /);
   assert.doesNotMatch(sketchOptions(lin, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
 });
+
+test('explore: a minor character\'s own picture is used only when the safety look finds nothing suggestive', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  const sent = [];
+  let verdict = 'SUGGESTIVE';
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    mediaBytes: async () => PNG,
+    describePicture: async (_id, kind) => (kind === 'safety' ? verdict : ''),
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: [{ role: 'style_ref', media_id: STYLE }] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance: 'Aged fourteen, plain grey dress.' } }, media: [{ role: 'reference', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  await tool.handler(ctx, { action: 'explore', node: 'character_kid' });
+  assert.ok(sent.length > 0 && sent.every(o => o.references.length === 1), 'the style reference only');
+  assert.doesNotMatch(sent[0].prompt, /second image/);
+  sent.length = 0;
+  verdict = 'CLEAN';
+  await tool.handler(ctx, { action: 'explore', node: 'character_kid' });
+  assert.ok(sent.every(o => o.references.length === 2), 'a clean picture is used');
+});

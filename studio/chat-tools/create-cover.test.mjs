@@ -796,7 +796,7 @@ test('a minor character takes a picture only when the safety look finds nothing 
   const ctx = fakeCtx({ graph: [kid, adult], overview: { time_points: 4 } });
   const seen = [];
   let verdict = 'SUGGESTIVE';
-  ctx.describePicture = async (id, kind) => { seen.push(kind); return kind === 'safety' ? verdict : ''; };
+  ctx.describePicture = async (id, kind) => { seen.push([id, kind]); return kind === 'safety' ? verdict : ''; };
   const refused = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '1'.repeat(32), role: 'reference' });
   assert.equal(refused.linked, false);
   assert.equal(refused.refused, 'minor_picture');
@@ -804,9 +804,9 @@ test('a minor character takes a picture only when the safety look finds nothing 
   verdict = 'CLEAN';
   const ok = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '2'.repeat(32), role: 'reference' });
   assert.equal(ok.linked, true);
-  const before = seen.filter(k => k === 'safety').length;
   await pictureTo(ctx, P, { name: 'Ines', media_id: 'media_' + '3'.repeat(32), role: 'reference' });
-  assert.equal(seen.filter(k => k === 'safety').length, before, 'an adult is not checked');
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal(seen.some(([id, kind]) => id === 'media_' + '3'.repeat(32) && kind === 'safety'), false, 'an adult is not checked');
   // No way to look at the picture: a minor's picture is not linked.
   delete ctx.describePicture;
   const unchecked = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '4'.repeat(32), role: 'reference' });

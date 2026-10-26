@@ -92,8 +92,11 @@ export function describeOnto(ctx, project, node, media_id) {
   DESCRIBED.add(key);
   if (DESCRIBED.size > 500) DESCRIBED.delete(DESCRIBED.values().next().value);
   (async () => {
-    const kind = DESCRIBE_KIND[TYPE_OF_KIND[(node.kind ? node : await readFull(ctx, project, id))?.kind]];
+    const full = node.kind && (node.fields || node.description !== undefined) ? node : await readFull(ctx, project, id);
+    const kind = DESCRIBE_KIND[TYPE_OF_KIND[full?.kind]];
     if (!kind) return;
+    // A picture that may not be a minor character's reference is never read into their words either.
+    if (await minorPictureRefusal(ctx, project, full, media_id)) return;
     const said = await ctx.describePicture(media_id, kind);
     if (said) await fill().handler(ctx, { action: 'write', node: id, fields: { picture: said }, project_id: project });
   })().catch(() => { DESCRIBED.delete(key); });
@@ -171,7 +174,12 @@ async function plan(ctx, project) {
   for (const { node } of [...castNodes, ...placeNodes]) if (node && pictureOf(node) && !hasPictureWords(node)) describeOnto(ctx, project, node, pictureOf(node));
   // The pictures and words a cover is made from: the look's style reference first, then the cast's and places' pictures, four at most.
   const styleRefId = latestLink(look?.media, 'style_ref');
-  const references = [...new Set([styleRefId, ...castNodes.map(c => pictureOf(c.node)), ...placeNodes.map(p => pictureOf(p.node))].filter(Boolean))].slice(0, 4);
+  // A cast picture goes in only when it may be that character's reference (a minor's passes the safety look first).
+  const castPictures = await Promise.all(castNodes.map(async c => {
+    const pic = pictureOf(c.node);
+    return pic && !(await minorPictureRefusal(ctx, project, c.node, pic).catch(() => true)) ? pic : null;
+  }));
+  const references = [...new Set([styleRefId, ...castPictures, ...placeNodes.map(p => pictureOf(p.node))].filter(Boolean))].slice(0, 4);
   const cover_cast = castNodes.map(c => ({ name: c.name, looks: describeOf(c.node) })).filter(c => c.looks);
   // The cover's place: one the person gave a picture of first, then one with words for its look, then the most used.
   const placeOf = p => ({ name: p.name, looks: describeOf(p.node) });

@@ -435,7 +435,13 @@ async function sketchReferences(ctx, project, node) {
   const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
   const styleId = look ? latest(await mediaOf(look.node ?? look.id), ['style_ref']) : null;
   const subjectNode = node?.node ?? node?.id;
-  const subjectId = subjectNode ? latest(await mediaOf(subjectNode), ['reference', 'icon']) : null;
+  let subjectId = subjectNode ? latest(await mediaOf(subjectNode), ['reference', 'icon']) : null;
+  // A minor character's own picture is drawn from only when the safety look finds nothing suggestive (loop 8: a suggestive picture
+  // linked before the guard existed was copied into every sketch of a sixteen-year-old, over the person's own words).
+  if (subjectId) {
+    const { minorPictureRefusal } = await import('./create-cover.mjs');
+    if (await minorPictureRefusal(ctx, project, node, subjectId).catch(() => true)) subjectId = null;
+  }
   const bytesOf = async id => { if (!id) return null; const b = await ctx.mediaBytes(id).catch(() => null); return b?.length ? { bytes: b, type: pictureType(b) } : null; };
   const [style, subject] = await Promise.all([bytesOf(styleId), bytesOf(subjectId)]);
   return { style, subject };
