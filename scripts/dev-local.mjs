@@ -14,17 +14,25 @@
 //     default user_ejdev). The override lives only here (repo.context / repo.identity / auth.getUser); src is unchanged.
 //   - Refuses to start unless bound to a loopback host (127.0.0.1, localhost, ::1) and refuses non-loopback peers.
 //   - Queue runner on (PROVIDER_DISPATCH_ENABLED, QUEUE_RUNNER_ENABLED): approved jobs go to the real provider.
-//   - Higgsfield: Morpheus speaks to Higgsfield only over its MCP server (mcp.higgsfield.ai), which requires an OAuth
-//     grant. At start, a stored grant for the dev owner is checked (initialize + tools/list, free). Without one, the
-//     script tries HIGGSFIELD_MCP_ACCESS_TOKEN, then HIGGSFIELD_API_KEY as a bearer (Higgsfield answers 401 to the
-//     platform API key today); otherwise open http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect in a browser and
-//     sign in once. Grants are sealed with a dev PROVIDER_TOKEN_KEY kept in .dev-local/provider-token.key.
+//   - Higgsfield: production Morpheus speaks to Higgsfield only over its MCP server (mcp.higgsfield.ai), which requires
+//     an OAuth grant. At start, a stored grant for the dev owner is checked (initialize + tools/list, free). Without one,
+//     the script tries HIGGSFIELD_MCP_ACCESS_TOKEN, then HIGGSFIELD_API_KEY as a bearer (Higgsfield's MCP answers 401 to
+//     the platform API key today), then, with HIGGSFIELD_API_KEY set (and DEV_HIGGSFIELD_PLATFORM not 0), the DEV-ONLY
+//     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's image tools (media_import_url, generate_image,
+//     jobs_wait) at http://127.0.0.1:<PORT>/dev/higgsfield-platform/mcp on top of the platform REST API the Studio uses
+//     (POST marketing-studio/image/flare, GET requests/{id}/status, POST files/generate-upload-url), and Higgsfield
+//     discovery points there. Every image route runs as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY, default
+//     medium); video and audio routes are refused at prepare. The rest of the pipeline is the real one: route table,
+//     waves, APPROVE, queue, input bridge, output vetting, dissecting and linking. A real sign-in replaces it: open
+//     http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect once. Grants are sealed with a dev PROVIDER_TOKEN_KEY kept
+//     in .dev-local/provider-token.key.
 //   - Whisper dialogue checks use OPENAI_API_KEY (api.openai.com transcriptions) when it is set.
-//   - Story Atom: no SERVICE_TOKEN by default, so the link is offline. link_media / raise_flag / frame_flag are held in
-//     the local outbox (never dropped); required_media, stale_set, graph_fields and press checks answer
-//     story_atom_not_configured. To link a local Story Atom, start it with SERVICE_TOKEN=<same value> and
-//     MW_INTERNAL_URL=http://127.0.0.1:<PORT>, and start this with DEV_SERVICE_TOKEN=<that value> (MW_DEV_SA_URL
-//     defaults to http://localhost:3216). Story Atom's own dev mode (SA_DEV_USER) only works without SERVICE_TOKEN.
+//   - Story Atom: offline unless a shared dev link token is given. Offline, link_media / raise_flag / frame_flag are held
+//     in the local outbox (never dropped); required_media, stale_set, graph_fields and press checks answer
+//     story_atom_not_configured, so waves cannot be estimated. To link the local Story Atom (dev mode, SA_DEV_USER) start
+//     this with DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token (created with a random token if missing; or
+//     DEV_SERVICE_TOKEN=<value>), and Story Atom with SA_DEV_INTERNAL_TOKEN_FILE=<the same file> and
+//     MW_INTERNAL_URL=http://127.0.0.1:<PORT>. MW_DEV_SA_URL (default http://localhost:3216) must be a loopback origin.
 //
 // Never prints, logs or stores key values in plain text.
 import express from 'express';
@@ -38,6 +46,8 @@ import { createApp } from '../src/core/app.js';
 import { SCOPES } from '../src/core/config.js';
 import { isUserId } from '../src/core/ids.js';
 import { discovery, providerById, providerClient, sealer } from '../src/core/providers.js';
+import { OUTPUT_HOSTS, hostAllowed } from '../src/core/execution/provider-output.js';
+import { PLATFORM_AS, PLATFORM_PATH, fileMediaStore, higgsfieldPlatform, platformMcpHandler } from './dev-higgsfield-platform.mjs';
 import { storyAtom as storyAtomLink } from '../src/core/story-atom.js';
 import { service } from '../src/service.js';
 import { BOOTSTRAP_SQL, MIGRATIONS } from '../tests/helpers.js';
@@ -62,12 +72,20 @@ if (!isUserId(DEV_USER)) die('DEV_USER must look like user_<name> (Story Atom us
 // Keys are read once into this process and removed from the environment, so child processes (ffmpeg) never inherit
 // them and nothing here can reach a cloud database: the Supabase variables of a shared .env are dropped unused.
 const keys = { openai: env.OPENAI_API_KEY || '', higgsfield: env.HIGGSFIELD_API_KEY || '', higgsfieldMcp: env.HIGGSFIELD_MCP_ACCESS_TOKEN || '', service: env.DEV_SERVICE_TOKEN || '' };
+const PLATFORM = Boolean(keys.higgsfield) && env.DEV_HIGGSFIELD_PLATFORM !== '0';
 for (const k of Object.keys(env)) if (/^SUPABASE_/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD)$/.test(k)) delete env[k];
 
 const BASE = 'http://localhost:' + PORT; // signed storage URLs
 const LOCAL = 'http://127.0.0.1:' + PORT; // provider OAuth callback (RFC 8252 loopback literal)
 
 await mkdir(join(DIR, 'storage'), { recursive: true });
+
+// ---- Story Atom link token: DEV_SERVICE_TOKEN, or a file both local services read (created once, random, never printed). ----
+if (!keys.service && env.DEV_SERVICE_TOKEN_FILE) {
+  const file = resolve(env.DEV_SERVICE_TOKEN_FILE);
+  if (!existsSync(file)) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, randomBytes(32).toString('base64url'), { mode: 0o600 }); log({ event: 'dev_link_token_created', file }); }
+  keys.service = (await readFile(file, 'utf8')).trim();
+}
 
 // ---- Dev secret: seals provider grants and signs upload URLs. Generated once, kept locally, never printed. ----
 const keyFile = join(DIR, 'provider-token.key');
@@ -157,6 +175,8 @@ const repo = {
 // ---- Story Atom link: offline (handoffs held) unless a shared dev service token is given. ----
 const SA_URL = (env.MW_DEV_SA_URL || 'http://localhost:3216').replace(/\/$/, '');
 if (keys.service && !/^\S{32,4096}$/.test(keys.service)) die('DEV_SERVICE_TOKEN must be at least 32 characters without spaces');
+// The link token is sent only to a Story Atom on this machine.
+if (keys.service && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/.test(SA_URL)) die('MW_DEV_SA_URL must be a loopback origin (http://localhost:<port>) when the Story Atom link is on');
 const storyAtom = keys.service ? storyAtomLink({ url: SA_URL, serviceToken: keys.service, repo, log }) : undefined;
 
 // ---- The real app, configured for this machine only. ----
@@ -172,20 +192,42 @@ const appEnv = {
   ...(env.FFPROBE_PATH ? { FFPROBE_PATH: env.FFPROBE_PATH } : {}),
   ...(env.PROVIDER_OUTPUT_HOSTS_JSON ? { PROVIDER_OUTPUT_HOSTS_JSON: env.PROVIDER_OUTPUT_HOSTS_JSON } : {}),
 };
-const discover = discovery();
+// ---- Higgsfield platform path (dev only): the platform API behind Higgsfield's MCP tool contract, served on this port. ----
+const extraHosts = (() => { try { const x = JSON.parse(env.PROVIDER_OUTPUT_HOSTS_JSON || '{}'); return Array.isArray(x?.higgsfield) ? x.higgsfield : []; } catch { return []; } })();
+const platformToken = createHmac('sha256', Buffer.from(providerTokenKey, 'base64')).update('dev-higgsfield-platform').digest('base64url');
+// An input reaches the adapter as a five-minute signed URL of this server's own storage; it is read from disk here.
+async function readInput(url) {
+  const u = new URL(url);
+  if (![BASE, LOCAL].includes(u.origin) || !u.pathname.startsWith('/dev-storage/')) throw Error('not_dev_storage');
+  const path = u.pathname.slice('/dev-storage/'.length).split('/').map(decodeURIComponent).join('/');
+  const file = objectFile(path);
+  if (!await exists(file)) throw Error('not_found');
+  const row = (await db.query("select metadata->>'mimetype' type from storage.objects where bucket_id=$1 and name=$2", [BUCKET, path])).rows[0];
+  return { bytes: await readFile(file), mime: row?.type || 'application/octet-stream' };
+}
+const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
+  quality: env.DEV_HF_FLARE_QUALITY || 'medium', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
+const platformGrant = async () => PLATFORM && (await repo.provider('conn_get', { owner: DEV_USER, provider: 'higgsfield' }))?.authorization_server === PLATFORM_AS;
+// Discovery: Higgsfield resolves to the local platform adapter only while the dev owner's grant is the platform one.
+const realDiscover = discovery();
+const discover = async p => (p.id === 'higgsfield' && await platformGrant() ? { resource: LOCAL + PLATFORM_PATH, issuer: PLATFORM_AS, as: {} } : realDiscover(p));
 const app = createApp({ env: appEnv, service: { ...service, ui: null }, repo, discover, storyAtom });
 
-// The provider OAuth client for the dev connect flow: same store and sealing, callback on this loopback server.
+// The provider OAuth client for the dev connect flow: same store and sealing, callback on this loopback server. The sign-in
+// always uses the provider's real discovery; checks use the app's (which may be the platform adapter).
 const sealed = sealer(providerTokenKey);
-const devProviders = providerClient({ config: { issuer: LOCAL, homepage: null, version: service.version }, store: repo.provider, sealed, discover });
+const devConfig = { issuer: LOCAL, homepage: null, version: service.version };
+const devProviders = providerClient({ config: devConfig, store: repo.provider, sealed, discover: realDiscover });
+const checkProviders = providerClient({ config: devConfig, store: repo.provider, sealed, discover });
 const appRedirect = p => 'https://localhost/providers/' + p.id + '/callback';
 const higgsfield = providerById('higgsfield');
 const providerState = { higgsfield: { state: 'unknown' } };
 
 async function checkProvider(p) {
   try {
-    const out = await devProviders.check(p, DEV_USER);
-    providerState[p.id] = { state: 'ready', tools: out.tools.length, server: out.server };
+    const out = await checkProviders.check(p, DEV_USER);
+    const mode = p.id === 'higgsfield' && await platformGrant() ? 'platform_api' : 'mcp';
+    providerState[p.id] = { state: 'ready', mode, tools: out.tools.length, server: out.server };
   } catch (error) {
     providerState[p.id] = { state: error.message === 'provider_not_connected' ? 'not_connected' : 'error', code: error.message,
       connect: LOCAL + '/dev/providers/' + p.id + '/connect' };
@@ -206,13 +248,19 @@ const seedGrant = (p, token, source) => repo.provider('conn_put', { owner: DEV_U
   access_enc: sealed.seal(token), refresh_enc: null, expires_at: null, scope: p.scopes.join(' ') });
 
 async function prepareHiggsfield() {
-  const known = await repo.provider('conn_get', { owner: DEV_USER, provider: higgsfield.id });
+  let known = await repo.provider('conn_get', { owner: DEV_USER, provider: higgsfield.id });
+  // The platform grant is decided again at every start: a real grant or MCP token found since then wins over it.
+  if (known?.authorization_server === PLATFORM_AS) known = null;
   if (!known && keys.higgsfieldMcp) { await seedGrant(higgsfield, keys.higgsfieldMcp, 'mcp_token'); log({ event: 'dev_provider_seeded', provider: 'higgsfield', source: 'HIGGSFIELD_MCP_ACCESS_TOKEN' }); }
   else if (!known && keys.higgsfield) {
     const ok = await acceptedBearer(keys.higgsfield);
     log({ event: 'dev_provider_api_key', provider: 'higgsfield', present: true, accepted_by_mcp: ok });
     if (ok) await seedGrant(higgsfield, keys.higgsfield, 'api_key');
+    else if (PLATFORM) { await seedGrant(higgsfield, platformToken, 'higgsfield_platform'); log({ event: 'dev_provider_seeded', provider: 'higgsfield', source: 'platform_api', endpoint: LOCAL + PLATFORM_PATH }); }
   }
+  // A platform grant left from an earlier start with the platform path now off: removed, so nothing points at it.
+  if (!PLATFORM && !known && (await repo.provider('conn_get', { owner: DEV_USER, provider: higgsfield.id }))?.authorization_server === PLATFORM_AS)
+    await repo.provider('conn_delete', { owner: DEV_USER, provider: higgsfield.id });
   const state = await checkProvider(higgsfield);
   log({ event: 'dev_provider', provider: 'higgsfield', ...state, api_key_present: Boolean(keys.higgsfield) });
 }
@@ -284,7 +332,7 @@ outer.get('/providers/:provider/callback', async (req, res) => {
     const auth = await devProviders.take(p, state);
     if (!auth) throw Error('sign-in expired; start again');
     await devProviders.exchange(p, auth, code);
-    const d = await discover(p);
+    const d = await realDiscover(p);
     const known = await repo.provider('client_get', { provider: p.id, authorization_server: d.issuer, redirect_uri: LOCAL + '/providers/' + p.id + '/callback' });
     if (known) await repo.provider('client_put', { provider: p.id, authorization_server: d.issuer, redirect_uri: appRedirect(p), client_id: known.client_id, client_secret_enc: known.client_secret_enc });
     const s = await checkProvider(p);
@@ -296,6 +344,9 @@ outer.get('/providers/:provider/callback', async (req, res) => {
   }
 });
 
+// The Higgsfield platform adapter's MCP endpoint (only the dev platform grant's bearer may call it).
+if (platform) outer.all(PLATFORM_PATH, express.json({ limit: '1mb' }), platformMcpHandler({ token: platformToken, platform, version: service.version }));
+
 // No sign-in: any or no bearer becomes a well-formed local token; repo.context maps every token to DEV_USER.
 outer.use('/mcp', (req, _res, next) => {
   const presented = req.get('authorization') || 'anonymous';
@@ -306,10 +357,11 @@ outer.use((req, res, next) => app(req, res, next));
 
 const server = outer.listen(PORT, HOST, async () => {
   await prepareHiggsfield().catch(error => log({ event: 'dev_provider', provider: 'higgsfield', state: 'error', code: error.message }));
+  const linked = keys.service ? await app.locals.storyAtom.probe() : false;
   if (app.locals.queueRunner) app.locals.queue.start(Number(env.QUEUE_INTERVAL_MS || 5000));
   log({ event: 'dev_local_ready', mcp: LOCAL + '/mcp', host: HOST, port: PORT, owner: DEV_USER, storage: BASE + '/dev-storage/<object path>',
-    story_atom: keys.service ? 'linked ' + SA_URL : 'offline (handoffs held in outbox)', queue_runner: Boolean(app.locals.queueRunner),
-    higgsfield: providerState.higgsfield.state, whisper: Boolean(keys.openai), data: DIR });
+    story_atom: keys.service ? 'linked ' + SA_URL + ' (' + (linked ? 'connected' : 'unreachable') + ')' : 'offline (handoffs held in outbox)', queue_runner: Boolean(app.locals.queueRunner),
+    higgsfield: providerState.higgsfield.state, higgsfield_mode: providerState.higgsfield.mode ?? null, whisper: Boolean(keys.openai), data: DIR });
   console.log('Morpheus Wire dev server ready: ' + LOCAL + '/mcp (owner ' + DEV_USER + ', no auth, loopback only)');
 });
 server.on('error', error => die('listen failed: ' + error.message));
