@@ -52,3 +52,15 @@ test('story context cache: one build per project and version while fresh; a new 
   assert.equal(await cache.get(P, '12:', build), 'block 3');
   assert.deepEqual(timePointIds(3), ['time_point_0001', 'time_point_0002', 'time_point_0003']);
 });
+
+test('story context: a built story leads with its world and the chosen look, or says the look is still open', async () => {
+  const base = { project: P, timePoints: 2, readSource: async ids => ids.map((id, i) => ({ time_point: id, order: i, text: 'x.' })) };
+  const open = await storyContext({ ...base, world: { world: 'A walled harbour town.', look: '' } });
+  assert.match(open, /The story's world \(its setting, world and culture\):\nA walled harbour town\./);
+  assert.match(open, /The look is not chosen yet: settle it first \(style, genre, tone, setting\)/);
+  assert.ok(open.indexOf('The look is not chosen yet') < open.indexOf('The story as written:\n'));
+  const chosen = await storyContext({ ...base, world: { world: '', look: 'painterly live action; wistful' } });
+  assert.match(chosen, /The chosen look: painterly live action; wistful\./);
+  const before = await storyContext({ project: P, timePoints: 0, readAttachmentText: async () => 'Tale.', world: { world: 'W', look: '' } });
+  assert.doesNotMatch(before, /look is not chosen|story's world/);
+});

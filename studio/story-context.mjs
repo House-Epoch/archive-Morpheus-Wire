@@ -31,7 +31,7 @@ export const timePointIds = n => Array.from({ length: Math.max(0, n) }, (_, i) =
  * batches and its characters and places; before the build, the newest attached document's text stands in for the story.
  * Each reader returns '' (or []) on a failure: a missing part is left out, never guessed.
  */
-export async function storyContext({ project, timePoints, readSource, readList, readAttachmentText }) {
+export async function storyContext({ project, timePoints, readSource, readList, readAttachmentText, world = null }) {
   if (!project) return null;
   let words = '';
   if (Number.isInteger(timePoints) && timePoints > 0 && readSource) {
@@ -48,7 +48,15 @@ export async function storyContext({ project, timePoints, readSource, readList, 
   const [cast, places] = timePoints > 0 && readList
     ? await Promise.all([readList('characters').catch(() => ''), readList('locations').catch(() => '')])
     : ['', ''];
+  // The look comes first (EJ: priority 0, it sets up every picture after it): the world the story holds, then the chosen look or
+  // a plain note that it is still open. Only for a built story; `world` is { world, look } read from its own nodes.
+  const built = Number.isInteger(timePoints) && timePoints > 0;
+  const lookLines = built && world ? [
+    world.world ? 'The story\'s world (its setting, world and culture):\n' + clipAt(world.world, LIST_CHARS) : '',
+    world.look ? 'The chosen look: ' + world.look + '.' : 'The look is not chosen yet: settle it first (style, genre, tone, setting), suggested from the story\'s world.',
+  ] : [];
   const sections = [
+    ...lookLines,
     words.trim() ? 'The story as written:\n' + clipAt(words, STORY_TEXT_CHARS) : '',
     cast ? 'Characters in the built story:\n' + clipAt(cast, LIST_CHARS) : '',
     places ? 'Places in the built story:\n' + clipAt(places, LIST_CHARS) : '',

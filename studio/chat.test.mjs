@@ -1085,7 +1085,7 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; if the person has not named an output, first ask what we are making (comic, storyboard or video); otherwise keep it and ask only missing settings, then record its workspace';
+  const ASK = 'the story is finished; first settle the look (style, genre, tone, setting) unless chosen; then, unless named, what we are making (comic, storyboard or video); then its workspace';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
@@ -1095,7 +1095,7 @@ test('NOW line: a finished graph with no making choice asks what we make first; 
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.match(s, /^Now: the story is finished; if the person has not named an output, first ask what we are making/m);
+  assert.match(s, /^Now: the story is finished; first settle the look \(style, genre, tone, setting\) unless chosen; then, unless named, what we are making/m);
 });
 
 test('runChatTurn: a finished graph asks what we make; once the choice is stored, the NOW line moves on to the cover', async () => {
@@ -1108,7 +1108,7 @@ test('runChatTurn: a finished graph asks what we make; once the choice is stored
   };
   const callModel = async ({ messages }) => { systems.push(messages[0].content); return { text: 'Which one is it?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm' });
-  assert.match(systems[0], /^Now: the story is finished; if the person has not named an output, first ask what we are making/m);
+  assert.match(systems[0], /^Now: the story is finished; first settle the look \(style, genre, tone, setting\) unless chosen; then, unless named, what we are making/m);
   await store.setProject('u1', P, { making: 'storyboard' });
   await runChatTurn({ person, project: P, text: 'A storyboard.', store, ctx, callModel, model: 'm' });
   assert.match(systems[1], /^Now: COVER or later/m);
@@ -1760,7 +1760,8 @@ test('N28 making: a storyboard stored this turn means no form question in the sa
     return replies.shift() ?? { text: 'Noted.', calls: [], usage: {} };
   };
   await runChatTurn({ person, project: P, text: 'Storyboard.', store, ctx, callModel, model: 'm', questionGuard: true });
-  const ASK = 'first ask what we are making';
+  // EJ: the look first (priority 0), then the form; the form part of the NOW line still leaves once the making is stored.
+  const ASK = 'unless named, what we are making';
   assert.ok(String(seen[0][0].content).includes(ASK), 'before the making is stored, the NOW line asks the form');
   assert.ok(seen.slice(1).every(m => !String(m[0].content).includes(ASK)), 'after it is stored, the NOW line does not');
   const stored = await store.readChat('u1', P);

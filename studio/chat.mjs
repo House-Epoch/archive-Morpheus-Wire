@@ -8,6 +8,7 @@ import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
 import { dispatchQuestion } from './chat-dispatch.mjs';
 import { createStoryContextCache, storyContext } from './story-context.mjs';
+import { storyWorld } from './chat-tools/fill-fields.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
 import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 
@@ -341,7 +342,7 @@ const NOTICE_LINES = {
   verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
   open: 'Greet the person in one short line. Then a short rundown in plain story words: where we left off (what is decided so far) and, as a short list, what is still needed. End with the one question for the first thing still needed.',
   // EJ loop (gate 1): the greeting after the build acknowledges the story and suggests the next creative step, warmly.
-  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the person has not chosen what we are making, ask one question with three options listed above it: a comic, a storyboard or a video; otherwise ask one question about its look.',
+  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the look (style, genre, tone, setting) is not settled, suggest one from the world of the story and ask if it feels right; else, if what we are making is not chosen, ask one question with three options listed above it: a comic, a storyboard or a video.',
   'skill-success': 'A background step has returned a successful result. Read that exact result in the conversation, report only what it verifies, and continue to the next useful action or missing choice. Do not rerun the step. If it claims a save, require the tool result or readback to verify the save.',
   'skill-pending': 'A background step returned a pending status or receipt, not a terminal result. Tell the person exactly what is still waiting and whether their input is needed. Do not say the work is complete or saved, and do not repeat the action. Give the next safe check or action available.',
   'skill-failure': 'A background step has returned a failed or refused result. Explain the failure in plain words, do not claim it was saved, and give one safe recovery action or the exact choice needed to proceed. Do not rerun the step without the person asking.',
@@ -557,7 +558,7 @@ const RULES = [
 ];
 const PHASES = [
   '1 STORY: a mature script stands as is; an idea becomes a visual treatment with the person. Exit: the person approves it.',
-  '2 GRAPH: build_graph. While it builds, gather output settings, looks, cast and places. Hold story writes; never start a second build. Exit: graph done, story details written.',
+  '2 GRAPH: build_graph. While it builds, settle the look first (style, genre, tone, setting), then output settings, cast and places. Hold story writes; never start a second build. Exit: graph done, story details written.',
   '3 COVER: after the graph, keep the named output and ask only missing settings; find or create its workspace, then cover. Exit: cover approved, style, cast.',
   '4 CAST LOOKS: each main character\'s profile and story looks. Exit: looks chosen, references approved.',
   '5 WORLD: places and props that matter. Exit: references approved.',
@@ -592,7 +593,7 @@ const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
   GRAPH_BUILD: 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
-  FINISHED: 'the story is finished; if the person has not named an output, first ask what we are making (comic, storyboard or video); otherwise keep it and ask only missing settings, then record its workspace',
+  FINISHED: 'the story is finished; first settle the look (style, genre, tone, setting) unless chosen; then, unless named, what we are making (comic, storyboard or video); then its workspace',
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
 };
@@ -772,10 +773,13 @@ async function turnStoryContext({ ctx, store, user, project, timePoints, nodes, 
   if (!project || !user || typeof ctx?.sa !== 'function' || !Number.isInteger(timePoints)) return null;
   const doc = [...entries].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => TEXT_KINDS.has(f?.kind));
   // The version: time points, node count (a save that adds a character or place) and the newest document; any change rebuilds.
-  const key = `${timePoints}:${Number.isInteger(nodes) ? nodes : ''}:${doc?.id ?? ''}`;
+  // The world and the chosen look (fill-fields storyWorld: cached briefly, forgotten on any save), read first: a newly saved look is
+  // part of the version, so the next turn's block carries it.
+  const world = timePoints > 0 ? await storyWorld(ctx, project).catch(() => null) : null;
+  const key = `${timePoints}:${Number.isInteger(nodes) ? nodes : ''}:${doc?.id ?? ''}:${createHash('sha256').update(JSON.stringify(world ?? {})).digest('hex').slice(0, 12)}`;
   // Per person and project: one person's block (their attachments, their story) is never served to another.
   return storyContexts.get(user + '/' + project, key, () => storyContext({
-    project, timePoints,
+    project, timePoints, world,
     readSource: async ids => unwrap(await ctx.sa('story_atom_source', { project_id: project, time_points: ids }))?.source ?? [],
     readList: async kind => {
       const r = await runTool({ ...ctx }, 'graph_find', JSON.stringify({ kind }));
@@ -1390,8 +1394,9 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   const inner = started ? innerQuestion(started, held) : after === 'world' ? innerQuestion('world', held) : null;
   const ladder = [
     inner && !drop(inner) ? inner : null,
-    finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
+    // EJ: the look first (priority 0): it sets up every picture after it; then what we are making.
     (building || cover) && !looked ? LOOK_QUESTION : null,
+    finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
     ...(looked ? lookless.map(n => `How does ${n.name} look?`) : []),
     !placed && !forwardMode ? [PLACE_QUESTION, PLACE_QUESTION_2] : null,
     forward,
@@ -1829,7 +1834,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let now = state.line;
   // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
   const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries }).catch(() => null);
-  log({ event: 'story_context', turn_id: turnId, chars: storyBlock?.length ?? 0 });
+  if (storyBlock) log({ event: 'story_context', turn_id: turnId, chars: storyBlock.length });
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]

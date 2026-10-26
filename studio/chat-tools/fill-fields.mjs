@@ -435,8 +435,10 @@ async function firstNodeOf(ctx, project, kind) {
 export async function storyWorld(ctx, project, now = Date.now()) {
   const held = worlds.get(project);
   if (held && now - held.at < WORLD_TTL_MS) return held.value;
-  const [setting, world, culture, style] = await Promise.all([...WORLD_KINDS, 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
-  const worldText = [...new Set([setting, world, culture].map(describe).filter(Boolean))].join(' ');
+  const [setting, world, culture, tone, style] = await Promise.all([...WORLD_KINDS, 'tone', 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
+  // The story's tone is often only its name ("Intimate and quietly tense"): its description, else its name.
+  const toneText = describe(tone) || String(tone?.name ?? '').trim();
+  const worldText = [...new Set([...[setting, world, culture].map(describe), toneText ? `Tone: ${toneText}.` : ''].filter(Boolean))].join(' ');
   const f = style?.fields ?? {};
   const look = [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
   const value = { world: worldText.length > WORLD_MAX ? worldText.slice(0, WORLD_MAX).replace(/\s+\S*$/, '') : worldText, look };
