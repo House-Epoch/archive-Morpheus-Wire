@@ -51,7 +51,7 @@ const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'],
 // The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
 // priced params are the item's; the inputs (template, style reference, parent sheet, chained images) and the prompt fields come
 // from the graph. Only the wave, the item key and the provider are named; nothing here submits a job.
-async function prepareWaveItem(ctx, p) {
+export async function prepareWaveItem(ctx, p) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });

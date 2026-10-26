@@ -191,3 +191,9 @@ test('a timed-out submit is kept for the next tick, never cancelled as unspent',
   assert.equal(transientDispatch('provider_unavailable'), true);
   assert.equal(transientDispatch('preset_field_missing'), false);
 });
+
+test('a job waiting on its parent is re-prepared at most once a minute', async () => {
+  const { requeueWaiting } = await import('../src/core/queue.js');
+  const tried = new Map([['job_' + 'a'.repeat(32), 1000]]);
+  assert.deepEqual(await requeueWaiting({}, { job_id: 'job_' + 'a'.repeat(32), project_id: 'project_x', version: 1 }, { tried, now: 30000 }), { skipped: 'recent' });
+});

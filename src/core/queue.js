@@ -1,4 +1,5 @@
-import { cancelProviderJob, collectProviderJob, executeProviderJob } from './execution/jobs.js';
+import { cancelProviderJob, collectProviderJob, executeProviderJob, readProviderJob } from './execution/jobs.js';
+import { prepareWaveItem } from './tools/execution.js';
 
 // The media job queue. Admission and the newest-request-wins rule live in SQL (mwcp_execution prepare + mwcp_usurp):
 // a newer request for the same output cancels an older one still queued; one already running finishes and its result
@@ -12,10 +13,30 @@ const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provide
 const TIMED_OUT = /timed out|timeout|ETIMEDOUT|ECONNRESET/i;
 export const transientDispatch = message => TRANSIENT.has(message) || TIMED_OUT.test(String(message ?? ''));
 
+// A wave job prepared before its parent image was stored never runs as it is. Loop 8: it was cancelled as a failure and never came
+// back once the parent landed. It is kept instead, and at most once a minute its wave item is prepared again: a new job that still
+// waits is cancelled (never submitted, nothing spent); one that is ready replaces the old, which is cancelled.
+export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
+  if (tried && now - (tried.get(q.job_id) ?? 0) < 60000) return { skipped: 'recent' };
+  tried?.set(q.job_id, now);
+  const old = (await readProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id })).data;
+  if (!old.wave_id || !old.item_key) return { skipped: 'not_a_wave_item' };
+  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.provider,
+    idempotency_key: ('reprep_' + q.job_id + '_' + now).slice(0, 100) })).data;
+  if (fresh.state === 'waiting_parent') {
+    await cancelProviderJob(ctx, { project_id: q.project_id, job_id: fresh.job_id, expected_version: fresh.version });
+    return { waiting: true };
+  }
+  await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version });
+  tried?.delete(q.job_id);
+  return { replaced_by: fresh.job_id };
+}
+
 export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;
   const ctxFor = owner => ({ ...deps, owner, identity: { owner, scopes: [] } });
   let timer = null, busy = false;
+  const tried = new Map();
 
   async function tick() {
     if (busy) return { skipped: 'busy' };
@@ -38,6 +59,11 @@ export function queueRunner(deps) {
         const ctx = ctxFor(q.owner_user_id);
         try { await executeProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }); started++; }
         catch (error) {
+          if (error.message === 'parent_not_ready') {
+            const r = await requeueWaiting(ctx, q, { tried }).catch(e => ({ error: e.message }));
+            if (!r.skipped) log({ event: 'queue_parent_waiting', job_id: q.job_id, ...r });
+            continue;
+          }
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
           if (transientDispatch(error.message)) continue;
           // Never submitted, so nothing was spent: cancel it and flag it (01 rule 3). The item can be requested again.
