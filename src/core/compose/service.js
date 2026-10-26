@@ -6,8 +6,11 @@ import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-she
 import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
+// The cut each link was made with (the guide it was cut by): a sheet cut again by a changed guide links its new pieces.
+const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), storyboard: 'g' + GUIDES.storyboard_grid.sha256.slice(0, 8) };
 import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
+import { GUIDES } from './guides.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -187,7 +190,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const id = await storeDerived(ctx, project_id, { bytes: parts[name], filename: name + '.png', kind: 'morpheus.turnaround_crop/v1', of_media_id: file.media_id, details: { crop: name } });
       const { role, slot } = turnaroundLink(name, state, a.slot || job.spec.route);
       const piece = PIECE_TAG[name] ? { label: who + ' · ' + PIECE_TAG[name] } : {};
-      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + name);
+      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + CUT.turnaround + '-' + name);
       out.media.push({ crop: name, media_id: id });
     }
   } else if (d.kind === 'prop_grid') {
@@ -209,7 +212,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const problems = f.problems ?? [];
       const id = await storeDerived(ctx, project_id, { bytes: f.original, filename: 'frame_' + (i + 1) + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: i + 1, time_point: tp.time_point, problems } });
       await link(id, { node: tp.time_point, role: 'frame', slot: 'storyboard_frame', time_point: tp.time_point, association_meta: { cell: i + 1, board_node: a.node ?? null, grid_media_id: file.media_id, problems } },
-        'dissect-' + job.job_id + '-frame-' + (i + 1));
+        'dissect-' + job.job_id + '-' + CUT.storyboard + '-frame-' + (i + 1));
       out.media.push({ time_point: tp.time_point, media_id: id });
       boardFrames.push({ ...tp, media_id: id });
     }

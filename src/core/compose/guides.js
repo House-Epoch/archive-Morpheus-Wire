@@ -14,6 +14,31 @@ export const GUIDE_LINE = 3;
 // The cast frame's lines, each centered in the frame's own 6 px gap (dissect.js cuts the cells between them).
 export const CAST_GUIDE_LINES = Object.freeze({ width: 2048, height: 1152,
   x: Object.freeze({ front_back: 647, back_right: 1295, e1_e2: 1548, e2_e3: 1799 }), y: Object.freeze({ eyes_icon: 199, icon_strip: 951 }) });
+// THE CUT IS THE GUIDE (EJ 2026-10-26): every dissect box is computed here from the same lines the guide is drawn with, so a cell is
+// exactly the space between two lines, never a typed box that can drift from the drawing. A line at `a` covers a .. a+GUIDE_LINE-1.
+const between = (a, b) => ({ start: a + GUIDE_LINE, size: b - a - GUIDE_LINE });
+const box = (x, y) => Object.freeze({ x: x.start, y: y.start, w: x.size, h: y.size });
+// The cast sheet's cells: the outer border lines sit at 0 and at width/height minus one line.
+export const CAST_CELLS = (() => {
+  const { width: W, height: H, x, y } = CAST_GUIDE_LINES, R = W - GUIDE_LINE, B = H - GUIDE_LINE;
+  const full = between(0, B), right = between(x.back_right, R);
+  return Object.freeze({
+    front: box(between(0, x.front_back), full), back: box(between(x.front_back, x.back_right), full),
+    eyes: box(right, between(0, y.eyes_icon)), icon: box(right, between(y.eyes_icon, y.icon_strip)), strip: box(right, between(y.icon_strip, B)),
+    profile_left: box(between(x.back_right, x.e1_e2), between(y.icon_strip, B)), profile_right: box(between(x.e1_e2, x.e2_e3), between(y.icon_strip, B)),
+    back_head: box(between(x.e2_e3, R), between(y.icon_strip, B)),
+  });
+})();
+// A grid guide's cells (layout-sheet.js geometry): each cell draws its own edge lines inside itself, so its clear inside is the cell
+// less one line on every side.
+export function gridCells({ width, height, cols, rows }) {
+  const cw = width / cols, ch = height / rows;
+  return Array.from({ length: cols * rows }, (_, i) => {
+    const x = Math.round((i % cols) * cw), y = Math.round(Math.floor(i / cols) * ch);
+    const w = Math.round(((i % cols) + 1) * cw) - x, h = Math.round((Math.floor(i / cols) + 1) * ch) - y;
+    return Object.freeze({ x: x + GUIDE_LINE, y: y + GUIDE_LINE, w: w - 2 * GUIDE_LINE, h: h - 2 * GUIDE_LINE });
+  });
+}
 export const STORYBOARD_GRIDS = Object.freeze({
   storyboard_grid: Object.freeze({ file: 'storyboard-grid-3024x1296.png', width: 3024, height: 1296, cols: 3, rows: 2 }),
   storyboard_single: Object.freeze({ file: 'storyboard-single-1008x567.png', width: 1008, height: 567, cols: 1, rows: 1 }),

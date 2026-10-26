@@ -166,7 +166,7 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   // Each piece carries its tag NAME · <piece> on the link (association_meta.label); the strip has none and keeps the node name.
   assert.deepEqual(links.filter(l => l.variant === 'clean' && l.association_meta?.label).map(l => l.association_meta.label).sort(),
     ['Julie · BACK', 'Julie · BACK HEAD', 'Julie · EYES', 'Julie · FRONT', 'Julie · ICON', 'Julie · L-PROFILE', 'Julie · R-PROFILE']);
-  assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [749, 746]);
+  assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [747, 749]);
   // Prop grid: cell 0 is the prop's icon, the others its states in order.
   const grid = await put(await solid(1024, 1024, '#c90'));
   const pjob = { job_id: 'job_' + 'c'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'prop_grid', association: { node: 'prop_locket', role: 'reference', slot: 'prop_grid', workspace_id: WS },

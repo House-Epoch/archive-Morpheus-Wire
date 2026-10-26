@@ -1,7 +1,8 @@
 import sharp from 'sharp';
 import { checkImage } from '../execution/provider-output.js';
+import { CAST_CELLS, CAST_GUIDE_LINES, gridCells } from './guides.js';
 
-// DISSECT at known lines (04 + 12 MEDIA WIRING): no detection, no judgement. A generated image is first brought to the
+// DISSECT at known lines (04 + 12 MEDIA WIRING): no detection, no judgement. The lines are the guides' own (guides.js). A generated image is first brought to the
 // canvas it was asked for (a provider may return a slightly different size at the same ratio), then cut at fixed boxes.
 const fail = m => Object.assign(Error(m), { status: 422 });
 const png = img => img.png().toBuffer();
@@ -14,17 +15,14 @@ async function canvas(bytes, width, height) {
 }
 const cut = (bytes, r) => png(sharp(bytes).extract({ left: r.x, top: r.y, width: r.w, height: r.h }));
 
-// Cast turnaround sheet 2048×1152, cut at the template's own grid (Nik, round 2; the boxes are half-open: x0 to x1 exclusive).
-// A FRONT 0–645 × 0–1152 · B BACK 651–1293 × 0–1152 · D EYES 1299–2048 × 0–197 · C ICON 1299–2048 × 203–949 ·
-// E strip 1299–2048 × 955–1152, split into E1 L-PROFILE 1299–1546 · E2 R-PROFILE 1552–1797 · E3 BACK HEAD 1803–2048.
-// A notable mark replaces the three head crops with one MARK crop: the whole E strip. States use the same lines.
-// The strip itself is always cut too: the director board (internal) reads it.
-export const TURNAROUND = Object.freeze({ width: 2048, height: 1152, crops: Object.freeze({
-  front: { x: 0, y: 0, w: 645, h: 1152 }, back: { x: 651, y: 0, w: 642, h: 1152 },
-  icon: { x: 1299, y: 203, w: 749, h: 746 }, eyes: { x: 1299, y: 0, w: 749, h: 197 }, strip: { x: 1299, y: 955, w: 749, h: 197 } }) });
+// Cast turnaround sheet 2048×1152, cut at the lines of the cast guide itself (guides.js CAST_CELLS, EJ 2026-10-26): each cell is
+// the space between two of the guide's 3 px lines, so no crop ever holds a line. A FRONT · B BACK · D EYES · C ICON (the node's
+// thumbnail) · E strip, split into E1 L-PROFILE · E2 R-PROFILE · E3 BACK HEAD. A notable mark replaces the three head crops with
+// one MARK crop: the whole E strip. States use the same lines. The strip itself is always cut too: the director board (internal) reads it.
+export const TURNAROUND = Object.freeze({ width: CAST_GUIDE_LINES.width, height: CAST_GUIDE_LINES.height, crops: Object.freeze({
+  front: CAST_CELLS.front, back: CAST_CELLS.back, icon: CAST_CELLS.icon, eyes: CAST_CELLS.eyes, strip: CAST_CELLS.strip }) });
 export const HEAD_TRIO = Object.freeze(['profile_left', 'profile_right', 'back_head']);
-export const HEAD_BOXES = Object.freeze({
-  profile_left: { x: 1299, y: 955, w: 247, h: 197 }, profile_right: { x: 1552, y: 955, w: 245, h: 197 }, back_head: { x: 1803, y: 955, w: 245, h: 197 } });
+export const HEAD_BOXES = Object.freeze({ profile_left: CAST_CELLS.profile_left, profile_right: CAST_CELLS.profile_right, back_head: CAST_CELLS.back_head });
 export async function dissectTurnaround(bytes, { mark = false } = {}) {
   const sheet = await canvas(bytes, TURNAROUND.width, TURNAROUND.height);
   const out = { sheet };
@@ -59,11 +57,16 @@ export async function dissectPropGrid(bytes, n) {
   return cells;
 }
 
-// Storyboard grid 3024×1296 (21:9): 3×2 cells of 1008×648, read left to right, top row first. Each cell is trimmed 40 px
-// top and 41 px bottom → 1008×567 (16:9, the stored ORIGINAL frame), then upscaled to 1088×612 for the director board.
-export const STORYBOARD = Object.freeze({ width: 3024, height: 1296, cols: 3, rows: 2, cell: { w: 1008, h: 648 }, trim: { top: 40, bottom: 41 },
+// Storyboard grid 3024×1296 (21:9): 3×2 cells of 1008×648, read left to right, top row first, cut inside the storyboard guide's own
+// lines (guides.js gridCells): each cell's clear inside is 1002×642; the frame is the 16:9 band centered in it (1002×564), stored
+// as the 1008×567 ORIGINAL frame, then upscaled to 1088×612 for the director board.
+export const STORYBOARD = Object.freeze({ width: 3024, height: 1296, cols: 3, rows: 2, cell: { w: 1008, h: 648 },
   frame: { w: 1008, h: 567 }, board_frame: { w: 1088, h: 612 } });
-export const frameBox = i => ({ x: (i % 3) * STORYBOARD.cell.w, y: Math.floor(i / 3) * STORYBOARD.cell.h + STORYBOARD.trim.top, w: STORYBOARD.frame.w, h: STORYBOARD.frame.h });
+const STORYBOARD_CELLS = gridCells(STORYBOARD);
+export const frameBox = i => {
+  const c = STORYBOARD_CELLS[i], h = Math.round(c.w * STORYBOARD.frame.h / STORYBOARD.frame.w);
+  return { x: c.x, y: c.y + Math.floor((c.h - h) / 2), w: c.w, h };
+};
 // Each cut frame gets the basic checks on its own: it decodes, is 16:9 after the trim, and is not blank (checkImage). A frame
 // that fails is kept and marked in problems (ok false) so the review shows it; the other frames continue as cut.
 export async function dissectStoryboard(bytes, count = 6) {
@@ -71,7 +74,7 @@ export async function dissectStoryboard(bytes, count = 6) {
   const grid = await canvas(bytes, STORYBOARD.width, STORYBOARD.height);
   const frames = [];
   for (let i = 0; i < count; i++) {
-    const original = await cut(grid, frameBox(i));
+    const original = await png(sharp(await cut(grid, frameBox(i))).resize(STORYBOARD.frame.w, STORYBOARD.frame.h, { fit: 'fill', kernel: 'lanczos3' }));
     const { problems } = await checkImage(original, { expectRatio: STORYBOARD.frame.w / STORYBOARD.frame.h });
     frames.push({ index: i, original, board: await upscale(original), problems, ok: problems.length === 0 });
   }
