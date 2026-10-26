@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, routeOf } from '../execution/routes.js';
-import { coded, waveItemRequest } from '../execution/waves.js';
+import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
 import { presetAssociation } from '../execution/preset-links.js';
@@ -101,8 +101,11 @@ async function statesOf(kind, entity, slotsOf, base) {
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
+  assertCastSheets(bi);
   const cast = [], sidebar = [], omitted = [];
   for (const c of bi.cast ?? []) {
+    // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
+    if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
     const { slot } = await slotsOf(c.node);
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
@@ -123,8 +126,12 @@ export async function storyboardPlan(bi, slotsOf) {
     // The top-down is step 3, or step 1 when the person chose to keep it (that choice is linked in the same slot, preset-links.js).
     // The draft is never taken on its own: a place with neither is refused (references_missing).
     const base = { topdown: slot('location_topdown'), icon: slot('location_icon') };
-    const states = await statesOf('location', bi.location, slotsOf, base);
-    location = { node: bi.location.node, name: bi.location.name, ...base, sublocations: subs, ...(states.length ? { states } : {}) };
+    // A place without its top-down and eye-level pictures never holds the board: it goes in without its sheet, named in omitted.
+    if (!base.topdown || !base.icon) omitted.push({ node: bi.location.node, kind: 'location' });
+    else {
+      const states = await statesOf('location', bi.location, slotsOf, base);
+      location = { node: bi.location.node, name: bi.location.name, ...base, sublocations: subs, ...(states.length ? { states } : {}) };
+    }
   }
   const props = [];
   for (const pr of bi.props ?? []) {
@@ -153,7 +160,7 @@ async function prepareStoryboardItem(ctx, p, request) {
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
   if (!omitted.length || !r?.data) return r;
   const count = kind => omitted.filter(o => o.kind === kind).length;
-  const said = [count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(' and ');
+  const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(', ');
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 

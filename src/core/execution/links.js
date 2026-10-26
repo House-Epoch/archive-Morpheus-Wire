@@ -15,8 +15,10 @@ export const NAME_TAG_ROLES = new Set(['reference', 'icon', 'state', 'sheet']);
 const tagRole = role => NAME_TAG_ROLES.has(role) || role === 'style_ref';
 const coded = (message, status = 409, details) => Object.assign(Error(message), { status, ...(details ? { details } : {}) });
 
+// The slot goes with every link: Story Atom decides what is done by it and fills a cast member's sheet field from the front piece
+// (loop 8: no slot was sent, so no character ever counted as done and every wave would bill a finished sheet again).
 const contract = (project_id, l) => ({ project_id, link_id: l.link_id, node: l.node, media_id: l.media_id, role: l.role,
-  workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase) });
+  workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase), ...(l.slot ? { slot: l.slot } : {}) });
 
 // After clean links are written: hand every current clean link to Story Atom.
 export async function afterLink(ctx, project_id, links) {

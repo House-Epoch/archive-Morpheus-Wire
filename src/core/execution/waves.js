@@ -69,6 +69,14 @@ export function priceSlot(workspace_id, entry) {
 export const KINDS = Object.freeze(['cast', 'location', 'prop', 'identity', 'state']);
 
 // kinds (optional): only items of these kinds, e.g. ['cast', 'prop']. Empty or absent = every kind.
+// THE ONE STORYBOARD GATE (EJ 2026-10-26): a cast member in a board either has its full sheet or an explicit skip (Story Atom's sheet
+// field, board_inputs cast[].sheet). Any other is refused, CAST_SHEET_MISSING, naming who and how to fix it. Nothing else holds a board.
+export function assertCastSheets(bi) {
+  const filled = v => v === 'skip' || /^media_[0-9a-f]{32}$/.test(String(v ?? ''));
+  const missing = (bi?.cast ?? []).filter(c => !filled(c.sheet)).map(c => ({ node: c.node, name: c.name ?? null }));
+  if (missing.length) throw coded('CAST_SHEET_MISSING', 409, { cast: missing, board: bi.node ?? null });
+}
+
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
@@ -99,6 +107,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // One item per output: the same node and slot asked twice is priced once.
   const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
+  // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip.
+  if (wave === 'storyboards') for (const it of unique) assertCastSheets(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: it.time_point ?? it.node }));
   return { items: unique, unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
