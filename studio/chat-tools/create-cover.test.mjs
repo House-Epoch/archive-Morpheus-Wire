@@ -761,3 +761,15 @@ test('a picture read onto a character keeps the person\'s stated age: the pictur
   await new Promise(r => setTimeout(r, 5));
   assert.match(ctx.notes.at(-1).text, /"Aged sixteen, wearing ceremonial red clothes\. From the picture: slight build, black hair pinned up, no visible marks\."/);
 });
+
+test('references wait for the graph notes: a cast member with no look, age or outfit, or a place with no words, is a need', async () => {
+  const { referencesNeeds } = await import('./create-cover.mjs');
+  const lin = N('character_lin', 'characters', 'Lin', {}, { count: 9 });
+  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, slight, black hair pinned up, wearing a deep-blue robe.' }, { count: 12 });
+  const shop = N('location_lin_s_shop', 'locations', "Lin's shop", {}, { count: 5 });
+  const ctx = fakeCtx({ graph: [lin, mei, shop], overview: { time_points: 5 } });
+  const needs = await referencesNeeds(ctx, P, ['character_lin', 'character_mei', 'location_lin_s_shop']);
+  assert.equal(needs[0], "Lin's look, age and outfit");
+  assert.ok(!needs.some(n => n.startsWith('Mei')), 'Mei has her look, age and outfit');
+  assert.equal(needs.at(-1), "how Lin's shop looks");
+});

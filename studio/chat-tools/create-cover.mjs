@@ -152,6 +152,32 @@ async function plan(ctx, project) {
   return { building: false, ready, needs, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
 }
 
+// EJ loop 8: reference pictures are made from the graph's words (look, age, outfit; a place's description), so the chat adds those notes
+// first: a references wave for a cast member or place that lacks them is not priced or sent. With no nodes named, the main cast and
+// the most used place are checked. Returns [] when ready, else the plain needs ("Lin's look, age and outfit").
+const REF_CAST_NEEDS = ['appearance', 'age', 'wardrobe'];
+export async function referencesNeeds(ctx, project, nodeIds = []) {
+  const fillable = await fillableOf(ctx, project);
+  const byId = new Map(fillable.map(n => [n.id, n]));
+  let chosen = nodeIds.map(id => byId.get(id)).filter(Boolean);
+  if (!nodeIds.length) {
+    const places = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 1);
+    chosen = [...await mainCast(ctx, project), ...places];
+  }
+  const needs = [];
+  for (const n of chosen) {
+    const type = TYPE_OF_KIND[n.kind];
+    if (type === 'cast') {
+      const chk = (await fill().handler(ctx, { action: 'check', node: n.id, project_id: project }).catch(() => null)) ?? {};
+      const missing = (chk.missing ?? []).filter(f => REF_CAST_NEEDS.includes(f)).map(f => LABEL[f] ?? f);
+      if (missing.length) needs.push(`${n.name}'s ${words(missing)}`);
+    } else if (type === 'location' || type === 'prop') {
+      if (!describeOf(await readFull(ctx, project, n.id))) needs.push(`how ${n.name} looks`);
+    }
+  }
+  return needs;
+}
+
 // Cover options (EJ): cheap portrait sketches from what is locked in (the look, the main cast's appearance, the main place), shown as a card
 // the person picks from; the picked one becomes the cover (set with its explore_id). Nothing is spent.
 async function coverSketch(ctx, project) {

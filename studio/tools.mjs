@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, pictureTo } from './chat-tools/create-cover.mjs';
+import { describeOnto, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -419,6 +419,12 @@ const BASE_TOOLS = [
     async handler(ctx, a) {
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
+      // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
+      if (a.wave === 'references' && action !== 'read') {
+        const nodes = (a.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
+        const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
+        if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
+      }
       if (action === 'estimate') return mw(ctx, 'estimate_wave', args);
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
