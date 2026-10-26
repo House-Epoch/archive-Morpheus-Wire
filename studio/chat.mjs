@@ -1136,7 +1136,8 @@ const typedOption = (type, question, { held = [], script = '', said = [], answer
 };
 // N86 (ruling 1): a generic pick ("Which of those fits?", "Which of those?", "Which one?") takes its type and options from the list the same reply
 // gives (bullets, or an "X, Y or Z" sentence), else from the last reply that gave a list before the deferral. The lead sentence gives the type.
-const GENERIC_PICK_RE = /^Which (of (those|these)|one)\b/i;
+// N93 (ruling 1): "Which is closest?", "Which feels right?", "Which sounds right?", "Which of those fits?" name no topic: they take the type of their list.
+const GENERIC_PICK_RE = /^Which (of (those|these)|one|is (closest|right|best)|feels right|sounds right|fits)\b/i;
 const BULLET_RE = /^[-*]\s+\S/;
 export const pickList = (text = '') => {
   const lines = String(text ?? '').split('\n').map(l => l.trim()).filter(Boolean);
@@ -1197,6 +1198,13 @@ const acceptedOptions = (entries = []) => settledPairs(entries).filter(p => isYe
 export function optionRepair(text, question, ctx = {}) {
   const src = String(text ?? '');
   const proposal = proposalOf(src);
+  // N93 (ruling 4, L47-A8): a deferral to "Who should we picture first?" with no proposal proposes a held name or script cue, never a step.
+  if (!proposal && question && WHO_FIRST_RE.test(question)) {
+    const who = deferralOption(question, ctx);
+    if (!who) return src;
+    const ask = `I'd go with ${who}. Shall we go with ${who}?`;
+    return lastQuestion(src) ? replaceLastQuestion(src, ask) : [src, ask].filter(Boolean).join('\n\n');
+  }
   if (!proposal || !question) return src;
   const current = proposalSubject(proposal);
   const isAge = AGE_Q_RE.test(question);
@@ -1476,6 +1484,8 @@ const productionScenes = (held = [], script = '') => {
 const START_Q_RE = /^Shall we (?:start|lay out) the first (?:frame|page|shot) with (.+)\?$/;
 const MOMENT_Q_RE = /^Which moment comes next, (.+?) or (.+)\?$/;
 const PICTURE_Q_RE = /^Shall we picture the next (?:frame|page|shot) with (.+)\?$/;
+// N93 (ruling 5): the opening-scene question of the form's first step (FORWARD_QUESTION, or the first frame's wording).
+const OPENING_STEP_RE = /^Shall we start the (?:storyboard|first (?:frame|page|shot)) with the opening scene\?$/;
 const PROPOSAL_Q_RE = /^Shall we go with (.+)\?$/;
 // N87 (ruling 1, A10): "the lighthouse" in a step question and "Lighthouse" held as the scene are one scene (the article is not part of the name).
 const sceneKey = s => String(s ?? '').trim().toLowerCase().replace(/^the\s+/, '');
@@ -1512,8 +1522,10 @@ function productionState(entries = [], scenes = []) {
 }
 // N78 (ruling 1): the name a step gives when no scene is known but the place is answered: the place the description matches (a held or script
 // name, or the cue word "the lighthouse"), else "the place you described". The place answer is the person's substantive answer to the place topic.
+// N93 (ruling 3, A6): "the place you described" only when the person described a place in this chat; a place answered by a yes names none (null).
 const placeStepName = (entries = [], held = [], script = '') => {
   const described = settledPairs(entries ?? []).find(p => !p.proposed && substantiveAnswer(p.answer) && questionTopics(p.topic, held).includes('place'))?.answer ?? '';
+  if (!described) return null;
   const named = matchPlace(described, held, script);
   if (!named) return 'the place you described';
   return PLACE_CUES.some(([, word]) => word === named) ? `the ${named}` : named;
@@ -1551,8 +1563,9 @@ export function productionSteps({ making = null, held = [], entries = [], script
   // N69 (L30-A9, B13): a step question names its scene. With no scene known (no held place, no script scene heading), the question is the places gap
   // until a place is answered; then the step names that place (N78, ruling 1), never the place question again.
   if (!scenes.length) {
-    if (!answeredTopics(entries, held, script).place) return [{ name: null, question: PLACE_QUESTION }];
-    scenes = [placeStepName(entries, held, script)];
+    const named = answeredTopics(entries, held, script).place ? placeStepName(entries, held, script) : null;
+    if (!named) return [{ name: null, question: PLACE_QUESTION }];
+    scenes = [named];
   }
   const { done } = productionState(entries, scenes);
   const stepOf = (s, i) => {
@@ -1936,12 +1949,19 @@ function bulletGroups(lines) {
   }
   return groups;
 }
+// N93 (ruling 2): the lead-in line of the list at `from` (the nearest line above it that ends with a colon), or -1 when there is none.
+const leadInAt = (lines, from) => {
+  let k = from - 1;
+  while (k >= 0 && !lines[k].trim()) k--;
+  return k >= 0 && /:\s*$/.test(lines[k]) ? k : -1;
+};
 /** A bullet list of the reply that is identical to a bullet list in one of the previous replies (`previous`) is dropped (N48). */
 export function dropRepeatedBullets(text, previous = []) {
   const src = String(text ?? '');
   const seen = new Set(previous.flatMap(t => bulletGroups(String(t ?? '').split('\n')).map(g => g.key)));
   const lines = src.split('\n');
-  const gone = new Set(bulletGroups(lines).filter(g => seen.has(g.key)).flatMap(g => Array.from({ length: g.to - g.from }, (_, k) => g.from + k)));
+  // N93 (ruling 2): a dropped list takes its lead-in line with it.
+  const gone = new Set(bulletGroups(lines).filter(g => seen.has(g.key)).flatMap(g => [...Array.from({ length: g.to - g.from }, (_, k) => g.from + k), leadInAt(lines, g.from)]));
   if (!gone.size) return src;
   return lines.filter((_, i) => !gone.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -1968,6 +1988,19 @@ const questionNear = (lines, from, to) => {
   const hit = after && (!before || after[1] - to <= from - before[1]) ? after : before;
   return hit ? sentenceParts(hit[0]).filter(isInterrogative).join(' ').trim() : '';
 };
+/** N93 (ruling 2): a lead-in line (ending with a colon) whose next non-blank line is not a bullet is dropped with no list to lead to. */
+export function dropAloneLeadIns(text) {
+  const src = String(text ?? '');
+  const lines = src.split('\n');
+  const drop = new Set();
+  lines.forEach((l, i) => {
+    if (!/:\s*$/.test(l) || !l.trim()) return;
+    const next = lines.slice(i + 1).find(x => x.trim());
+    if (!next || !BULLET_LINE_RE.test(next)) drop.add(i);
+  });
+  if (!drop.size) return src;
+  return lines.filter((_, k) => !drop.has(k)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 /** A reply with its bullet lists dropped when they do not match the topic of their question (N66, B1). Other lines are kept as written. */
 export function dropOffTopicLists(text, held = []) {
   const src = String(text ?? '');
@@ -1978,7 +2011,8 @@ export function dropOffTopicLists(text, held = []) {
     let j = i;
     while (j < lines.length && BULLET_LINE_RE.test(lines[j])) j++;
     const question = questionNear(lines, i, j);
-    if (question && !listMatches(question, lines.slice(i, j).join('\n'), held)) for (let k = i; k < j; k++) drop.add(k);
+    // N93 (ruling 2, A4): a dropped list takes its lead-in line ("A few that could fit:") with it; a lead-in is never kept alone.
+    if (question && !listMatches(question, lines.slice(i, j).join('\n'), held)) { for (let k = i; k < j; k++) drop.add(k); drop.add(leadInAt(lines, i)); }
     i = j;
   }
   if (!drop.size) return src;
@@ -2089,7 +2123,8 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   const forwardDone = forwardStep(q) === 'cast_looks' && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && (isYes(p.answer) || substantiveAnswer(p.answer)));
   // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10).
   // N88 (ruling 1, A10): the picture question of a scene the yes already did is done too: a scene is never offered again.
-  const stepDone = ((START_Q_RE.test(q) || MOMENT_Q_RE.test(q) || PICTURE_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer)))
+  // N93 (ruling 5, A8, A10): a yes to the opening-scene step question marks the opening step done; it is never asked again.
+  const stepDone = ((START_Q_RE.test(q) || MOMENT_Q_RE.test(q) || PICTURE_Q_RE.test(q) || OPENING_STEP_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer)))
     || (q === NEXT_MOMENT_Q && nextMomentAnswered(history));
   // N83 (ruling 2, B7): a who-first question the first subject already settles is answered, even as the inner question of a yes that started cast looks.
   const firstSettled = WHO_FIRST_RE.test(q) && answeredTopics(history, held, script).firstSubject;
@@ -2694,6 +2729,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N66 (B1): a bullet list whose topic does not match its question is dropped (a mood list under "Which place...?"); the one-question pass after it moves the question last.
     const onTopic = path === 'canonical' ? out : dropOffTopicLists(out, listHeld);
     if (onTopic !== out) { fixes.push('list_topic'); out = onTopic; }
+    // N93 (ruling 2, L47-A4): a lead-in line with no list after it is dropped; a lead-in is never kept alone.
+    const leadFree = path === 'canonical' ? out : dropAloneLeadIns(out);
+    if (leadFree !== out) { fixes.push('lead_in'); out = leadFree; }
     const lastQ = () => questionKey(lastQuestion(out));
     // N60 (e1): a yes that started cast looks or the places stores that step's inner question, whatever the reply asked. A reply that asks
     // another step's forward question is left to the forward order below (N47 A12: the places gap comes first). The storyboard keeps its own

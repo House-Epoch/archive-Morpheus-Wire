@@ -35,9 +35,10 @@ test('N78 A10: a place answered with no scene heading: the step names the lighth
   assert.notEqual(steps[0].question, PLACE_QUESTION);
 });
 
-test('N78 A10: with no place described (a yes to the place), the step names "the place you described"', () => {
+// N93 (ruling 3, A6): a yes to the place names no place, so the step is not "the place you described"; the places question is asked.
+test('N93 A6: with no place described (a yes to the place), the places question is asked, never "the place you described"', () => {
   const steps = productionSteps({ making: 'storyboard', held: [julie], entries: [A(PLACE_QUESTION), Uq('Yes.')], script: '' });
-  assert.equal(steps[0].question, 'Shall we start the first frame with the place you described?');
+  assert.equal(steps[0].question, PLACE_QUESTION);
 });
 
 test('N78 A10: with no place answered the places gap is still the question', () => {
