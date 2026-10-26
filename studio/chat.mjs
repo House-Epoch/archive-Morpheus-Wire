@@ -1480,6 +1480,8 @@ const placeStepName = (entries = [], held = [], script = '') => {
   if (!named) return 'the place you described';
   return PLACE_CUES.some(([, word]) => word === named) ? `the ${named}` : named;
 };
+// N88 (ruling 1): the open question once every scene step is done and no distinct scene is known.
+const NEXT_MOMENT_Q = 'Which moment should we picture next?';
 /**
  * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
  * scene's question is its start question (the first), a moment question naming the next scene, else the picture question. `name` is what a
@@ -1502,9 +1504,9 @@ export function productionSteps({ making = null, held = [], entries = [], script
     return { name: s, question: next ? `Which moment comes next, ${s} or ${next}?` : `Shall we picture the next ${unit} with ${s}?` };
   };
   const steps = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s)).map(({ s, i }) => stepOf(s, i));
-  // N71: with every scene step done, the last scene step is the question (no look-over, ready or make step).
-  // N80 (ruling 1): that question is the next step, never the start question the yes already answered (one scene: the next picture question).
-  return steps.length ? steps : [stepOf(scenes.at(-1), Math.max(1, scenes.length - 1))];
+  // N88 (ruling 1, A10): with every scene step done, no done scene is offered again (its picture question included); the next step is the open
+  // question about the moment, until a distinct scene is known.
+  return steps.length ? steps : [{ name: null, question: NEXT_MOMENT_Q }];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
@@ -1519,7 +1521,7 @@ export function earliestGap({ making = null, held = [], entries = [], script = '
   return productionSteps({ making, held, entries, script })[0]?.question ?? null;
 }
 // N69 (L30-A9, B13): a production step question, bare or with its scene: it waits for the open gaps (the cast looks, then the places).
-const OPEN_STEP_Q_RE = /^(Shall we (start|lay out) the first (frame|page|shot)\b|Which moment comes next,|Shall we picture the next (frame|page|shot)\b)/;
+const OPEN_STEP_Q_RE = /^(Shall we (start|lay out) the first (frame|page|shot)\b|Which moment comes next,|Which moment should we picture next\?|Shall we picture the next (frame|page|shot)\b)/;
 const lastIndexWhere = (list, test) => { for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return i; return -1; };
 // N69 (L30-A8): the person describes a place again, in the same words, and the reply before asked which place it is.
 const repeatsPlaceAsk = (view, entry) => {
@@ -2011,9 +2013,9 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   const production = OPEN_STEP_Q_RE.test(q) || MOMENT_Q_RE.test(q);
   // N80 (ruling 5): a forward question the person already answered (its yes started the step, or a substantive answer) is not asked again.
   const forwardDone = forwardStep(q) === 'cast_looks' && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && (isYes(p.answer) || substantiveAnswer(p.answer)));
-  // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10). The picture
-  // question repeats per frame by design (N71), so it is not read here.
-  const stepDone = (START_Q_RE.test(q) || MOMENT_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer));
+  // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10).
+  // N88 (ruling 1, A10): the picture question of a scene the yes already did is done too: a scene is never offered again.
+  const stepDone = (START_Q_RE.test(q) || MOMENT_Q_RE.test(q) || PICTURE_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer));
   // N83 (ruling 2, B7): a who-first question the first subject already settles is answered, even as the inner question of a yes that started cast looks.
   const firstSettled = WHO_FIRST_RE.test(q) && answeredTopics(history, held, script).firstSubject;
   if (firstSettled || (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script)))))) return 2;
@@ -2034,7 +2036,11 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   // A production step or a review step (not a gap question: the places and the looks are gaps, asked while open). The form choice names two
   // or more forms: it is the making question, not a step.
   const formChoice = MAKING.filter(f => new RegExp(`\\b${f}\\b`, 'i').test(q)).length > 1;
-  if (gapsOpen && !formChoice && (OPEN_STEP_Q_RE.test(q) || REVIEW_KIND_RE.test(q) || isStoryboardQ(q) || q === OPENING_QUESTION)) return 5;
+  // N88 (ruling 2, B15): the overall look is open, or this reply puts it on the table and it is not settled: no frame or production step is asked
+  // (a scene's proposal included) until the look is answered; the look's confirm question or the look question is asked instead (nextOpenQuestion).
+  const lookOpen = !answered.look || looksProposed(core);
+  const productionQ = OPEN_STEP_Q_RE.test(q) || (PROPOSAL_Q_RE.test(q) && openScene);
+  if ((gapsOpen || lookOpen) && !formChoice && (productionQ || REVIEW_KIND_RE.test(q) || isStoryboardQ(q) || q === OPENING_QUESTION)) return 5;
   // N80 (ruling 2, I6): while a build is under way, the making question ("What are we making ...") is asked only after its Complete step; before it the earliest open gap is asked.
   if (building && !complete && MAKING_ASK_RE.test(q)) return 6;
   // N81 (ruling 3, I7): a reply that states the answer to its own "who comes first" question ("**Julie** is first.") does not ask it again.
@@ -2063,9 +2069,19 @@ export function nextOpenQuestion(history = [], held = [], { making = null, scrip
     ...(MAKING.includes(making) ? [] : [OPENING_QUESTION, CHANGE_QUESTION, ...GENERIC_QUESTIONS]),
   ];
   // N80: a notice turn keeps the repeat window open as the invariant pass does (I3 reads no notice turn's repeat).
+  // N88 (ruling 2, B15): while the overall look is open, its confirm question (a look proposed in the previous reply) or the look question leads.
+  const prevText = lastAssistantText(history);
+  const lookFirst = answered.look ? [] : [looksProposed(prevText) ? proposalQuestion(prevText) : null, LOOK_QUESTION];
   const ok = q => Boolean(q) && !skip.includes(q) && brokenInvariant(q, { history, held, script, making, complete, building, notice, verified }) === 0;
-  return candidates.find(ok) ?? null;
+  return [...lookFirst, ...candidates].filter(Boolean).find(ok) ?? null;
 }
+// N88 (ruling 2): a reply that puts the overall look on the table ("quiet dread" as "I'd go with quiet dread.") names it as a look, feel, tone,
+// mood or style and proposes it; its proposal question is the look's confirm question.
+const looksProposed = text => {
+  const t = coreOf(text);
+  return /\b(look|feel|tone|mood|style)\b/i.test(t) && proposalQuestion(t) !== null;
+};
+const lastAssistantText = (entries = []) => [...(entries ?? [])].reverse().find(e => e?.role === 'assistant' && String(e.content ?? '').trim())?.content ?? '';
 /** The text with its question replaced by q (N76): the last question's place, or the question added when the text has none or ends in prose. */
 // N84 (lead ruling): a reply's own proposal as its question ("I'd go with Julie." is "Shall we go with Julie?"), or null when it holds none.
 const proposalQuestion = text => {

@@ -46,9 +46,11 @@ test('N80 ruling 1 (nd-39 Part A turn 10): the yes to "start the first frame" ma
   const steps = productionSteps({ making: 'storyboard', held: [lighthouse], entries, script: '' });
   assert.equal(steps.length, 1);
   assert.notEqual(steps[0].question, START_Q);
-  assert.equal(steps[0].question, 'Shall we picture the next frame with the lighthouse?');
+  // N88 (ruling 1, A10): the done lighthouse is never offered again; the open question about the moment is the next step.
+  assert.equal(steps[0].question, 'Which moment should we picture next?');
   const q = nextOpenQuestion(entries, [lighthouse], { making: 'storyboard', script: '' });
   assert.notEqual(q, START_Q);
+  assert.notEqual(q, 'Shall we picture the next frame with the lighthouse?');
 });
 
 test('N80 ruling 1 (nd-39 Part A turn 10): the reply after the yes does not say "has not started" and does not re-ask the start question', async () => {

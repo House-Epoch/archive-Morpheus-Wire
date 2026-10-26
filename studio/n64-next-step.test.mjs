@@ -19,7 +19,8 @@ const SCRIPT = 'EXT. CLIFF ROAD - DAWN\n\nJulie, seventeen, cycles up the cliff 
 const ok = data => ({ structuredContent: data, content: [] });
 // Words that mark a generic gate or the change question: none of them may be stored as a reply's question.
 const GENERIC = /\bwhat would you like to change or add next\b|\banything else\b|\bwhat next\b|\bchange or add\b|\bAnything you want to change before we go on\b/i;
-const CONCRETE_Q = /(^|\n|\.\s)(Shall we |Which moment comes next, |Which (frame|page|shot) should we )[^\n]*\?["'”’*_)\s]*$/;
+// N88 (ruling 1): "Which moment should we picture next?" is the open step question once every scene is done.
+const CONCRETE_Q = /(^|\n|\.\s)(Shall we |Which moment comes next, |Which moment should we picture next|Which (frame|page|shot) should we )[^\n]*\?["'”’*_)\s]*$/;
 const endsWithQuestion = text => /\?["'”’*_)\s]*$/.test(String(text).trim());
 
 /** One person turn on a store seeded with the history, held notes, the script and (optionally) the form. Returns the turn's visible reply and the store. */
