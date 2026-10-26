@@ -85,19 +85,20 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   } else if (target.table === 'sa_workspaces') {
     workspace_id ??= node;   // workspace media (audio track): the pointer below is the link
   } else {
+    // a rebase replaces the same role + slot; a style reference replaces the node's previous one (one current style per node)
+    const replaces = l => !l.superseded && ((rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null)) || (role === 'style_ref' && l.role === 'style_ref'));
     const same = link_id ? (target.row.media || []).find(l => l.link_id === link_id) : null;
     if (same) {
-      // The same link handed again is the person choosing that picture again: a stale one (its node changed after it) is current again.
-      // One replaced by a newer link stays replaced.
-      if (same.stale && !same.superseded) {
-        const media = target.row.media.map(l => (l === same ? { ...l, stale: false, stale_reason: null, at } : l));
-        await store.update(target.table, { project_id, id: target.row.id }, { media });
+      // The same link handed again is the person choosing that picture again (Morpheus Wire makes it current: newest request wins): a
+      // stale one is current again, and a replaced one is current again and replaces the others of its role, as a new link would.
+      if (same.stale || same.superseded) {
+        // It moves to the end: the links stay in the order they were chosen.
+        const others = target.row.media.filter(l => l !== same).map(l => (same.superseded && replaces(l) ? { ...l, superseded: true } : l));
+        await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, stale: false, stale_reason: null, superseded: false, at }] });
         return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
       }
       return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
     }
-    // a rebase replaces the same role + slot; a style reference replaces the node's previous one (one current style per node)
-    const replaces = l => !l.superseded && ((rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null)) || (role === 'style_ref' && l.role === 'style_ref'));
     const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
   }

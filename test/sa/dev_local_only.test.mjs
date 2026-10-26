@@ -90,3 +90,19 @@ test('a media style keeps its style reference and clean pick when its words chan
   assert.equal(media.find(l => l.role === 'reference').stale, false);
   assert.equal(media.length, 3, 'no second link');
 });
+
+test('a replaced style reference handed again is current again and replaces the newer one (newest request wins, as in Morpheus Wire)', async () => {
+  const { linkMedia } = await import('../../service/sa/media.mjs');
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_look_again';
+  const M = c => 'media_' + c.repeat(32), L = c => 'link_' + c.repeat(32);
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  await store.insert('sa_nodes', { project_id: P, id: 'media_style_look', kind: 'media_style', level: 6, name: 'Look', fields: {}, version: 1, media: [
+    { link_id: L('a'), node: 'media_style_look', media_id: M('a'), role: 'style_ref', rebase: false, stale: false, superseded: true },
+    { link_id: L('b'), node: 'media_style_look', media_id: M('b'), role: 'style_ref', rebase: false, stale: false },
+  ] });
+  const again = await linkMedia(store, { project_id: P, link_id: L('a'), node: 'media_style_look', media_id: M('a'), role: 'style_ref' });
+  assert.equal(again.refreshed, true);
+  const media = (await store.get('sa_nodes', { project_id: P, id: 'media_style_look' })).media;
+  assert.deepEqual(media.map(l => [l.media_id, Boolean(l.superseded)]), [[M('b'), true], [M('a'), false]]);
+});
