@@ -32,6 +32,8 @@ export const CONFIG = {
   bindingMode: env.BINDING_MODE || 'rounds',
   // EXP-022 arm E: output budget of one PLAN-007 lens call (a lens answers the whole story in one object).
   bindingLensMaxTokens: num(env.BINDING_LENS_MAX_TOKENS, 100000),
+  // EXP-022: time points per dialogue / action call (studio/skill/binding.mjs STRETCH = 40 when unset).
+  bindingStretch: num(env.BINDING_STRETCH, 0),
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

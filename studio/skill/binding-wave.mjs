@@ -250,8 +250,11 @@ async function writeLenses(ctx, g0, out) {
   // 2. places: merges, then parents (the lens parent, and every place named as a fixture in a room's contents)
   const lensLoc = new Map();
   const locGroups = [];
+  // a C0 place the lens lists as a fixture in a room's contents[] is nested under that room, never merged into it (EJ: a fixture
+  // absorbed into a room is a part of it). Story Atom holds a part as a child place, so the fixture keeps its node and gets the room as parent.
+  const fixtureIds = new Set(locs.flatMap(l => arr(l.contents).map(f => str(f?.absorbed_from_c0_prop_id))).filter(id => g0.nodes.get(id)?.kind === 'locations'));
   for (const l of locs) {
-    const members = nodesOf(g0, [str(l.id), ...arr(l.replaces_c0_location_ids)], 'locations');
+    const members = nodesOf(g0, [str(l.id), ...arr(l.replaces_c0_location_ids)], 'locations').filter(id => !fixtureIds.has(id) || id === str(l.id));
     lensLoc.set(str(l.id), { entry: l, members, node: members.length ? pickCanonical({ canonical: str(l.name), members }, g0.nodes) : null });
     if (members.length >= 2) locGroups.push({ canonical: str(l.name) || g0.nodes.get(members[0]).name, members, evidence: 'PLAN-007 locations lens' });
   }

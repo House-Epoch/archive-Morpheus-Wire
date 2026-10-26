@@ -1666,7 +1666,10 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
   if (!nodes.length) return { facts, stats };
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  const spans = stretches(g.tps.length, STRETCH, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)))
+  // EXP-022: config.bindingStretch (BINDING_STRETCH) sets the stretch size; over the cached prefix a smaller stretch costs little input and
+  // shortens the slowest call of the wave (its output)
+  const size = Math.max(2, Math.floor(Number(ctx.config?.bindingStretch)) || STRETCH);
+  const spans = stretches(g.tps.length, size, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)))
     .filter(([s, e]) => !ctx.scope || g.tps.slice(s, e + 1).some(t => ctx.scope.has(t.id)));
   const results = await Promise.all(spans.map(async ([s, e], k) => {
     // Add Source: a fact is written only at a time point in the scope; a node with none there in this stretch is not asked about
