@@ -7,6 +7,7 @@ import { SKILLS, modelTools, runTool, toolsFor, unwrap } from './tools.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
 import { dispatchQuestion } from './chat-dispatch.mjs';
+import { createStoryContextCache, storyContext } from './story-context.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
 import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 
@@ -757,6 +758,27 @@ function attachedNote(attachment, text) {
 }
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
+// The story context block per project (studio/story-context.mjs): built from this project's source and graph, reused while fresh.
+const storyContexts = createStoryContextCache();
+/**
+ * This turn's story context, or null. A built story reads its source words (story_atom_source) and its characters and places
+ * (graph_find); before the build, the newest attached document or pasted script stands in. Only with a Story Atom reader (ctx.sa).
+ */
+async function turnStoryContext({ ctx, store, user, project, timePoints, entries }) {
+  if (!project || typeof ctx?.sa !== 'function') return null;
+  const doc = [...entries].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => TEXT_KINDS.has(f?.kind));
+  const key = `${Number.isInteger(timePoints) ? timePoints : 0}:${doc?.id ?? ''}`;
+  return storyContexts.get(project, key, () => storyContext({
+    project, timePoints,
+    readSource: async ids => unwrap(await ctx.sa('story_atom_source', { project_id: project, time_points: ids }))?.source ?? [],
+    readList: async kind => {
+      const r = await runTool({ ...ctx }, 'graph_find', JSON.stringify({ kind }));
+      return r?.ok ? (typeof r.data === 'string' ? r.data : JSON.stringify(r.data)) : '';
+    },
+    readAttachmentText: async () => (doc ? (await store.getAttachmentText(user, project, doc.id))?.text : null) ?? (await store.getSource?.(user, project))?.text ?? '',
+  }));
+}
+
 async function withConvertedText(store, user, project, files) {
   return Promise.all(files.map(async f => {
     if (!TEXT_KINDS.has(f.kind)) return f;
@@ -1799,6 +1821,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const liveContent = await turnContent(userEntry.content, await withConvertedText(store, user, project, files));
   let state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop; a making stored in the turn updates it
   let now = state.line;
+  // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
+  const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, entries }).catch(() => null);
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
@@ -1848,10 +1872,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const taken = takeFoldedNow();
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
-    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
+    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []),
+      ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
-      try { return await callModel({ messages, tools, signal: sig, onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
+      try { return await callModel({ messages, tools, signal: sig, cacheKey: project || null, onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
       catch (error) {
         const wait = retryWaits[tries];
         if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
@@ -2943,10 +2968,12 @@ export function createLateToolNoticeScheduler({ store, busy, gate, admit, run, o
 }
 
 export function openaiCaller({ url, key, model, effort = null }) {
-  return async function callModel({ messages, tools, signal, onText }) {
+  return async function callModel({ messages, tools, signal, onText, cacheKey = null }) {
     const body = {
       model, input: responsesInput(messages), stream: true, store: false,
       ...(effort ? { reasoning: { effort } } : {}),
+      // One cache key per project: its calls share the SYSTEM + story-context prefix, so the provider keeps it cached.
+      ...(cacheKey ? { prompt_cache_key: String(cacheKey).slice(0, 64) } : {}),
       ...(tools?.length ? { tools: tools.map(t => { const f = t.function ?? t; return { type: 'function', name: f.name, description: f.description, parameters: f.parameters ?? f.params, strict: false }; }) } : {}),
     };
     const r = await fetch(url.replace(/\/+$/, '') + '/responses', {

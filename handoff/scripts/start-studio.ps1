@@ -35,6 +35,9 @@ if ($Dev) {
     Start-Process -WindowStyle Hidden -WorkingDirectory $env:STAGE2_SA_ROOT -FilePath node -ArgumentList 'service/server.mjs' -RedirectStandardOutput "$root\.data-loop\sa.out.log" -RedirectStandardError "$root\.data-loop\sa.err.log"
   }
   $env:STORY_ATOM_ORIGIN = 'http://localhost:3216'
+  # The Graph view's live feed (open_workspace) comes from the SDK, which the local Story Atom serves at /internal/sdk/mcp.
+  # Left on the cloud SDK it answers 401 and a finished story shows no graph.
+  $env:MORPHEUS_SDK_ORIGIN = 'http://localhost:3216'
   $env:STUDIO_SA_DEV_TOKENLESS = '1'
   $env:STUDIO_DEV_NO_AUTH = '1'
   $env:VITE_STUDIO_DEV_NO_AUTH = '1'

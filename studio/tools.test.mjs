@@ -465,3 +465,20 @@ test('review tool: the model sees the review in plain words, and its description
   assert.doesNotMatch(tool.function.description, /director/i);
   assert.doesNotMatch(JSON.stringify(tool.function.parameters), /director/i);
 });
+
+// EJ loop: Story Atom reads windows by time point id; the model's numbers (0 or 1 for the first) are converted and clamped.
+test('graph_window and graph_find send time point ids, clamped to the story and to one window', async () => {
+  const calls = [];
+  const ctx = { project: 'project_x', sa: async (name, args) => {
+    calls.push([name, args]);
+    return { structuredContent: name === 'story_atom_projects' ? { project_id: 'project_x', time_points: 150 } : { ok: true } };
+  } };
+  await runTool(ctx, 'graph_window', JSON.stringify({ from: 0, to: 300 }));
+  assert.deepEqual(calls.at(-1), ['story_atom_window', { project_id: 'project_x', from: 'time_point_0001', to: 'time_point_0096' }]);
+  await runTool(ctx, 'graph_window', JSON.stringify({ from: 140, to: 145 }));
+  assert.deepEqual(calls.at(-1)[1], { project_id: 'project_x', from: 'time_point_0140', to: 'time_point_0145' });
+  await runTool(ctx, 'graph_find', JSON.stringify({ kind: 'characters', from: 3, to: 999 }));
+  assert.deepEqual(calls.at(-1), ['story_atom_find', { kind: 'characters', project_id: 'project_x', from: 'time_point_0003', to: 'time_point_0150' }]);
+  await runTool(ctx, 'graph_find', JSON.stringify({ kind: 'locations' }));
+  assert.deepEqual(calls.at(-1), ['story_atom_find', { kind: 'locations', project_id: 'project_x' }]);
+});

@@ -58,6 +58,20 @@ export function readSkillFile(name, offset = 0, length = 8000) {
   return { name, content: text.slice(from, end), offset: from, total_characters: text.length, next_offset: end < text.length ? end : null };
 }
 
+// ---------------------------------------------------------------- time point ranges
+// Story Atom reads a range by time point ids (time_point_0001); the model gives numbers, 1 for the first (0 reads as 1). Sent as
+// numbers, every window read failed with "That time point does not exist". An end past the story reads to its last time point;
+// a window holds at most WINDOW_MAX (Story Atom's cap). Null when the story has no time points.
+export const WINDOW_MAX = 96;
+export const timePointIdOf = n => 'time_point_' + String(Math.max(1, Math.floor(Number(n) || 1))).padStart(4, '0');
+export async function timePointRange(ctx, project_id, from, to, max = Infinity) {
+  const count = Number((await sa(ctx, 'story_atom_projects', { action: 'open', project_id }))?.time_points) || 0;
+  if (!count) return null;
+  const lo = Math.min(Math.max(1, Number.isInteger(from) ? from : 1), count);
+  const hi = Math.min(Math.max(lo, Number.isInteger(to) ? to : lo + Math.min(max, count) - 1), count, lo + max - 1);
+  return { from: timePointIdOf(lo), to: timePointIdOf(hi) };
+}
+
 // ---------------------------------------------------------------- guard
 /** Service tools the registry may never reach: approvals, manual pregraph steps, paid execution, graph writes, reopen. */
 export const FORBIDDEN = new Set([
@@ -266,7 +280,11 @@ const BASE_TOOLS = [
     description: 'Search the graph by name or words; kind: characters, locations or props (omit for all).',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
-    handler: (ctx, a) => sa(ctx, 'story_atom_find', clean({ ...a, project_id: needProject(ctx, a) })),
+    handler: async (ctx, a) => {
+      const project_id = needProject(ctx, a);
+      const range = a.from === undefined && a.to === undefined ? {} : await timePointRange(ctx, project_id, a.from, a.to);
+      return sa(ctx, 'story_atom_find', clean({ ...a, project_id, from: range?.from, to: range?.to }));
+    },
   },
   {
     name: 'graph_node',
@@ -278,7 +296,11 @@ const BASE_TOOLS = [
     name: 'graph_window',
     description: 'Read a range of time points, from to to.',
     params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }, ['from', 'to']),
-    handler: (ctx, a) => sa(ctx, 'story_atom_window', { project_id: needProject(ctx, a), from: a.from, to: a.to }),
+    handler: async (ctx, a) => {
+      const project_id = needProject(ctx, a);
+      const range = await timePointRange(ctx, project_id, a.from, a.to, WINDOW_MAX);
+      return range ? sa(ctx, 'story_atom_window', { project_id, ...range }) : { error: 'This story has no time points yet.' };
+    },
   },
   {
     name: 'graph_flags',
