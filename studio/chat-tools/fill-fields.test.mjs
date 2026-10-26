@@ -169,7 +169,13 @@ test('explore passes the options and returns id and label only, with the fixed t
   const options = [{ label: 'Early 30s', prompt: 'a woman in her early 30s' }, { label: 'Mid 30s', prompt: 'a woman in her mid 30s' }];
   const ctx = fakeCtx({ explore: [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }] });
   const out = await tool.handler(ctx, { action: 'explore', options });
-  assert.deepEqual(ctx.calls[0], ['explore', options]);
+  // The chat's options are kept in order and words; each prompt also carries the story's world rule (none built here).
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(sent.map(o => o.label), options.map(o => o.label));
+  for (const [i, o] of sent.entries()) {
+    assert.ok(o.prompt.startsWith(options[i].prompt), o.prompt);
+    assert.match(o.prompt, /true to this world and its period; nothing modern unless the story is set now\./);
+  }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
   assert.match(out.tell, /^Here are quick examples\. They are only for choosing, not final pictures\./);
@@ -477,4 +483,35 @@ test('the steps tell the chat about the checklist, separate ages, the picture ru
   assert.match(FILL_STEPS, /has_image true/);
   assert.match(FILL_STEPS, /If write says building, do not write again/);
   assert.ok(FILL_STEPS.length < 1200, String(FILL_STEPS.length));
+});
+
+// EJ loop (Gate B): a sketch from the node alone drew a modern person in jeans, in grey pencil, for a period story. Every sketch now
+// carries the story's own world (setting, world, culture) and the chosen look, read from the built story.
+test('explore: every sketch carries the story world and the chosen look; with no look it asks for a color concept frame', async () => {
+  const { storyWorld, sketchContext, forgetWorld } = await import('./fill-fields.mjs');
+  const kinds = { setting: 'node_setting', world: 'node_world', culture: 'node_culture', media_style: 'node_style' };
+  const reads = {
+    node_setting: { node: { node: 'node_setting', kind: 'setting', description: 'A walled harbour town of rope walks and tide mills.' } },
+    node_world: { node: { node: 'node_world', kind: 'world', description: 'Sailing ships, oil lamps and hand-set type.' } },
+    node_culture: { node: { node: 'node_culture', kind: 'culture', description: 'Guild apprentices wear leather aprons.' } },
+    node_style: { node: { node: 'node_style', kind: 'media_style', fields: { style_line: 'weathered live-action period drama', tone: 'brooding' } } },
+  };
+  const ctx = { project: 'project_world', calls: [], async sa(name, args) {
+    this.calls.push([name, args]);
+    if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind in kinds ? [{ node: kinds[args.kind], kind: args.kind, name: args.kind }] : [] } };
+    return reads[args.node] ? { structuredContent: reads[args.node] } : { structuredContent: { node: { node: args.node, kind: 'characters', name: 'Wren', fields: {} } } };
+  }, async explore(options) { this.calls.push(['explore', options]); return [{ id: 'ex_1', label: options[0].label }]; } };
+  forgetWorld('project_world');
+  const w = await storyWorld(ctx, 'project_world');
+  assert.equal(w.world, 'A walled harbour town of rope walks and tide mills. Sailing ships, oil lamps and hand-set type. Guild apprentices wear leather aprons.');
+  assert.equal(w.look, 'weathered live-action period drama; brooding');
+  await tool.handler(ctx, { action: 'explore', node: 'Wren' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) {
+    assert.match(o.prompt, /The story's world: A walled harbour town/);
+    assert.match(o.prompt, /The chosen look: weathered live-action period drama; brooding\./);
+    assert.doesNotMatch(o.prompt, /pencil|sketch/i);
+  }
+  assert.match(sketchContext({}), /^Render as a rough color concept frame of a film still, not a pencil drawing\./);
+  forgetWorld('project_world');
 });

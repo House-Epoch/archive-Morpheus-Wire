@@ -417,14 +417,55 @@ const storyLine = node => {
   return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
 };
 
+// The story's world and chosen look for every sketch (EJ loop, Gate B): a sketch from the node alone drew a modern person in
+// jeans for a period story, as a pencil drawing. Read from the built story itself: its setting, world and culture nodes
+// (descriptions) and its media style node (style line, genre, tone). Story-agnostic; cached per project for WORLD_TTL_MS.
+const WORLD_KINDS = ['setting', 'world', 'culture'];
+const WORLD_MAX = 700, WORLD_TTL_MS = 2 * 60 * 1000;
+const worlds = new Map();
+const describe = n => String(n?.description ?? n?.fields?.description ?? '').replace(/\s+/g, ' ').trim();
+async function firstNodeOf(ctx, project, kind) {
+  const res = await sa(ctx, 'story_atom_find', { project_id: project, kind });
+  const hit = (Array.isArray(res?.nodes) ? res.nodes : []).find(x => String(x.kind ?? x.type ?? '') === kind) ?? null;
+  if (!hit) return null;
+  const read = await sa(ctx, 'story_atom_node', { project_id: project, node: hit.node ?? hit.id });
+  return read?.node ?? read ?? null;
+}
+/** { world, look } for the project's sketches: '' for any part the story does not hold yet (nothing is guessed). */
+export async function storyWorld(ctx, project, now = Date.now()) {
+  const held = worlds.get(project);
+  if (held && now - held.at < WORLD_TTL_MS) return held.value;
+  const [setting, world, culture, style] = await Promise.all([...WORLD_KINDS, 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
+  const worldText = [...new Set([setting, world, culture].map(describe).filter(Boolean))].join(' ');
+  const f = style?.fields ?? {};
+  const look = [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+  const value = { world: worldText.length > WORLD_MAX ? worldText.slice(0, WORLD_MAX).replace(/\s+\S*$/, '') : worldText, look };
+  worlds.set(project, { at: now, value });
+  return value;
+}
+/** Forget a project's world and look (a style write changes the look; the next sketch reads it fresh). */
+export const forgetWorld = project => worlds.delete(project);
+
+/**
+ * The words every sketch prompt ends with: the story's world, the chosen look (or a color concept frame when none is chosen yet),
+ * and the period rule. Nothing here is story-specific; it repeats what the story holds.
+ */
+export function sketchContext({ world = '', look = '' } = {}) {
+  return [
+    world ? `The story's world: ${world}.` : '',
+    look ? `The chosen look: ${look}.` : 'Render as a rough color concept frame of a film still, not a pencil drawing.',
+    'Keep faces, hair, clothing, buildings and objects true to this world and its period; nothing modern unless the story is set now.',
+  ].filter(Boolean).join(' ');
+}
+
 /** Sketch options for a node from the story alone: one per framing. A node the story says nothing about still gets its name and type. */
-export function sketchOptions(node, type) {
+export function sketchOptions(node, type, context = {}) {
   const said = storyLine(node);
   const what = { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
-  const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain and neutral.';
+  const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
   return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
     label,
-    prompt: `${node.name}, ${what}. ${frame}. ${facts} Show only what the story states; invent no extra traits, logos or text.`,
+    prompt: `${node.name}, ${what}. ${frame}. ${facts} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
   }));
 }
 
@@ -440,13 +481,15 @@ async function explore(ctx, project, a) {
       node = { name: cleanName, description: '', fields: {} };
     }
   }
+  // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
+  const context = await storyWorld(ctx, project).catch(() => ({}));
   if (!options.length) {
     if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
-    options = sketchOptions(node, type);
-  } else if (node) {
-    // The chat's own options are kept, tied to what the story says so the sketch never drifts from it.
-    const said = storyLine(node);
-    if (said) options = options.map(o => ({ ...o, prompt: `${o.prompt} (${node.name} in the story: ${said})` }));
+    options = sketchOptions(node, type, context);
+  } else {
+    // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
+    const said = node ? storyLine(node) : '';
+    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''} ${sketchContext(context)}` }));
   }
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
@@ -486,6 +529,7 @@ async function write(ctx, project, a) {
   const fields = a.fields && typeof a.fields === 'object' ? a.fields : {};
   const chosen = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
   if (!chosen.length) throw new Error('fields_required: nothing was chosen to write');
+  forgetWorld(project); // a written look or place changes what the next sketch must carry
   const node = await readNode(ctx, project, a.node);
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');

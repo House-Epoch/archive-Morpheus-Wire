@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const MODEL = 'gpt-image-2';
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
-const PREFIX = 'Quick concept sketch from the story, not final: ';
+// No word that names a drawing medium ("sketch" made gpt-image-2 draw grey pencil): the medium comes from the prompt's chosen look.
+const PREFIX = 'Rough concept frame from the story, low detail, not final art: ';
 const MAX_PER_CALL = 4;
 const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
