@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, minorPictureRefusal, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
+import { describeOnto, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -360,16 +360,18 @@ async function linkMedia(ctx, a) {
   }
   // Every picture linked to a story record (any role) is checked by the record's kind, so no role can put a picture on a minor
   // character unchecked; time points, workspaces and the project are not people (security review).
+  let safety;
   if (!TIME_POINT_ID.test(a.node) && !a.node.startsWith('workspace_') && a.node !== project_id) {
-    const refusal = await minorPictureRefusal(ctx, project_id, { id: a.node }, a.media_id);
+    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
     if (refusal) return refusal;
+    if (checked) safety = 'clean';
   }
   // A reference or sheet on a story record is what the record is drawn from, as when linked by name (pictureTo): its base, so the words
   // later read from it never make it stale (loop 8: a cast reference linked by id went out of date when its own description was written).
   const storyRecord = !TIME_POINT_ID.test(a.node) && !a.node.startsWith('workspace_') && a.node !== project_id && !a.node.startsWith('media_style_');
   const base = a.rebase === true || (a.rebase === undefined && storyRecord && ['reference', 'sheet'].includes(a.role) && !time_point);
   const args = clean({ project_id, media_id: a.media_id, node: a.node, role: a.role, time_point, label: a.label, workspace_id: a.workspace_id,
-    rebase: base ? true : undefined,
+    rebase: base ? true : undefined, association_meta: safety ? { safety } : undefined,
     idempotency_key: linkKey(project_id, a.node, a.media_id, base ? a.role + ':base' : a.role, time_point) });
   const out = await mw(ctx, 'link_node_media', args);
   // A base picture on a character, place or prop is read into words on its record too (create-cover describeOnto; other kinds are skipped).

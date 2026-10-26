@@ -309,6 +309,16 @@ test('link: any role onto a minor character is checked first, and a record that 
   assert.equal(linked.length, 0);
 });
 
+test('link: a minor character\'s picture that passed the safety look carries the mark Morpheus Wire needs for image 3; an adult\'s carries none', async () => {
+  const linked = [];
+  const ctxFor = appearance => ({ person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k', describePicture: async (_id, kind) => (kind === 'safety' ? 'CLEAN' : ''),
+    morpheus: async (n, a) => { linked.push(a); return ok({ linked: true }); },
+    sa: async name => (name === 'story_atom_node' ? ok({ node: { id: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance } } }) : ok({})) });
+  await runTool(ctxFor('Aged twelve.'), 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'reference' }));
+  await runTool(ctxFor('A woman of forty.'), 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'reference' }));
+  assert.deepEqual(linked.map(a => a.association_meta), [{ safety: 'clean' }, undefined]);
+});
+
 test('wave: a call with no wave name is the references wave, its names become record ids, and an unconfirmed story is asked first', async () => {
   const sent = [];
   let confirmed = false;

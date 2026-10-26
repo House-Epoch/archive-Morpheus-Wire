@@ -123,15 +123,20 @@ export function minorOf(node) {
 // plunging neckline was linked to a teenage character's record before the chat objected; references feed every later image of them).
 // Null when the picture may be linked, else the refusal. A picture that cannot be checked is not linked.
 export async function minorPictureRefusal(ctx, project, node, media_id) {
+  return (await minorPictureCheck(ctx, project, node, media_id)).refusal;
+}
+// { refusal, checked }: checked is true when the record is a minor's and the look found the picture clean. The link then carries
+// association_meta.safety 'clean', which Morpheus Wire requires before a minor's picture is used as image 3 of a sheet.
+export async function minorPictureCheck(ctx, project, node, media_id) {
   const full = node?.description !== undefined || node?.fields ? node : await readFull(ctx, project, node?.id ?? node?.node);
   // A record that cannot be read is never taken as an adult's: nothing is linked to it unchecked (security review).
-  if (!full) return { linked: false, refused: 'unchecked', tell: 'That picture could not be checked against the story, so it was not linked. Try again in a moment.' };
-  if (TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return null;
+  if (!full) return { refusal: { linked: false, refused: 'unchecked', tell: 'That picture could not be checked against the story, so it was not linked. Try again in a moment.' }, checked: false };
+  if (TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return { refusal: null, checked: false };
   const verdict = typeof ctx.describePicture === 'function' ? String(await ctx.describePicture(media_id, 'safety').catch(() => '')).trim() : '';
-  if (/^CLEAN\b/i.test(verdict)) return null;
+  if (/^CLEAN\b/i.test(verdict)) return { refusal: null, checked: true };
   const name = full.name ?? node?.name ?? 'This character';
-  return { linked: false, refused: 'minor_picture',
-    tell: `That picture cannot be ${name}'s reference: ${name} is under eighteen in the story, and the picture ${verdict ? 'is suggestive' : 'could not be checked'}. Offer a sketch of ${name}, fully clothed, from the story instead.` };
+  return { refusal: { linked: false, refused: 'minor_picture',
+    tell: `That picture cannot be ${name}'s reference: ${name} is under eighteen in the story, and the picture ${verdict ? 'is suggestive' : 'could not be checked'}. Offer a sketch of ${name}, fully clothed, from the story instead.` }, checked: false };
 }
 const hasPictureWords = node => /From the picture: /.test([node?.description, ...Object.values(node?.fields ?? {})].join(' '));
 
@@ -579,10 +584,11 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
   const cands = candidatesFor(await fillableOf(ctx, project), named);
   const pick = cands.find(c => normName(c.name) === normName(named)) ?? (cands.length === 1 ? cands[0] : null);
   if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
-  const refusal = await minorPictureRefusal(ctx, project, pick, media_id);
+  const { refusal, checked } = await minorPictureCheck(ctx, project, pick, media_id);
   if (refusal) return refusal;
   // The person's picture is the node's base (rebase): a later detail edit keeps it (Story Atom marks other pictures stale).
-  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, ...(checked ? { association_meta: { safety: 'clean' } } : {}),
+    idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
   if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, media_id);
   return { linked: true, node_name: pick.name, role, tell: `That picture is now on ${pick.name} in the story.` };
 }
