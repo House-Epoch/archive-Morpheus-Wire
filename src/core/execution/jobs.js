@@ -139,6 +139,18 @@ const OPTIONAL_STEPS = new Set(['photo']);
 const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
   prop_mode: 'prop_base', location_state: null });
 
+// A character's identity fields (Story Atom graph_fields identity) say, or may say, they are under eighteen: an age under 18, the
+// words teen/teenage/teenager/child/minor in the appearance, or no readable identity at all (fail closed).
+export function mayBeMinor(identity) {
+  if (!identity) return true;
+  const age = Number(identity.age);
+  if (identity.age != null && identity.age !== '' && Number.isFinite(age)) return age < 18;
+  const text = String(identity.appearance ?? '');
+  const stated = /\b(\d{1,2})[- ]?(?:year|yr)s?[- ]?old\b|\bage[d]? (\d{1,2})\b/i.exec(text);
+  if (stated) return Number(stated[1] ?? stated[2]) < 18;
+  return /\b(?:teen|teens|teenage|teenager|child|minor)\b/i.test(text);
+}
+
 // One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
 // reference is Story Atom's: without one the route is refused (style_not_confirmed).
 async function chainedImage(ctx, p, step, answer) {
@@ -146,14 +158,21 @@ async function chainedImage(ctx, p, step, answer) {
     if (!answer.style_ref) throw fail('style_not_confirmed', 409);
     return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
   }
-  // The approved portrait: the node's current picture linked as its reference or icon, a base link first, never a crop of a sheet
-  // made earlier (slot cast_turnaround_*) and never a stale one.
+  // The approved portrait: the person's own picture made the node's base (rebase), linked as its reference or icon in this workspace or
+  // in none, never a crop of a sheet made earlier (slot cast_turnaround_*) and never a stale one. A character the graph says is under
+  // eighteen (or whose age cannot be read) takes it only when the Studio's safety look passed it at link time (association_meta.safety
+  // 'clean'); otherwise the sheet is drawn from the words alone, never from an unchecked picture.
   if (step === 'photo') {
     if (!p.node) return { skip: true };
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
-    const own = links.filter(l => ['reference', 'icon'].includes(l.role) && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround'))
-      .sort((a, b) => Number(Boolean(b.rebase)) - Number(Boolean(a.rebase)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
-    return own.length ? { image: { role: 'image_references', media_id: own[0].media_id, node: p.node, step } } : { skip: true };
+    const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+    const own = links.filter(l => ['reference', 'icon'].includes(l.role) && l.rebase === true && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround')
+      && (!l.workspace_id || !p.workspace_id || here(l)))
+      .sort((a, b) => Number(here(b)) - Number(here(a)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
+    if (!own.length) return { skip: true };
+    const identity = answer.identity ?? (await storyAnswer(ctx, p, p.node)).identity;
+    if (mayBeMinor(identity) && own[0].association_meta?.safety !== 'clean') return { skip: true };
+    return { image: { role: 'image_references', media_id: own[0].media_id, node: p.node, step } };
   }
   // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
   const parentDraft = step === 'draft' && p.route === 'sublocation';

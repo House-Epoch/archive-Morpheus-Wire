@@ -152,10 +152,31 @@ test('a cast sheet left to the graph takes the style reference and the approved 
       { media_id: PHOTO, role: 'reference', slot: null, rebase: true, is_stale: false },
       { media_id: 'media_' + 'd'.repeat(32), role: 'reference', slot: null, is_stale: true }] }
     : media(owner, action, p);
-  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE, identity: { node: 'character_ada', age: 34 } }) };
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE, PHOTO]);
   assert.ok(h.spec().arguments.params.prompt.includes('image 3'));
+});
+
+// image 3 is only the person's own base picture, of this workspace or none, and a minor's only once the safety look passed it
+async function photoFor(links, identity, workspace_id) {
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links } : media(owner, action, p));
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE, identity }) };
+  await prepareProviderJob(h.ctx, prep({ node: 'character_ada', ...(workspace_id ? { workspace_id } : {}) }));
+  return h.spec().inputs.map(i => i.media_id).includes(PHOTO);
+}
+test('image 3: a base picture only, never from another workspace, and for a minor only when it passed the safety look', async () => {
+  const adult = { age: 40 }, minor = { age: 16 };
+  const base = { media_id: PHOTO, role: 'reference', slot: null, rebase: true, is_stale: false };
+  assert.equal(await photoFor([{ ...base, rebase: false }], adult), false, 'a picture that is not the base');
+  assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_other' }], adult, 'workspace_main'), false, 'another workspace');
+  assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_main' }], adult, 'workspace_main'), true);
+  assert.equal(await photoFor([base], minor), false, 'a minor with no safety mark');
+  assert.equal(await photoFor([base], { appearance: 'a teenage apprentice' }), false);
+  assert.equal(await photoFor([base], null), false, 'no readable identity fails closed');
+  assert.equal(await photoFor([{ ...base, association_meta: { safety: 'clean' } }], minor), true);
 });
 
 test('a cast sheet with no approved portrait is made from the words and the style alone', async () => {
