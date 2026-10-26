@@ -386,7 +386,11 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(m.waiting, [{ id: 'held_1', name: 'the story look', reason: 'no_style_node_yet' }]);
   assert.deepEqual(m.written, []);
   assert.deepEqual(m.ask, []);
-  assert.equal(ctx.notes.length, 0);
+  // EJ checkpoint 1: the build makes no look node, so the look is sent once as a story note (Graph Note files its node).
+  assert.equal(ctx.notes.length, 1);
+  assert.match(JSON.stringify(ctx.notes[0]), /The story's look, its media style: style line: grainy 90s film, cold colours\./);
+  await run(ctx, { action: 'match' });
+  assert.equal(ctx.notes.length, 1, 'sent once, not on every match');
   assert.equal(m.tell, 'The story\'s look is noted, not saved yet; it waits for your story to be ready.');
   assert.doesNotMatch(m.tell, /graph|held|\d/i);
   assert.doesNotMatch(m.tell, /Saved/);

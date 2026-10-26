@@ -620,6 +620,13 @@ const PHASE_LINE = {
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
 };
+// Checkpoint 1 (EJ, mandatory): while no style reference exists, these lines stand in for the phase's own line.
+const SKETCH_LOOK = 'sketch the look now (fill_fields explore, node "the story look"); on a pick, cover style_ref';
+export const CHECKPOINT_LINE = {
+  GRAPH_BUILD: `GRAPH (building; checkpoint 1, no style reference: ${SKETCH_LOOK}; hold story writes; no second build)`,
+  FINISHED: `the story is finished; checkpoint 1, no style reference: ${SKETCH_LOOK}; then what we are making`,
+  COVER: `COVER or later; checkpoint 1, no style reference: ${SKETCH_LOOK}; then the cover`,
+};
 export function phaseKey({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH_WAIT';
@@ -753,14 +760,29 @@ async function nowState(ctx, project, store, user) {
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
-  const facts = { project, timePoints, nodes, build, unfinished, finished };
+  // Checkpoint 1 (EJ): whether the story has its style reference, while it builds or once built; undefined when unknown (read failed).
+  const styleRef = project && (building || Number(timePoints) > 0) ? await styleRefSet(ctx, store, user, project).catch(() => undefined) : undefined;
+  const facts = { project, timePoints, nodes, build, unfinished, finished, styleRef };
   return { ...nowOf(facts, making), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 /** The phase key (which tools the model gets, N30) and the NOW line for facts and the making choice. */
 const nowOf = (facts, making) => {
   const phase = phaseKey({ ...facts, making });
-  return { phase, line: phase ? PHASE_LINE[phase] : null };
+  // Checkpoint 1 open (no style reference yet, known for sure): its line stands in for the phase's line; the tools stay the phase's.
+  const line = phase && facts.styleRef === false && CHECKPOINT_LINE[phase] ? CHECKPOINT_LINE[phase] : phase ? PHASE_LINE[phase] : null;
+  return { phase, line };
 };
+/** True when a style reference is held (picked during the build) or linked to the look's node; false when neither. */
+async function styleRefSet(ctx, store, user, project) {
+  const held = typeof store?.readHeld === 'function' ? await store.readHeld(user, project).catch(() => []) : [];
+  if (held.some(n => n?.style_ref)) return true;
+  const found = await unwrap(await ctx.sa('story_atom_find', { project_id: project, kind: 'media_style' }));
+  if (!Array.isArray(found?.nodes)) return undefined; // an answer with no node list is unknown, never "no look"
+  const node = found.nodes.find(n => (n.kind ?? n.type) === 'media_style');
+  if (!node) return false;
+  const read = await unwrap(await ctx.sa('story_atom_node', { project_id: project, node: node.node ?? node.id }));
+  return (Array.isArray(read?.media) ? read.media : []).some(m => m?.role === 'style_ref');
+}
 
 /** The state after a making was stored in this turn: the NOW line and the fallback read the new choice (N28). */
 export function withMaking(state, making) {
@@ -810,6 +832,20 @@ async function turnStoryContext({ ctx, store, user, project, timePoints, nodes, 
     },
     readAttachmentText: async () => (doc ? (await store.getAttachmentText(user, project, doc.id))?.text : null) ?? (await store.getSource?.(user, project))?.text ?? '',
   }));
+}
+
+/**
+ * After the build (time points, no build running), any held answers are matched into the story through the cover tool's match:
+ * { written, waiting, ask, tell } counts, or null when there is nothing held or the story is not built. Never throws.
+ */
+async function matchHeldAfterBuild({ ctx, store, user, project, state }) {
+  if (!project || !(Number(state?.facts?.timePoints) > 0) || state?.building || typeof store?.readHeld !== 'function') return null;
+  const held = await store.readHeld(user, project).catch(() => []);
+  if (!held.length) return null;
+  const r = await runTool({ ...ctx }, 'cover', JSON.stringify({ action: 'match' }));
+  if (!r?.ok || !r.data || r.data.status === 'building') return null;
+  const d = r.data;
+  return { written: d.written?.length ?? 0, waiting: d.waiting?.length ?? 0, ask: d.ask?.length ?? 0, tell: d.tell ?? null };
 }
 
 async function withConvertedText(store, user, project, files) {
@@ -1858,6 +1894,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
   const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries }).catch(() => null);
   if (storyBlock) log({ event: 'story_context', turn_id: turnId, chars: storyBlock.length });
+  // Living notes (EJ loop): answers held while the story built are written into it by the Studio on the first turn after the build,
+  // not left to the model remembering to match them (live: a look, two characters and a place stayed held after the build).
+  const matched = await matchHeldAfterBuild({ ctx, store, user, project, state }).catch(() => null);
+  if (matched) log({ event: 'held_matched', turn_id: turnId, written: matched.written, waiting: matched.waiting, ask: matched.ask });
+  const matchedNote = matched?.tell ? [{ role: 'system', content: 'The Studio just wrote answers held during the build into the story (not the person speaking): ' + matched.tell }] : [];
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
@@ -1902,7 +1943,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
     const answered = answeredNote(heldNotes, entries);
-    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...yesNote, ...passiveNote];
+    const settled = [...(answered ? [{ role: 'system', content: answered }] : []), ...matchedNote, ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const taken = takeFoldedNow();
     carried.push(...taken);

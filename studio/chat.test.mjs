@@ -1775,3 +1775,21 @@ test('N28 making: a storyboard stored this turn means no form question in the sa
   assert.ok(!String(seen.at(-1)[0].content).includes(ASK), 'the next turn reads the stored making');
   assert.ok((await store.readChat('u1', P)).every(e => !String(e.content ?? '').includes('What are we making')), 'no form question later');
 });
+
+// EJ checkpoint 1: with no style reference (Story Atom has no look node), the NOW line asks for the look sketches first.
+test('checkpoint 1: a finished story with no style reference gets the checkpoint line; a held reference clears it', async () => {
+  const store = createMemoryStore();
+  const ctx = { ...mkCtx(store), sa: async (name, args) => {
+    if (name === 'story_atom_projects') return ok({ project_id: P, name: 'Julie Opening', time_points: 12, living_stage_complete: true });
+    if (name === 'story_atom_find' && args.kind === 'media_style') return ok({ nodes: [] });
+    return ok({});
+  } };
+  const seen = [];
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'Here is an idea. Does it feel right?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'What next?', store, ctx, callModel, model: 'm' });
+  assert.match(String(seen[0][0].content), /^Now: the story is finished; checkpoint 1, no style reference: sketch the look now \(fill_fields explore, node "the story look"\); on a pick, cover style_ref; then what we are making$/m);
+  await store.writeHeld('u1', P, [{ id: 'held_1', name: 'the story look', fields: {}, text: '', style_ref: 'media_' + 'a'.repeat(32), at: 'x' }]);
+  seen.length = 0;
+  await runChatTurn({ person, project: P, text: 'And now?', store, ctx, callModel, model: 'm' });
+  assert.doesNotMatch(String(seen[0][0].content), /checkpoint 1, no style reference/);
+});

@@ -191,7 +191,22 @@ async function match(ctx, project, a) {
     const look = isLookNote(note);
     const cands = look ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
     // The look waits for its node: the expression level grows after the build, so nothing is asked, guessed or reported as saved.
-    if (look && cands.length === 0) { waiting.push({ id: note.id, name: note.name, reason: 'no_style_node_yet' }); continue; }
+    // The build makes no media style node, so the look is sent once as a story note: Graph Note files it at level 6 as the look's
+    // node, and a later match writes the fields and links the style reference (checkpoint 1).
+    if (look && cands.length === 0) {
+      if (!note.inbox && ctx.graphNote?.note && Object.keys(note.fields ?? {}).length) {
+        const f = note.fields;
+        const text = `The story's look, its media style: ${[f.style_line && `style line: ${f.style_line}`, f.genre && `genre: ${f.genre}`, f.tone && `tone: ${f.tone}`].filter(Boolean).join('; ')}.`;
+        try {
+          const before = await ctx.graphNote.status(project);
+          if (!before?.running) await ctx.graphNote.start(project);
+          const out = await ctx.graphNote.note(project, { text, kind: 'note' });
+          if (out?.id) { rest = rest.map(n => (n.id === note.id ? { ...n, inbox: out.id } : n)); asksChanged = true; }
+        } catch { /* the look stays held; the next match sends it again */ }
+      }
+      waiting.push({ id: note.id, name: note.name, reason: 'no_style_node_yet' });
+      continue;
+    }
     const pending = note.ask;
     const named = typeof choices[note.id] === 'string';
     // A choice counts only as an answer: the person must have sent a new message after the ask that it answers.
