@@ -555,3 +555,15 @@ test('write: a lead found by name among the fillable kinds, everyday words mappe
   assert.ok(calls.some(([n, a]) => n === 'story_atom_find' && a.kind === 'characters'), JSON.stringify(calls));
   assert.notEqual(out?.error, 'node_ambiguous');
 });
+
+test('explore before the build: a held story look steers the sketch at once', async () => {
+  const { forgetWorld, storyWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const held = [{ id: 'held_1', name: 'the story look', fields: { style_line: 'grainy live-action western', tone: 'dusty and quiet' } }];
+  const ctx = { ...fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] } }), store: { readHeld: async () => held } };
+  assert.equal((await storyWorld(ctx, P)).look, 'grainy live-action western; dusty and quiet');
+  await tool.handler(ctx, { action: 'explore', node: 'Rider' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) assert.match(o.prompt, /The chosen look: grainy live-action western; dusty and quiet\./);
+  forgetWorld(P);
+});

@@ -676,9 +676,10 @@ test('persona: one focused question when needed, with saved workspace choices re
   assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
   assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
   // EJ loop (anti-abrasion): suggest from the story, then one embedded question; sketch at once; every stated detail is a saved note.
-  assert.match(s, /Suggest, then ask: offer one picture from the story/);
+  assert.match(s, /Suggest, then ask: offer one idea from the story and ask if it feels right\./);
   assert.match(s, /no question lists; two details per question at most\./);
-  assert.match(s, /Show, don't tell: sketch looks and places from the story \(never offer first\)/);
+  // EJ: a suggested look, character or place is shown as a sketch that turn, so the person can lock it in sooner.
+  assert.match(s, /Show, don't tell: a look, character or place you suggest is a sketch this same turn \(fill_fields explore; never offer first\), not a description/);
   assert.match(s, /Living notes: save each detail the person states or confirms that turn/);
   assert.match(s, /Never invent plot, people or events\./);
   assert.doesNotMatch(s, /numbered prompt/);

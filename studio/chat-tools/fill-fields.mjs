@@ -463,6 +463,21 @@ async function firstNodeOf(ctx, project, kind) {
 }
 /** { world, look } for the project's sketches: '' for any part the story does not hold yet (nothing is guessed). */
 export async function storyWorld(ctx, project, now = Date.now()) {
+  const base = await graphWorld(ctx, project, now);
+  if (base.look) return base;
+  // Before the build (or before the look is written), a look the person confirmed waits as a held note: it steers the sketch now.
+  const heldLook = await heldLookOf(ctx, project).catch(() => '');
+  return heldLook ? { ...base, look: heldLook } : base;
+}
+/** The held story-look note's style line, genre and tone, read fresh (a hold made this turn counts at once); '' when none. */
+async function heldLookOf(ctx, project) {
+  if (!ctx?.store?.readHeld || !ctx?.person?.id) return '';
+  const notes = await ctx.store.readHeld(ctx.person.id, project);
+  const look = [...notes].reverse().find(n => String(n?.name ?? '').trim().toLowerCase() === 'the story look' || n?.fields?.style_line);
+  const f = look?.fields ?? {};
+  return [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+}
+async function graphWorld(ctx, project, now) {
   const held = worlds.get(project);
   if (held && now - held.at < WORLD_TTL_MS) return held.value;
   const [setting, world, culture, tone, style] = await Promise.all([...WORLD_KINDS, 'tone', 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
