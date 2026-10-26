@@ -2025,6 +2025,8 @@ const proposalQuestion = text => {
 export function correctedQuestion(previousReply = '', check = {}, pick = {}) {
   const own = proposalQuestion(previousReply);
   if (own && !(pick.skip ?? []).includes(own) && !brokenInvariant(own, { ...check, started: null, confirm: null, partial: false })) return own;
+  // A notice whose rule already names its question (the making question after Complete, N59) keeps that rule ahead of the picker.
+  if (pick.due) return pick.due;
   return nextOpenQuestion(check.history, check.held, pick);
 }
 /**
@@ -2901,7 +2903,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // N83 (ruling 1): the pending question (the last one no person message answered) is kept when valid; the model's own question is not used then.
     // N84: an invalid pending question is corrected (correctedPending), the same correction the previous reply's guard makes.
     const asked = [...entries].reverse().find(e => e?.role === 'assistant' && lastQuestion(String(e.content ?? '')));
-    const pickNow = { held: await heldOf(), script: await scriptText(), making: state.making, complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow() };
+    const pickNow = { held: await heldOf(), script: await scriptText(), making: state.making, complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow(), due: makingDue() ? MAKING_QUESTION : null };
     const question = correctedPending(String(asked?.content ?? ''), entries, pickNow) ?? (usable ? said : makingDue() ? MAKING_QUESTION : await questionFor());
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
