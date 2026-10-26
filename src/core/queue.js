@@ -14,29 +14,29 @@ const TIMED_OUT = /timed out|timeout|ETIMEDOUT|ECONNRESET/i;
 export const transientDispatch = message => TRANSIENT.has(message) || TIMED_OUT.test(String(message ?? ''));
 
 // A wave job prepared before its parent image was stored never runs as it is. Loop 8: it was cancelled as a failure and never came
-// back once the parent landed. It is kept instead, and at most once a minute its wave item is prepared again: a new job that still
-// waits is cancelled (never submitted, nothing spent); one that is ready replaces the old, which is cancelled.
+// back once the parent landed. It is kept instead and, at most once a minute, its missing parents are looked up; only when every one is
+// stored is its wave item prepared again. The new job supersedes the waiting one in SQL (mwcp_usurp: same output_key), so nothing here
+// cancels a job: a waiting item is never lost, and no job is made while a parent is still missing (blind audit, 99e1627).
 export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
   if (tried && now - (tried.get(q.job_id) ?? 0) < 60000) return { skipped: 'recent' };
   tried?.set(q.job_id, now);
   const old = (await readProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id })).data;
   if (!old.wave_id || !old.item_key) return { skipped: 'not_a_wave_item' };
-  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.provider,
-    idempotency_key: ('reprep_' + q.job_id + '_' + now).slice(0, 100) })).data;
-  if (fresh.state === 'waiting_parent') {
-    await cancelProviderJob(ctx, { project_id: q.project_id, job_id: fresh.job_id, expected_version: fresh.version });
-    return { waiting: true };
+  for (const w of old.waiting_parent ?? []) {
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: q.project_id, node: w.node })).links ?? [];
+    if (!links.some(l => l.slot === w.slot && !l.is_stale)) return { waiting: w.step + ' of ' + w.node };
   }
-  await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version });
+  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.provider,
+    idempotency_key: ('reprep_' + q.job_id).slice(0, 100) })).data;
   tried?.delete(q.job_id);
-  return { replaced_by: fresh.job_id };
+  return { replaced_by: fresh.job_id, state: fresh.state };
 }
 
 export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;
   const ctxFor = owner => ({ ...deps, owner, identity: { owner, scopes: [] } });
   let timer = null, busy = false;
-  const tried = new Map();
+  const tried = new Map(), timeouts = new Map();
 
   async function tick() {
     if (busy) return { skipped: 'busy' };
@@ -65,7 +65,11 @@ export function queueRunner(deps) {
             continue;
           }
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
-          if (transientDispatch(error.message)) continue;
+          // A timed-out submit is retried on the next ticks, at most ten times; then it is cancelled and flagged like any refusal (blind audit).
+          const timedOut = !TRANSIENT.has(error.message) && transientDispatch(error.message);
+          if (timedOut) timeouts.set(q.job_id, (timeouts.get(q.job_id) ?? 0) + 1);
+          if (transientDispatch(error.message) && !(timedOut && timeouts.get(q.job_id) > 10)) continue;
+          timeouts.delete(q.job_id);
           // Never submitted, so nothing was spent: cancel it and flag it (01 rule 3). The item can be requested again.
           await cancelProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id, expected_version: q.version }).catch(() => {});
           await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: null,

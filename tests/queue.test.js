@@ -197,3 +197,16 @@ test('a job waiting on its parent is re-prepared at most once a minute', async (
   const tried = new Map([['job_' + 'a'.repeat(32), 1000]]);
   assert.deepEqual(await requeueWaiting({}, { job_id: 'job_' + 'a'.repeat(32), project_id: 'project_x', version: 1 }, { tried, now: 30000 }), { skipped: 'recent' });
 });
+
+test('a waiting job is never re-prepared, and nothing is cancelled, while a parent is still missing', async () => {
+  const { requeueWaiting } = await import('../src/core/queue.js');
+  const job = 'job_' + 'b'.repeat(32);
+  const calls = [];
+  const ctx = { owner: 'user_x', repo: {
+    execution: async (...a) => { calls.push(['execution', a[1]]); return { job_id: job, project_id: 'project_x', version: 1, state: 'approved', wave_id: 'wave_' + 'c'.repeat(32), item_key: 'location_x:location_final',
+      spec: { provider: 'higgsfield', route: 'location_final', waiting_parent: { missing: [{ step: 'icon', node: 'location_x', slot: 'location_icon' }] } } }; },
+    media: async (_o, action) => { calls.push(['media', action]); return { links: [{ slot: 'location_icon', is_stale: true }] }; } } };
+  const r = await requeueWaiting(ctx, { job_id: job, project_id: 'project_x', version: 1 }).catch(e => ({ error: e.message }));
+  assert.deepEqual(r, { waiting: 'icon of location_x' });
+  assert.ok(!calls.some(c => /prepare|cancel/.test(String(c[1]))), 'no prepare and no cancel');
+});
