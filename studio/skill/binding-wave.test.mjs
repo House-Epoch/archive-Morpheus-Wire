@@ -86,8 +86,9 @@ test('as named (EJ, no remapping): a parent claim on a merged twin lands on the 
     parents: {}, semantic: [{ node: 'location_bar', relation: 'same_as', target: 'location_cheers', time_points: ['time_point_0001'] }],
   });
   const cand = [{ node: 'location_stool', parent: 'location_bar', evidence: 'a stool at the bar', time_point: 'time_point_0001' }];
-  assert.deepEqual(planPyramid(cand, parentEnv(g)).winners.map(w => w.parent), [{ id: 'location_cheers' }], 'classic: through the canonical');
-  assert.deepEqual(planPyramid(cand, parentEnv(g, { asNamed: true })).winners.map(w => w.parent), [{ id: 'location_bar' }], 'as named: the twin it names');
+  // EXP-021 (02f0a55) made parent edges literal in every mode: the twin it names, never remapped to the canonical
+  assert.deepEqual(planPyramid(cand, parentEnv(g)).winners.map(w => [w.place, w.parent]), [['location_stool', { id: 'location_bar' }]]);
+  assert.deepEqual(planPyramid(cand, parentEnv(g, { asNamed: true })).winners.map(w => [w.place, w.parent]), [['location_stool', { id: 'location_bar' }]]);
 });
 
 test('PLAN-007 prefixes: C3 is C0 plus the wave 3 outputs, in lens order', () => {
