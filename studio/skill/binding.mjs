@@ -1183,14 +1183,13 @@ export function splitSubPlaces(g, groups, ev, canon = x => x) {
  * The pyramid rule (directive 59), pure. cands: [{node, parent (text), evidence (text), time_point, ...}] from every answer.
  * env: {placeOf(nodeId) -> place id | null, existingParent(place) -> place id | null, tpOf(cand) -> time point id,
  *       resolve(text) -> {id: place id} | {name: new place name} | null}.
- * EXP-021 (EJ, 2026-10-26): no code override on the model's decisions. The model's parent stands as given: a claim on a merged
- * member is its place's claim, there is no evidence or quote check, and a later pass replaces an earlier pass's parent.
- * One parent per place: candidates of a place are ranked by votes (how many answers gave the same parent), then by evidence words;
- * the first with a resolvable parent that is not the place itself and makes no cycle wins; the others are text on their node.
+ * EXP-021 (EJ, 2026-10-26; vault Rule-No-Code-Checks): the graph is purely semantic and the model's parent lands as given. No
+ * evidence, quote, self-parent or cycle check; a claim on a merged member is its place's claim; a later pass replaces an earlier
+ * parent. A place holds one parent: when answers differ, the parent most answers gave is written and the others are text on the node.
  * Returns {winners: [{place, parent: {id}|{name}, cand, votes, tp}], losers: [{place, cand, votes, reason}]}.
  */
 export function planPyramid(cands, env) {
-  const winners = [], losers = [], groups = new Map(), votes = new Map(), planned = new Map(), claims = new Set();
+  const winners = [], losers = [], groups = new Map(), votes = new Map(), claims = new Set();
   for (const c of Array.isArray(cands) ? cands : []) {
     if (!c || typeof c.node !== 'string' || typeof c.parent !== 'string' || !c.parent.trim()) continue;
     const place = env.placeOf(c.node);
@@ -1203,42 +1202,22 @@ export function planPyramid(cands, env) {
     if (!groups.has(place)) groups.set(place, []);
     groups.get(place).push(c);
   }
-  const up = (from, target) => {   // true when target is an ancestor of from (or from itself)
-    const seen = new Set();
-    for (let cur = from; cur && !seen.has(cur); cur = planned.get(cur) ?? env.existingParent(cur) ?? null) { if (cur === target) return true; seen.add(cur); }
-    return false;
-  };
-  // places in order of their strongest claim (votes, then evidence words), so a cycle always costs the weaker claim
-  const ranked = [...groups.keys()].map(place => {
-    const items = groups.get(place).map(c => ({ c, votes: votes.get(place + '|' + normName(c.parent)) ?? 1, words: normName(c.evidence).split(' ').filter(Boolean).length }));
-    items.sort((a, b) => b.votes - a.votes || b.words - a.words);
-    return { place, items };
-  });
-  ranked.sort((a, b) => b.items[0].votes - a.items[0].votes || b.items[0].words - a.items[0].words || a.place.localeCompare(b.place));
-  for (const { place, items } of ranked) {
-    let won = false, wonText = null;
+  for (const [place, list] of groups) {
+    const items = list.map(c => ({ c, votes: votes.get(place + '|' + normName(c.parent)) ?? 1 })).sort((a, b) => b.votes - a.votes);
+    let wonText = null;
     for (const { c, votes: v } of items) {
       const rec = { place, cand: c, votes: v };
-      if (won && normName(c.parent) === wonText) continue;   // the same parent again: a vote for the winner, not a claim to keep
-      if (won) { losers.push({ ...rec, reason: 'one parent per place: a parent with more votes was kept' }); continue; }
+      if (wonText !== null && normName(c.parent) === wonText) continue;   // the same parent again: a vote for the written one
+      if (wonText !== null) { losers.push({ ...rec, reason: 'one parent per place: the parent most answers gave was written' }); continue; }
       const named = !normName(c.evidence) && env.nameEvidence ? env.nameEvidence(c) : null;
       const cc = named ? { ...c, evidence: named } : c;
       const tp = env.tpOf ? env.tpOf(c) : c.time_point;
       const r = env.resolve(cc.parent, cc, tp);
       if (!r) { losers.push({ ...rec, reason: 'the parent name matches more than one place' }); continue; }
-      if (r.id) {
-        const pp = env.placeOf(r.id);
-        if (!pp) { losers.push({ ...rec, reason: 'parent is not a known node' }); continue; }
-        if (pp === place) { losers.push({ ...rec, reason: 'a place cannot sit inside itself' }); continue; }
-        if (up(pp, place)) { losers.push({ ...rec, reason: 'would create a cycle' }); continue; }
-        planned.set(place, pp);
-        if (env.existingParent(place) === pp) { won = true; wonText = normName(c.parent); continue; }   // already its parent: nothing to write
-        winners.push({ place, parent: { id: pp }, cand: cc, votes: v, tp });
-      } else {
-        planned.set(place, 'new:' + normName(r.name));
-        winners.push({ place, parent: { name: r.name }, cand: cc, votes: v, tp });
-      }
-      won = true; wonText = normName(c.parent);
+      wonText = normName(c.parent);
+      if (r.name) { winners.push({ place, parent: { name: r.name }, cand: cc, votes: v, tp }); continue; }
+      const pp = env.placeOf(r.id) ?? r.id;
+      if (env.existingParent(place) !== pp) winners.push({ place, parent: { id: pp }, cand: cc, votes: v, tp });   // already its parent: nothing to write
     }
   }
   return { winners, losers };
@@ -1450,13 +1429,11 @@ async function runRound1(ctx, pass) {
   const { chars, locs, tod, charMentions, locMentions } = wv.rows;
   for (const row of [chars, locs, tod]) row.groups = scopedGroups(ctx, g, row.groups);
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
-  // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
-  const sub = splitSubPlaces(g, locs.groups, ev, canonicalMap(g));
-  locs.groups = sub.groups;
+  // EXP-021 (vault Rule-No-Code-Checks): the model's place groups are written as merged, and only the model's answers are parents;
+  // code no longer splits a group into a parent (directive 65) or adds possessive-name parents of its own
   out.name_families = familyStats(g);
-  out.sub_places = sub.parents.length;
-  // directive 59: every parent candidate of the wave (grouping answers, location mention answers, same_as-to-part_of)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
+  // directive 59: every parent candidate of the wave (grouping answers, location mention answers)
+  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions)];
 
   const w = tail => rkey(pass, 1, 'w.' + tail);
   let t = newTally('binding_1_characters');
