@@ -23,8 +23,8 @@ const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'ob
 const castFields = { name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit', style_line: 'Graphic noir, muted teal.' };
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-test('the template is the shipped 2048×1152 PNG, pinned by size and sha256 and never redrawn', async () => {
-  const bytes = await readFile(new URL('../assets/templates/cast-template-2048x1152.png', import.meta.url));
+test('the template is the shared 2048×1152 cast guide, pinned by size and sha256 and never redrawn', async () => {
+  const bytes = await readFile(new URL('../' + CAST_TEMPLATE.path, import.meta.url));
   assert.equal(bytes.length, CAST_TEMPLATE.bytes);
   assert.equal(sha(bytes), CAST_TEMPLATE.sha256);
   const meta = await sharp(bytes).metadata();
@@ -123,12 +123,12 @@ test('castTemplateMediaId imports the template once per project: hidden from the
   assert.ok((await s.repo.download(row.object_path)).equals(await castTemplateBytes()), 'stored bytes are the shipped file');
   const listed = await s.repo.media(OWNER, 'list_media', { project_id: PROJECT });
   assert.ok(!listed.media.some(m => m.media_id === first), 'the template is not in the person\'s media list');
-  const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_template'", [PROJECT]);
+  const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_turnaround'", [PROJECT]);
   assert.equal(count.rows[0].n, 1, 'one template per project');
 });
 
-test('the template grid lines sit where the dissect boxes assume: x 645, 1293, 1546, 1797 and y 197, 949, 6 px each', async () => {
-  // Probe of the shipped file (Nik's export, sha 834a94f1…): a grid line is a run of dark pixels across the band it divides.
+test('the guide lines are 3 px, centered in the gaps the dissect boxes leave: x 647, 1295, 1548, 1799 and y 199, 951', async () => {
+  // Probe of the shipped guide (EJ 2026-10-26: 3 px lines): a grid line is a run of dark pixels across the band it divides.
   const { data, info } = await sharp(await castTemplateBytes()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const dark = (x, y) => { const i = (y * info.width + x) * info.channels; return data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80; };
   const runs = a => a.reduce((acc, v) => { const l = acc[acc.length - 1]; if (l && v === l[1] + 1) l[1] = v; else acc.push([v, v]); return acc; }, []);
@@ -138,10 +138,15 @@ test('the template grid lines sit where the dissect boxes assume: x 645, 1293, 1
   for (let x = 1290; x < info.width; x++) { let c = 0; for (let y = 960; y < 1146; y += 2) if (dark(x, y)) c++; if (c > 60) strip.push(x); }
   const horizontal = [];
   for (let y = 6; y < info.height - 6; y++) { let c = 0; for (let x = 1300; x < 2040; x += 3) if (dark(x, y)) c++; if (c > 120) horizontal.push(y); }
-  assert.deepEqual(runs(vertical).filter(([a]) => a < 1290), [[645, 650]]);
-  assert.deepEqual(runs(vertical).filter(([a]) => a >= 1290 && a < 1300), [[1293, 1298]]);
-  assert.deepEqual(runs(strip).filter(([a]) => a < 1800 && a > 1290), [[1293, 1298], [1546, 1551], [1797, 1802]]);
-  assert.deepEqual(runs(horizontal).filter(([a]) => a > 150 && a < 1000), [[197, 202], [949, 954]]);
+  assert.deepEqual(runs(vertical).filter(([a]) => a < 1290), [[647, 649]]);
+  assert.deepEqual(runs(vertical).filter(([a]) => a >= 1290 && a < 1300), [[1295, 1297]]);
+  assert.deepEqual(runs(strip).filter(([a]) => a < 1800 && a > 1290), [[1295, 1297], [1548, 1550], [1799, 1801]]);
+  assert.deepEqual(runs(horizontal).filter(([a]) => a > 150 && a < 1000), [[199, 201], [951, 953]]);
+  // every cut box keeps clear of every line
+  const { TURNAROUND, HEAD_BOXES } = await import('../src/core/compose/dissect.js');
+  for (const r of [...Object.values(TURNAROUND.crops), ...Object.values(HEAD_BOXES)]) for (const x of [647, 1295]) assert.ok(x + 2 < r.x || x >= r.x + r.w, JSON.stringify(r) + ' x ' + x);
+  for (const r of Object.values(HEAD_BOXES)) for (const x of [1548, 1799]) assert.ok(x + 2 < r.x || x >= r.x + r.w, JSON.stringify(r) + ' x ' + x);
+  for (const r of Object.values(TURNAROUND.crops)) for (const y of [199, 951]) if (r.x >= 1295) assert.ok(y + 2 < r.y || y >= r.y + r.h, JSON.stringify(r) + ' y ' + y);
 });
 
 test('a cast sheet left to the graph takes the style reference and the approved portrait as image 3, never an old sheet crop', async () => {

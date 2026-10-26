@@ -125,3 +125,17 @@ test('a whole cast sheet stays internal: never handed to Story Atom, listed, or 
     execution: async () => ({ spec: { route: 'cast_turnaround' } }) } };
   await assert.rejects(readyMedia(dctx, 'project_x', m('1')), /board_internal/);
 });
+
+test('every storyboard cell guide is written on the shared 3 px grid: same size, same line pixels, text added only inside the cells', async () => {
+  const sharp = (await import('sharp')).default;
+  const { guideBytes } = await import('../src/core/compose/guides.js');
+  const { shotLayoutSheet } = await import('../src/core/compose/layout-sheet.js');
+  const sheet = await shotLayoutSheet([{ time_point: 'time_point_0001', source: 'A pot is set down.' }, { time_point: 'time_point_0002', source: 'Morning light.' }]);
+  const a = await sharp(sheet.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const b = await sharp(await guideBytes('storyboard_grid')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([a.info.width, a.info.height], [3024, 1296]);
+  const px = (r, x, y) => r.data.subarray((y * r.info.width + x) * 3, (y * r.info.width + x) * 3 + 3).join(',');
+  for (const [x, y] of [[0, 300], [1, 300], [2, 300], [1006, 300], [1009, 300], [2016, 900], [1500, 646], [1500, 649]]) assert.equal(px(a, x, y), px(b, x, y), x + ',' + y);
+  assert.equal(px(b, 1, 300), '0,0,0');
+  assert.equal(px(b, 3, 300), '255,255,255', 'the line is 3 px');
+});
