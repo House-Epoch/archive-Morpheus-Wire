@@ -14,6 +14,9 @@ export function sourceHashOf(text) {
 export function activeBuildOf(pregraphs, user) {
   for (const s of pregraphs.values()) {
     if (s.user !== user || !LIVE.has(s.status)) continue;
+    // A held run restored after a Studio restart has no launch (never stored), so no press can start it: it holds no build,
+    // as holdsBuild (pregraph-resume.mjs) reads it. Counting it left the chat saying "already being built" with no card to press.
+    if (s.status === 'awaiting_approval' && typeof s.launch !== 'function') continue;
     return { run_id: s.id, project: s.project, status: s.status, source_hash: s.source_hash ?? null, started: s.started ?? null, requested: s.requested ?? null };
   }
   return null;
