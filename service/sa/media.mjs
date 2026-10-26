@@ -136,7 +136,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
 }
 
 // a location's top-level place: sublocations stay on their parent's board (rule 16)
-function topLocation(id, byId) {
+export function topLocation(id, byId) {
   const seen = new Set();
   while (id && byId.get(id)?.fields?.parent && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
   return id;

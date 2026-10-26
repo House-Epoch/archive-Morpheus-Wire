@@ -163,3 +163,40 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   if (state) out.state = state;
   return out;
 }
+
+/**
+ * POST /internal/board_inputs: what Morpheus Wire builds one storyboard from (EJ 2026-10-26), read for the board that holds
+ * `time_point` in the workspace's running order (the same split as required_media). Each time point in cell order: its verbatim
+ * source text (the cell guide), location, time of day, cast, props, action and dialogue. The board's location is the top-level
+ * place; places inside it are its sub-locations, with how often each appears in the workspace. Cast and props are only those in
+ * these time points: cast billed by how often they appear in the workspace, props with their connection count. Read only.
+ */
+export async function boardInputs(store, { project_id, workspace_id, time_point }) {
+  const { boardsOf, topLocation } = await import('./media.mjs');
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const tpById = new Map(tps.map(t => [t.id, t]));
+  const board = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === LOCATION)).find(b => b.includes(time_point));
+  if (!board) throw new Error('NO_SUCH_TIME_POINT');
+  const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
+  const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
+  const rows = board.map(id => tpById.get(id)).filter(Boolean);
+  const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
+  const lines = d => (Array.isArray(d) ? d : []).map(x => (typeof x === 'string' ? { line: x } : { ...(x?.speaker ? { speaker: String(x.speaker) } : {}), line: String(x?.line ?? x?.text ?? '') }))
+    .filter(x => x.line.trim());
+  const time_points = rows.map(t => ({
+    time_point: t.id, source: clean(t.text) ?? '', location: t.location ?? null,
+    ...(t.location && t.location !== place ? { parent_location: place } : {}),
+    time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
+    action: clean(t.action), dialogue: lines(t.dialogue),
+  }));
+  const seenCast = [...new Set(time_points.flatMap(t => t.cast))];
+  const billed = [...seenCast].sort((a, b) => count(b, 'cast') - count(a, 'cast') || seenCast.indexOf(a) - seenCast.indexOf(b));
+  const cast = billed.map((id, i) => ({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1 }));
+  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => ({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }));
+  const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
+  const location = place ? { node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs } : null;
+  const style = await styleReference(store, project_id, workspace_id);
+  return { project_id, workspace_id, node: board[0], time_points, cast, props, location, style_line: style.style_line };
+}
