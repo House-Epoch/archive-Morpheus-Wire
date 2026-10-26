@@ -509,7 +509,7 @@ test('persona: the chat leads with the smallest missing decision and preserves s
   assert.match(s, /^You use goal-directed Socratic elicitation/m);
   assert.match(s, /Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none\./);
   assert.match(s, /Never re-ask a supplied output or runtime\./);
-  assert.match(s, /End with one question; respect stop\/pause and genuine completion\./);
+  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
   assert.doesNotMatch(s, /You drive and gatekeep/);
 });
@@ -672,7 +672,7 @@ test('attached script: a short one is answered from the text on the next turn to
 
 test('persona: one focused question when needed, with saved workspace choices reused', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /End with one question; respect stop\/pause and genuine completion\./);
+  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
   assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
   assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
   // EJ loop (anti-abrasion): suggest from the story, then one embedded question; sketch at once; every stated detail is a saved note.
