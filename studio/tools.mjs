@@ -310,8 +310,8 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename, archive, unarchive or set making. Rename: Studio name only.',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making'] }, project_id: PID_NOTE,
+    description: 'List, open, create, rename (Studio name), archive, unarchive, making; confirm_story on their yes.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story'] }, project_id: PID_NOTE,
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
@@ -324,6 +324,8 @@ const BASE_TOOLS = [
       }
       const project_id = needProject(ctx, a);
       if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
+      // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
+      if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
       if (a.action === 'making') {
         if (!MAKING.includes(a.making)) throw new Error('making_required: comic, storyboard or video');
@@ -421,6 +423,10 @@ const BASE_TOOLS = [
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       if (a.wave === 'references' && action !== 'read') {
+        const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: args.project_id }).catch(() => null);
+        if (opened && opened.story_confirmed === false) {
+          return { ready: false, needs: ['the person confirms the story'], tell: 'Before the reference pictures, the person confirms the story reads right: ask it once, plainly; on their yes, projects confirm_story, then ask again.' };
+        }
         const nodes = (a.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
