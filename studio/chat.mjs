@@ -1112,9 +1112,36 @@ const typedOption = (type, question, { held = [], script = '', said = [], answer
   ];
   return picks.find(o => o && usableOption(o, { said, script, held, answered, accepted }) && typeFits(type, o)) ?? null;
 };
+// N86 (ruling 1): a generic pick ("Which of those fits?", "Which of those?", "Which one?") takes its type and options from the list the same reply
+// gives (bullets, or an "X, Y or Z" sentence), else from the last reply that gave a list before the deferral. The lead sentence gives the type.
+const GENERIC_PICK_RE = /^Which (of (those|these)|one)\b/i;
+const BULLET_RE = /^[-*]\s+\S/;
+export const pickList = (text = '') => {
+  const lines = String(text ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+  const first = lines.findIndex(l => BULLET_RE.test(l));
+  if (first > 0) {
+    const options = [];
+    for (let i = first; i < lines.length && BULLET_RE.test(lines[i]); i++) options.push(lines[i].replace(/^[-*]\s+/, '').replace(/\*\*/g, '').trim());
+    return { lead: lines[first - 1], options };
+  }
+  const sentences = lines.join(' ').split(/(?<=[.!?])\s+/);
+  const at = sentences.findIndex(s => /^[^?]*,[^?]*\bor\b[^?]*$/i.test(s.trim()));
+  if (at < 1) return { lead: '', options: [] };
+  const options = sentences[at].replace(/[.!?]+$/, '').split(/,\s*(?:or\s+)?|\s+or\s+/i).map(o => o.trim()).filter(Boolean);
+  return options.length >= 2 ? { lead: sentences[at - 1], options } : { lead: '', options: [] };
+};
+/** The reply's last list (N86), the one a generic pick asked. */
+export const lastPickReply = (entries = []) => [...entries].reverse().find(e => e?.role === 'assistant' && !e.notice && pickList(e.content).options.length)?.content ?? '';
+const genericPick = (question, { reply = '', prior = '' } = {}) => {
+  if (!GENERIC_PICK_RE.test(String(question ?? '').trim())) return null;
+  const list = pickList(reply).options.length ? pickList(reply) : pickList(prior);
+  return list.options.length ? { type: questionType(list.lead), options: list.options } : null;
+};
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
-export const deferralOption = (question, { held = [], reply = '', script = '', said = [], answered = null, accepted = [] } = {}) => {
+export const deferralOption = (question, { held = [], reply = '', prior = '', script = '', said = [], answered = null, accepted = [] } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
+  const pick = genericPick(question, { reply, prior });
+  if (pick && typeFits(pick.type, pick.options[0])) return pick.options[0];
   const type = questionType(question);
   // N82 (ruling: option types): a colour, clothing or hair question takes its option from its own type only, never from the reply's chain.
   if (type === 'colour' || type === 'clothing' || type === 'hair') return typedOption(type, question, { held, script, said, answered, accepted });
@@ -1137,8 +1164,10 @@ export function optionRepair(text, question, ctx = {}) {
   const isAge = AGE_Q_RE.test(question);
   const character = CHARACTER_Q_RE.test(question);
   // N82: a proposal whose option is the wrong type for the question ("Lighthouse" for "What color is Julie's coat?") is rewritten too.
-  const type = questionType(question);
-  const bad = o => !usableOption(o, { ...ctx, character }) || !typeFits(type, o) || (isAge && !AGE_RE.test(o));
+  // N86 (ruling 1, 2): a generic pick proposes the first listed option only, so any other proposal is rewritten to it.
+  const pick = genericPick(question, ctx);
+  const type = pick ? pick.type : questionType(question);
+  const bad = o => !usableOption(o, { ...ctx, character }) || !typeFits(type, o) || (isAge && !AGE_RE.test(o)) || (pick && normOption(o) !== normOption(pick.options[0]));
   if (!current || !bad(current)) return src;
   const option = deferralOption(question, ctx);
   // N67: the subject's words, joined by spaces (a multi-word option such as "the cliff path" is found in the reply as written).
@@ -1694,7 +1723,8 @@ export function dropStartClaims(text, worked = false) {
 // sentence ("not saved yet") is never dropped here: it is the true half.
 // N63 (B5, B9): "stays with the story", "is with the story", "I'm saving that", "I'll save that now", "goes into the story", "is kept".
 // N64 (B11, B16): "is only noted", "is noted only", and "I'll save those, then ..." are save claims too: dropped unless a write landed.
-const SOFT_SAVE_RE = /\bnoted while the story is still being built\b|\b(?:is|are) noted\b|\b(?:is|are) only noted\b|\b(?:is|are) noted only\b|\bI(?:['’]ll| will) save (?:those|that|these|them|it)\b[^.!?\n]*\b(?:then|and)\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
+// N86 (ruling 5): "noted while the story builds" is a save claim too (nd-44 B4). "Your yes is in" and "I'm writing / putting <X>" are in NEW_CLAIM_RE.
+const SOFT_SAVE_RE = /\bnoted while the story (is still being built|builds)\b|\b(?:is|are) noted\b|\b(?:is|are) only noted\b|\b(?:is|are) noted only\b|\bI(?:['’]ll| will) save (?:those|that|these|them|it)\b[^.!?\n]*\b(?:then|and)\b|\b(?:is|are) (?:going|goes) in with\b|\bgoes in with\b|\b(?:is|are) added\b|\b(?:is|are) with the rest\b|\b(?:is|are) kept with\b|\b(?:stays?|is|are) with the story\b|\bI(?:['’]m| am) saving that\b|\bI['’]ll save that now\b|\bgoes into the story\b|\b(?:is|are) kept\b/i;
 const COVER_NOTED_RE = /\bnoted for when the story is ready\b/i;
 // N71 (L31-A9): "I am saving X", "I'm saving X", "I will save X now" are save claims whatever else the sentence says ("I will not ask again, and
 // I am saving ..." is still one), so they are dropped with no landed write.
@@ -1703,8 +1733,12 @@ const SAVING_CLAIM_RE = /\bI(?:['’]m| am) saving\b|\bI (?:will|['’]ll) save\
 // write landed this turn it is dropped. "Keep asking" and the like are not saves.
 const FUTURE_SAVE_RE = /\bI(?:['’]ll| will) (?:keep|save|lock)\b(?! (?:asking|going|chatting|talking|checking|working|building|pushing|at it)\b)[^.!?\n]*(?:\buntil\b|\bthen\b|\bin\s*[.!?]?\s*$)/i;
 /** The soft save sentences are dropped unless a write (wrote) backs them; the cover-hold one needs a successful cover hold (coverHeld). */
+// N86 (ruling 5, nd-44 B16): a claim that the yes is in, or that a look is being written or put in, with no landed write. It is read whatever
+// negation the same sentence holds ("The look is not saved yet, so I'm writing ...").
+const NEW_CLAIM_RE = /\byour yes is in\b|\bI(?:['’]m| am) (writing|putting)\b/i;
 export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
-  return dropSentences(text, s => (SAVING_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
+  return dropSentences(text, s => (NEW_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
+    || (SAVING_CLAIM_RE.test(s) && !s.includes('?') && !wrote)
     || (!wrote && !s.includes('?') && !NEGATED_RE.test(s) && FUTURE_SAVE_RE.test(s))
     || (!wrote && !s.includes('?') && STAYS_CLAIM_RE.test(s))
     || (!NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld))));
@@ -2405,7 +2439,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (deferredQ) {
       const said = view.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
       const heldNow = await heldOf();
-      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view) });
+      const prior = lastPickReply(view.slice(0, Math.max(0, view.indexOf(userEntry))));
+      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, prior, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view) });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
@@ -2777,7 +2812,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (confirmed) { deferConfirm = confirm; await safeRecord({ kind: 'proposal_confirm_fix', ok: true }); send('replace', { from: r.text ?? '', text: kept }); r.text = kept; }
     // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
     // N60 (a1, b1): the option is named ("I'd go with X. Shall we go with X?"), never "that".
-    const optionCtx = async reply => ({ held: await heldOf(), reply, script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')), accepted: acceptedOptions(entries) });
+    const optionCtx = async reply => ({ held: await heldOf(), reply, prior: lastPickReply(entries), script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')), accepted: acceptedOptions(entries) });
     if (!confirmed && passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
       const option = deferralOption(passive, await optionCtx(r.text ?? ''));
       if (option) {
