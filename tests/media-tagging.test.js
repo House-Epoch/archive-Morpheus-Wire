@@ -7,21 +7,21 @@ import { stack } from './stack.js';
 
 const source = () => sharp({create:{width:480,height:320,channels:3,background:'#b2c3d4'}}).png().toBuffer();
 
-// A fake owner context: one clean original in the media capability view, its bytes behind repo.download, and a record of
-// every repo call so a test can prove that nothing was stored.
-const fakeCtx = (media, bytes) => {
+// A fake owner context: one clean original in the media capability view, its bytes behind repo.download, a tagged slot from
+// derive_reserve, and a record of every repo call so a test can prove what was read and what was stored.
+const fakeCtx = (media, bytes, objects = new Map()) => {
   const calls = [];
   const repo = {
-    media: async (owner, kind, p) => { calls.push(['media', kind, p]); return media; },
-    download: async path => { calls.push(['download', path]); return bytes; },
-    store: async (...a) => { calls.push(['store', ...a]); },
+    media: async (owner, kind, p) => { calls.push(['media', kind, p]); return kind === 'derive_reserve' ? { media_id: 'media_tag', object_path: 'p/media_tag/tagged.png', status: 'pending' } : media; },
+    download: async path => { calls.push(['download', path]); return objects.get(path) ?? bytes; },
+    store: async (...a) => { calls.push(['store', ...a]); objects.set(a[0], a[1]); },
   };
-  return { ctx: { owner: 'user_nik', repo }, calls };
+  return { ctx: { owner: 'user_nik', repo }, calls, objects };
 };
 const clean = (over = {}) => ({ media_id: 'media_ref', project_id: 'proj_1', object_path: 'p/ref.png', mime_type: 'image/png',
   status: 'ready', variant: 'clean', sha256: 'abc123', tagged: null, ...over });
 
-test('a generation copy of a reference is the name-tagged image, built in memory and stored nowhere', async () => {
+test('a generation copy of a reference is the name-tagged image, stamped from the original and stored once as its tagged variant', async () => {
   const original = await source();
   const { ctx, calls } = fakeCtx(clean(), original);
   const copy = await generationCopy(ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULIE' });
@@ -31,10 +31,41 @@ test('a generation copy of a reference is the name-tagged image, built in memory
   assert.equal(copy.label, 'JULIE');
   assert.notDeepEqual(copy.bytes, original);
   assert.deepEqual([(await sharp(copy.bytes).metadata()).width, (await sharp(copy.bytes).metadata()).height], [480, 320]);
-  // Only reads: no derive slot, no store, no media row written.
-  assert.deepEqual(calls.map(c => c[0]), ['media', 'download']);
-  assert.equal(calls.some(c => c[0] === 'store'), false);
-  assert.equal(calls.some(c => c[1] === 'derive_reserve' || c[1] === 'node_link'), false);
+  // Store both (EJ 2026-10-26): the tagged variant is reserved, stored and finalized; never a link.
+  assert.deepEqual(calls.map(c => (c[0] === 'media' ? c[1] : c[0])), ['media_capability', 'download', 'derive_reserve', 'store', 'derive_finalize']);
+  const reserve = calls.find(c => c[1] === 'derive_reserve')[2];
+  assert.equal(reserve.clean_media_id, 'media_ref');
+  assert.equal(reserve.metadata.internal, true);
+  assert.equal(calls.find(c => c[0] === 'store')[1], 'p/media_tag/tagged.png');
+  assert.equal(calls.some(c => c[1] === 'node_link'), false);
+  assert.equal(copy.stored, true);
+});
+
+test('a stored tagged copy carrying the same tag is read back, not stamped; a new label stamps it again and replaces it in place', async () => {
+  const original = await source();
+  const first = fakeCtx(clean(), original);
+  await generationCopy(first.ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULIE' });
+  const key = first.calls.find(c => c[1] === 'derive_reserve')[2].metadata.tag_key;
+  const tagged = { media_id: 'media_tag', object_path: 'p/media_tag/tagged.png', status: 'ready', mime_type: 'image/png', metadata: { tag_key: key, label: 'JULIE' } };
+  const again = fakeCtx(clean({ tagged }), original, first.objects);
+  const read = await generationCopy(again.ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULIE' });
+  assert.deepEqual(again.calls.map(c => (c[0] === 'media' ? c[1] : c[0])), ['media_capability', 'download']);
+  assert.equal(again.calls[1][1], 'p/media_tag/tagged.png', 'the stored tagged copy, not the original');
+  assert.deepEqual(read.bytes, first.objects.get('p/media_tag/tagged.png'));
+  const renamed = fakeCtx(clean({ tagged }), original, first.objects);
+  const copy = await generationCopy(renamed.ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULES' });
+  assert.equal(copy.label, 'JULES');
+  assert.deepEqual(renamed.calls.filter(c => c[0] === 'store').map(c => c[1]), ['p/media_tag/tagged.png'], 'replaced in place, no new row');
+  assert.equal(renamed.calls.some(c => c[1] === 'derive_reserve'), false);
+});
+
+test('a tagged copy that cannot be stored is still handed to the generation', async () => {
+  const original = await source();
+  const { ctx } = fakeCtx(clean(), original);
+  ctx.repo.store = async () => { throw Error('storage_offline'); };
+  const copy = await generationCopy(ctx, 'proj_1', 'media_ref', { role: 'reference', node: 'character_julie', label: 'JULIE' });
+  assert.equal(copy.stored, false);
+  assert.equal(copy.label, 'JULIE');
 });
 
 test('the label defaults to the node name when no label is given', async () => {
@@ -52,7 +83,7 @@ test('a generation copy of the style reference carries the STYLE REFERENCE ONLY 
   const expected = await tagStyleReference(original);
   assert.equal(copy.sha256, expected.sha256);
   assert.equal(copy.label, 'STYLE REFERENCE ONLY');
-  assert.equal(calls.some(c => c[0] === 'store'), false);
+  assert.equal(calls.filter(c => c[0] === 'store').length, 1, 'stored once as its tagged variant');
 });
 
 test('only an unmarked, ready, image original is taggable; other roles are never stamped', async () => {

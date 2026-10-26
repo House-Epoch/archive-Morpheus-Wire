@@ -15,8 +15,8 @@ import { boardInputOrder } from '../prompts/presets.js';
 const fail = (m, status = 400) => Object.assign(Error(m), { status });
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to,
-// stamped in memory and never stored: the bytes generation would receive.
+// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to:
+// its stored tagged copy (store both, EJ 2026-10-26; links.js generationCopy), the bytes generation receives.
 export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
   ctx.assemblySignal?.throwIfAborted();
   const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id) : null;
@@ -177,8 +177,8 @@ export async function dissectAfterIngest(ctx, job, file) {
   if (d.kind === 'turnaround') {
     // identity.media / state.media: sheet · front · back · icon · eyes · head (profile left · profile right · back of head, or
     // mark), the same lines for states (04). Icon on a graph node = base icon: a state sheet's icon is only its state_icon.
-    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it at dispatch
-    // only, never stored (Nik, round 2; r4). The strip has no piece tag: it stays linked as the director board's source
+    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it when it is
+    // linked and stored beside it (store both, EJ 2026-10-26). The strip has no piece tag: it stays linked as the director board's source
     // (internal), and at dispatch it takes the node's own name.
     const state = a.role === 'state';
     const who = a.label || nameOf(a.node);

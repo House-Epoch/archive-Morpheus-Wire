@@ -100,7 +100,7 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 
 // The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
 // prompt_field. Inputs are Morpheus media. A tag-role input names the node it is linked under (node); its name-tagged copy is
-// stamped at dispatch (provider-io.js bridgeInputs), never stored, so the frozen input carries the clean id.
+// the stored tagged variant, read at dispatch (provider-io.js bridgeInputs), so the frozen input carries the clean id.
 // Story Atom's graph answer (graph_fields) for a route or a node. A Story Atom that cannot answer gives {}: a field it does not
 // give stays missing and the route is refused, not guessed. An unreachable Story Atom is passed on (07).
 async function storyAnswer(ctx, p, node) {

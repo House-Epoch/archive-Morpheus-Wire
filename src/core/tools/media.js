@@ -127,7 +127,7 @@ export const mediaTools = [
     name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
-      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference is given its name-tagged copy for generation at dispatch, never stored. ' +
+      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
       if (p.role === 'board') throw boardInternal();
