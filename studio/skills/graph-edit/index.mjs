@@ -424,7 +424,8 @@ async function fold(ctx, project, a) {
   const plan = await ctx.store.readGraphPlan(ctx.person.id, project).catch(() => null);
   const planned = plan?.op === 'fold' && Array.isArray(plan.nodes) && plan.nodes.includes(A.node) && plan.nodes.includes(B.node) && [A.node, B.node].includes(plan.nodes[0])
     ? (plan.nodes[0] === A.node ? A : B) : null;
-  const kept = proper(A.name) === proper(B.name) ? planned ?? await keeperSaid(ctx, project, A, B) : null;
+  // The person's words in this message win over an earlier plan; a bare yes falls back to the plan's winner.
+  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B)) ?? planned : null;
   if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
   const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
   // The plan is stored winner first, so the yes applies it whichever way round the two names come back.
