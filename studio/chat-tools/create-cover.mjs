@@ -90,7 +90,9 @@ const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n
 // EJ loop (live): "visual_style" for the look was refused and cost the turn a retry; the look's everyday names map to style_line/tone.
 const ALIAS = { style: 'style_line', visual_style: 'style_line', visual: 'style_line', medium: 'style_line', aesthetic: 'style_line', mood: 'tone',
   outfit: 'wardrobe', clothes: 'wardrobe', clothing: 'wardrobe', mark: 'marks', inside: 'interior_exterior', outside: 'interior_exterior',
-  hair: 'appearance', face: 'appearance', light: 'lighting' };
+  hair: 'appearance', face: 'appearance', light: 'lighting', genre_and_tone: 'tone', genre_tone: 'tone', palette: 'style_line' };
+// Fields sent in groups ({ style: { genre, tone }, location: { ... } }, live loop 7) are read as one flat set.
+const flatFields = given => Object.fromEntries(Object.entries(given).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : [[k, v]])));
 /** Maps the aliases above to the field names; any other key stays as it was. */
 function aliased(given, named) {
   return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === 'look' ? (named ? 'appearance' : 'style_line') : (ALIAS[k] ?? k), v]));
@@ -98,7 +100,7 @@ function aliased(given, named) {
 
 async function hold(ctx, project, a) {
   const named = txt(a.name);
-  const given = aliased(a.fields && typeof a.fields === 'object' ? a.fields : {}, named && named.toLowerCase() !== STORY_LOOK);
+  const given = aliased(flatFields(a.fields && typeof a.fields === 'object' ? a.fields : {}), named && named.toLowerCase() !== STORY_LOOK);
   const name = named || (isStyleNote(given) ? STORY_LOOK : '');
   if (!name) throw new Error(`name_required: one hold per character, place or prop, by the name in the script; the story's look uses only ${(FIELDS.style ?? []).join(', ')}`);
   const fields = {};
@@ -118,6 +120,15 @@ async function hold(ctx, project, a) {
   if (!(await buildFor(ctx, project))) {
     const ov = await overviewOf(ctx, project);
     if (Number(ov.time_points) > 0) {
+      // The look of a built story is written now, on its look node (filed when the story has none): loop 7's tone and genre for the
+      // look were held and refused while the story was already built.
+      if (Object.keys(fields).length && isStyleNote(fields)) {
+        const style = await ensureStyleNode(ctx, project, fields.style_line);
+        if (style) {
+          const r = await fill().handler(ctx, { action: 'write', node: style.id, fields, project_id: project });
+          if (r?.accepted !== false || r?.already) return { held: false, written: true, node_name: STORY_LOOK, tell: 'The look of the story now carries that.' };
+        }
+      }
       const picture = media_id ? await pictureTo(ctx, project, { name, media_id, role }) : null;
       return { held: false, write_now: Boolean(Object.keys(fields).length || text), ...(picture ? { picture } : {}), tell: picture?.tell ?? null };
     }

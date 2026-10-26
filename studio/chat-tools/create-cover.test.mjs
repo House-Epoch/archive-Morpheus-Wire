@@ -523,3 +523,19 @@ test('style_ref: a given picture on a built story with no look node files the lo
   assert.equal(again.linked, true);
   assert.equal(ctx.links.every(([, args]) => args.role === 'style_ref'), true);
 });
+
+// EJ loop 7: on a built story the look's tone and genre (sent in groups) were held and refused. They are written to the look node now.
+test('hold on a built story: grouped look fields are flattened and written to the look node at once', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const writes = [];
+  const fillTool = (await import('./fill-fields.mjs')).TOOLS.find(t => t.name === 'fill_fields');
+  const orig = fillTool.handler;
+  fillTool.handler = async (c, args) => { writes.push(args); return { accepted: true }; };
+  try {
+    const r = await run(ctx, { action: 'hold', name: 'the story look', fields: { style: { genre: 'period drama', genre_and_tone: 'wistful, quietly tense' } } });
+    assert.equal(r.written, true);
+    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { genre: 'period drama', tone: 'wistful, quietly tense' }, project_id: P }]);
+    assert.deepEqual(await ctx.store.readHeld('u1', P), [], 'nothing held');
+  } finally { fillTool.handler = orig; }
+});
