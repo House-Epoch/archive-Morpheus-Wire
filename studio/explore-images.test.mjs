@@ -66,12 +66,12 @@ test('no key -> explore_unavailable, no network call', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('5 prompts -> the first four are made (one card holds four)', async () => {
+test('7 prompts -> the first six are made (a card holds six, the style reference sheet)', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
-  const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(5), key: KEY, fetchImpl, dir });
-  assert.equal(made.length, 4);
-  assert.equal(calls.length, 4);
+  const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(7), key: KEY, fetchImpl, dir });
+  assert.equal(made.length, 6);
+  assert.equal(calls.length, 6);
 });
 
 test('no daily cap (Nik 2026-10-25): 40 images in one day for one person are all made', async () => {

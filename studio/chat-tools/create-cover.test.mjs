@@ -498,8 +498,9 @@ test('match: a held picture-only note is linked as the icon of the node with exa
   assert.equal(ctx.links.length, 1, 'one link');
   const [native, args] = ctx.links[0];
   assert.equal(native, 'link_node_media');
-  const key = 'link_' + createHash('sha256').update([P, 'character_mei', MEDIA, 'icon', ''].join('|')).digest('hex').slice(0, 24);
-  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_mei', role: 'icon', idempotency_key: key });
+  // The person's picture is the node's base (rebase), so a later detail edit keeps it.
+  const key = 'link_' + createHash('sha256').update([P, 'character_mei', MEDIA, 'icon:base', ''].join('|')).digest('hex').slice(0, 24);
+  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_mei', role: 'icon', rebase: true, idempotency_key: key });
   assert.equal(ctx.notes.length, 0, 'no details held: no graph note');
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
 });
@@ -626,4 +627,23 @@ test('cover set from a picked option keeps the person\'s style picture as the lo
   const r = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.deepEqual(r.roles, ['cover']);
   assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover']);
+});
+
+test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
+  const uploads = [];
+  ctx.exploreMedia = async () => ({ media_id: CLEAN });
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async (bytes, name, key) => { uploads.push({ size: bytes.length, name, key }); return { media_id: SHEET }; };
+  await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_00000000000' + i, label: 'cell ' + i })) } }]);
+  const r = await run(ctx, { action: 'style_ref', explore_id: 'ex_000000000001' });
+  assert.equal(r.linked, true);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].name, 'style-reference.png');
+  const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
+  assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
 });

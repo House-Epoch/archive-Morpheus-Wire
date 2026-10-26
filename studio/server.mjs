@@ -723,6 +723,22 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
       return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
     },
+    // The style reference sheet (create-cover styleRef): a sketch's bytes, a stored picture's bytes (its Morpheus delivery link, read
+    // here, never by the chat), and the composed sheet stored back in Morpheus Wire: { media_id }.
+    exploreBytes: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
+    },
+    mediaBytes: async media_id => {
+      const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
+      const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
+      if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return null;
+      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+      if (!res.ok) return null;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return bytes.length && bytes.length <= 16 * 1024 * 1024 ? bytes : null;
+    },
+    uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
     exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
   };
