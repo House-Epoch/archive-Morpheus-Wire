@@ -21,7 +21,7 @@ import { beginConversationScope, conversationBody, conversationUrl, isCurrentCon
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
 type Pending = ChatFile & { key: string };
-type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; scope_label?: string | null };
+type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
 const CONVERSATION_OUTPUTS = [
   { value: 'film', label: 'Film' }, { value: 'trailer', label: 'Trailer' }, { value: 'social', label: 'Social' },
   { value: 'comic', label: 'Comic' }, { value: 'music_video', label: 'Music video' },

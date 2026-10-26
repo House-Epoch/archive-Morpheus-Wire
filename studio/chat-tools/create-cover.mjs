@@ -326,6 +326,8 @@ async function holdPicture(ctx, project, name, media_id, role) {
 export async function pictureTo(ctx, project, { name, media_id, role = 'icon' }) {
   const named = txt(name);
   if (!named) throw new Error('name_required');
+  // The story's look ("the story look", "style", role style_ref) is the style reference, not a node picture.
+  if (role === 'style_ref' || normName(named) === normName(STORY_LOOK) || /^(style|look|the look|visual style)$/i.test(named)) return styleRef(ctx, project, { media_id });
   if (!PICTURE_ROLES.includes(role)) throw new Error(`invalid_role: ${PICTURE_ROLES.join(', ')}`);
   const waits = Boolean(await buildFor(ctx, project)) || !(Number((await overviewOf(ctx, project)).time_points) > 0);
   if (waits) {
@@ -344,18 +346,24 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
 // runs, or no look node yet) it waits with the held story look, and match links it.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function styleRef(ctx, project, a) {
-  const id = String(a.explore_id ?? '');
-  if (!EXPLORE_ID.test(id)) throw new Error('explore_id_required: the id of the sketch the person picked');
-  if (typeof ctx.exploreMedia !== 'function') throw new Error('style_ref_unavailable');
-  const media_id = (await ctx.exploreMedia(id))?.media_id;
-  if (!/^media_[0-9a-f]{32}$/.test(String(media_id ?? ''))) throw new Error('style_ref_upload_failed');
-  const style = (await buildFor(ctx, project)) ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id).
+  const media_id = await mediaOf(ctx, a);
+  if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
+  const building = Boolean(await buildFor(ctx, project));
+  const style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
   if (!style) {
     const held = await ctx.store.readHeld(ctx.person.id, project);
     const at = held.findIndex(n => isLookNote(n));
     const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id } : n))
       : [...held, { id: nextId(held), name: STORY_LOOK, fields: {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
     await ctx.store.writeHeld(ctx.person.id, project, next);
+    // A built story with no look node yet takes the picture now, as its workspace's style reference (Story Atom reads it there until
+    // a look node exists; the held note links it to that node later).
+    const workspace_id = building ? null : await workspaceOf(ctx, project);
+    if (workspace_id) {
+      await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, style_ref: media_id });
+      return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
+    }
     return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
   await linkStyleRef(ctx, project, style.id, media_id);
@@ -365,10 +373,11 @@ const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || Strin
 // Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
 // default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
 // STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
+// A conversation is bound to its own workspace only (never the project's current one); without a conversation, the project's.
+const workspaceOf = async (ctx, project) => (ctx.conversationId ? (ctx.workspaceId || null)
+  : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null);
 async function linkStyleRef(ctx, project, node, media_id) {
-  // A conversation is bound to its own workspace only (never the project's current one); without a conversation, the project's.
-  const workspace_id = ctx.conversationId ? (ctx.workspaceId || null)
-    : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null;
+  const workspace_id = await workspaceOf(ctx, project);
   unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}),
     idempotency_key: linkKey(project, node, media_id, 'style_ref' + (workspace_id ? ':' + workspace_id : '')) }));
   if (!workspace_id) return null;
@@ -392,7 +401,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story look and cover. plan: what is missing. hold: an answer or picked sketch (explore_id) mid-build. held: list. progress: names mid-build. match: write held answers (a choice once asked). set: link the approved cover. style_ref: picked sketch as the look.',
+    description: 'Story look and cover. plan: what is missing. hold: an answer or sketch mid-build. held: list. progress: names mid-build. match: write held answers (a choice once asked). set: link the approved cover. style_ref: a sketch or given picture as the look.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },

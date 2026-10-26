@@ -105,6 +105,8 @@ export async function projectWorkspaceFields(current) {
     output: OUTPUTS.includes(ws.output) ? ws.output : null,
     aspect_ratio: aspectOf(ws),
     media_style: styleNode(ws.media_style) ? ws.media_style : null,
+    // A look set from a picture (no look node yet) still reads as set.
+    style_label: !styleNode(ws.media_style) && (ws.style_reference?.style_ref || ws.style_ref) ? 'From your picture' : null,
     scope_label: held && total ? (held >= total ? 'Whole story' : 'Part of the story') : null,
   };
 }

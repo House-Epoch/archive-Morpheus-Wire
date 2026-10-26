@@ -461,7 +461,7 @@ test('style_ref: held with the story look during the build, linked to the look n
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
   const uploads = [];
   ctx.exploreMedia = async id => { uploads.push(id); return { media_id: 'media_' + 'a'.repeat(32) }; };
-  await assert.rejects(run(ctx, { action: 'style_ref', explore_id: 'nope' }), /explore_id_required/);
+  await assert.rejects(run(ctx, { action: 'style_ref', explore_id: 'nope' }), /picture_required/);
   const held = await run(ctx, { action: 'style_ref', explore_id: 'ex_0123456789ab' });
   assert.equal(held.held, true);
   assert.deepEqual(uploads, ['ex_0123456789ab']);
@@ -490,4 +490,25 @@ test('match: a held picture-only note is linked as the icon of the node with exa
   assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_mei', role: 'icon', idempotency_key: key });
   assert.equal(ctx.notes.length, 0, 'no details held: no graph note');
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+});
+
+// EJ: a picture the person gives can be the look too. Once the story is built with no look node yet, it is the workspace's style
+// reference at once (Story Atom reads it there), and "the story look" by name goes the same way.
+test('style_ref: a given picture (media_id) on a built story with no look node becomes the workspace style reference now', async () => {
+  const ctx = fakeCtx({ overview: { current_workspace_id: 'workspace_film', time_points: 10 } });
+  const sa = ctx.sa.bind(ctx);
+  ctx.sa = async (name, args) => (name === 'story_atom_workspace' ? (ctx.calls.push(['sa', name, args]), { structuredContent: { id: args.workspace_id } }) : sa(name, args));
+  const MEDIA = 'media_' + 'c'.repeat(32);
+  const r = await run(ctx, { action: 'style_ref', media_id: MEDIA });
+  assert.equal(r.linked, true);
+  const ws = ctx.calls.filter(([, name]) => name === 'story_atom_workspace');
+  assert.deepEqual(ws.map(([, , args]) => args), [{ project_id: P, action: 'style', workspace_id: 'workspace_film', style_ref: MEDIA }]);
+  // Held as well, so a look node made later gets the link.
+  const [note] = await ctx.store.readHeld('u1', P);
+  assert.equal(note.style_ref, MEDIA);
+  // By name: "the story look" is the style reference, not a node picture.
+  const { pictureTo } = await import('./create-cover.mjs');
+  const again = await pictureTo(ctx, P, { name: 'the story look', media_id: MEDIA, role: 'icon' });
+  assert.equal(again.linked, true);
+  assert.equal(ctx.links.length, 0, 'no node picture link');
 });

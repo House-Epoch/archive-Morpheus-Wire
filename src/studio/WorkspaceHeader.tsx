@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type HeaderConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; media_style?: string | null; scope_label?: string | null };
+export type HeaderConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
 
 const OUTPUT_LABELS: Record<string, string> = { film: 'Film', trailer: 'Trailer', social: 'Social', comic: 'Comic', music_video: 'Music video' };
 // A look id (media_style_ink_wash) in plain words (Ink wash).
@@ -18,7 +18,7 @@ export function workspaceSettings(c: HeaderConversation | null): Setting[] {
   return [
     { key: 'scope', label: 'Scope', value: c?.scope_label || null, set: "Let's set the scope.", change: 'Change the scope.' },
     { key: 'aspect', label: 'Aspect ratio', value: c?.aspect_ratio ?? null, set: "Let's set the aspect ratio.", change: 'Change the aspect ratio.' },
-    { key: 'style', label: 'Style', value: lookLabel(c?.media_style), set: "Let's set the style.", change: 'Change the style.' },
+    { key: 'style', label: 'Style', value: lookLabel(c?.media_style) ?? c?.style_label ?? null, set: "Let's set the style.", change: 'Change the style.' },
     { key: 'output', label: 'Output', value: output, set: "Let's choose the output: a film, a trailer or a comic.", change: 'Change the output.' },
   ];
 }

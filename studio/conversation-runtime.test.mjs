@@ -160,9 +160,9 @@ test('the first conversation shows the project current workspace: output, aspect
   assert.deepEqual(await projectWorkspaceFields(null), {});
   assert.deepEqual(await projectWorkspaceFields({ workspace: { id: 'not_a_workspace' }, time_points: 3 }), {});
   const whole = { workspace: { id: 'workspace_film', output: 'film', aspect_ratio: null, media_style: 'media_style_soft_ink', time_points: ['a', 'b', 'c'] }, time_points: 3 };
-  assert.deepEqual(await projectWorkspaceFields(whole), { workspace_id: 'workspace_film', output: 'film', aspect_ratio: '16:9', media_style: 'media_style_soft_ink', scope_label: 'Whole story' });
+  assert.deepEqual(await projectWorkspaceFields(whole), { workspace_id: 'workspace_film', output: 'film', aspect_ratio: '16:9', media_style: 'media_style_soft_ink', style_label: null, scope_label: 'Whole story' });
   const part = { workspace: { id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: 'anime', time_points: ['a'] }, time_points: 3 };
-  assert.deepEqual(await projectWorkspaceFields(part), { workspace_id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: null, scope_label: 'Part of the story' });
+  assert.deepEqual(await projectWorkspaceFields(part), { workspace_id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: null, style_label: null, scope_label: 'Part of the story' });
 
   const rows = new Map();
   const store = { listConversations: async () => [...rows.values()] };
