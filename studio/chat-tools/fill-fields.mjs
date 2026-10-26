@@ -380,6 +380,28 @@ export function plainFields(type, given) {
 }
 
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
+/**
+ * The pictures a sketch is drawn from: the look's style reference (the latest current one, else the latest) and the subject's own
+ * picture (icon, else reference), as { bytes, type }; read through the Studio's capped picture download.
+ */
+async function sketchReferences(ctx, project, node) {
+  const mediaOf = async id => { const r = await sa(ctx, 'story_atom_node', { project_id: project, node: id }).catch(() => null); return Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []; };
+  const latest = (media, roles) => {
+    const pool = media.filter(m => m && roles.includes(m.role));
+    const current = pool.filter(m => !m.stale);
+    return (current.length ? current : pool).at(-1)?.media_id ?? null;
+  };
+  const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+  const styleId = look ? latest(await mediaOf(look.node ?? look.id), ['style_ref']) : null;
+  const subjectNode = node?.node ?? node?.id;
+  const subjectId = subjectNode ? latest(await mediaOf(subjectNode), ['reference', 'icon']) : null;
+  const bytesOf = async id => { if (!id) return null; const b = await ctx.mediaBytes(id).catch(() => null); return b?.length ? { bytes: b, type: pictureType(b) } : null; };
+  const [style, subject] = await Promise.all([bytesOf(styleId), bytesOf(subjectId)]);
+  return { style, subject };
+}
+// A picture's type from its first bytes (png, jpeg or webp).
+const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
+
 async function readNode(ctx, project, node) {
   let n = null;
   let res = null;
@@ -449,8 +471,12 @@ const FRAMES = {
 const STORY_MAX = 900;
 
 /** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
+// What a sketch is drawn from: the node's description and real fields, never Story Atom's own bookkeeping (its notes log every pronoun
+// it absorbed, "... accompany her" under a man, and a man was drawn as a woman: EJ loop 7).
+const BOOKKEEPING = /^(notes|identities|time_point_ids|_.*)$/;
+const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && String(Array.isArray(v) ? v.join(' ') : v ?? '').trim());
 const storyLine = node => {
-  const t = allText(node).replace(/\s+/g, ' ').trim();
+  const t = [node.description, ...sketchFields(node).map(([, v]) => (Array.isArray(v) ? v.join(' ') : v))].join(' ').replace(/\s+/g, ' ').trim();
   return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
 };
 
@@ -556,6 +582,19 @@ async function explore(ctx, project, a) {
       node = { name: cleanName, description: '', fields: {} };
     }
   }
+  // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
+  // sheet (and the subject's own picture, when the person gave one) as input pictures.
+  let references = [], refNote = '';
+  if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
+    const refs = await sketchReferences(ctx, project, node);
+    if (!refs.style) {
+      return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
+        tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
+    }
+    references = [refs.style, ...(refs.subject ? [refs.subject] : [])];
+    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never draw the sheet, its band or its text.'
+      + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+  }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
   const context = await storyWorld(ctx, project).catch(() => ({}));
   // Details the person gave while the story was building wait as held notes (cover hold): they belong in the sketch too.
@@ -571,6 +610,7 @@ async function explore(ctx, project, a) {
     const said = node ? storyLine(node) : '';
     options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''} ${sketchContext(context)}` }));
   }
+  if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
@@ -584,7 +624,7 @@ async function explore(ctx, project, a) {
     throw err;
   }
   // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).
-  const savedDetails = node ? Object.entries(node.fields ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k]) => k) : [];
+  const savedDetails = node ? sketchFields(node).map(([k]) => k) : [];
   return {
     ...about,
     explore: images.map(({ id, label }) => ({ id, label })),

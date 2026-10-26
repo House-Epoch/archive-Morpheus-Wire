@@ -140,7 +140,14 @@ async function coverSketch(ctx, project) {
     ...(cast[1] ? [{ label: 'Two of them', prompt: `${base} ${cast[0]} and ${cast[1]} together, ${place} around them.`, size: '1024x1536' }] : []),
     { label: 'The place', prompt: `${base} ${place} at its most telling moment, ${cast[0] ?? 'the lead'} small within it.`, size: '1024x1536' },
   ];
-  const got = await ctx.explore(options);
+  // EJ: the cover is drawn from pictures, not words alone: the style reference sheet first, then the cast's and place's pictures.
+  let references = [];
+  if (typeof ctx.mediaBytes === 'function') {
+    references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
+    if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and let the person pick one.' };
+  }
+  const note = references.length ? ' The first image is the style reference only: match its medium, light, palette and texture exactly; never draw the sheet, its band or its text. The other images are the cast and the place as they look: keep those looks.' : '';
+  const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
   const images = Array.isArray(got) ? got : got?.explore ?? [];
   return { node_name: 'the cover', type: 'cover', explore: images.map(({ id, label }) => ({ id, label })),
     tell: 'Here are cover options. The images show on a card by themselves; never write links or ids. The one the person picks becomes the cover: cover set with its explore_id.' };
@@ -460,7 +467,8 @@ async function styleRef(ctx, project, a) {
   // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id); with neither, the
   // look's own clean picture (its reference, else its style reference) is made into the sheet again (loop 7: "set my picture as the
   // style reference" was answered with the newest upload, a place's picture).
-  const media_id = (await mediaOf(ctx, a)) ?? await currentLookPicture(ctx, project);
+  const before = await currentLookPicture(ctx, project).catch(() => null);
+  const media_id = (await mediaOf(ctx, a)) ?? before;
   if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
   const building = Boolean(await buildFor(ctx, project));
   let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
@@ -480,8 +488,13 @@ async function styleRef(ctx, project, a) {
   const sheet = await styleSheet(ctx, project, a, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
   if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
-  // No words for the look: its style is read from the picture once, in the background, and written as the look's style line.
-  if (!txt(a.fields?.style_line ?? a.text) && typeof ctx.describeLook === 'function') {
+  // The look's words: given with the pick, they are written now. With none, the line is read from the picture in the background, but only
+  // when the look has no real line yet or its picture changed (loop 7: a description overwrote the person's own words for the same look).
+  const said = txt(a.fields?.style_line ?? a.text);
+  if (said) await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: said.slice(0, 500) }, project_id: project }).catch(() => null);
+  const lineNow = txt((await readFull(ctx, project, style.id))?.fields?.style_line);
+  const describe = !said && (!lineNow || lineNow === PLAIN_LOOK_LINE || (before && before !== media_id));
+  if (describe && typeof ctx.describeLook === 'function') {
     ctx.describeLook(media_id)
       .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
       .catch(() => undefined);
@@ -516,6 +529,8 @@ const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || Strin
 // Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
 // default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
 // STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
+// The look line a look node is filed with when nobody has words for it yet (the describer may replace this one, never a real line).
+const PLAIN_LOOK_LINE = 'The look of the person\'s style reference picture.';
 /** A story detail sent to the story's notes inbox (Graph Note) on a built story: the inbox id, or null when it could not be sent. */
 async function storyNote(ctx, project, text) {
   if (!ctx.graphNote?.note) return null;
@@ -529,7 +544,7 @@ async function storyNote(ctx, project, text) {
 async function ensureStyleNode(ctx, project, styleLine = '') {
   const found = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
   if (found) return found;
-  const line = txt(styleLine).slice(0, 500) || 'The look of the person\'s style reference picture.';
+  const line = txt(styleLine).slice(0, 500) || PLAIN_LOOK_LINE;
   unwrap(await ctx.sa('story_atom_change', { project_id: project, forms: { media_style: [{ name: 'The story look', style_line: line, description: line }] } }));
   return (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style') ?? null;
 }

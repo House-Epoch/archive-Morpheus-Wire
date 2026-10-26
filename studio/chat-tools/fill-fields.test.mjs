@@ -607,3 +607,32 @@ test('explore takes candidate looks written as { name, description } and adds no
   assert.match(sent[0].prompt, /^muted ink-wash textures/);
   assert.doesNotMatch(r.tell, /save what the person said/);
 });
+
+test('explore after the look: refused until the style reference is set, then drawn with the style sheet and the subject picture as inputs', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  let styled = false;
+  const sent = [];
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    mediaBytes: async () => PNG,
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: styled ? [{ role: 'style_ref', media_id: STYLE }] : [] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_hero', kind: 'characters', name: 'Hero', fields: { appearance: 'tall, grey coat' } }, media: [{ role: 'icon', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  const no = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
+  assert.equal(no.ready, false);
+  assert.equal(sent.length, 0, 'nothing drawn before the look');
+  styled = true;
+  const yes = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
+  assert.ok(yes.explore.length > 0);
+  assert.ok(sent.every(o => o.references.length === 2 && o.references[0].type === 'image/png'), 'style sheet and subject picture');
+  assert.match(sent[0].prompt, /The first image is the style reference only/);
+  assert.match(sent[0].prompt, /The second image is Hero's own picture/);
+});

@@ -27,3 +27,10 @@ test('the delivery link is found wherever Morpheus puts it', async () => {
   assert.equal(deliveryUrlOf(local), 'http://localhost:3217/dev-storage/p/m/a.png');
   assert.equal(deliveryUrlOf({ content: [{ type: 'text', text: 'no link here' }] }), null);
 });
+
+test('the display-text link is followed only to the local dev storage', async () => {
+  const { deliveryUrlOf } = await import('./fetch-image.mjs');
+  assert.equal(deliveryUrlOf({ content: [{ text: '[Open](https://evil.example/x.png)' }] }), null);
+  assert.equal(deliveryUrlOf({ content: [{ text: '[Open](http://localhost:3217/other/x.png)' }] }), null);
+  assert.equal(deliveryUrlOf({ content: [{ text: '[Open](http://127.0.0.1:3217/dev-storage/p/m/x.png)' }] }), 'http://127.0.0.1:3217/dev-storage/p/m/x.png');
+});

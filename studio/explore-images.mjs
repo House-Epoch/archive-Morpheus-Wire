@@ -64,14 +64,29 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
 
 // The sizes the image model makes: square, portrait (a cover, 2:3) and landscape (3:2).
 export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
-async function generate(key, fetchImpl, prompt, size = '1024x1024') {
+// With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
+// the edit endpoint is used: the pictures go in as images, the prompt says what to make from them. Low quality, as for every sketch.
+const EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+async function generate(key, fetchImpl, prompt, size = '1024x1024', references = []) {
   let res;
+  const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
   try {
-    res = await fetchImpl(ENDPOINT, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: EXPLORE_SIZES.includes(size) ? size : '1024x1024', n: 1 }),
-    });
+    if (references.length) {
+      const form = new FormData();
+      form.append('model', MODEL);
+      form.append('prompt', prompt);
+      form.append('quality', 'low');
+      form.append('size', sized);
+      form.append('n', '1');
+      references.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.png`));
+      res = await fetchImpl(EDIT_ENDPOINT, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form });
+    } else {
+      res = await fetchImpl(ENDPOINT, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: sized, n: 1 }),
+      });
+    }
   } catch { throw explore('explore_failed', 'The image could not be made.'); }
   if (!res.ok) throw explore('explore_failed', 'The image could not be made.');
   const body = await res.json().catch(() => null);
@@ -93,9 +108,10 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of, size }) => {
+    return await Promise.all(prompts.map(async ({ label, prompt, subject, iteration_of, size, references }) => {
       const full = PREFIX + String(prompt);
-      const { png, outputTokens } = await generate(key, fetchImpl, full, size);
+      const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
+      const { png, outputTokens } = await generate(key, fetchImpl, full, size, refs);
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
       await store.save({ person, project, id, png, outputTokens, usd });

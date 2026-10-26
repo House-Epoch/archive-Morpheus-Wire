@@ -10,8 +10,12 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 export function deliveryUrlOf(result) {
   const direct = result?._meta?.delivery_url ?? result?.structuredContent?.delivery_url ?? result?.structuredContent?.url ?? result?.delivery_url ?? result?.url;
   if (typeof direct === 'string' && /^https?:\/\//.test(direct)) return direct;
+  // The display-text fallback is the local dev storage only (security review): a markdown link to anywhere else is never followed.
   const texts = [result?._meta?.returnDisplay, ...(Array.isArray(result?.content) ? result.content.map(c => c?.text) : [])].filter(t => typeof t === 'string');
-  for (const t of texts) { const m = /\]\((https?:\/\/[^)\s]+)\)/.exec(t); if (m) return m[1]; }
+  for (const t of texts) {
+    const m = /\]\((http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d{2,5}\/dev-storage\/[^)\s]+)\)/.exec(t);
+    if (m) return m[1];
+  }
   return null;
 }
 
