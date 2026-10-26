@@ -139,6 +139,7 @@ test('N66 B16: pin and match sentences are dropped, and "Which lighthouse is it?
   assert.equal(PIN_TALK_RE.test('I will match it to the place.'), true);
   assert.equal(PIN_TALK_RE.test('Before anything else moves, we need the look.'), true);
   assert.equal(PIN_TALK_RE.test('That description is the lighthouse itself.'), false);
+  assert.equal(PIN_TALK_RE.test('The look now matches your picture, warm and sunlit.'), false, 'a look that matches a picture is not filing talk');
   assert.equal(DISAMBIG_Q_RE.test('Which lighthouse is it?'), true);
   assert.equal(DISAMBIG_Q_RE.test('Which of these is Julie?'), false);
 });

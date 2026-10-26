@@ -1823,7 +1823,9 @@ export function ownOptionsKept(text, held = []) {
 }
 // N66 (B16): a sentence about pinning or matching ("pin it to the right place", "match it to", "before anything else moves") is not the person's
 // story: it is dropped. A question that asks which one a description is ("Which lighthouse is it?") is replaced by the next gap question.
-export const PIN_TALK_RE = /\b(pin|pins|pinned|pinning|match|matches|matched|matching)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
+// Matching talk is the chat's own filing ("I will match it to the place"); a story or look sentence that "matches your picture" is not (loop 7:
+// such a sentence was dropped and the reply's question was left asking "for her" about no one).
+export const PIN_TALK_RE = /\b(pin|pins|pinned|pinning)\b|\bmatch(?:es|ed|ing)?\s+(?:it|them|that|this|those|these|each|the notes?|your answers?)\s+(?:to|with)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
 export const DISAMBIG_Q_RE = /\bwhich (?:[\w'’-]+ )?is it\?/i;
 // The forward steps in phase order (N47, A12): an earlier open step is asked before a later step's forward question.
 const FORWARD_ORDER = ['cast_looks', 'world', 'storyboard'];
@@ -2887,7 +2889,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       break;
     }
     toolUsed = true;
-    toolRounds++;
+    // A round that only loads guides (read_skill, skill) is instant and does no work: it does not use up a tool round (loop 7: a guide read
+    // twice left no round for the cover itself). The turn's deadline still bounds every round.
+    if (!calls.every(c => c.name === 'read_skill' || c.name === 'skill')) toolRounds++;
     for (const c of calls) {
       if (signal?.aborted) break;
       // A call the turn has no time left for is not run; its result says so, so the reply can say it is not saved.
