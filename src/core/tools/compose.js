@@ -39,7 +39,7 @@ export const composeTools = [
   {
     ...write, name: 'compose_board_sheets', title: 'Build storyboard inputs',
     description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
-      '(each cell only that time point\'s graph details, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
+      '(the cell guide: each cell its number, that time point\'s graph details and its verbatim source, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
       'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
       'plus generation_inputs media ids in the one-shot order (layout sheet as the cell guide → location → cast → prop); the STYLE LINE is a sentence in the prompt, not an image (style_sentence) ' +
       'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
