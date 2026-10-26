@@ -470,13 +470,21 @@ const BUILD_STATUS_RE = /\b(step|build|built|building|being made|is ready|is don
  * at most two of them and 50 words in all, with any sentence that only restates the build's progress left out. Else the question.
  */
 export function noticeBeat(text) {
-  const sentences = sentenceLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/)).map(s => s.trim()).filter(Boolean);
-  const at = sentences.findLastIndex(s => unquoted(s).endsWith('?'));
+  const LIST = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  // Lines, each prose line split into sentences; an option list line stays whole (the making question's options sit above it).
+  const parts = String(text ?? '').split(/\n+/).map(l => l.trim()).filter(Boolean)
+    .flatMap(l => (LIST.test(l) ? [{ list: true, s: l }] : l.split(/(?<=[.!?])\s+/).map(s => ({ list: false, s: s.trim() })).filter(p => p.s)));
+  const at = parts.findLastIndex(p => !p.list && unquoted(p.s).endsWith('?'));
   if (at < 0) return '';
-  // Only a sentence with substance (five words or more) is kept: "Got it." is filler, not what the question leans on.
-  const before = sentences.slice(Math.max(0, at - 2), at).filter(s => !BUILD_STATUS_RE.test(s) && !s.endsWith('?') && s.split(/\s+/).length >= 5);
-  const beat = [...before, sentences[at]].join(' ');
-  return beat.split(/\s+/).length <= 50 ? beat : sentences[at];
+  // What the question leans on: the option lines and up to two sentences before it. Kept out: a short line that only restates the
+  // build's progress (the notice's own step line says it), filler ("Got it."), and another question.
+  const before = parts.slice(0, at).filter(p => p.list
+    || (!p.s.endsWith('?') && p.s.split(/\s+/).length >= 5 && !(BUILD_STATUS_RE.test(p.s) && p.s.split(/\s+/).length <= 8)));
+  const lists = before.filter(p => p.list).map(p => p.s);
+  const prose = before.filter(p => !p.list).slice(-2).map(p => p.s);
+  const lead = prose.join(' ');
+  const beat = [lead, lists.join('\n'), parts[at].s].filter(Boolean).join(lists.length ? '\n\n' : ' ');
+  return beat.split(/\s+/).length <= 70 ? beat : parts[at].s;
 }
 const sentencesOf = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 /** True when two replies are the same text (case and spacing aside), or when 85% of the longer one's sentences are in the other (N25). */
@@ -2635,7 +2643,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const stepRank = s => (NOTICE_STEPS.includes(s) ? NOTICE_STEPS.indexOf(s) : NOTICE_STEPS.length);
     const lead = [...new Set([notice.step, ...carried])].sort((a, b) => stepRank(a) - stepRank(b)).map(s => NOTICE_LEAD[s]).filter(Boolean);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
-    await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
+    // A kept beat that already opens with the step's words ("Your story is complete: ...") is not preceded by the same line again.
+    const opener = s => String(s ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
+    const shown = lead.filter(l => !(question === said && opener(said) === opener(l)));
+    await storeReply({ role: 'assistant', content: [...shown, question].join(question.includes('\n') ? '\n\n' : ' '), at: new Date().toISOString() }, { path: 'notice' });
     return finish();
   }
 

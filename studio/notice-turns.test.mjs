@@ -160,3 +160,10 @@ test('a notice reply keeps the suggestion its question leans on, without restati
   const long = 'I picture ' + 'a very long description '.repeat(20) + '. Does that fit?';
   assert.equal(noticeBeat(long), 'Does that fit?');
 });
+
+test('a complete notice keeps its warm line naming who and where, and the option lines above its question', async () => {
+  const { noticeBeat } = await import('./chat.mjs');
+  const text = 'Your story is complete: Ada and Bo, the lighthouse and the harbour town, are all in place.\n\n- A comic\n- A storyboard\n- A video\n\nWhat are we making?';
+  assert.equal(noticeBeat(text), 'Your story is complete: Ada and Bo, the lighthouse and the harbour town, are all in place.\n\n- A comic\n- A storyboard\n- A video\n\nWhat are we making?');
+  assert.equal(noticeBeat('The second step is done. Which place should we picture first?'), 'Which place should we picture first?');
+});
