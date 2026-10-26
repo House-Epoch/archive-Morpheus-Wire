@@ -66,6 +66,10 @@ function useRoute() {
 
 type Step = 'email' | 'signin' | 'signup' | 'sent' | 'recover-code' | 'recover-password';
 const CODE_DIGITS = 8;
+// Local dev only: `vite --mode studio` with VITE_STUDIO_DEV_NO_AUTH=1, served on localhost. Never true in a production build.
+const DEV_NO_AUTH = import.meta.env.DEV && import.meta.env.MODE === 'studio' && import.meta.env.VITE_STUDIO_DEV_NO_AUTH === '1'
+  && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const DEV_NO_AUTH_TOKEN = 'dev-no-auth';
 
 /** The page's address after an email link: ?token_hash=…&type=email. */
 function emailLinkParams() {
@@ -244,6 +248,13 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },
   ];
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
+
+  // Local dev only (temporary, EJ 2026-10-25): the Studio opens with no sign-in; studio/server.mjs takes it only with
+  // STUDIO_DEV_NO_AUTH=1 and a local Story Atom. Every other page stays behind the sign-in.
+  if (DEV_NO_AUTH && (page === 'studio' || page.startsWith('studio/') || page === '')) {
+    const id = page.startsWith('studio/') ? decodeURIComponent(page.slice(7)) : null;
+    return <StudioPage token={DEV_NO_AUTH_TOKEN} project={id && /^project_[a-z0-9_]{1,160}$/.test(id) ? id : null} onGo={go} />;
+  }
 
   if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
 

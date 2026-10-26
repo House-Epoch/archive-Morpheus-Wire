@@ -76,7 +76,16 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 const isLocalOrigin = origin => { try { return LOCAL_HOSTS.includes(new URL(origin).hostname); } catch { return false; } };
 const SDK_TOKENLESS = SA_TOKENLESS && isLocalOrigin(SERVICES.sdk);
 if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: 'dev-tokenless' }));
-const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS));
+// Local dev only (temporary, EJ 2026-10-25): STUDIO_DEV_NO_AUTH=1 answers requests from this machine with no sign-in, as one
+// dev person, and only beside a local token-less Story Atom. A local Morpheus Wire (its scripts/dev-local.mjs) is token-less too;
+// a cloud one still needs a real sign-in and fails here.
+const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1';
+if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
+const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
+if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud' }));
+const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
+const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
+const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -114,6 +123,10 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
+  if (DEV_NO_AUTH) {
+    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
+    return { ...DEV_PERSON };
+  }
   const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
   const { data, error } = await supabase.auth.getUser(jwt);
@@ -280,6 +293,7 @@ const pregraphs = new Map();
 // Runs spend the operator's provider budget: only allowlisted people (STUDIO_PREGRAPH_USERS, emails), one active run
 // each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
 const PREGRAPH_USERS = new Set(String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+if (DEV_NO_AUTH) PREGRAPH_USERS.add(DEV_PERSON.email);
 const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
 // Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
 const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;

@@ -1,7 +1,9 @@
 # Starts the local Studio: API on 3911 and the Studio page on 5911, logs in .data-loop\.
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File handoff\scripts\start-studio.ps1        (both)
 #                     powershell -ExecutionPolicy Bypass -File handoff\scripts\start-studio.ps1 api    (restart the API only)
-param([string]$Only = '')
+#                     ... start-studio.ps1 [api] -Dev   (local dev, no sign-in: local Story Atom on 3216, local Morpheus Wire on 3217
+#                                                        when it is running; temporary, EJ 2026-10-25)
+param([string]$Only = '', [switch]$Dev)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location -LiteralPath $root
 if (-not (Test-Path '.env')) { Write-Error 'No .env in the repo folder. Get it from Nik.'; exit 1 }
@@ -19,6 +21,22 @@ if (Test-Path $sa) { $env:STAGE2_SA_ROOT = $sa } else { Write-Warning "storyatom
 function Stop-Port($port) {
   $p = (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
   foreach ($id in $p) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+}
+
+if ($Dev) {
+  # Story Atom on main (sibling storyatom-cloud-mcp-main, else STAGE2_SA_ROOT) in its SA_DEV_USER mode: no token, local store.
+  $saMain = Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp-main'
+  if (Test-Path $saMain) { $env:STAGE2_SA_ROOT = $saMain }
+  if (-not (Get-NetTCPConnection -LocalPort 3216 -State Listen -ErrorAction SilentlyContinue)) {
+    $env:SA_DEV_USER = 'user_ejdev'; $env:SA_PORT = '3216'
+    Start-Process -WindowStyle Hidden -WorkingDirectory $env:STAGE2_SA_ROOT -FilePath node -ArgumentList 'service/server.mjs' -RedirectStandardOutput "$root\.data-loop\sa.out.log" -RedirectStandardError "$root\.data-loop\sa.err.log"
+  }
+  $env:STORY_ATOM_ORIGIN = 'http://localhost:3216'
+  $env:STUDIO_SA_DEV_TOKENLESS = '1'
+  $env:STUDIO_DEV_NO_AUTH = '1'
+  $env:VITE_STUDIO_DEV_NO_AUTH = '1'
+  if (Get-NetTCPConnection -LocalPort 3217 -State Listen -ErrorAction SilentlyContinue) { $env:MORPHEUS_CLOUD_ORIGIN = 'http://localhost:3217' }
+  else { Write-Warning 'No local Morpheus Wire on 3217 (morpheus-cloud-mcp: npm run dev:local); media calls go to the cloud and fail without a sign-in.' }
 }
 
 Stop-Port 3911
