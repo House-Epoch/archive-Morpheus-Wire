@@ -577,3 +577,18 @@ test('hold on a built story: look fields written, an unknown detail noted for th
     assert.deepEqual(ctx.notes, [{ text: 'The Story: main place: the pavilion across the canal', kind: 'note' }]);
   } finally { fillTool.handler = orig; }
 });
+
+test('plan: with the look set and the cast pictured, the cover is ready and the references come with it (the look first)', async () => {
+  const STYLE = 'media_' + '1'.repeat(32), MEI = 'media_' + '2'.repeat(32), PLACE = 'media_' + '3'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: STYLE }];
+  const hero = N('character_hero', 'characters', 'Hero', {}, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: MEI }];
+  const place = N('location_hall', 'locations', 'Hall', {}, { time_points: 5 });
+  place.media = [{ role: 'reference', media_id: PLACE }];
+  const ctx = fakeCtx({ graph: [look, hero, place], overview: { time_points: 9 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.ready, true);
+  assert.deepEqual(r.references, [STYLE, MEI, PLACE]);
+  assert.match(r.tell, /^Enough for the cover: make it now with generate_image/);
+});

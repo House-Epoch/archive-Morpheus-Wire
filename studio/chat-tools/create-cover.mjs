@@ -89,8 +89,23 @@ async function plan(ctx, project) {
   if (!toned) needs.push('genre and tone');
   for (const c of main_cast) if (c.missing.length) needs.push(`${c.name}'s ${words(c.missing)}`);
   needs.push('notable props and places');
-  const tell = `The cover still needs: ${words(needs)}.`;
-  return { building: false, needs, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
+  // The pictures the cover is made from (EJ loop 7: the plan only listed needs, and "please make the cover image now" never reached the
+  // image): the look's style reference first, then the main cast's and the main places' pictures, four at most.
+  const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && !m.stale && ['icon', 'reference', 'sheet'].includes(m.role))
+    .sort((a, b) => ['icon', 'reference', 'sheet'].indexOf(a.role) - ['icon', 'reference', 'sheet'].indexOf(b.role))[0]?.media_id ?? null;
+  const readNode = id => sa(ctx, 'story_atom_node', { project_id: project, node: id }).then(r => r?.node ?? r).catch(() => null);
+  const styleRefId = (Array.isArray(look?.media) ? look.media : []).filter(m => m?.role === 'style_ref' && !m.stale).at(-1)?.media_id ?? null;
+  const castPics = (await Promise.all((await mainCast(ctx, project)).map(c => readNode(c.id)))).map(pictureOf).filter(Boolean);
+  const places = await nodesOf(ctx, project, 'locations').catch(() => []);
+  const topPlaces = [...places].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 3);
+  const placePics = (await Promise.all(topPlaces.map(p => readNode(p.id)))).map(pictureOf).filter(Boolean);
+  const references = [...new Set([styleRefId, ...castPics, ...placePics].filter(Boolean))].slice(0, 4);
+  const castShown = castPics.length > 0 || main_cast.some(c => !c.missing.includes('look'));
+  const ready = styled && castShown;
+  const tell = ready
+    ? `Enough for the cover: make it now with generate_image and these references (the look first)${needs.length > 1 ? `; still open but optional: ${words(needs.slice(0, 3))}` : ''}.`
+    : `The cover still needs: ${words(needs)}.`;
+  return { building: false, ready, needs, references, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
 }
 
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
