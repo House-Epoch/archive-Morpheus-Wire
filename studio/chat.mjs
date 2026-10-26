@@ -1439,7 +1439,9 @@ const START_Q_RE = /^Shall we (?:start|lay out) the first (?:frame|page|shot) wi
 const MOMENT_Q_RE = /^Which moment comes next, (.+?) or (.+)\?$/;
 const PICTURE_Q_RE = /^Shall we picture the next (?:frame|page|shot) with (.+)\?$/;
 const PROPOSAL_Q_RE = /^Shall we go with (.+)\?$/;
-const sceneIn = (name, scenes) => scenes.find(s => s.toLowerCase() === String(name ?? '').trim().toLowerCase()) ?? null;
+// N87 (ruling 1, A10): "the lighthouse" in a step question and "Lighthouse" held as the scene are one scene (the article is not part of the name).
+const sceneKey = s => String(s ?? '').trim().toLowerCase().replace(/^the\s+/, '');
+const sceneIn = (name, scenes) => scenes.find(s => sceneKey(s) === sceneKey(name)) ?? null;
 // N71 (L31-B11, B12, B13): the review steps (the look-over, "which frame should we change first, or is it ready", "calling it ready", "making it
 // now", "shall we make the storyboard now") are not asked before a frame exists: no such sentence is kept in a reply.
 const REVIEW_KIND_RE = /\bcalling it ready\b|\bmaking it now\b|\blook(?:ing)? over the whole\b|\bmake the (?:storyboard|comic|video) now\b|\bwhich (?:frame|page|shot) should we change first\b|\bor is it ready\b/i;
@@ -2082,6 +2084,18 @@ export function correctedQuestion(previousReply = '', check = {}, pick = {}) {
   if (pick.due) return pick.due;
   return nextOpenQuestion(check.history, check.held, pick);
 }
+// N87 (ruling 3, B8): the pending proposal of a generic pick ("Which of those fits?") is wrong when its option is not one the listed reply gave, or
+// when a person message already gave that value. Null when the proposal is right or there is no such pick to read.
+const typedPendingProposal = (pending, history = []) => {
+  const option = /^Shall we go with (.+)\?$/.exec(String(pending ?? '').trim())?.[1];
+  const listReply = lastPickReply(history);
+  if (!option || !listReply || !GENERIC_PICK_RE.test(lastQuestion(listReply).trim())) return null;
+  const listed = pickList(listReply).options;
+  const key = normOption(option);
+  const settled = (history ?? []).some(e => e?.role === 'user' && !e.notice && normOption(answerOf(e)).includes(key));
+  if (!settled && listed.some(o => normOption(o) === key)) return null;
+  return listed.length ? `Shall we go with ${listed[0]}?` : null;
+};
 /**
  * N84: the pending question a notice keeps (N83 ruling 1) when it passes every invariant. One that breaks one (the pre-Verifying change gate, an
  * answered topic) is corrected with correctedQuestion, so the notice ends with the question the previous reply should have ended with.
@@ -2091,6 +2105,10 @@ export function correctedPending(previousReply = '', history = [], pick = {}) {
   const pending = pendingQuestion(history);
   if (!pending) return null;
   const check = { history, held: pick.held ?? [], script: pick.script ?? '', making: pick.making ?? null, complete: pick.complete ?? true, building: pick.building ?? false, verified: pick.verified ?? true, notice: true };
+  // N87 (ruling 3, B8): a pending proposal that is not one of the options the open pick listed, or that names a value the person already gave, is corrected
+  // to the first listed option with its confirm question.
+  const typed = typedPendingProposal(pending, history);
+  if (typed) return typed;
   if (!brokenInvariant(pending, check)) return pending;
   return correctedQuestion(previousReply, check, { ...pick, notice: true });
 }
@@ -2768,11 +2786,21 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     superseded = '';
     if (s.trim()) await storeReply({ role: 'assistant', content: s, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: s });
   };
+  // N87 (ruling 2, B7-timeout): a deferral's stand-in is the typed proposal of the question it answers ("I'd go with X. Shall we go with X?"),
+  // the first listed option; it never asks another topic. Null for a notice, a turn that is not a deferral, or no option.
+  const deferredStandIn = async () => {
+    if (notice || !deferred) return null;
+    const before = entries.slice(0, Math.max(0, entries.indexOf(userEntry)));
+    const asked = prevAsk(before);
+    const option = asked ? deferralOption(asked, { held: await heldOf(), prior: lastPickReply(before), script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')), accepted: acceptedOptions(entries) }) : null;
+    return option ? `I'd go with ${option}. Shall we go with ${option}?` : null;
+  };
   const standInReply = async (lead, path) => {
     const question = await nextQuestion();
     // A stand-in after a question this turn already stored (N55) says only its step lines: the stored question stays the turn's one question.
     const steps = carried.concat(takeFoldedNow());
-    const reply = withStepLines(turnAsked() ? '' : localQuestion(localWords(partial.trim() || lead), question), steps);
+    const typed = turnAsked() ? null : await deferredStandIn();
+    const reply = withStepLines(typed ? `${localWords(partial.trim() || lead)} ${typed}` : (turnAsked() ? '' : localQuestion(localWords(partial.trim() || lead), question)), steps);
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
     // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
     if (partial.trim()) await keepSuperseded();
