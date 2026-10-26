@@ -14,7 +14,7 @@ const name = z.string().trim().min(1).max(100);
 const timePoints = z.array(timePoint).max(600);
 const castImages = z.object({ front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), back_of_head: mediaId.optional(),
   eyes: mediaId.optional(), mark: mediaId.optional(), rest: z.array(mediaId).max(4).optional() }).strict();
-// A time point's graph details as read from Story Atom (TIME POINT form): entity ids, never source text.
+// A time point's graph details as read from Story Atom (TIME POINT form): entity ids, plus its verbatim source (`source`) for the cell guide.
 const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional(), time_of_day: z.string().max(60).optional(),
   source: z.string().max(4000).optional(),
   cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();

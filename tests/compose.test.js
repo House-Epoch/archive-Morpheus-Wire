@@ -242,6 +242,5 @@ test('director board composed at 5040×2160: frames in place, cast sidebar, loca
 test('the cell guide holds each cell number and its verbatim source text', async () => {
   const { cellParagraphs } = await import('../src/core/compose/layout-sheet.js');
   const p = cellParagraphs({ time_point: 'time_point_0003', source: '  A cup slides along the bar. ', action: 'The cup slides.' }, 3);
-  assert.deepEqual(p.slice(0, 2), ['3 · time_point_0003', 'SOURCE: A cup slides along the bar.']);
-  assert.ok(p.includes('ACTION: The cup slides.'));
+  assert.deepEqual(p, ['3 · time_point_0003', 'ACTION: The cup slides.', 'SOURCE: A cup slides along the bar.'], 'source last, so crowding never cuts the action');
 });

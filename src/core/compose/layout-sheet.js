@@ -13,17 +13,18 @@ export const PANEL_PAGE = Object.freeze({ width: 1024, height: 1536 });
 const LINE = 4, PAD = 0.08;
 
 const list = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => String(x).trim()).filter(Boolean);
-// A time point's cell, one paragraph each (TIME POINT form, 01 §5): number, verbatim source, location, time of day, cast, props, action.
+// A time point's cell, one paragraph each (TIME POINT form, 01 §5): number, location, time of day, cast, props, action, verbatim source.
 // Dialogue rides in the prompt only.
 export function cellParagraphs(tp, number) {
   return [
     number + (tp.time_point ? ' · ' + tp.time_point : ''),
-    tp.source ? 'SOURCE: ' + String(tp.source).trim() : '',
     tp.location ? 'LOCATION: ' + tp.location : '',
     tp.time_of_day ? 'TIME OF DAY: ' + tp.time_of_day : '',
     list(tp.cast).length ? 'CAST: ' + list(tp.cast).join(', ') : '',
     list(tp.props).length ? 'PROPS: ' + list(tp.props).join(', ') : '',
     tp.action ? 'ACTION: ' + tp.action : '',
+    // Last, so a crowded cell loses the end of the source, never the action (blind audit).
+    tp.source ? 'SOURCE: ' + String(tp.source).trim() : '',
   ].filter(Boolean);
 }
 
