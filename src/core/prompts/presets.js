@@ -141,6 +141,10 @@ export function gridShape(n) {
   return { cols, rows, padding: cols * rows - n };
 }
 
+// THE GUIDE EDIT PRESET (EJ 2026-10-26): every prompt that paints onto a guide (guides.js: the cast sheet, an age variant of a sheet,
+// a storyboard's cell guide) opens with this, then the route's own prompt. Image 1 is the guide; its cells and lines stay put.
+export const GUIDE_EDIT = 'Edit image, maintain guided cells,';
+
 // Spec 420:2381 (CAST STEP 1), verbatim, filled from the graph. Source: _media/runs/spec-round2-verbatim.md.
 // The bracketed fields are CHARACTER NAME, APPEARANCE, AGE, WARDROBE, NOTABLE MARK (optional, with its own sentence) and the
 // project's STYLE LINE. Each sentence of the spec is one line. The photo line is added only when image 3 (the person's
@@ -156,12 +160,14 @@ const SHEET_CELLS = [
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
 ];
 const SHEET_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+// A field as one sentence: its own closing stop kept, never doubled (a description that ends in a period read "..").
+const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
   const notable = notableMark(mark);
   return [
-    `Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, ${clean(name)}, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.`,
-    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    `${GUIDE_EDIT} paint ONE character, ${clean(name)}, into the labeled cells of image 1, each cell filled edge to edge.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     photo && CAST_PHOTO_LINE,
     ...SHEET_CELLS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
@@ -176,8 +182,8 @@ export function castTurnaroundPrompt({ style_line, name, appearance, age, wardro
 export function identityVariantPrompt({ style_line, name, appearance, age, wardrobe, mark }) {
   const notable = notableMark(mark);
   return [
-    `Edit image 1. Image 1 is the finished character reference sheet of ${clean(name)} at their base age. Repaint the SAME person at age ${clean(age)} into the same cells: keep every grid line, cell, crop and position exactly as in image 1, and change only the apparent age.`,
-    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    `${GUIDE_EDIT} repaint the SAME person in image 1, ${clean(name)}, at age ${clean(age)} in every cell, changing only the apparent age.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     ...SHEET_CELLS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
@@ -195,7 +201,7 @@ export function boardEditPrompt({ frames = [] }) {
   const scenes = frames.map((f, i) => join(
     `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${clean(f.action)}.`,
     join(...(f.dialogue ?? (f.speaker && f.line ? [{ speaker: f.speaker, line: f.line }] : [])).map(d => (d.speaker ? `${clean(d.speaker)}: "${clean(d.line)}"` : `"${clean(d.line)}"`)))));
-  return join(`Edit image 1. Paint all ${frames.length} scenes into the cells of the template in ONE image, one scene per cell, in order.`,
+  return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the cells of image 1 in ONE image, one scene per cell, in order.`,
     ...scenes);
 }
 

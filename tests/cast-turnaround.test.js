@@ -50,7 +50,7 @@ test('cast inputs: image 2 is the style reference (required), image 3 the photo 
 
 test('the prompt is the verbatim CAST STEP 1 text built from the fields; the photo line and mark sentence are conditional', () => {
   const plain = castTurnaroundPrompt(castFields);
-  assert.ok(plain.startsWith('Edit image 1. Image 1 is a character reference-sheet template'));
+  assert.ok(plain.startsWith('Edit image, maintain guided cells, paint ONE character'));
   assert.ok(plain.endsWith('Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'));
   assert.ok(!plain.includes('image 3'));
   assert.ok(!plain.includes('Replace the bottom-right strip'));

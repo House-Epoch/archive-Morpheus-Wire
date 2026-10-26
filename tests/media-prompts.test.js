@@ -109,7 +109,7 @@ test('prop state grid with an odd cell count adds white padding and says so; no 
 });
 
 // CAST STEP 1 (Story House 420:2381), verbatim: the sentences are the spec's, the [FIELDS] are filled, one spec line per line.
-const CAST_HEAD = 'Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, EVAN MERCER, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.';
+const CAST_HEAD = 'Edit image, maintain guided cells, paint ONE character, EVAN MERCER, into the labeled cells of image 1, each cell filled edge to edge.';
 const CAST_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
   'Cell B (middle): full-body BACK view, same pose and same scale as A.',
@@ -144,12 +144,12 @@ test('board edit prompt numbers each scene and quotes dialogue in the spec forma
     {shot:'wide', action:'Evan slides the glass down the bar top', speaker:'EVAN', line:'Sit down.'},
     {shot:'close', action:'Mara looks at the door', speaker:'', line:''},
   ]}),
-    'Edit image 1. Paint all 2 scenes into the cells of the template in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. EVAN: "Sit down." Scene 2 (close): Mara looks at the door.');
+    'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. EVAN: "Sit down." Scene 2 (close): Mara looks at the door.');
 });
 
 test('board edit prompt accepts 1 to 6 frames and rejects 0 or 7',()=>{
   const f = {action:'a'};
-  for (let n = 1; n <= 6; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`Paint all ${n} scenes`));
+  for (let n = 1; n <= 6; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
   assert.throws(()=>P.boardEditPrompt({frames:[]}), /board_frames_out_of_range/);
   assert.throws(()=>P.boardEditPrompt({frames:Array(7).fill(f)}), /board_frames_out_of_range/);
 });
@@ -167,7 +167,7 @@ test('board input order works without a location and with no props',()=>{
 // AGE VARIANT (MEDIA_LOCKED §3): an edit of image 1 (the base sheet), the same cells and crops, the same person at the age.
 test('age variant: an edit of image 1 with the same cells as the cast sheet, the person at the age, and no style image', () => {
   const s = P.identityVariantPrompt({ ...castFields, age: '70', style_line: 'Graphic noir, muted teal.' });
-  assert.equal(s, ['Edit image 1. Image 1 is the finished character reference sheet of EVAN MERCER at their base age. Repaint the SAME person at age 70 into the same cells: keep every grid line, cell, crop and position exactly as in image 1, and change only the apparent age.',
+  assert.equal(s, ['Edit image, maintain guided cells, repaint the SAME person in image 1, EVAN MERCER, at age 70 in every cell, changing only the apparent age.',
     'Character: mid-40s, short dark hair. Age 70. Wearing grey suit.', ...CAST_CELLS, CAST_TAIL,
     'Keep the art style, palette and rendering of image 1 exactly. Graphic noir, muted teal.'].join('\n'));
   assert.ok(!s.includes('image 2') && !s.includes('image 3'), 'image 1 is the only image');
