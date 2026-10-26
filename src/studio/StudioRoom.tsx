@@ -27,6 +27,19 @@ const CONVERSATION_OUTPUTS = [
 ];
 const CONVERSATION_ASPECTS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
 const conversationOutputLabel = (value: string) => CONVERSATION_OUTPUTS.find(x => x.value === value)?.label ?? value;
+// The dropdown's value that opens the new-conversation dialog instead of switching.
+const NEW_CONVERSATION = '__new__';
+// A look id (media_style_ink_wash) in plain words (Ink Wash).
+const lookLabel = (value?: string | null) => (value ? value.replace(/^media_style_/, '').replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()) : null);
+// A conversation's name in the dropdown: its workspace title once one is set, else its own title.
+const workspaceName = (c: StudioConversation) => (c.workspace_id || c.output ? c.title : c.title === 'Legacy conversation' ? 'First conversation' : c.title);
+/** The workspace settings the header shows, each set or not (EJ: plain names; `unset` is what an open one reads). */
+const workspaceSettings = (c: StudioConversation | null) => [
+  { key: 'scope', label: 'Scope', unset: 'Scope unknown', value: c?.scope_label || null },
+  { key: 'aspect', label: 'Aspect ratio', unset: 'Aspect ratio', value: c?.aspect_ratio ?? null },
+  { key: 'style', label: 'Style', unset: 'Style', value: lookLabel(c?.media_style) },
+  { key: 'output', label: 'Output', unset: 'Output', value: c?.output ? conversationOutputLabel(c.output) : null },
+];
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
 const PASTE_AS_SCRIPT = 3000;
 const MAX_SCRIPT = 600000;
@@ -109,7 +122,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
-      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph, { mergedInto: shaped.canonicalOf })).then(readWindow);
+      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(readWindow);
     };
     // Data is applied the moment it arrives; the graph is reshaped and drawn at most once per frame.
     const paint = () => {
@@ -630,14 +643,6 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       .catch(() => setError('The conversation could not be created.'))
       .finally(() => setCreatingConversation(false));
   };
-  const clearConversation = () => {
-    const clearing = conversationIdRef.current;
-    if (busy || loading || !clearing || !messages.length || !window.confirm('Clear this conversation?')) return;
-    setError('');
-    studio<{ ok: boolean }>(token, conversationUrl('/chat', project, clearing), { method: 'DELETE' })
-      .then(() => { if (conversationIdRef.current === clearing) setMessages([]); })
-      .catch(() => { if (conversationIdRef.current === clearing) setError('This conversation could not be cleared.'); });
-  };
 
   const attachText = (name: string, text: string) => {
     if (!text.trim()) { setError('That script is empty.'); return; }
@@ -832,29 +837,35 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
+        {/* EJ 2026-10-25: the chat's header is its workspace. The project (story, graph) stays the same across conversations; each
+            conversation is one workspace on it (what we make, its shape, scope and look), picked from the dropdown, and the settings
+            line shows what is set, so the person sees a setting land. No Clear: a new conversation starts fresh instead. */}
         <header className="st-chat-head">
-          <div className="st-chat-who">{name ? <><strong className="st-who-name" title={name}>{name}</strong><strong className="st-who-chat" aria-hidden="true">Chat</strong></> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
-          {/* Conversations off (the server says unavailable): no selector or new-conversation controls; the single chat shows as before. */}
-          {!conversationsAvailable || legacyFallback ? null : (
-            <label className="st-chat-conversation-label">Conversation
-              <select aria-label="Conversation" data-testid="studio-conversation-select" value={conversationId} disabled={conversationsLoading || busy || conversations.length < 2}
-                onChange={e => selectConversation(e.target.value)}>
-                {conversations.map(c => <option key={c.id} value={c.id}>{c.title}{c.output && !c.title.includes(conversationOutputLabel(c.output)) ? ' · ' + conversationOutputLabel(c.output) : ''}{c.aspect_ratio && !c.title.includes(c.aspect_ratio) ? ' · ' + c.aspect_ratio : ''}</option>)}
+          <div className="st-chat-who">
+            {name ? <span className="st-chat-project" title={name}>{name}</span> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}
+            {conversationsAvailable && !legacyFallback && conversations.length ? (
+              <select className="st-chat-switch" aria-label="Conversation" data-testid="studio-conversation-select" value={conversationId}
+                disabled={conversationsLoading || busy || creatingConversation}
+                onChange={e => { if (e.target.value === NEW_CONVERSATION) openNewConversation(); else selectConversation(e.target.value); }}>
+                {conversations.map(c => <option key={c.id} value={c.id}>{workspaceName(c)}</option>)}
+                <option value={NEW_CONVERSATION}>+ New conversation…</option>
               </select>
-            </label>
-          )}
-          {conversationsAvailable ? <>
-            <button type="button" className="cc-btn-quiet st-chat-new" onClick={() => createConversation()} disabled={busy || loading || conversationsLoading || creatingConversation} data-testid="studio-new-conversation">{creatingConversation ? 'Creating…' : 'New conversation'}</button>
-            <button type="button" className="cc-btn-quiet" onClick={openNewConversation} disabled={busy || loading || conversationsLoading || creatingConversation} data-testid="studio-conversation-options">Options</button>
-          </> : null}
-          <button type="button" className="cc-btn-quiet" onClick={clearConversation} disabled={busy || loading || !messages.length} data-testid="studio-clear-conversation">Clear</button>
+            ) : <strong className="st-chat-switch is-static">{activeConversation ? workspaceName(activeConversation) : 'Chat'}</strong>}
+            <ul className="st-chat-settings" aria-label="Workspace settings" data-testid="studio-workspace-settings">
+              {workspaceSettings(activeConversation).map(s => (
+                <li key={s.key} className={s.value ? 'is-set' : 'is-open'} title={s.value ? `${s.label}: ${s.value}` : `${s.label}: not set yet`}>
+                  {s.value ? <><span className="st-setting-label">{s.label}</span> {s.value}</> : s.unset}
+                </li>
+              ))}
+            </ul>
+          </div>
         </header>
         {createOpen ? (
           <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
             <form onSubmit={e => { e.preventDefault(); createConversation(true); }} style={{ width: 'min(100%, 420px)', display: 'grid', gap: 12, padding: 20, borderRadius: 14, background: 'var(--st-panel, #151a2a)', boxShadow: '0 16px 48px rgba(0,0,0,.4)' }}>
-              <h2 id="st-new-conversation-title">Conversation options</h2>
-              <p>These settings are optional. You can set up a workspace for this conversation later.</p>
+              <h2 id="st-new-conversation-title">New conversation</h2>
+              <p>Same story and graph, a new workspace. These settings are optional: the chat can set them with you.</p>
               <label>Output
                 <select value={newOutput} onChange={e => setNewOutput(e.target.value)} required data-testid="studio-new-output">
                   {CONVERSATION_OUTPUTS.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
@@ -870,7 +881,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
               </label>
               <div className="st-conversation-actions">
                 <button type="button" className="cc-btn-quiet" onClick={() => setCreateOpen(false)} disabled={creatingConversation}>Cancel</button>
-                <button type="button" className="cc-btn-quiet" disabled={creatingConversation || !conversationsAvailable} onClick={() => createConversation(true)}>{creatingConversation ? 'Creating…' : 'Create with these options'}</button>
+                <button type="button" className="cc-btn-quiet" disabled={creatingConversation || !conversationsAvailable} onClick={() => createConversation(false)} data-testid="studio-new-conversation">Start without settings</button>
+                <button type="button" className="cc-btn-quiet" disabled={creatingConversation || !conversationsAvailable} onClick={() => createConversation(true)} data-testid="studio-conversation-options">{creatingConversation ? 'Creating…' : 'Create with these options'}</button>
               </div>
             </form>
           </div>

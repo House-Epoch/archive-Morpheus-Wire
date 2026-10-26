@@ -54,6 +54,9 @@ if ($Dev) {
   $env:STUDIO_SA_DEV_TOKENLESS = '1'
   $env:STUDIO_DEV_NO_AUTH = '1'
   $env:VITE_STUDIO_DEV_NO_AUTH = '1'
+  # Several conversations per project, each its own workspace on the same story and graph (EJ 2026-10-25). The file store keeps
+  # them locally, so no database migration is involved; the hosted Studio keeps conversations off until its migration is applied.
+  $env:STUDIO_CONVERSATIONS_ENABLED = 'true'
   if (Get-NetTCPConnection -LocalPort 3217 -State Listen -ErrorAction SilentlyContinue) { $env:MORPHEUS_CLOUD_ORIGIN = 'http://localhost:3217' }
   else { Write-Warning 'No local Morpheus Wire on 3217 (morpheus-cloud-mcp: npm run dev:local); media calls go to the cloud and fail without a sign-in.' }
 }

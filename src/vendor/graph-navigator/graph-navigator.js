@@ -46,18 +46,40 @@ var f = [
 	"<": "&lt;",
 	">": "&gt;",
 	"\"": "&quot;"
-})[e]), b = "TIME_POINT", x = (e) => /(^|\.)BEAT$/.test(e), S = (e) => /(^|\.)dialogue$/i.test(e), C = (e) => /(^|\.)(cast|character)$/i.test(e), w = 28, T = (e, t = w, n = 5.6, r = 13, i = 3) => {
+})[e]);
+//#endregion
+//#region src/looks.ts
+function b(e, t = [], n = () => null) {
+	if (!Array.isArray(e) || !e.length) return "";
+	let r = (e, n) => {
+		let r = e && t.find((t) => t.media_id === e && t.thumbnail_url);
+		return r ? `<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1"><img src="${y(r.thumbnail_url)}" alt="${y(n)}" loading="lazy" class="h-20 w-full rounded-md object-contain"><figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300">${y(n)}</figcaption></figure>` : "";
+	}, i = e.map((e) => {
+		let t = Array.isArray(e.states) ? e.states : [], i = e.age == null || e.age === "" ? "" : ` <span class="text-ink-400">· age ${y(e.age)}</span>`, a = e.is_base ? " <span class=\"rounded bg-ink-800 px-1 text-[9px] uppercase tracking-wider text-ink-300\">base</span>" : "", o = t.length ? t.map((e) => {
+			let t = (Array.isArray(e.time_points) ? e.time_points : []).map(n).filter((e) => e != null).sort((e, t) => e - t);
+			return `<div class="flex gap-2 pl-2 text-[11px]"><span class="min-w-0 flex-1 break-words">${y(e.differences || "Look")}</span><span class="shrink-0 tabular-nums text-ink-400">${t.length ? "time point " + t.join(", ") : "no time point"}</span><span class="shrink-0 ${e.confirmed ? "text-focus" : "text-ink-500"}">${e.confirmed ? "confirmed" : "suggested"}</span></div>`;
+		}).join("") : "<div class=\"pl-2 text-[11px] text-ink-500\">No looks yet</div>", s = r(e.sheet_media_id, "Sheet") + r(e.icon_media_id, "Icon");
+		return `<div class="rounded-lg bg-ink-900 p-2"><div class="font-medium">${y(e.name || "Unnamed")}${a}${i}</div>${s ? `<div class="mt-2 grid grid-cols-2 gap-2">${s}</div>` : ""}<div class="mt-2 space-y-1">${o}</div></div>`;
+	}).join("");
+	return `<section class="mt-4 mb-4" aria-label="Looks"><div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Looks · ${e.length}</div><div class="space-y-2">${i}</div></section>`;
+}
+function x(e, t) {
+	return e === "identities" || /(^|_)(media|ids?)($|_)/i.test(e) || JSON.stringify(t ?? null).includes("media_id");
+}
+//#endregion
+//#region src/navigator.ts
+var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialogue$/i.test(e), T = (e) => /(^|\.)(cast|character)$/i.test(e), E = 28, D = (e, t = E, n = 5.6, r = 13, i = 3) => {
 	let a = e.length > t * i ? e.slice(0, t * i - 1) + "…" : e, o = Math.min(i, Math.max(1, Math.ceil(a.length / t)));
 	return {
 		L: a,
 		w: Math.min(a.length, t) * n + 16,
 		h: o * r + 10
 	};
-}, E = (e, t, n) => {
+}, O = (e, t, n) => {
 	t /= 100, n /= 100;
 	let r = (t) => (t + e / 30) % 12, i = t * Math.min(n, 1 - n), a = (e) => n - i * Math.max(-1, Math.min(r(e) - 3, Math.min(9 - r(e), 1)));
 	return Math.round(a(0) * 255) << 16 | Math.round(a(8) * 255) << 8 | Math.round(a(4) * 255);
-}, D = (e) => e.type === b ? 0 : v(e.type), O = (e, t) => e.type === b ? t ? 85 : 35 : t ? 82 : 20, k = class _ {
+}, k = (e) => e.type === S ? 0 : v(e.type), A = (e, t) => e.type === S ? t ? 85 : 35 : t ? 82 : 20, j = class _ {
 	root;
 	opts;
 	static nextSidebarId = 1;
@@ -111,9 +133,6 @@ var f = [
 	lastFrameAt = 0;
 	nodeDragActive = !1;
 	timelineDragActive = !1;
-	pins = /* @__PURE__ */ new Map();
-	ghosts = [];
-	boost = !1;
 	constructor(e, t = {}) {
 		this.root = e, this.opts = t, e.classList.add("sa-graph-navigator");
 		let n = `gn-sidebar-${_.nextSidebarId++}`;
@@ -131,11 +150,8 @@ var f = [
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
           <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
-          <div data-win title="Drag to move the window, drag an edge to resize it" style="height:14px;background:rgba(92,200,255,.14);border:1px solid rgba(92,200,255,.55);touch-action:none" class="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full active:cursor-grabbing">
-            <div data-win-line style="position:absolute;left:6px;right:6px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
-            <div data-win-edge="l" style="position:absolute;left:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
-            <div data-win-edge="r" style="position:absolute;right:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
-          </div>
+          <div data-win class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-focus/70"></div>
+          <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
         </div>
       </div>
       <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
@@ -158,6 +174,7 @@ var f = [
 			bar: r("bar"),
 			track: r("track"),
 			win: r("win"),
+			thumb: r("thumb"),
 			span: r("span"),
 			spanVal: r("spanval"),
 			hud: r("hud")
@@ -170,47 +187,12 @@ var f = [
 			backgroundAlpha: 0,
 			resolution: window.devicePixelRatio || 1,
 			autoDensity: !0
-		}), this.el.stage.appendChild(this.app.canvas), this.world.addChild(this.edgeG, this.frameLayer, this.nodeG, this.leaderG, this.labels, this.topG, this.topText), this.topText.anchor.set(.5, .5), this.app.stage.addChild(this.world), this.sim = l([]).alphaDecay(.035).velocityDecay(.6).alphaMin(.002).force("link", s([]).id((e) => e.id).distance((e) => e.tp ? 0 : 56).strength((e) => e.tp ? 0 : .35)).force("charge", c().strength(-46).distanceMax(240).theta(.9)).force("collide", o((e) => this.collideR(e)).iterations(2)).force("level", u((e) => this.levelY(e)).strength((e) => this.anchored ? S(e.type) ? .3 : /prop/i.test(e.type) ? .5 : .28 : 0)).force("time", (e) => this.timeForce(e)).force("gimbal", () => this.gimbal()), this.measure(), new ResizeObserver(() => {
+		}), this.el.stage.appendChild(this.app.canvas), this.world.addChild(this.edgeG, this.frameLayer, this.nodeG, this.leaderG, this.labels, this.topG, this.topText), this.topText.anchor.set(.5, .5), this.app.stage.addChild(this.world), this.sim = l([]).alphaDecay(.035).velocityDecay(.6).alphaMin(.002).force("link", s([]).id((e) => e.id).distance((e) => e.tp ? 0 : 56).strength((e) => e.tp ? 0 : .35)).force("charge", c().strength(-46).distanceMax(240).theta(.9)).force("collide", o((e) => this.collideR(e)).iterations(2)).force("level", u((e) => this.levelY(e)).strength((e) => this.anchored ? w(e.type) ? .3 : /prop/i.test(e.type) ? .5 : .28 : 0)).force("time", (e) => this.timeForce(e)).force("gimbal", () => this.gimbal()), this.measure(), new ResizeObserver(() => {
 			let e = [this.W, this.H];
 			this.measure(), (e[0] !== this.W || e[1] !== this.H) && (this.userLayoutChange(), this.placeLinear(!0), this.renderBar(!1), this.reheat(.2));
 		}).observe(this.el.stage), this.sim.on("end", () => {
-			this.nodeDragActive || this.timelineDragActive || (this.releasePins(), this.freezeLayout(), this.opts.onViewChange?.());
-		}), this.app.ticker.add(() => this.frame()), this.bindInput(), this.warmUp();
-	}
-	/** MW patch (viewer-latency): draw every primitive once while the graph is still on its way, so the first real frame does not pay for shader and batch setup. */
-	warmUp() {
-		this.edgeG.moveTo(0, 0).lineTo(1, 1).stroke({
-			width: 1,
-			color: 16777215,
-			alpha: .01
-		}), this.nodeG.circle(-50, -50, 3).fill({
-			color: 16777215,
-			alpha: .01
-		}).roundRect(-60, -60, 8, 8, 2).stroke({
-			width: 1,
-			color: 16777215,
-			alpha: .01
-		}).poly([
-			-70,
-			-70,
-			-68,
-			-66,
-			-66,
-			-70
-		]).fill({
-			color: 16777215,
-			alpha: .01
-		}), this.topText.text = "Warm", this.topText.position.set(-100, -100);
-		let e = new i({
-			text: "0123456789",
-			style: {
-				fontFamily: "Segoe UI",
-				fontSize: 11,
-				fill: 15001844
-			},
-			resolution: 2
-		});
-		e.position.set(-200, -200), this.labels.addChild(e), this.app.render(), this.labels.removeChild(e), e.destroy(), this.edgeG.clear(), this.nodeG.clear(), this.topText.text = "";
+			this.nodeDragActive || this.timelineDragActive || (this.freezeLayout(), this.opts.onViewChange?.());
+		}), this.app.ticker.add(() => this.frame()), this.bindInput();
 	}
 	measure() {
 		let e = this.el.stage.getBoundingClientRect();
@@ -235,7 +217,7 @@ var f = [
 			let [t, r] = this.windowRange();
 			(this.center < t || this.center > r) && (this.center = t + Math.max(0, Math.min(r - t, Math.round(i(n.center, t) - i(n.windowStart, t)))));
 		}
-		cancelAnimationFrame(this.gRaf), this.gRaf = 0, this.gTarget = null, this.gPos = this.center, this.selected = typeof n?.selected == "string" ? this.nodes.get(n.selected) ?? null : null, this.world.position.set(i(n?.camera?.x, 0), i(n?.camera?.y, 0)), this.world.scale.set(Math.max(.1, Math.min(10, i(n?.camera?.scale, 1)))), this.el.span.value = String(this.span), this.el.spanVal.textContent = String(this.span), this.placeLinear(!0), this.commit(0, !0), this.placeLinear(!0);
+		cancelAnimationFrame(this.gRaf), this.gRaf = 0, this.gTarget = null, this.gPos = this.center, this.selected = typeof n?.selected == "string" ? this.nodes.get(n.selected) ?? null : null, this.world.position.set(i(n?.camera?.x, 0), i(n?.camera?.y, 0)), this.world.scale.set(Math.max(.1, Math.min(10, i(n?.camera?.scale, 1)))), this.el.span.value = String(this.span), this.el.spanVal.textContent = String(this.span), this.commit(0, !0), this.placeLinear(!0);
 		let o = [], s = this.W / Math.max(1, i(n?.viewport?.width, this.W)), c = this.H / Math.max(1, i(n?.viewport?.height, this.H));
 		for (let e of Array.isArray(n?.layout) ? n.layout : []) {
 			let t = this.nodes.get(e?.id);
@@ -248,34 +230,21 @@ var f = [
 				oy: e.oy
 			}));
 		}
-		this.pins.clear(), this.ghosts = [], this.snapAppearance();
-		for (let { n: e, fx: t, fy: n } of o) this.pins.set(e, {
-			fx: t,
-			fy: n
-		});
-		this.refreshCollide(), this.keepLayout = !1, this.boost = !n && performance.now() + 50, this.sim.alpha(n ? .3 : 1).restart();
-		// MW patch (viewer-latency): an opened graph settles within about 20 ms before its first paint, so it opens where it
-		// rests instead of moving after it appears; what little is left eases out at low heat.
-		{
-			let t0 = performance.now();
-			do
-				this.sim.tick();
-			while (performance.now() - t0 < 20 && this.sim.alpha() >= this.sim.alphaMin());
-			this.sim.alpha(Math.min(this.sim.alpha(), .04));
-		}
-		this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
+		this.snapAppearance(), this.frame(), this.refreshCollide(), this.sim.alpha(n ? .3 : 1);
+		for (let e = 0; e < (n ? 40 : 220); e++) this.sim.tick();
+		for (let { n: e, fx: t, fy: n } of o) e.fx = t, e.fy = n, e.vx = e.vy = 0;
+		this.placeLinear(!0), this.snapAppearance(), this.frame(), this.freezeLayout(), this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
 		for (let e of this.el.vis.querySelectorAll("[data-scroll-key]")) e.scrollTop = Math.max(0, i(n?.trackListScroll?.[e.dataset.scrollKey], 0));
 	}
-	async sync(e, hint) {
+	async sync(e) {
 		await this.ready;
-		let gone = [];
-		let [t] = this.windowRange(), n = this.tps[this.center]?.id, r = this.center - t, i = this.selected?.type === b && this.inWindow(this.selected.timeIndex) ? this.selected.id : n ?? this.tps[t]?.id, a = (i ? this.nodes.get(i)?.timeIndex ?? t : t) - t, o = new Set(this.sim.nodes().map((e) => e.id)), s = new Map(this.sim.nodes().filter((e) => !e.linear).map((e) => [e.id, {
+		let [t] = this.windowRange(), n = this.tps[this.center]?.id, r = this.center - t, i = this.selected?.type === S && this.inWindow(this.selected.timeIndex) ? this.selected.id : n ?? this.tps[t]?.id, a = (i ? this.nodes.get(i)?.timeIndex ?? t : t) - t, o = new Set(this.sim.nodes().map((e) => e.id)), s = new Map(this.sim.nodes().filter((e) => !e.linear).map((e) => [e.id, {
 			x: e.x,
 			y: e.y,
 			fx: e.fx,
 			fy: e.fy
 		}])), c = this.tps.map((e) => e?.id), l = this.selected?.id, u = new Set([...e.nodes, ...e.timepoints].map((e) => e.id)), d = !1;
-		for (let e of this.nodes.keys()) u.has(e) || (gone.push(this.nodes.get(e)), this.releaseFrame(e), this.nodes.delete(e), this.adj.delete(e), this.labOff.delete(e), d = !0, this.selected?.id === e && (this.selected = null), this.hover?.id === e && (this.hover = null));
+		for (let e of this.nodes.keys()) u.has(e) || (this.releaseFrame(e), this.nodes.delete(e), this.adj.delete(e), this.labOff.delete(e), d = !0, this.selected?.id === e && (this.selected = null), this.hover?.id === e && (this.hover = null));
 		let f = new Set(e.edges.map((e) => JSON.stringify([
 			e.source,
 			e.target,
@@ -306,12 +275,12 @@ var f = [
 				}
 			}), this.tps[t.index] = e) : this.addTimepoint(t, !0);
 		}
-		let m = [], g = !1, retyped = [];
+		let m = [], g = !1;
 		for (let t of e.nodes) {
 			let e = this.nodes.get(t.id);
-			e ? (e.type !== t.type && (g = !0, retyped.push(e)), e.linear && !x(t.type) && (e.fx = e.fy = void 0), Object.assign(e, t, {
+			e ? (g ||= e.type !== t.type, e.linear && !C(t.type) && (e.fx = e.fy = void 0), Object.assign(e, t, {
 				level: h(t.type),
-				linear: x(t.type),
+				linear: C(t.type),
 				props: t.props,
 				thumbnail_url: t.thumbnail_url
 			})) : (this.addNode(t, !0), m.push(this.nodes.get(t.id)));
@@ -324,95 +293,26 @@ var f = [
 			return;
 		}
 		this.windowStart = Math.max(0, i ? (this.nodes.get(i)?.timeIndex ?? t + a) - a : t), this.center = Math.max(0, Math.min(n ? this.nodes.get(n)?.timeIndex ?? this.center : this.center, Math.max(0, this.tps.length - 1)));
-		let [y, S] = this.windowRange();
-		(this.center < y || this.center > S) && (this.center = y + Math.max(0, Math.min(S - y, r)));
-		// MW patch (viewer-latency): a patch never rebuilds or runs physics synchronously. Existing points keep their
-		// place; new points appear at full size at once (Nik 2026-10-24: speed beats a staged reveal); links between points that were
-		// already on screen (a binding, a merge) free only those points; the physics then runs one step per frame.
-		let fresh = new Set(m), moved = new Set(retyped), now = performance.now(), joined = new Set(), oldTp = new Set(c);
-		// A time point that just arrived starts in its column (it was added before the window was known), so it and its
-		// points never slide in from the edge.
-		this.placeLinear();
-		for (let e of this.tps) e && !oldTp.has(e.id) && (e.fx = e.x = e.tx, e.y = e.fy);
-		for (let t of gone) {
-			if (t.linear || t.type === b) continue;
-			let n = hint?.mergedInto?.get(t.id), r = n && n !== t.id ? this.nodes.get(n) : void 0;
-			// A name that became a new canonical node: the new node takes the old one's place and look, so it never jumps.
-			if (r && fresh.has(r) && !r._seeded) {
-				r.x = t.x, r.y = t.y, r.vx = r.vy = 0, r.r = t.r, r.a = t.a, r._seeded = !0, joined.add(r);
-				continue;
-			}
-			// Otherwise a merged name glides into the node that absorbed it; a plain removal fades where it stood.
-			t.a > .05 && Number.isFinite(t.x) && (this.ghosts.push({
-				x: t.x,
-				y: t.y,
-				r: t.r,
-				a: t.a,
-				hue: D(t),
-				to: r ?? null,
-				t0: now
-			}), r && joined.add(r));
+		let [y, b] = this.windowRange();
+		(this.center < y || this.center > b) && (this.center = y + Math.max(0, Math.min(b - y, r))), this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(!0), this.snapAppearance(), this.refreshCollide();
+		let x = [];
+		for (let [e, t] of s) {
+			let n = this.nodes.get(e);
+			n && !n.linear && (x.push({
+				n,
+				fx: t.fx,
+				fy: t.fy
+			}), n.x = n.fx = t.x, n.y = n.fy = t.y, n.vx = n.vy = 0);
 		}
-		// Links between points that were already on screen free both ends, except the links a merge brings to its survivor.
-		for (let t of this.links.slice(_)) t.source.type !== b && t.target.type !== b && !fresh.has(t.source) && !fresh.has(t.target) && !joined.has(t.source) && !joined.has(t.target) && (moved.add(t.source), moved.add(t.target));
-		// A new point with no time point in view starts beside the neighbours it already has (time-anchored points are
-		// seeded at their time point by commit).
-		for (let t of m) {
-			if (t.linear || t._seeded) continue;
-			let n = 0, r = 0, i = 0, o = !1;
-			for (let e of this.adj.get(t.id)) {
-				let a = this.nodes.get(e);
-				if (a?.type === b) {
-					this.anchored && this.inWindow(a.timeIndex) && (o = !0);
-					continue;
-				}
-				a && !fresh.has(a) && Number.isFinite(a.x) && a.r > .5 && (n += a.x, r += a.y, i++);
-			}
-			!o && i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
-		}
-		let tx0 = new Map(this.tps.filter((e) => e && oldTp.has(e.id)).map((e) => [e, e.tx]));
-		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.snapAppearance(), this.refreshCollide(), this.releasePins();
-		let shifted = !1;
-		for (let [e, t] of tx0) if (t != null && e.act && Math.abs(e.tx - t) > 1) {
-			shifted = !0;
-			break;
-		}
-		if (!shifted) for (let e of this.sim.nodes()) e.linear || e.type === b || fresh.has(e) && !joined.has(e) || moved.has(e) || e.fx != null || (this.pins.set(e, {
-			fx: e.fx,
-			fy: e.fy
-		}), e.fx = e.x, e.fy = e.y, e.vx = e.vy = 0);
-		// MW patch (viewer-latency): new points settle before they are first drawn, within about 10 ms, while every other
-		// point is held; they appear where they rest and stay there. Points a binding moved then ease as before.
-		// Speech bubbles already on screen keep their size while the patch settles; the new ones fit around them.
-		for (let e of this.sim.nodes()) !fresh.has(e) && e._tier !== void 0 && (e._lock = this._tk + 600);
-		let fr = this.sim.nodes().filter((e) => fresh.has(e) && !joined.has(e) && !e.linear);
-		if (fr.length) {
-			let held = [];
-			for (let e of this.sim.nodes()) e.linear || e.type === b || e.fx != null || fr.includes(e) || (held.push(e), e.fx = e.x, e.fy = e.y);
-			this.sim.alpha(.6);
-			let t0 = performance.now(), k = 0;
-			do
-				this.sim.tick(), k++;
-			while (k < 300 && performance.now() - t0 < 10);
-			for (let e of held) e.fx = e.fy = void 0, e.vx = e.vy = 0;
-			// Settled new points then stay where they were first drawn, like every other point, until the patch settles.
-			for (let e of fr) e.fx == null && (this.pins.set(e, {
-				fx: e.fx,
-				fy: e.fy
-			}), e.fx = e.x, e.fy = e.y), e.vx = e.vy = 0;
-			this.sim.alpha(.12);
-		}
-		this.sim.alpha(Math.max(this.sim.alpha(), fr.length && !moved.size ? .12 : .3)).restart(), l && !this.selected && this.opts.onSelect?.(null);
-	}
-	/** Give back the positions held still while a patch settled. */
-	releasePins() {
-		for (let [e, t] of this.pins) e.fx = t.fx, e.fy = t.fy, e.vx = e.vy = 0;
-		this.pins.clear();
+		this.sim.alpha(.3);
+		for (let e = 0; e < 40; e++) this.sim.tick();
+		for (let { n: e, fx: t, fy: n } of x) e.fx = t, e.fy = n, e.vx = e.vy = 0;
+		this.snapAppearance(), this.freezeLayout(o), l && !this.selected && this.opts.onSelect?.(null);
 	}
 	addTimepoint(e, t = !1) {
 		let n = {
 			id: e.id,
-			type: b,
+			type: S,
 			label: e.label,
 			level: "T",
 			timeIndex: e.index,
@@ -442,7 +342,7 @@ var f = [
 			a: 0,
 			x: this.W / 2,
 			y: this.H / 2,
-			linear: x(e.type)
+			linear: C(e.type)
 		};
 		this.nodes.set(e.id, n), this.adj.set(e.id, /* @__PURE__ */ new Set()), t || this.commit(.35);
 	}
@@ -453,23 +353,23 @@ var f = [
 			source: n,
 			target: r,
 			kind: e.kind ?? e.relation,
-			tp: n.type === b || r.type === b
+			tp: n.type === S || r.type === S
 		}), this.adj.get(n.id).add(r.id), this.adj.get(r.id).add(n.id), n.deg++, r.deg++;
-		let i = n.type === b ? n : r.type === b ? r : null, a = i === n ? r : n;
+		let i = n.type === S ? n : r.type === S ? r : null, a = i === n ? r : n;
 		i && !a.linear && a.deg === 1 && (a.x = (i.tx ?? 0) + (Math.random() - .5) * 40, a.y = this.levelY(a) + (Math.random() - .5) * 20), t || this.commit(.25);
 	}
 	commit(e, t = !1) {
 		this.computeActivity();
 		let n = [...this.nodes.values()].filter((e) => this.visible(e) && this.inScope(e)), r = new Set(n);
-		for (let e of n) if (!e.linear && e.r < .5 && !e._seeded) {
+		for (let e of n) if (!e.linear && e.r < .5) {
 			let t = 0, n = 0;
 			for (let r of this.adj.get(e.id)) {
 				let e = this.nodes.get(r);
-				e.type === b && this.inWindow(e.timeIndex) && (t += e.tx, n++);
+				e.type === S && this.inWindow(e.timeIndex) && (t += e.tx, n++);
 			}
 			n && (e.x = t / n + (Math.random() - .5) * 30, e.y = this.levelY(e) + (Math.random() - .5) * 20, e.vx = e.vy = 0);
 		}
-		for (let e of this.nodes.values()) r.has(e) || (e.r = 0, e.a = 0, e._seeded = !1, this.labOff.delete(e.id));
+		for (let e of this.nodes.values()) r.has(e) || (e.r = 0, e.a = 0, this.labOff.delete(e.id));
 		this.sim.nodes(n);
 		let i = n.filter((e) => !e.linear).length || 1, a = this.W * (this.tpY - 60);
 		this.sim.force("charge").strength(-Math.max(30, Math.min(600, a / i / 9)) * (this.anchored ? 1 : .4)).distanceMax(Math.max(this.W, this.H)), this.sim.force("link").distance((e) => e.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(a / i) * .9))), this.sim.force("link").links(this.links.filter((e) => r.has(e.source) && r.has(e.target))), this.el.span.max = String(Math.max(1, this.tps.length)), this.computeActivity(), this.placeLinear(), this.renderBar(!t), this.renderVis(), this.renderDetail(), this.reheat(e);
@@ -486,16 +386,16 @@ var f = [
 		this.scrollV = this.scrollV * .8 + (t ? e / t : 0) * .2, Math.min(5, 1 + this.scrollV * .6);
 		let n = 12 + this.scrollV * 4;
 		for (let e of this.sim.nodes()) {
-			if (e.linear || e.type === b || e.fx != null) continue;
+			if (e.linear || e.type === S || e.fx != null) continue;
 			if (this.anchored && e.tx != null) {
 				let t = Math.max(30, Math.min(this.W - 30, e.tx));
 				e.x += (t - e.x) * (.05 + Math.min(.2, this.scrollV * .05));
 			}
 			e.vx *= .9, e.vy *= .85, Math.abs(e.vx) < .05 && (e.vx = 0), Math.abs(e.vy) < .08 && (e.vy = 0);
-			let t = S(e.type) ? 1.5 : 1;
+			let t = w(e.type) ? 1.5 : 1;
 			e.vy = Math.max(-1.6 * t, Math.min(1.6 * t, e.vy)), e.vx = Math.max(-n * t, Math.min(n * t, e.vx));
 		}
-		let r = this.sim.nodes().filter((e) => S(e.type) && e.a > .15);
+		let r = this.sim.nodes().filter((e) => w(e.type) && e.a > .15);
 		for (let e = 0; e < 4; e++) for (let e = 0; e < r.length; e++) for (let t = e + 1; t < r.length; t++) {
 			let n = r[e], i = r[t], a = this.bb(n), o = this.bb(i), s = i.x - n.x, c = i.y - n.y, l = (a.w + o.w) / 2 + 2 - Math.abs(s), u = (a.h + o.h) / 2 + 2 - Math.abs(c);
 			if (!(l <= 0 || u <= 0)) {
@@ -540,25 +440,25 @@ var f = [
 		let t = -1;
 		for (let n of this.adj.get(e.id) ?? []) {
 			let e = this.nodes.get(n);
-			e?.type === b && (t < 0 || e.timeIndex < t) && (t = e.timeIndex);
+			e?.type === S && (t < 0 || e.timeIndex < t) && (t = e.timeIndex);
 		}
 		return t;
 	}
 	bb(e) {
-		let t = T(e.label);
+		let t = D(e.label);
 		if (!this.anchored) return {
 			...t,
 			dot: !1,
 			fs: 10,
 			lh: 13
 		};
-		let n = T(e.label, 18, 5, 12, 4), r = e;
+		let n = D(e.label, 18, 5, 12, 4), r = e;
 		if (r._tk !== this._tk && !(r._lock > this._tk)) {
 			r._tk = this._tk;
 			let i = r._rx ?? e.x, a = r._lane ?? 0, o = Math.min(i - 4, this.W - 4 - i) * 2 + 40;
 			for (let t of this.sim.nodes()) {
 				let n = t;
-				if (t === e || !S(t.type) || (n._lane ?? 0) !== a) continue;
+				if (t === e || !w(t.type) || (n._lane ?? 0) !== a) continue;
 				let r = n._tier === 2 ? 5 : n._tier === 1 ? 50 : 80;
 				o = Math.min(o, (Math.abs((n._rx ?? t.x) - i) - r) * 2);
 			}
@@ -594,7 +494,7 @@ var f = [
 		};
 	}
 	collideR(e) {
-		return S(e.type) ? this.bb(e).h / 2 + 4 : e.linear ? 0 : Math.max(e.r + 3, (e.lw ?? 0) * .6, (e.lh ?? 0) + e.r);
+		return w(e.type) ? this.bb(e).h / 2 + 4 : e.linear ? 0 : Math.max(e.r + 3, (e.lw ?? 0) * .6, (e.lh ?? 0) + e.r);
 	}
 	refreshCollide() {
 		this.sim.force("collide").radius((e) => this.collideR(e));
@@ -604,27 +504,24 @@ var f = [
 	}
 	snapAppearance() {
 		let e = this.selected ?? this.hover, t = e ? this.scopedNeighbours(e) : null;
-		for (let n of this.sim.nodes()) n.r = n.type === b ? n.act ? 7 : 4 : n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6, n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
+		for (let n of this.sim.nodes()) n.r = n.type === S ? n.act ? 7 : 4 : n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6, n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
 	}
 	freezeLayout(e = new Set(this.sim.nodes().map((e) => e.id))) {
-		this.keepLayout = !0, this.boost = !1, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
+		this.keepLayout = !0, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
 		for (let e of this.sim.nodes()) e.vx = e.vy = 0;
 	}
 	userLayoutChange() {
-		for (let e of this.nodes.values()) e._lock = 0;
-		this.releasePins(), this.keepLayout = !1, this.stableIds.clear(), this.settleAt = performance.now() + 2500;
+		this.keepLayout = !1, this.stableIds.clear(), this.settleAt = performance.now() + 2500;
 	}
 	levelY(e) {
-		if (e.type === b) return this.tpY;
+		if (e.type === S) return this.tpY;
 		if (e.linear) return this.beatY;
 		if (!this.anchored) return this.H / 2;
 		let t = (this.tpY || this.H - 60) - 40, n = e.type.toLowerCase();
 		return 50 + (/location/.test(n) ? .08 : /character|cast/.test(n) ? .34 : /prop/.test(n) ? .88 + ([...e.id].reduce((e, t) => e * 37 + t.charCodeAt(0) | 0, 3) >>> 0) % 1e3 / 1e3 * .06 : /dialogue/.test(n) ? .64 : /action/.test(n) ? .72 + ([...e.id].reduce((e, t) => e * 33 + t.charCodeAt(0) | 0, 5) >>> 0) % 1e3 / 1e3 * .12 : .6) * (t - 50) + (/character|cast/.test(n) ? 40 : 0);
 	}
 	tpTargetX(e) {
-		// MW patch (viewer-latency): a time point keeps its column while the graph grows. Columns are sized for the full
-		// window (span), not for the time points that have arrived so far, so a new time point never re-spaces the others.
-		let [t, n] = this.windowRange(), r = Math.max(n - t + 1, this.span), i = this.W;
+		let [t, n] = this.windowRange(), r = n - t + 1, i = this.W;
 		return e < t ? -24 - (t - e) * 6 : e > n ? i + 24 + (e - n) * 6 : i * (e - t + .5) / r;
 	}
 	placeLinear(e = !1) {
@@ -634,14 +531,14 @@ var f = [
 		let t = Infinity, n = -Infinity;
 		for (let r of this.adj.get(e.id)) {
 			let e = this.nodes.get(r);
-			e.type === b && (t = Math.min(t, e.fx), n = Math.max(n, e.fx));
+			e.type === S && (t = Math.min(t, e.fx), n = Math.max(n, e.fx));
 		}
 		return t === Infinity ? [this.W / 2, this.W / 2] : [t, n];
 	}
 	timeForce(e) {
 		let t = new Set(this.sim.nodes()), n = this._mouse;
 		if (n) for (let e of t) {
-			if (e.linear || e.type === b) continue;
+			if (e.linear || e.type === S) continue;
 			let t = n.x - e.x, r = n.y - e.y, i = Math.hypot(t, r);
 			if (i > 120 || i < 2) continue;
 			let a = 1 - i / 120, o = (Math.exp(1.8 * a) - 1) / (Math.E ** 1.8 - 1) * (e === this.hover ? 1 : .28);
@@ -649,11 +546,11 @@ var f = [
 		}
 		let r = [];
 		for (let e of t) {
-			if (!S(e.type) || !this.anchored) continue;
+			if (!w(e.type) || !this.anchored) continue;
 			let n = null;
 			for (let r of this.adj.get(e.id)) {
 				let e = this.nodes.get(r);
-				e.type === b && this.inWindow(e.timeIndex) ? n = e : C(e.type) && t.has(e);
+				e.type === S && this.inWindow(e.timeIndex) ? n = e : T(e.type) && t.has(e);
 			}
 			n && r.push({
 				n: e,
@@ -683,11 +580,11 @@ var f = [
 		}
 		for (let t of this.sim.nodes()) {
 			if (!this.anchored) break;
-			if (t.linear || S(t.type)) continue;
+			if (t.linear || w(t.type)) continue;
 			let n = 0, r = 0;
 			for (let e of this.adj.get(t.id)) {
 				let t = this.nodes.get(e);
-				if (t.type !== b) continue;
+				if (t.type !== S) continue;
 				let i = +!!this.inWindow(t.timeIndex);
 				n += (t.fx ?? 0) * i, r += i;
 			}
@@ -696,7 +593,7 @@ var f = [
 				let e = null;
 				for (let n of this.adj.get(t.id)) {
 					let t = this.nodes.get(n);
-					t.type === b && this.inWindow(t.timeIndex) && (!e || t.timeIndex < e.timeIndex) && (e = t);
+					t.type === S && this.inWindow(t.timeIndex) && (!e || t.timeIndex < e.timeIndex) && (e = t);
 				}
 				e && (i = e.fx, a = .6);
 				let n = 50 + .72 * (this.tpY - 40 - 50);
@@ -737,47 +634,47 @@ var f = [
 	}
 	computeActivity() {
 		for (let e of this.nodes.values()) {
-			if (e.type === b) {
+			if (e.type === S) {
 				e.act = +!!this.inWindow(e.timeIndex);
 				continue;
 			}
 			let t = 0;
 			for (let n of this.adj.get(e.id)) {
 				let e = this.nodes.get(n);
-				e.type === b && this.inWindow(e.timeIndex) && t++;
+				e.type === S && this.inWindow(e.timeIndex) && t++;
 			}
 			e.act = t;
 		}
 		for (let e of this.nodes.values()) {
-			if (e.type === b) continue;
+			if (e.type === S) continue;
 			let t = 0;
 			for (let n of this.adj.get(e.id)) {
 				let e = this.nodes.get(n);
-				(e.type === b ? e.act : e.act > 0) && t++;
+				(e.type === S ? e.act : e.act > 0) && t++;
 			}
 			e.sdeg = t;
 		}
 	}
 	inScope(e) {
-		return e.type === b || e.act > 0;
+		return e.type === S || e.act > 0;
 	}
 	scopedNeighbours(e) {
 		let t = /* @__PURE__ */ new Set();
 		for (let n of this.adj.get(e.id)) {
 			let e = this.nodes.get(n);
-			(e.type === b ? this.inWindow(e.timeIndex) : e.act > 0 && this.visible(e)) && t.add(n);
+			(e.type === S ? this.inWindow(e.timeIndex) : e.act > 0 && this.visible(e)) && t.add(n);
 		}
 		return t;
 	}
 	visible(e) {
-		return e.type === b ? !0 : this.solo.size ? this.solo.has(e.type) || this.solo.has(e.level) || this.solo.has(e.id) : !this.hiddenLevels.has(e.level) && !this.hiddenTypes.has(e.type) && !this.hiddenNodes.has(e.id);
+		return e.type === S ? !0 : this.solo.size ? this.solo.has(e.type) || this.solo.has(e.level) || this.solo.has(e.id) : !this.hiddenLevels.has(e.level) && !this.hiddenTypes.has(e.type) && !this.hiddenNodes.has(e.id);
 	}
 	releaseFrame(e) {
 		let t = this.frameImages.get(e);
 		t && (this.frameImages.delete(e), t.image.onload = t.image.onerror = null, t.container.destroy({ children: !0 }), t.texture?.destroy(!0));
 	}
 	frameSize(e) {
-		let t = this.W / Math.max(1, this.span), n = e.type === b ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2), r = e.thumbnail_ratio, i = typeof r == "number" && Number.isFinite(r) && r > 0 ? Math.max(.44, Math.min(2.5, r)) : 16 / 9, a = e.type === b ? 54 : 82, o = Math.max(18, Math.min(n, a * i));
+		let t = this.W / Math.max(1, this.span), n = e.type === S ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2), r = e.thumbnail_ratio, i = typeof r == "number" && Number.isFinite(r) && r > 0 ? Math.max(.44, Math.min(2.5, r)) : 16 / 9, a = e.type === S ? 54 : 82, o = Math.max(18, Math.min(n, a * i));
 		return {
 			w: o,
 			h: o / i
@@ -825,32 +722,22 @@ var f = [
 		this.lastFrameAt = e;
 		let n = !this.keepLayout && this.settleAt > 0 && e >= this.settleAt && !this.nodeDragActive && !this.timelineDragActive;
 		n && (this.sim.stop(), this.placeLinear(!0), this.snapAppearance());
-		let r = 1 - .84 ** (t / (1e3 / 60)), lk = 1 - .86 ** (t / (1e3 / 60));
+		let r = 1 - .84 ** (t / (1e3 / 60));
 		for (let e of this.tps) e && (e.fx += (e.tx - e.fx) * r, e.x = e.fx, e.y = e.fy, Math.abs(e.tx - e.fx) > .5 && this.reheat(.3));
 		let i = this.sim.nodes();
-		for (let e of i) if (e.linear && e.type !== b) {
+		for (let e of i) if (e.linear && e.type !== S) {
 			let [t, n] = this.beatSpan(e);
 			e.bx0 = t, e.bx1 = n, e.fx = e.x = (t + n) / 2, e.fy = e.y = this.beatY;
 		}
 		if (n) {
-			// MW patch (viewer-latency): settle in slices of about 8 ms per frame, never one long task.
 			this.refreshCollide();
-			let t = performance.now();
-			do
-				this.sim.tick();
-			while (performance.now() - t < 8 && this.sim.alpha() >= this.sim.alphaMin());
-			this.sim.alpha() < this.sim.alphaMin() ? (this.releasePins(), this.freezeLayout(), this.opts.onViewChange?.()) : this.settleAt = e;
-		} else if (this.boost && e > this.boost && !this.keepLayout && !this.nodeDragActive && this.sim.alpha() >= this.sim.alphaMin()) {
-			// A freshly loaded graph settles faster: extra steps within about 6 ms of each frame.
-			let t = performance.now();
-			do
-				this.sim.tick();
-			while (performance.now() - t < 6 && this.sim.alpha() >= this.sim.alphaMin());
+			for (let e = 0; e < 220 && this.sim.alpha() >= this.sim.alphaMin(); e++) this.sim.tick();
+			this.sim.alpha() < this.sim.alphaMin() ? (this.freezeLayout(), this.opts.onViewChange?.()) : (this.settleAt = e + 250, this.sim.restart());
 		}
 		let a = this.selected ?? this.hover, o = a ? this.scopedNeighbours(a) : null;
 		for (let e of i) {
 			let t = e.act ? Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0)) : 2.6, n = e.act ? 7 : 4, r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
-			e.r += ((e.type === b ? n : t) - e.r) * lk, e.a += (r - e.a) * lk;
+			e.r += ((e.type === S ? n : t) - e.r) * .14, e.a += (r - e.a) * .14;
 		}
 		let s = this.edgeG.clear(), c = this.nodeG.clear(), l = new Set(i);
 		this.topG.clear();
@@ -867,7 +754,7 @@ var f = [
 		]) {
 			for (let t of this.links) {
 				let n = t.source, r = t.target;
-				if (!l.has(n) || !l.has(r) || !this.anchored && t.tp || n.type === b && !n.act || r.type === b && !r.act) continue;
+				if (!l.has(n) || !l.has(r) || !this.anchored && t.tp || n.type === S && !n.act || r.type === S && !r.act) continue;
 				let i = a && (n === a || r === a), o = n.act > 0 && r.act > 0;
 				(i ? 2 : +!!o) === e && (s.moveTo(n.x, n.y).lineTo(r.x, r.y), u[e] = !0);
 			}
@@ -890,14 +777,14 @@ var f = [
 			][e]);
 		}
 		for (let e of [...i].sort((e, t) => e.act - t.act)) {
-			if (e.type === b && !this.anchored) continue;
-			let t = D(e), n = e.act > 0, r = e.x, i = e.y, o = this.frameImage(e);
+			if (e.type === S && !this.anchored) continue;
+			let t = k(e), n = e.act > 0, r = e.x, i = e.y, o = this.frameImage(e);
 			if (o) {
 				let { w: a, h: s } = this.frameSize(e);
 				o.container.visible = !0, o.container.position.set(r, i), o.container.alpha = e.a, o.sprite.scale.set(Math.max(a / o.texture.width, s / o.texture.height));
 				let l = Math.min(8, s / 5);
 				o.mask.clear().roundRect(-a / 2, -s / 2, a, s, l).fill(16777215);
-				let u = e === this.selected || e === this.hover, d = E(t, O(e, n), n ? 62 : 42);
+				let u = e === this.selected || e === this.hover, d = O(t, A(e, n), n ? 62 : 42);
 				c.roundRect(r - a / 2, i - s / 2, a, s, l).stroke({
 					width: 2.5,
 					color: d,
@@ -908,16 +795,16 @@ var f = [
 					alpha: e.a
 				});
 			} else {
-				if (e.linear && e.type !== b) {
+				if (e.linear && e.type !== S) {
 					let a = Math.max(e.r * 2, e.bx1 - e.bx0 + e.r * 2);
 					c.roundRect(r - a / 2, i - e.r, a, e.r * 2, e.r).fill({
-						color: E(t, O(e, n), n ? 62 : 42),
+						color: O(t, A(e, n), n ? 62 : 42),
 						alpha: e.a * .85
 					});
-				} else if (e.type === b) {
-					let t = E(0, O(e, n), n ? 60 : 40);
+				} else if (e.type === S) {
+					let t = O(0, A(e, n), n ? 60 : 40);
 					n && c.circle(r, i, e.r + 6).fill({
-						color: E(0, 90, 55),
+						color: O(0, 90, 55),
 						alpha: .14
 					}), c.circle(r, i, e.r + 1.5).fill({
 						color: 725024,
@@ -930,7 +817,7 @@ var f = [
 						color: t,
 						alpha: e.a
 					});
-				} else if (S(e.type)) {
+				} else if (w(e.type)) {
 					let t = e === a ? this.topG : c, o = this.bb(e), s = n ? 15659252 : 9080988, l = r - o.w / 2, u = i + o.h / 2;
 					if (o.dot) {
 						t.circle(r, i, 4.5).fill({
@@ -970,10 +857,10 @@ var f = [
 					});
 					continue;
 				} else n && e.a > .5 && c.circle(r, i, e.r + 5).fill({
-					color: E(t, 90, 64),
+					color: O(t, 90, 64),
 					alpha: .12
 				}), c.circle(r, i, e.r).fill({
-					color: E(t, O(e, n), n ? e.type === b ? 86 : 62 : 42),
+					color: O(t, A(e, n), n ? e.type === S ? 86 : 62 : 42),
 					alpha: e.a
 				});
 				(e === this.selected || e === this.hover) && c.circle(r, i, e.r + 2.5).stroke({
@@ -982,24 +869,6 @@ var f = [
 					alpha: .9
 				});
 			}
-		}
-		if (this.ghosts.length) {
-			// A merged name glides into the node that absorbed it and fades as it lands; a removed point fades in place.
-			let e = performance.now();
-			this.ghosts = this.ghosts.filter((t) => {
-				let n = Math.min(1, (e - t.t0) / (t.to ? 420 : 260)), r = n < .5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2, i = t.to ?? t;
-				if (n >= 1 || t.to && (this.nodes.get(i.id) !== i || !Number.isFinite(i.x))) return !1;
-				return t.to && c.circle(i.x, i.y, i.r + 5 + 7 * r).fill({
-					color: E(t.hue, 82, 70),
-					alpha: .1 * Math.sin(Math.PI * n)
-				}).circle(i.x, i.y, i.r + 2 + 4 * r).fill({
-					color: E(t.hue, 82, 70),
-					alpha: .16 * Math.sin(Math.PI * n)
-				}), c.circle(t.x + (i.x - t.x) * r, t.y + (i.y - t.y) * r, Math.max(1.5, t.r * (1 - .4 * r))).fill({
-					color: E(t.hue, 82, 62),
-					alpha: t.a * (1 - n * n)
-				}), !0;
-			});
 		}
 		this.drawLabels(i, a, o);
 	}
@@ -1011,9 +880,13 @@ var f = [
 			pinned: !0
 		});
 		let o = /* @__PURE__ */ new Set();
-		// MW patch: a node's name is its own title, shown on the node when selected or hovered.
-		t && !S(t.type) && o.add(t);
-		this.hover && this.hover.type !== b && !S(this.hover.type) && o.add(this.hover);
+		if (t) {
+			w(t.type) || o.add(t);
+			for (let e of n) {
+				let t = this.nodes.get(e);
+				t.type !== S && !w(t.type) && this.visible(t) && o.add(t);
+			}
+		} else for (let t of e.filter((e) => e.type !== S && !w(e.type) && e.act).sort((e, t) => t.r - e.r).slice(0, 16)) o.add(t);
 		for (let e of o) a.push({
 			n: e,
 			s: e.label.length > 30 ? e.label.slice(0, 29) + "…" : e.label,
@@ -1051,7 +924,7 @@ var f = [
 			};
 		}), c = new Set(s.filter((e) => !e.pinned).map((e) => e.n)), l = !1;
 		for (let t of e) {
-			if (S(t.type)) {
+			if (w(t.type)) {
 				let e = this.bb(t);
 				t.lw !== e.w / 2 && (t.lw = e.w / 2, t.lh = 0, l = !0);
 				continue;
@@ -1065,7 +938,7 @@ var f = [
 				e.o.ox = n / a * 24 / r, e.o.oy = i / a * 24 / r;
 			}
 		}
-		let u = (t ? 8 : 4) / r, d = 0;
+		let u = (t ? 8 : 4) / r, d = t ? 14 : 4;
 		for (let e = 0; e < d; e++) for (let e = 0; e < s.length; e++) for (let n = e + 1; n < s.length; n++) {
 			let r = s[e], i = s[n], a = i.ax + i.o.ox - (r.ax + r.o.ox), o = i.ay + i.o.oy - (r.ay + r.o.oy), c = (r.w + i.w) / 2 + u - Math.abs(a), l = (r.h + i.h) / 2 + u - Math.abs(o);
 			if (c <= 0 || l <= 0) continue;
@@ -1085,45 +958,48 @@ var f = [
 			let a = s[i];
 			if (e.visible = !!a, !a) return;
 			let o = this.keepLayout && this.stableIds.has(a.n.id) ? 1 : f;
-			a.o.ox = 0, a.o.oy = 0;
+			a.o.ox = Math.max(-p, Math.min(p, a.o.ox * o)), a.o.oy = Math.max(-p, Math.min(p, a.o.oy * o));
 			let c = Math.max(12 + a.w / 2, Math.min(this.W - 12 - a.w / 2, a.ax + a.o.ox)), l = Math.max(12 + a.h / 2, Math.min(this.H - 12 - a.h / 2, a.ay + a.o.oy));
 			a.o.ox = c - a.ax, a.o.oy = l - a.ay;
 			let u = c, d = l, h = t && a.n !== t && !n.has(a.n.id);
-			e.position.set(u, d), e.alpha = h ? .25 : a.pinned ? .8 : 1, a.pinned || (m.roundRect(u - a.w / 2, d - a.h / 2, a.w, a.h, 4 / r).fill({
+			e.position.set(u, d), e.alpha = h ? .25 : a.pinned ? .8 : 1, a.pinned || (Math.hypot(a.o.ox, a.o.oy) > 6 / r && m.moveTo(a.n.x, a.n.y).lineTo(u, d + a.h / 2 - 2 / r).stroke({
+				width: 1 / r,
+				color: 9740480,
+				alpha: .35
+			}), t && m.roundRect(u - a.w / 2, d - a.h / 2, a.w, a.h, 4 / r).fill({
 				color: 725024,
 				alpha: .78
 			}));
 		});
-		// MW patch (viewer-latency): each speech bubble keeps its own text object, so a bubble appearing or leaving
-		// never re-rasterises the text of every other bubble.
-		let h = this._bubbleText ??= /* @__PURE__ */ new Map(), g = new Set(e.filter((e) => S(e.type) && e.a > .15)), _f = this._bubbleFree ??= [];
-		for (let [e, t] of h) g.has(e) && this.nodes.get(e.id) === e || (t.visible = !1, h.delete(e), _f.push(t));
-		for (let e of g) {
-			let r = h.get(e);
-			if (!r) {
-				r = _f.pop() ?? new i({
-					text: "",
-					style: {
-						fontFamily: "Segoe UI",
-						fontSize: 10,
-						fill: 1448226,
-						wordWrap: !0,
-						breakWords: !0,
-						wordWrapWidth: 162.79999999999998,
-						lineHeight: 13
-					},
-					resolution: 3
-				}), r.parent || (r.anchor.set(.5, .5), this.labels.addChild(r)), h.set(e, r);
-			}
-			if (r.visible = !0, e === t) {
-				r.visible = !1;
-				continue;
-			}
-			let a = this.bb(e);
-			a.dot ? r.visible = !1 : (r.text !== a.L && (r.text = a.L), r.style.wordWrapWidth !== a.w - 10 && (r.style.wordWrapWidth = a.w - 10), r.style.fontSize !== a.fs && (r.style.fontSize = a.fs, r.style.lineHeight = a.lh), r.position.set(e.x, e.y), r.alpha = e.a * (t && e !== t && !n.has(e.id) ? .35 : 1));
+		let h = this._bubbleText ??= [], g = e.filter((e) => w(e.type) && e.a > .15);
+		for (; h.length < g.length;) {
+			let e = new i({
+				text: "",
+				style: {
+					fontFamily: "Segoe UI",
+					fontSize: 10,
+					fill: 1448226,
+					wordWrap: !0,
+					breakWords: !0,
+					wordWrapWidth: 162.79999999999998,
+					lineHeight: 13
+				},
+				resolution: 3
+			});
+			e.anchor.set(.5, .5), this.labels.addChild(e), h.push(e);
 		}
+		h.forEach((e, r) => {
+			let i = g[r];
+			if (e.visible = !!i, !i) return;
+			if (i === t) {
+				e.visible = !1;
+				return;
+			}
+			let a = this.bb(i);
+			a.dot ? e.visible = !1 : (e.text !== a.L && (e.text = a.L), e.style.wordWrapWidth = a.w - 10, e.style.fontSize !== a.fs && (e.style.fontSize = a.fs, e.style.lineHeight = a.lh), e.position.set(i.x, i.y), e.alpha = i.a * (t && i !== t && !n.has(i.id) ? .35 : 1));
+		});
 		let _ = this.topText;
-		if (_.visible = !1, t && S(t.type)) {
+		if (_.visible = !1, t && w(t.type)) {
 			let e = this.bb(t);
 			e.dot || (_.visible = !0, _.text !== e.L && (_.text = e.L), _.style.wordWrapWidth = e.w - 10, _.style.fontSize = e.fs, _.style.lineHeight = e.lh, _.position.set(t.x, t.y), _.alpha = 1);
 		}
@@ -1138,13 +1014,13 @@ var f = [
 	hit(e) {
 		let t = null, n = Infinity;
 		for (let r of this.sim.nodes()) {
-			if (r.type === b && !this.anchored) continue;
+			if (r.type === S && !this.anchored) continue;
 			let i = Math.hypot(r.x - e.x, r.y - e.y);
 			if (this.frameImages.get(r.id)?.container.visible) {
 				let { w: t, h: n } = this.frameSize(r);
 				Math.abs(r.x - e.x) <= t / 2 + 3 && Math.abs(r.y - e.y) <= n / 2 + 3 && (i = 0);
 			}
-			if (r.linear && r.type !== b && Math.abs(r.y - e.y) < r.r + 4 && e.x >= r.bx0 - r.r && e.x <= r.bx1 + r.r && (i = 0), S(r.type)) {
+			if (r.linear && r.type !== S && Math.abs(r.y - e.y) < r.r + 4 && e.x >= r.bx0 - r.r && e.x <= r.bx1 + r.r && (i = 0), w(r.type)) {
 				let t = this.bb(r);
 				Math.abs(r.x - e.x) <= t.w / 2 + 3 && Math.abs(r.y - e.y) <= t.h / 2 + 3 && (i = 0);
 			}
@@ -1198,46 +1074,11 @@ var f = [
 		let i = () => {
 			r = this.timelineDragActive = !1, this.keepLayout || (this.userLayoutChange(), this.reheat(.18));
 		};
-		// MW patch (viewer-latency): the window strip is draggable. Its body moves the window along the timeline, an
-		// edge resizes it while the other edge stays put. Moves are in whole time points from where the drag started.
-		let winDrag = null;
-		this.el.win.addEventListener("pointerdown", (e) => {
-			e.stopPropagation(), e.preventDefault();
-			let [t, r] = this.windowRange();
-			winDrag = {
-				mode: e.target.dataset?.winEdge ?? "move",
-				p: n(e),
-				lo: t,
-				hi: r,
-				center: this.center
-			}, this.timelineDragActive = !0, this.el.win.setPointerCapture(e.pointerId);
-		}), this.el.win.addEventListener("pointermove", (e) => {
-			if (!winDrag) return;
-			let t = Math.round(n(e) - winDrag.p), r = Math.max(0, this.tps.length - 1);
-			if (winDrag.mode === "move") return this.setWindow(winDrag.center + t);
-			let o = winDrag.mode === "l" ? Math.max(0, Math.min(winDrag.hi, winDrag.lo + t)) : winDrag.lo, s = winDrag.mode === "r" ? Math.max(winDrag.lo, Math.min(r, winDrag.hi + t)) : winDrag.hi, c = s - o + 1;
-			this.setWindow(o + Math.floor((c - 1) / 2), c);
-		});
-		let winUp = () => {
-			winDrag && (winDrag = null, i());
-		};
-		this.el.win.addEventListener("pointerup", winUp), this.el.win.addEventListener("pointercancel", winUp);
 		this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
-			// MW patch (viewer-latency): arrows are split. Up/Down move only the IN VIEW bar, Left/Right only the
-			// timeline knob. The IN VIEW slider keeps focus after a drag, so its native arrows (Left/Right = zoom)
-			// are taken over here; other inputs, text areas and editable text keep their arrows.
-			let t = e.target, n = t === this.el.span;
-			if (!n && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-			if (e.key === "Escape") return this.select(null);
-			let r = {
-				ArrowRight: [1, 0],
-				ArrowLeft: [-1, 0],
-				ArrowUp: [0, 1],
-				ArrowDown: [0, -1]
-			}[e.key];
-			r && (n && e.preventDefault(), this.setWindow(this.center + r[0], this.span + r[1]));
+			let t = e.target.tagName;
+			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && this.select(null));
 		}), this.el.vis.addEventListener("click", (e) => {
 			let t = e.target.closest("[data-pick]");
 			if (t) {
@@ -1253,7 +1094,7 @@ var f = [
 			let t = e.target.closest("[data-node]");
 			if (!t) return;
 			let n = this.nodes.get(t.dataset.node);
-			n?.type === b && this.setWindow(n.timeIndex), this.select(n ?? null);
+			n?.type === S && this.setWindow(n.timeIndex), this.select(n ?? null);
 		});
 	}
 	gTarget = null;
@@ -1286,7 +1127,7 @@ var f = [
 		};
 	}
 	captureView() {
-		let [e] = this.windowRange(), t = this.selected?.type === b && this.inWindow(this.selected.timeIndex) ? this.selected : this.tps[this.center] ?? this.tps[e];
+		let [e] = this.windowRange(), t = this.selected?.type === S && this.inWindow(this.selected.timeIndex) ? this.selected : this.tps[this.center] ?? this.tps[e];
 		return {
 			version: 1,
 			center: this.center,
@@ -1338,7 +1179,7 @@ var f = [
 		e.solo && (this.solo = new Set(e.solo)), e.hideLevels && (this.hiddenLevels = new Set(e.hideLevels)), e.hideTypes && (this.hiddenTypes = new Set(e.hideTypes)), e.hideNodes && (this.hiddenNodes = new Set(e.hideNodes)), this.userLayoutChange(), this.commit(.3), this.opts.onViewChange?.();
 	}
 	snapshot() {
-		let [e, t] = this.windowRange(), n = [...this.nodes.values()].filter((e) => e.type !== b && this.inScope(e) && this.visible(e)), r = {};
+		let [e, t] = this.windowRange(), n = [...this.nodes.values()].filter((e) => e.type !== S && this.inScope(e) && this.visible(e)), r = {};
 		for (let e of n) r[e.type] = (r[e.type] ?? 0) + 1;
 		let i = [...n].sort((e, t) => (t.sdeg ?? 0) - (e.sdeg ?? 0)).slice(0, 10).map((e) => ({
 			id: e.id,
@@ -1373,7 +1214,7 @@ var f = [
 		};
 	}
 	listNodes(e = !0) {
-		return [...this.nodes.values()].filter((t) => t.type !== b && (!e || this.inScope(t))).map((e) => ({
+		return [...this.nodes.values()].filter((t) => t.type !== S && (!e || this.inScope(t))).map((e) => ({
 			id: e.id,
 			type: e.type,
 			label: e.label
@@ -1393,21 +1234,20 @@ var f = [
 		this.barMotion = [];
 		let t = this.tps.length;
 		if (!t) {
-			this.el.win.style.opacity = "0";
+			this.el.win.style.opacity = this.el.thumb.style.opacity = "0";
 			return;
 		}
 		let n = this.el.track.getBoundingClientRect(), r = this.el.bar.getBoundingClientRect(), i = (e) => n.left - r.left + e / Math.max(t - 1, 1) * n.width, [a, o] = this.windowRange();
-		this.el.win.style.opacity = "1";
+		this.el.win.style.opacity = this.el.thumb.style.opacity = "1";
 		let s = {
 			type: "spring",
 			stiffness: 420,
 			damping: 38
 		}, c = {
-			// MW patch (viewer-latency): the strip reaches 6 px past each end of the window (the inner line is the exact range).
-			left: `${i(a) - 6}px`,
-			width: `${Math.max(12, i(o) - i(a)) + 12}px`
-		};
-		e ? this.barMotion = [d(this.el.win, c, s)] : Object.assign(this.el.win.style, c);
+			left: `${i(a)}px`,
+			width: `${Math.max(3, i(o) - i(a))}px`
+		}, l = { left: `${i(this.center)}px` };
+		e ? this.barMotion = [d(this.el.win, c, s), d(this.el.thumb, l, s)] : (Object.assign(this.el.win.style, c), Object.assign(this.el.thumb.style, l));
 		let u = this.stats();
 		this.el.hud.style.display = "none", `${u.nodes}${u.edges}${a + 1}${o + 1}${t}`;
 	}
@@ -1472,11 +1312,11 @@ var f = [
 	renderVis() {
 		this.updatePanelMode();
 		let e = {};
-		for (let t of this.nodes.values()) if (t.type !== b && t.act > 0) {
+		for (let t of this.nodes.values()) if (t.type !== S && t.act > 0) {
 			let n = t.level;
 			(e[n] ??= {})[t.type] = (e[n][t.type] ?? 0) + 1;
 		}
-		for (let t of this.nodes.values()) if (t.type !== b) {
+		for (let t of this.nodes.values()) if (t.type !== S) {
 			let n = t.level;
 			(e[n] ??= {})[t.type] ??= 0;
 		}
@@ -1527,9 +1367,9 @@ var f = [
 		}
 		let t = [...this.scopedNeighbours(e)].map((e) => this.nodes.get(e)), n = {};
 		for (let e of t) (n[e.type] ??= []).push(e);
-		let r = (n[b] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
-		delete n[b];
-		let i = D(e), a = Object.entries(e.props ?? {}).filter(([k, e]) => e != null && !hiddenProp(k, e)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
+		let r = (n[S] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
+		delete n[S];
+		let i = k(e), a = Object.entries(e.props ?? {}).filter(([e, t]) => t != null && !x(e, t)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
       ${e.thumbnail_url ? `<img data-preview src="${y(e.thumbnail_url)}" alt="${y(e.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ""}
       ${e.media?.length ? `
         <section class="mb-4" aria-label="Linked media">
@@ -1543,11 +1383,14 @@ var f = [
             </figure>`).join("")}
           </div>
         </section>` : ""}
-      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${i} 80% 72%)">${e.type === b ? "Time point " + (e.timeIndex + 1) : y(e.level + " · " + g(e.type))}</div>
+      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${i} 80% 72%)">${e.type === S ? "Time point " + (e.timeIndex + 1) : y(e.level + " · " + g(e.type))}</div>
       <div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
-      <div class="mt-1 text-ink-300">${t.length} connections${e.type === b ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
+      <div class="mt-1 text-ink-300">${t.length} connections${e.type === S ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
       ${a.length ? `<div class="mt-3 space-y-1">${a.map(([e, t]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${y(e)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${y(o(t))}</span></div>`).join("")}</div>` : ""}
-      ${castLooksHtml(e.props?.identities, e.media, (id) => this.nodes.get(id)?.timeIndex == null ? null : this.nodes.get(id).timeIndex + 1)}
+      ${b(e.props?.identities, e.media, (e) => {
+			let t = this.nodes.get(e)?.timeIndex;
+			return t == null ? null : t + 1;
+		})}
       ${r.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${r.map((e) => `<button data-node="${e.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(e.timeIndex) ? "border-ink-100 bg-ink-100 text-ink-900" : "border-ink-700 text-ink-300 hover:border-ink-300"}">${e.timeIndex + 1}</button>`).join("")}</div>` : ""}
       ${Object.entries(n).map(([e, t]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${v(e)} 80% 62%)"></span>${y(g(e))} · ${t.length}</div>
         ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
@@ -1558,29 +1401,4 @@ var f = [
 	}
 };
 //#endregion
-// MW patch (cast looks, 2026-10-24): the Looks section of a cast node, built from props.identities (Story Atom castIdentities).
-// Plain words only: names, ages, differences, time point numbers and the identity sheet/icon thumbnails. No ids.
-function castLooksHtml(identities, media = [], tpNumber = () => null) {
-	if (!Array.isArray(identities) || !identities.length) return "";
-	let thumb = (mediaId, label) => {
-		let m = mediaId && media.find((x) => x.media_id === mediaId && x.thumbnail_url);
-		return m ? `<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1"><img src="${y(m.thumbnail_url)}" alt="${y(label)}" loading="lazy" class="h-20 w-full rounded-md object-contain"><figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300">${y(label)}</figcaption></figure>` : "";
-	};
-	let rows = identities.map((idn) => {
-		let states = Array.isArray(idn.states) ? idn.states : [];
-		let age = idn.age == null || idn.age === "" ? "" : ` <span class="text-ink-400">· age ${y(idn.age)}</span>`;
-		let base = idn.is_base ? ' <span class="rounded bg-ink-800 px-1 text-[9px] uppercase tracking-wider text-ink-300">base</span>' : "";
-		let lines = states.length ? states.map((s) => {
-			let pts = (Array.isArray(s.time_points) ? s.time_points : []).map(tpNumber).filter((n) => n != null).sort((a, b) => a - b);
-			return `<div class="flex gap-2 pl-2 text-[11px]"><span class="min-w-0 flex-1 break-words">${y(s.differences || "Look")}</span><span class="shrink-0 tabular-nums text-ink-400">${pts.length ? "time point " + pts.join(", ") : "no time point"}</span><span class="shrink-0 ${s.confirmed ? "text-focus" : "text-ink-500"}">${s.confirmed ? "confirmed" : "suggested"}</span></div>`;
-		}).join("") : '<div class="pl-2 text-[11px] text-ink-500">No looks yet</div>';
-		let pics = thumb(idn.sheet_media_id, "Sheet") + thumb(idn.icon_media_id, "Icon");
-		return `<div class="rounded-lg bg-ink-900 p-2"><div class="font-medium">${y(idn.name || "Unnamed")}${base}${age}</div>${pics ? `<div class="mt-2 grid grid-cols-2 gap-2">${pics}</div>` : ""}<div class="mt-2 space-y-1">${lines}</div></div>`;
-	}).join("");
-	return `<section class="mt-4 mb-4" aria-label="Looks"><div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Looks · ${identities.length}</div><div class="space-y-2">${rows}</div></section>`;
-}
-// MW patch (cast looks, 2026-10-24): the generic props list never prints identities, board media or ids.
-function hiddenProp(key, value) {
-	return key === "identities" || /(^|_)(media|ids?)($|_)/i.test(key) || JSON.stringify(value ?? null).includes("media_id");
-}
-export { k as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, y as esc, h as levelOf, v as typeHue, g as typeName, castLooksHtml, hiddenProp };
+export { j as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, b as castLooksHtml, y as esc, x as hiddenProp, h as levelOf, v as typeHue, g as typeName };
