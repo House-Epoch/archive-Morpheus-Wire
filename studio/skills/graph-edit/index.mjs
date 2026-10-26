@@ -525,10 +525,18 @@ export async function graphEdit(input = {}) {
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
   let a = input;
   if (input.choice !== undefined && input.choice !== null) {
-    const answer = await answerChoice(ctx, project, input);
-    if (answer.again) return answer.again;
-    a = { ...answer.input, ctx };
+    // A choice with no which-one question open is dropped and the op runs as asked (loop 8: a stray choice turned the plan the person
+    // needed into an error, and the chat never got to ask).
+    const answer = await answerChoice(ctx, project, input).catch(e => (e?.message === 'no_pending_choice' ? null : Promise.reject(e)));
+    if (answer?.again) return answer.again;
+    a = answer ? { ...answer.input, ctx } : { ...input, choice: undefined };
   }
-  const out = await RUN[a.op](ctx, project, a);
+  let out;
+  try { out = await RUN[a.op](ctx, project, a); }
+  catch (e) {
+    // A confirm with no plan of the person's yet is the plan: told and asked, applied only after their yes in a later message.
+    if (a.confirm === true && String(e?.message).startsWith('confirm_first')) out = await RUN[a.op](ctx, project, { ...a, confirm: false });
+    else throw e;
+  }
   return out?.options ? askChoice(ctx, project, a, out) : out;
 }

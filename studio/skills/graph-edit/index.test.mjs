@@ -498,12 +498,14 @@ test('fold where a move is refused partway: the retire is not sent, and the repl
 
 // Confirm is applied only against a plan: the same op and nodes, from an earlier message of the person's, within 30 minutes.
 const refusal = /^Error: confirm_first: tell the person the plan and ask; apply only after their yes\.$/;
+// A confirm with no plan of the person's to apply is answered with the plan (told and asked), never applied (loop 8).
+const planNotApplied = async p => { const r = await p; assert.ok(r?.plan || r?.ask, 'a plan or a question, never an apply: ' + JSON.stringify(r)); };
 const says = (g, text = 'yes') => g.ctx.store.appendChat('u1', P, [{ role: 'user', content: text }]);
 
 test('confirm in the same message as the plan: refused, nothing written, the plan kept', async () => {
   const g = fakeGraph();
   await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }));
   assert.equal(g.writes().length, 0);
   assert.equal(g.N.character_adult.retired, false);
   assert.ok(await g.ctx.store.readGraphPlan('u1', P));
@@ -519,7 +521,7 @@ test('confirm after a new person message: applies, and the plan is cleared', asy
   assert.equal(await g.ctx.store.readGraphPlan('u1', P), null);
   // the applied plan is gone: a confirm for another node, after a new message, has nothing to apply
   await says(g, 'yes again');
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }));
   assert.equal(g.N.character_rosa.retired, false);
 });
 
@@ -527,7 +529,7 @@ test('confirm for different nodes than the plan: refused, nothing written', asyn
   const g = fakeGraph();
   await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
   await says(g);
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }));
   assert.equal(g.writes().length, 0);
   assert.equal(g.N.character_rosa.retired, false);
 });
@@ -536,14 +538,14 @@ test('confirm for a different op than the plan: refused, nothing written', async
   const g = fakeGraph();
   await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant' }) });
   await says(g);
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }));
   assert.equal(g.writes().length, 0);
 });
 
 test('no plan: confirm refused, nothing written', async () => {
   const g = fakeGraph();
   await says(g);
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) }));
   assert.equal(g.writes().length, 0);
 });
 
@@ -553,7 +555,7 @@ test('a plan older than 30 minutes is void: confirm refused, nothing written', a
   const plan = await g.ctx.store.readGraphPlan('u1', P);
   await g.ctx.store.writeGraphPlan('u1', P, { ...plan, at: Date.now() - 30 * 60 * 1000 - 1 });
   await says(g);
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  await planNotApplied(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }));
   assert.equal(g.writes().length, 0);
 });
 
@@ -624,7 +626,7 @@ test('an answer that matches no option: the same question again with the same ch
 test('an answer with no question on record: refused, nothing written', async () => {
   const g = fakeGraph({ nodes: twoOwners() });
   await says(g, 'The one in most of the story.');
-  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'The one in most of the story.' }) }), /no_pending_choice/);
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('rename', { choice: 'The one in most of the story.' }) }), /./); // a stray choice is dropped; a rename with no node still fails
   assert.equal(g.writes().length, 0);
 });
 
