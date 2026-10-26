@@ -62,5 +62,12 @@ test('story context: a built story leads with its world and the chosen look, or 
   const chosen = await storyContext({ ...base, world: { world: '', look: 'painterly live action; wistful' } });
   assert.match(chosen, /The chosen look: painterly live action; wistful\./);
   const before = await storyContext({ project: P, timePoints: 0, readAttachmentText: async () => 'Tale.', world: { world: 'W', look: '' } });
-  assert.doesNotMatch(before, /look is not chosen|story's world/);
+  // Before the build the world read from the text is carried (no look line: no look node exists yet).
+  assert.doesNotMatch(before, /look is not chosen/);
+});
+
+test('story context before the build: the world read from the story text is carried; no look line yet', async () => {
+  const text = await storyContext({ project: P, timePoints: 0, readAttachmentText: async () => 'A tale.', world: { world: 'A walled harbour town of the age of sail.', look: '' } });
+  assert.match(text, /The story's world \(its setting, world and culture\):\nA walled harbour town of the age of sail\./);
+  assert.doesNotMatch(text, /look is not chosen/);
 });

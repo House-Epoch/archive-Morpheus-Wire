@@ -51,9 +51,10 @@ export async function storyContext({ project, timePoints, readSource, readList, 
   // The look comes first (EJ: priority 0, it sets up every picture after it): the world the story holds, then the chosen look or
   // a plain note that it is still open. Only for a built story; `world` is { world, look } read from its own nodes.
   const built = Number.isInteger(timePoints) && timePoints > 0;
-  const lookLines = built && world ? [
+  // Before the build only the world read from the story's own text is known (no look node exists yet).
+  const lookLines = world ? [
     world.world ? 'The story\'s world (its setting, world and culture):\n' + clipAt(world.world, LIST_CHARS) : '',
-    world.look ? 'The chosen look: ' + world.look + '.' : 'The look is not chosen yet: settle it first (style, genre, tone, setting), suggested from the story\'s world.',
+    !built ? '' : world.look ? 'The chosen look: ' + world.look + '.' : 'The look is not chosen yet: settle it first (style, genre, tone, setting), suggested from the story\'s world.',
   ] : [];
   const sections = [
     ...lookLines,

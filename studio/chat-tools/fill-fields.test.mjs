@@ -578,3 +578,12 @@ test('explore: "the story look" sketches the look itself (key frame, character a
   assert.deepEqual(ctx.calls.find(c => c[0] === 'explore')[1].map(o => o.label), ['Key frame', 'Character', 'Place']);
   forgetWorld(P);
 });
+
+test('explore before the build: the world read from the story text (ctx.preWorld) is in every sketch', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const ctx = { ...fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] }, find: { structuredContent: { nodes: [] } } }), preWorld: 'A walled harbour town of the age of sail.' };
+  await tool.handler(ctx, { action: 'explore', node: 'the story look' });
+  for (const o of ctx.calls.find(c => c[0] === 'explore')[1]) assert.match(o.prompt, /The story's world: A walled harbour town of the age of sail\./);
+  forgetWorld(P);
+});

@@ -463,7 +463,9 @@ async function firstNodeOf(ctx, project, kind) {
 }
 /** { world, look } for the project's sketches: '' for any part the story does not hold yet (nothing is guessed). */
 export async function storyWorld(ctx, project, now = Date.now()) {
-  const base = await graphWorld(ctx, project, now);
+  const graph = await graphWorld(ctx, project, now);
+  // Before the build the graph holds no world: the turn's world read from the story's own text stands in (chat.mjs sourceWorld).
+  const base = graph.world || !ctx?.preWorld ? graph : { ...graph, world: String(ctx.preWorld) };
   if (base.look) return base;
   // Before the build (or before the look is written), a look the person confirmed waits as a held note: it steers the sketch now.
   const heldLook = await heldLookOf(ctx, project).catch(() => '');

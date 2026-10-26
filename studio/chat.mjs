@@ -807,6 +807,26 @@ function attachedNote(attachment, text) {
 }
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
+// The story's world before the build: one low-effort call per person, project and document, from the story's own text only.
+const WORLD_SYSTEM = [
+  'From the story text below, and only from it, write two short sentences in plain words.',
+  'First: the period, place and culture the story is set in, as its dress, buildings, objects and customs show (say "unclear" for any part the text does not show).',
+  'Second: its mood. No names of people, no plot, no invented details.',
+].join('\n');
+const sourceWorlds = new Map();
+async function sourceWorld({ call, store, user, project, entries, signal }) {
+  if (!project || !user) return '';
+  const doc = [...entries].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => TEXT_KINDS.has(f?.kind));
+  const key = `${user}/${project}/${doc?.id ?? 'source'}`;
+  if (sourceWorlds.has(key)) return sourceWorlds.get(key);
+  const text = (doc ? (await store.getAttachmentText(user, project, doc.id).catch(() => null))?.text : null) ?? (await store.getSource?.(user, project).catch(() => null))?.text ?? '';
+  if (!String(text).trim()) return '';
+  const r = await within(call({ messages: [{ role: 'system', content: WORLD_SYSTEM }, { role: 'user', content: String(text).slice(0, 16000) }], signal, onText: () => undefined }), 12000);
+  const world = r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (world) sourceWorlds.set(key, world);
+  return world;
+}
+
 // The story context block per person and project (studio/story-context.mjs): built from this project's source and graph, reused while fresh.
 const storyContexts = createStoryContextCache();
 /** The provider prompt-cache key: a hash of the person and the project, so cached prefixes are never shared across people. */
@@ -815,14 +835,14 @@ export const promptCacheKey = (user, project) => (user && project ? createHash('
  * This turn's story context, or null. A built story reads its source words (story_atom_source) and its characters and places
  * (graph_find); before the build, the newest attached document or pasted script stands in. Only with a Story Atom reader (ctx.sa).
  */
-async function turnStoryContext({ ctx, store, user, project, timePoints, nodes, entries }) {
+async function turnStoryContext({ ctx, store, user, project, timePoints, nodes, entries, preWorld = '' }) {
   // Only after Story Atom's open answered for this person (nowState: an owned project has a time point count, 0 before the build).
   if (!project || !user || typeof ctx?.sa !== 'function' || !Number.isInteger(timePoints)) return null;
   const doc = [...entries].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => TEXT_KINDS.has(f?.kind));
   // The version: time points, node count (a save that adds a character or place) and the newest document; any change rebuilds.
   // The world and the chosen look (fill-fields storyWorld: cached briefly, forgotten on any save), read first: a newly saved look is
   // part of the version, so the next turn's block carries it.
-  const world = timePoints > 0 ? await storyWorld(ctx, project).catch(() => null) : null;
+  const world = timePoints > 0 ? await storyWorld(ctx, project).catch(() => null) : preWorld ? { world: preWorld, look: '' } : null;
   const key = `${timePoints}:${Number.isInteger(nodes) ? nodes : ''}:${doc?.id ?? ''}:${createHash('sha256').update(JSON.stringify(world ?? {})).digest('hex').slice(0, 12)}`;
   // Per person and project: one person's block (their attachments, their story) is never served to another.
   return storyContexts.get(user + '/' + project, key, () => storyContext({
@@ -1894,7 +1914,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop; a making stored in the turn updates it
   let now = state.line;
   // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
-  const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries }).catch(() => null);
+  // Before the build the graph holds no world, so the story's period, place and culture are read once from its own text (cached per
+  // person and project) and carried by every sketch and the story block (live: an intake sketch drew a European street for a story
+  // set by a Chinese canal).
+  const preWorld = !(Number(state.facts?.timePoints) > 0) && typeof dispatch?.call === 'function'
+    ? await sourceWorld({ call: dispatch.call, store, user, project, entries, signal }).catch(() => '') : '';
+  if (preWorld) ctx = { ...ctx, preWorld };
+  const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries, preWorld }).catch(() => null);
   if (storyBlock) log({ event: 'story_context', turn_id: turnId, chars: storyBlock.length });
   // Living notes (EJ loop): answers held while the story built are written into it by the Studio on the first turn after the build,
   // not left to the model remembering to match them (live: a look, two characters and a place stayed held after the build).
