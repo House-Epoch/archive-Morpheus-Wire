@@ -65,3 +65,28 @@ test('a detail edit keeps a node\'s base picture (rebase link) current; other pi
   assert.equal(media.find(l => l.link_id === 'l1').stale, false, 'the base picture stays');
   assert.equal(media.find(l => l.link_id === 'l2').stale, true, 'a picture made from the old details goes stale');
 });
+
+// EJ: the picture is the source; the look's words are read from it. A change to a media style's words never makes its pictures stale,
+// and linking the same picture again (Morpheus hands the same link) makes a stale one current again.
+test('a media style keeps its style reference and clean pick when its words change; the same link handed again is current again', async () => {
+  const { updateNode } = await import('../../service/sa/nodes.mjs');
+  const { linkMedia } = await import('../../service/sa/media.mjs');
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_look_words';
+  const M = c => 'media_' + c.repeat(32);
+  await store.insert('sa_nodes', { project_id: P, id: 'media_style_look', kind: 'media_style', level: 6, name: 'Look', fields: { style_line: 'plain' }, version: 1, media: [
+    { link_id: 'link_' + 'a'.repeat(32), node: 'media_style_look', media_id: M('a'), role: 'style_ref', rebase: false, stale: false },
+    { link_id: 'link_' + 'b'.repeat(32), node: 'media_style_look', media_id: M('b'), role: 'reference', rebase: false, stale: false },
+    { link_id: 'link_' + 'c'.repeat(32), node: 'media_style_look', media_id: M('c'), role: 'cover', rebase: false, stale: false },
+  ] });
+  await updateNode(store, { project_id: P, id: 'media_style_look', expected_version: 1, patch: { fields: { style_line: 'warm film photograph' } } });
+  let media = (await store.get('sa_nodes', { project_id: P, id: 'media_style_look' })).media;
+  assert.deepEqual(media.map(l => [l.role, Boolean(l.stale)]), [['style_ref', false], ['reference', false], ['cover', true]]);
+  // A stale clean pick, handed again with its link id, is current again; a replaced one would stay replaced.
+  await store.update('sa_nodes', { project_id: P, id: 'media_style_look' }, { media: media.map(l => (l.role === 'reference' ? { ...l, stale: true } : l)) });
+  const again = await linkMedia(store, { project_id: P, link_id: 'link_' + 'b'.repeat(32), node: 'media_style_look', media_id: M('b'), role: 'reference' });
+  assert.equal(again.refreshed, true);
+  media = (await store.get('sa_nodes', { project_id: P, id: 'media_style_look' })).media;
+  assert.equal(media.find(l => l.role === 'reference').stale, false);
+  assert.equal(media.length, 3, 'no second link');
+});
