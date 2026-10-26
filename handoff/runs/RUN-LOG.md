@@ -38,3 +38,29 @@ Commits: e7b5954 .. a592d23 on `EJ-submit/socratic-studio-loop` (PR #10); morphe
 | Reply hygiene | mostly pass | all replies <= 70 words, one question, no leaks; notice replies fixed (dangling "Does that feel close" -> kept beat) |
 Fixes this loop: story-context priming (source + world + look, cached per person/project), graph_window ids, sketch world/look + no pencil prefix, look-first ordering, checkpoint 1 enforced from state, style_ref action, held-answer auto-match, kind-aware matching, notice beats, field aliases, build-status only when asked, restart-proof build cards, local dev stack (no sign-in, local Story Atom/Morpheus, Higgsfield platform adapter).
 Next: workspace 16:9 storyboard (G6), cover (M3), cast/place drill-down + reference drops (M4), references wave, storyboard frames (M5), then mutation gates A and B.
+
+## Loops 4-6 - 2026-10-25 21:50-22:40 MST - EJ (Claude Code) - restarts on failure (summary, not a gate record)
+Projects: `project_loop_4_orchid_gambit_blind_run`, `project_loop_5_...`, `project_loop_6_orchid_gambit_blind_run`. Each was restarted fresh after a fatal:
+loop 4 offered a storyboard first (automatic failure, EJ); loop 5 re-proved period-true sketches (Gate B pass) but had no style checkpoint; loop 6
+stalled at the workspace (tool missing mid-build, then scene names refused as time points) and ended on the stock "Which place should we picture
+first?" (EJ: hard aversion). No verdicts from these loops count toward the rubric.
+Fixes: storyboard never offered first, style checkpoint enforced from state, workspace tool during the build, workspace create sends only real ids,
+card-first replies, hard aversion to open picks and step reports (7606f48), pictures link to graph nodes by name and wait for the build (7606f48),
+header = workspace (c85d45a, a2b2033), conversations on in local dev, graph navigator = Story Atom build (c85d45a).
+
+## Loop 7 - 2026-10-25 22:52 MST - EJ (Claude Code) - blind page run, fresh project (in progress)
+Project: `project_loop_7_orchid_gambit_blind_run` (fresh; page chat only; local Story Atom 3216, local Morpheus Wire 3217 with Higgsfield platform adapter)
+Commit under test at start: a2b2033
+| Gate / mark | Result | Evidence |
+|---|---|---|
+| G1 intake (PDF dropped + "I want to make this story.") | pass | dev-turn-check: build_graph with attachment_id in the same turn; story_context 23280 chars; cache 13697/13883 from call 2; reply 38 words, 1 question, proposes "a video" (no open pick) |
+| G1 build | pass (running) | Approve pressed on the page card; graph streams live in the Graph tab |
+| Notice replies (aversion) | pass | started: "Shall I sketch a few looks from the world of the story...?"; step: names a look and asks to confirm; no "step is done" line |
+| G2 workspace | pass (tool) / fail (header) | "Yes, a video. A short film of the whole story, in widescreen." -> workspace create film 16:9 in the same turn; header slate stayed "Not set" (first conversation not bound) -> fixed 632035e (first conversation shows the project's current workspace) |
+| M1 look sketches | fail (Gate B) | explore ex_f359a71c8ef0/ex_a05009a10e8a viewed: painterly (ok) but a generic stone village and a northern moor, not the story's world; drawn_from story_world=false; the chat's candidate looks were refused (invalid_options) -> fixed 632035e |
+| Reply hygiene | fail (1 turn) | "The story is being prepared, but its visual style isn't saved yet." (status talk, ignores the sketches) -> "Natural talk" rule, 632035e |
+Open: graph labels show raw note names ("time_point_0005 notes") from Story Atom data.
+| G2 Mei reference (person sent mei.png: "this is more of the style i pictured and also mei herself") | pass (data) / fix (graph) | media link by name -> Morpheus media_446f… ready (size matches the file); Story Atom character_mei.media: icon link_60e7… 06:10:40Z. The graph showed nothing: Story Atom accepted only https previews and local Morpheus serves http://localhost:3217 -> Story Atom 2c65d69 (local previews in dev only); after it the node carries the picture (480x637 preview loaded and drawn) |
+| Graph visuals (EJ) | fixed | cast and prop pictures in larger circle frames, places and time points in the picture's shape (Story Atom 1589f09); names are titles over their nodes, no leader lines, hidden only on overlap (98421fe); vendored into the Studio |
+| Style from a given picture | fail -> fixing | the chat tried media link role style_ref on "the story look" (refused) and cover style_ref with a media_id (only sketch ids were accepted; it then timed out). Reply: "It isn't saved yet as the film's style reference" (honest, but status talk) |
+| Security (blind audit, high) | fixed | local Story Atom listened on all interfaces with no token and CORS *; now 127.0.0.1 and ::1 only, 403 for a foreign Origin or Host (Story Atom 2c65d69); verified with netstat and a foreign-origin POST (403) |

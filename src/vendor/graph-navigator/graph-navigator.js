@@ -68,18 +68,18 @@ function x(e, t) {
 }
 //#endregion
 //#region src/navigator.ts
-var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialogue$/i.test(e), T = (e) => /(^|\.)(cast|character)$/i.test(e), E = 28, D = (e, t = E, n = 5.6, r = 13, i = 3) => {
+var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialogue$/i.test(e), T = (e) => /(^|\.)(cast|character)$/i.test(e), E = (e) => T(e) || /(^|\.)props?$/i.test(e), D = 28, O = (e, t = D, n = 5.6, r = 13, i = 3) => {
 	let a = e.length > t * i ? e.slice(0, t * i - 1) + "…" : e, o = Math.min(i, Math.max(1, Math.ceil(a.length / t)));
 	return {
 		L: a,
 		w: Math.min(a.length, t) * n + 16,
 		h: o * r + 10
 	};
-}, O = (e, t, n) => {
+}, k = (e, t, n) => {
 	t /= 100, n /= 100;
 	let r = (t) => (t + e / 30) % 12, i = t * Math.min(n, 1 - n), a = (e) => n - i * Math.max(-1, Math.min(r(e) - 3, Math.min(9 - r(e), 1)));
 	return Math.round(a(0) * 255) << 16 | Math.round(a(8) * 255) << 8 | Math.round(a(4) * 255);
-}, k = (e) => e.type === S ? 0 : v(e.type), A = (e, t) => e.type === S ? t ? 85 : 35 : t ? 82 : 20, j = class _ {
+}, A = (e) => e.type === S ? 0 : v(e.type), j = (e, t) => e.type === S ? t ? 85 : 35 : t ? 82 : 20, M = class _ {
 	root;
 	opts;
 	static nextSidebarId = 1;
@@ -445,14 +445,14 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		return t;
 	}
 	bb(e) {
-		let t = D(e.label);
+		let t = O(e.label);
 		if (!this.anchored) return {
 			...t,
 			dot: !1,
 			fs: 10,
 			lh: 13
 		};
-		let n = D(e.label, 18, 5, 12, 4), r = e;
+		let n = O(e.label, 18, 5, 12, 4), r = e;
 		if (r._tk !== this._tk && !(r._lock > this._tk)) {
 			r._tk = this._tk;
 			let i = r._rx ?? e.x, a = r._lane ?? 0, o = Math.min(i - 4, this.W - 4 - i) * 2 + 40;
@@ -674,7 +674,15 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		t && (this.frameImages.delete(e), t.image.onload = t.image.onerror = null, t.container.destroy({ children: !0 }), t.texture?.destroy(!0));
 	}
 	frameSize(e) {
-		let t = this.W / Math.max(1, this.span), n = e.type === S ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2), r = e.thumbnail_ratio, i = typeof r == "number" && Number.isFinite(r) && r > 0 ? Math.max(.44, Math.min(2.5, r)) : 16 / 9, a = e.type === S ? 54 : 82, o = Math.max(18, Math.min(n, a * i));
+		let t = this.W / Math.max(1, this.span), n = e.type === S ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2);
+		if (E(e.type)) {
+			let t = Math.max(44, Math.min(76, e.r * 2.6));
+			return {
+				w: t,
+				h: t
+			};
+		}
+		let r = e.thumbnail_ratio, i = typeof r == "number" && Number.isFinite(r) && r > 0 ? Math.max(.44, Math.min(2.5, r)) : 16 / 9, a = e.type === S ? 54 : 82, o = Math.max(18, Math.min(n, a * i));
 		return {
 			w: o,
 			h: o / i
@@ -778,18 +786,31 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		}
 		for (let e of [...i].sort((e, t) => e.act - t.act)) {
 			if (e.type === S && !this.anchored) continue;
-			let t = k(e), n = e.act > 0, r = e.x, i = e.y, o = this.frameImage(e);
+			let t = A(e), n = e.act > 0, r = e.x, i = e.y, o = this.frameImage(e);
 			if (o) {
 				let { w: a, h: s } = this.frameSize(e);
 				o.container.visible = !0, o.container.position.set(r, i), o.container.alpha = e.a, o.sprite.scale.set(Math.max(a / o.texture.width, s / o.texture.height));
-				let l = Math.min(8, s / 5);
-				o.mask.clear().roundRect(-a / 2, -s / 2, a, s, l).fill(16777215);
-				let u = e === this.selected || e === this.hover, d = O(t, A(e, n), n ? 62 : 42);
-				c.roundRect(r - a / 2, i - s / 2, a, s, l).stroke({
+				let l = e === this.selected || e === this.hover, u = k(t, j(e, n), n ? 62 : 42);
+				if (E(e.type)) {
+					let t = o.texture.height > o.texture.width;
+					o.sprite.anchor.set(.5, t ? .4 : .5), o.mask.clear().circle(0, 0, a / 2).fill(16777215), c.circle(r, i, a / 2).stroke({
+						width: 2.5,
+						color: u,
+						alpha: e.a
+					}), l && c.circle(r, i, a / 2 + 3).stroke({
+						width: 1.5,
+						color: 16777215,
+						alpha: e.a
+					});
+					continue;
+				}
+				o.sprite.anchor.set(.5);
+				let d = Math.min(8, s / 5);
+				o.mask.clear().roundRect(-a / 2, -s / 2, a, s, d).fill(16777215), c.roundRect(r - a / 2, i - s / 2, a, s, d).stroke({
 					width: 2.5,
-					color: d,
+					color: u,
 					alpha: e.a
-				}), u && c.roundRect(r - a / 2 - 3, i - s / 2 - 3, a + 6, s + 6, l + 2).stroke({
+				}), l && c.roundRect(r - a / 2 - 3, i - s / 2 - 3, a + 6, s + 6, d + 2).stroke({
 					width: 1.5,
 					color: 16777215,
 					alpha: e.a
@@ -798,13 +819,13 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 				if (e.linear && e.type !== S) {
 					let a = Math.max(e.r * 2, e.bx1 - e.bx0 + e.r * 2);
 					c.roundRect(r - a / 2, i - e.r, a, e.r * 2, e.r).fill({
-						color: O(t, A(e, n), n ? 62 : 42),
+						color: k(t, j(e, n), n ? 62 : 42),
 						alpha: e.a * .85
 					});
 				} else if (e.type === S) {
-					let t = O(0, A(e, n), n ? 60 : 40);
+					let t = k(0, j(e, n), n ? 60 : 40);
 					n && c.circle(r, i, e.r + 6).fill({
-						color: O(0, 90, 55),
+						color: k(0, 90, 55),
 						alpha: .14
 					}), c.circle(r, i, e.r + 1.5).fill({
 						color: 725024,
@@ -857,10 +878,10 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 					});
 					continue;
 				} else n && e.a > .5 && c.circle(r, i, e.r + 5).fill({
-					color: O(t, 90, 64),
+					color: k(t, 90, 64),
 					alpha: .12
 				}), c.circle(r, i, e.r).fill({
-					color: O(t, A(e, n), n ? e.type === S ? 86 : 62 : 42),
+					color: k(t, j(e, n), n ? e.type === S ? 86 : 62 : 42),
 					alpha: e.a
 				});
 				(e === this.selected || e === this.hover) && c.circle(r, i, e.r + 2.5).stroke({
@@ -873,26 +894,12 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		this.drawLabels(i, a, o);
 	}
 	drawLabels(e, t, n) {
-		let r = this.world.scale.x, a = [];
-		if (this.anchored) for (let e of this.tps) e && e.act && a.push({
+		let r = this.world.scale.x, a = [], o = [];
+		if (this.anchored) for (let e of this.tps) e && e.act && o.push({
 			n: e,
-			s: String(e.timeIndex + 1),
-			pinned: !0
+			s: String(e.timeIndex + 1)
 		});
-		let o = /* @__PURE__ */ new Set();
-		if (t) {
-			w(t.type) || o.add(t);
-			for (let e of n) {
-				let t = this.nodes.get(e);
-				t.type !== S && !w(t.type) && this.visible(t) && o.add(t);
-			}
-		} else for (let t of e.filter((e) => e.type !== S && !w(e.type) && e.act).sort((e, t) => t.r - e.r).slice(0, 16)) o.add(t);
-		for (let e of o) a.push({
-			n: e,
-			s: e.label.length > 30 ? e.label.slice(0, 29) + "…" : e.label,
-			pinned: !1
-		});
-		for (; this.labelPool.length < a.length;) {
+		for (; this.labelPool.length < o.length;) {
 			let e = new i({
 				text: "",
 				style: {
@@ -904,75 +911,71 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			});
 			e.anchor.set(.5, .5), this.labels.addChild(e), this.labelPool.push(e);
 		}
-		let s = a.map((e, t) => {
-			let n = this.labelPool[t];
-			n.text !== e.s && (n.text = e.s), n.scale.set(1 / r);
-			let i = this.labOff.get(e.n.id) ?? {
-				ox: 0,
-				oy: 0
-			};
-			this.labOff.set(e.n.id, i);
-			let a = e.n.x, o = e.pinned ? e.n.y + 20 / r : e.n.y - (this.frameImages.get(e.n.id)?.texture ? this.frameSize(e.n).h / 2 : e.n.r) - 9 / r;
+		this.labelPool.forEach((e, t) => {
+			let n = o[t];
+			if (e.visible = !!n, !n) return;
+			e.text !== n.s && (e.text = n.s), e.scale.set(1 / r);
+			let i = n.n.x, s = n.n.y + 20 / r;
+			e.position.set(i, s), e.alpha = .8, a.push({
+				x: i,
+				y: s,
+				w: e.width + 10 / r,
+				h: e.height + 4 / r
+			});
+		});
+		let s = (e) => e.type !== S && !w(e.type) && !!e.label, c = (e) => {
+			let t = e.x * r + this.world.x, n = e.y * r + this.world.y;
+			return t > -40 && t < this.W + 40 && n > -20 && n < this.H + 20;
+		}, l = [];
+		if (t) {
+			s(t) && l.push(t);
+			for (let e of n) {
+				let n = this.nodes.get(e);
+				n && n !== t && s(n) && this.visible(n) && l.push(n);
+			}
+		} else l.push(...e.filter((e) => s(e) && e.act));
+		let u = l.filter((e) => e === t || c(e)).sort((e, n) => Number(n === t) - Number(e === t) || n.r - e.r).slice(0, 160), d = Math.max(1, ...u.filter((e) => e !== t).map((e) => e.r)), f = this._titleText ??= /* @__PURE__ */ new Map(), p = this._titleFree ??= [], m = /* @__PURE__ */ new Set(), h = u.map((e) => {
+			let n = f.get(e.id);
+			n || (n = p.pop() ?? new i({
+				text: "",
+				style: {
+					fontFamily: "Segoe UI",
+					fontSize: 11,
+					fill: 15001844
+				},
+				resolution: 2
+			}), n.parent || (n.anchor.set(.5, .5), this.labels.addChild(n)), f.set(e.id, n)), m.add(e.id);
+			let a = e.label.length > 30 ? e.label.slice(0, 29) + "…" : e.label, o = e.r / d, s = e === t || o > .6 ? 15 : o > .3 ? 13 : 11;
+			n.text !== a && (n.text = a), n.style.fontSize !== s && (n.style.fontSize = s), n.scale.set(1 / r);
+			let c = n.width + 10 / r, l = n.height + 4 / r, u = e.x, h = e.y - (this.frameImages.get(e.id)?.texture ? this.frameSize(e).h / 2 : e.r) - l / 2 - 3 / r;
 			return {
-				...e,
+				n: e,
 				t: n,
-				o: i,
-				ax: a,
-				ay: o,
-				w: n.width + 10 / r,
-				h: n.height + 4 / r
+				x: u,
+				y: h,
+				w: c,
+				h: l
 			};
-		}), c = new Set(s.filter((e) => !e.pinned).map((e) => e.n)), l = !1;
+		});
+		for (let [e, t] of f) m.has(e) || (t.visible = !1, f.delete(e), p.push(t));
+		let g = new Set((t ? h : h.slice(0, 16)).map((e) => e.n)), _ = !1;
 		for (let t of e) {
 			if (w(t.type)) {
 				let e = this.bb(t);
-				t.lw !== e.w / 2 && (t.lw = e.w / 2, t.lh = 0, l = !0);
+				t.lw !== e.w / 2 && (t.lw = e.w / 2, t.lh = 0, _ = !0);
 				continue;
 			}
-			let e = c.has(t) ? s.find((e) => e.n === t) : null, n = e ? e.w / 2 : 0, r = e ? e.h + 9 : 0;
-			(Math.abs((t.lw ?? 0) - n) > 4 || Math.abs((t.lh ?? 0) - r) > 4) && (t.lw = n, t.lh = r, l = !0);
+			let e = g.has(t) ? h.find((e) => e.n === t) : null, n = e ? e.w / 2 : 0, r = e ? e.h + 9 : 0;
+			(Math.abs((t.lw ?? 0) - n) > 4 || Math.abs((t.lh ?? 0) - r) > 4) && (t.lw = n, t.lh = r, _ = !0);
 		}
-		if (l && (this.selected || !this.hover) && (this.refreshCollide(), this.reheat(.12)), t) {
-			for (let e of s) if (!e.pinned && e.n !== t && !(this.keepLayout && this.stableIds.has(e.n.id)) && Math.hypot(e.o.ox, e.o.oy) < 1 / r) {
-				let n = e.ax - t.x, i = e.ay - t.y, a = Math.hypot(n, i) || 1;
-				e.o.ox = n / a * 24 / r, e.o.oy = i / a * 24 / r;
-			}
-		}
-		let u = (t ? 8 : 4) / r, d = t ? 14 : 4;
-		for (let e = 0; e < d; e++) for (let e = 0; e < s.length; e++) for (let n = e + 1; n < s.length; n++) {
-			let r = s[e], i = s[n], a = i.ax + i.o.ox - (r.ax + r.o.ox), o = i.ay + i.o.oy - (r.ay + r.o.oy), c = (r.w + i.w) / 2 + u - Math.abs(a), l = (r.h + i.h) / 2 + u - Math.abs(o);
-			if (c <= 0 || l <= 0) continue;
-			let d = r.pinned || r.n === t || this.keepLayout && this.stableIds.has(r.n.id) ? 0 : 1, f = i.pinned || i.n === t || this.keepLayout && this.stableIds.has(i.n.id) ? 0 : 1;
-			if (!d && !f) continue;
-			let p = .9 / (d + f);
-			if (l < c * 1.6) {
-				let e = (o >= 0 ? 1 : -1) * l * p;
-				r.o.oy -= e * d, i.o.oy += e * f;
-			} else {
-				let e = (a >= 0 ? 1 : -1) * c * p;
-				r.o.ox -= e * d, i.o.ox += e * f;
-			}
-		}
-		let f = t ? .995 : .82, p = 420 / r, m = this.leaderG.clear();
-		this.labelPool.forEach((e, i) => {
-			let a = s[i];
-			if (e.visible = !!a, !a) return;
-			let o = this.keepLayout && this.stableIds.has(a.n.id) ? 1 : f;
-			a.o.ox = Math.max(-p, Math.min(p, a.o.ox * o)), a.o.oy = Math.max(-p, Math.min(p, a.o.oy * o));
-			let c = Math.max(12 + a.w / 2, Math.min(this.W - 12 - a.w / 2, a.ax + a.o.ox)), l = Math.max(12 + a.h / 2, Math.min(this.H - 12 - a.h / 2, a.ay + a.o.oy));
-			a.o.ox = c - a.ax, a.o.oy = l - a.ay;
-			let u = c, d = l, h = t && a.n !== t && !n.has(a.n.id);
-			e.position.set(u, d), e.alpha = h ? .25 : a.pinned ? .8 : 1, a.pinned || (Math.hypot(a.o.ox, a.o.oy) > 6 / r && m.moveTo(a.n.x, a.n.y).lineTo(u, d + a.h / 2 - 2 / r).stroke({
-				width: 1 / r,
-				color: 9740480,
-				alpha: .35
-			}), t && m.roundRect(u - a.w / 2, d - a.h / 2, a.w, a.h, 4 / r).fill({
-				color: 725024,
-				alpha: .78
-			}));
-		});
-		let h = this._bubbleText ??= [], g = e.filter((e) => w(e.type) && e.a > .15);
-		for (; h.length < g.length;) {
+		_ && (this.selected || !this.hover) && (this.refreshCollide(), this.reheat(.12));
+		let v = this.leaderG.clear(), y = 3 / r;
+		for (let e of h) a.some((t) => Math.abs(t.x - e.x) < (t.w + e.w) / 2 + y && Math.abs(t.y - e.y) < (t.h + e.h) / 2 + y) && e.n !== t ? e.t.visible = !1 : (a.push(e), e.t.visible = !0, e.t.position.set(e.x, e.y), e.t.alpha = t && e.n !== t && !n.has(e.n.id) ? .25 : 1, v.roundRect(e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, 4 / r).fill({
+			color: 725024,
+			alpha: t ? .78 : .55
+		}));
+		let b = this._bubbleText ??= [], x = e.filter((e) => w(e.type) && e.a > .15);
+		for (; b.length < x.length;) {
 			let e = new i({
 				text: "",
 				style: {
@@ -986,10 +989,10 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 				},
 				resolution: 3
 			});
-			e.anchor.set(.5, .5), this.labels.addChild(e), h.push(e);
+			e.anchor.set(.5, .5), this.labels.addChild(e), b.push(e);
 		}
-		h.forEach((e, r) => {
-			let i = g[r];
+		b.forEach((e, r) => {
+			let i = x[r];
 			if (e.visible = !!i, !i) return;
 			if (i === t) {
 				e.visible = !1;
@@ -998,10 +1001,10 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			let a = this.bb(i);
 			a.dot ? e.visible = !1 : (e.text !== a.L && (e.text = a.L), e.style.wordWrapWidth = a.w - 10, e.style.fontSize !== a.fs && (e.style.fontSize = a.fs, e.style.lineHeight = a.lh), e.position.set(i.x, i.y), e.alpha = i.a * (t && i !== t && !n.has(i.id) ? .35 : 1));
 		});
-		let _ = this.topText;
-		if (_.visible = !1, t && w(t.type)) {
+		let C = this.topText;
+		if (C.visible = !1, t && w(t.type)) {
 			let e = this.bb(t);
-			e.dot || (_.visible = !0, _.text !== e.L && (_.text = e.L), _.style.wordWrapWidth = e.w - 10, _.style.fontSize = e.fs, _.style.lineHeight = e.lh, _.position.set(t.x, t.y), _.alpha = 1);
+			e.dot || (C.visible = !0, C.text !== e.L && (C.text = e.L), C.style.wordWrapWidth = e.w - 10, C.style.fontSize = e.fs, C.style.lineHeight = e.lh, C.position.set(t.x, t.y), C.alpha = 1);
 		}
 	}
 	toWorld(e) {
@@ -1369,7 +1372,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		for (let e of t) (n[e.type] ??= []).push(e);
 		let r = (n[S] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
 		delete n[S];
-		let i = k(e), a = Object.entries(e.props ?? {}).filter(([e, t]) => t != null && !x(e, t)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
+		let i = A(e), a = Object.entries(e.props ?? {}).filter(([e, t]) => t != null && !x(e, t)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
       ${e.thumbnail_url ? `<img data-preview src="${y(e.thumbnail_url)}" alt="${y(e.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ""}
       ${e.media?.length ? `
         <section class="mb-4" aria-label="Linked media">
@@ -1401,4 +1404,4 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 	}
 };
 //#endregion
-export { j as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, b as castLooksHtml, y as esc, x as hiddenProp, h as levelOf, v as typeHue, g as typeName };
+export { M as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, b as castLooksHtml, y as esc, x as hiddenProp, h as levelOf, v as typeHue, g as typeName };

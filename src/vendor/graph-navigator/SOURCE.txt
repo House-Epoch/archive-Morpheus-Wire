@@ -1,7 +1,7 @@
-Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 960d418 (origin/main, 2026-10-25), unmodified source.
-EJ 2026-10-25: the graph visuals are exactly the Story Atom build: labels (the 16 largest nodes, a focus and its neighbours, the
-overlap solver), node frames from linked media (#33: icon/frame thumbnails drawn as coloured node frames, cast and time point
-galleries) and the Looks panel all come from upstream. The earlier MW hand patches to this file (graph-behavior 2026-10-23,
+Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 98421fe (EJ-submit/dev-store-persist, on origin/main 960d418), unmodified source.
+EJ 2026-10-25: the graph visuals are exactly the Story Atom build: titles over their nodes (no leader lines; hidden only where they
+would overlap), node frames from linked media (cast and props in larger circles, places and time points in the picture's own shape),
+cast and time point galleries and the Looks panel all come from upstream. The earlier MW hand patches to this file (graph-behavior 2026-10-23,
 viewer-latency 2026-10-24, cast looks 2026-10-24) are dropped; port any of them to storyatom-cloud-mcp first if still wanted.
 
 How it was built (no hand edits):
