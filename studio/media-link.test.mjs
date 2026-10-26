@@ -277,3 +277,17 @@ test('link: a style reference goes to the story look node whatever node the chat
   assert.equal(links[0][1].role, 'style_ref');
   assert.equal(links[0][1].workspace_id, 'workspace_film');
 });
+
+test('media list: each picture the person attached carries its file name', async () => {
+  const A = 'media_' + 'a'.repeat(32), B = 'media_' + 'b'.repeat(32);
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    store: { readChat: async () => [{ role: 'user', content: 'this is the look', files: [{ id: 'att_0000000000000001', name: 'look.png', kind: 'image', media_id: A }] }] },
+    morpheus: async () => ({ structuredContent: { media: [{ media_id: A, width: 10 }, { media_id: B, width: 20 }] } }),
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  const media = (r.data.media ?? r.data.structuredContent?.media);
+  assert.equal(media.find(m => m.media_id === A).name, 'look.png');
+  assert.equal(media.find(m => m.media_id === B).name, undefined);
+});

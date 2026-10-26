@@ -246,6 +246,17 @@ function timePointId(id) {
   return id;
 }
 
+/** media_id -> the file name the person attached it under, read from the files on the person's stored messages. */
+export async function attachedNames(ctx, project) {
+  const names = new Map();
+  if (typeof ctx?.store?.readChat !== 'function' || !ctx?.person?.id) return names;
+  const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+  for (const e of chat ?? []) {
+    if (e?.role !== 'user' || !Array.isArray(e.files)) continue;
+    for (const f of e.files) if (typeof f?.media_id === 'string' && typeof f?.name === 'string') names.set(f.media_id, f.name.slice(0, 200));
+  }
+  return names;
+}
 // EJ: any picture can go to the story, a picked sketch too: its id (explore_id) is stored in Morpheus Wire first, then linked.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function linkMedia(ctx, a) {
@@ -375,7 +386,12 @@ const BASE_TOOLS = [
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
-      return mw(ctx, 'list_media', args);
+      // Each picture the person attached is listed with its file name (loop 7: with ids and sizes only, "my style picture" was
+      // answered twice with another upload). The names come from the chat's own attachment notes.
+      const listed = await mw(ctx, 'list_media', args);
+      const names = await attachedNames(ctx, args.project_id);
+      if (!names.size || !Array.isArray(listed?.media)) return listed;
+      return { ...listed, media: listed.media.map(m => (names.has(m?.media_id) ? { ...m, name: names.get(m.media_id) } : m)) };
     },
   },
   {
