@@ -156,13 +156,18 @@ async function prepareStoryboardItem(ctx, p, request) {
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
 const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
-async function itemGraph(ctx, p, request) {
+export async function itemGraph(ctx, p, request) {
   const raw = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
   // Story Atom answers a place with `location` (its slice, which carries the name), a person with `identity`, a prop with `prop_slice`:
   // the name and the location slice are read from there when the answer has no top-level field (a location draft was refused for a
   // missing name while the slice held it).
+  // A person's appearance, age, wardrobe and mark come from `identity` too (a cast sheet prepared from a wave was refused,
+  // preset_field_missing, while Story Atom held all four; a numeric age is sent as text, as the route takes it).
+  const who = raw.identity ?? {};
   const answer = { ...raw,
-    name: raw.name ?? raw.location?.name ?? raw.identity?.character_name ?? raw.prop_slice?.name,
+    name: raw.name ?? raw.location?.name ?? who.character_name ?? raw.prop_slice?.name,
+    appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
+    wardrobe: raw.wardrobe ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
     location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }

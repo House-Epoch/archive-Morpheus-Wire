@@ -73,3 +73,14 @@ test('a priced storyboard item freezes its time points, and the item request car
   const ctx = { owner: 'user_x', repo: { wave: async () => ({ workspace_id: 'workspace_main', items: [item] }) } };
   assert.deepEqual((await waveItemRequest(ctx, { project_id: 'project_x', wave_id: 'wave_x', item_key: item.key })).time_points, tps);
 });
+
+test('a wave item takes the appearance, age, wardrobe and mark of a person from the Story Atom identity answer', async () => {
+  const { itemGraph } = await import('../src/core/tools/execution.js');
+  const ctx = { owner: 'user_x', storyAtom: { graphFields: async () => ({ style_line: 'Warm film.',
+    identity: { node: 'character_ada', character_name: 'Ada', appearance: 'Tall, cropped hair.', age: 'mid-thirties', wardrobe: 'grey coat', notable_mark: null } }) } };
+  assert.deepEqual(await itemGraph(ctx, { project_id: 'project_x' }, { workspace_id: 'workspace_main', node: 'character_ada' }),
+    { name: 'Ada', appearance: 'Tall, cropped hair.', age: 'mid-thirties', wardrobe: 'grey coat', style_line: 'Warm film.' });
+  const numeric = { ...ctx, storyAtom: { graphFields: async () => ({ identity: { character_name: 'Ole', appearance: 'Grey beard.', age: 52, wardrobe: 'apron', notable_mark: 'scar' } }) } };
+  const g = await itemGraph(numeric, { project_id: 'project_x' }, { node: 'character_ole' });
+  assert.deepEqual([g.age, g.mark], ['52', 'scar']);
+});
