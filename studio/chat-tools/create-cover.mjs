@@ -300,9 +300,15 @@ const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || Strin
 // default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
 // STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
 async function linkStyleRef(ctx, project, node, media_id) {
-  const workspace_id = ctx.workspaceId || (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null;
-  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}), idempotency_key: linkKey(project, node, media_id, 'style_ref') }));
-  if (workspace_id) await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+  // A conversation is bound to its own workspace only (never the project's current one); without a conversation, the project's.
+  const workspace_id = ctx.conversationId ? (ctx.workspaceId || null)
+    : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null;
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}),
+    idempotency_key: linkKey(project, node, media_id, 'style_ref' + (workspace_id ? ':' + workspace_id : '')) }));
+  if (!workspace_id) return null;
+  // The workspace's look goes the way the workspace tool sends it: a conversation's through its own configure path and scope checks.
+  if (ctx.conversationId && typeof ctx.configureWorkspace === 'function') await ctx.configureWorkspace({ action: 'style', media_style: node });
+  else await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
   return workspace_id;
 }
 
