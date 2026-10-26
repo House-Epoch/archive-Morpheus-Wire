@@ -110,17 +110,26 @@ function aliased(given, named) {
 async function hold(ctx, project, a) {
   const named = txt(a.name);
   const given = aliased(flatFields(a.fields && typeof a.fields === 'object' ? a.fields : {}), named && named.toLowerCase() !== STORY_LOOK);
-  const name = named || (isStyleNote(given) ? STORY_LOOK : '');
-  if (!name) throw new Error(`name_required: one hold per character, place or prop, by the name in the script; the story's look uses only ${(FIELDS.style ?? []).join(', ')}`);
-  const fields = {};
+  // EJ loop 7: a word with no field is kept in the person's words as note text, never refused (the chat retried refused holds until its
+  // turn ran out, and then told the person their look was not saved).
+  const fields = {}, extra = [];
   for (const [k, v] of Object.entries(given)) {
-    if (!ALL_FIELDS.includes(k)) throw new Error(`invalid_field: ${k}. Fields: ${FIELD_HELP}`);
-    if (txt(v)) fields[k] = txt(v).slice(0, 500);
+    if (!txt(v)) continue;
+    if (ALL_FIELDS.includes(k)) fields[k] = txt(v).slice(0, 500);
+    else extra.push(`${k.replace(/_/g, ' ')}: ${txt(v)}`);
   }
-  // One note per name: the story's look is held alone; a character's, place's or prop's details under its own name.
-  const styleKeys = Object.keys(fields).filter(k => (FIELDS.style ?? []).includes(k));
-  if (styleKeys.length && styleKeys.length < Object.keys(fields).length) throw new Error(`split_hold: hold the story look alone (${(FIELDS.style ?? []).join(', ')}, no name), then one hold per character, place or prop by its script name`);
-  const text = txt(a.text).slice(0, 2000);
+  const isStyle = k => (FIELDS.style ?? []).includes(k);
+  const look = Object.fromEntries(Object.entries(fields).filter(([k]) => isStyle(k)));
+  const rest = Object.fromEntries(Object.entries(fields).filter(([k]) => !isStyle(k)));
+  const text = [txt(a.text), ...extra].filter(Boolean).join('; ').slice(0, 2000);
+  const name = named || (Object.keys(look).length && !Object.keys(rest).length ? STORY_LOOK : '');
+  if (!name) throw new Error(`name_required: one hold per character, place or prop, by the name in the script; the story's look uses only ${(FIELDS.style ?? []).join(', ')}`);
+  // One note per name: a hold that mixes the story's look with a character, place or prop is split, the look part to the story look.
+  if (Object.keys(look).length && Object.keys(rest).length) {
+    const lookPart = await hold(ctx, project, { fields: look });
+    const namedPart = await hold(ctx, project, { name, fields: rest, text, explore_id: a.explore_id, media_id: a.media_id, role: a.role });
+    return { ...namedPart, look: lookPart, tell: [lookPart.tell, namedPart.tell].filter(Boolean).join(' ') || null };
+  }
   // A picture held with the note (a sketch the person picked, or a picture they gave): it lands on the node with the details.
   const media_id = name === STORY_LOOK ? null : await mediaOf(ctx, a);
   const role = PICTURE_ROLES.includes(a.role) ? a.role : 'icon';
@@ -131,14 +140,21 @@ async function hold(ctx, project, a) {
     if (Number(ov.time_points) > 0) {
       // The look of a built story is written now, on its look node (filed when the story has none): loop 7's tone and genre for the
       // look were held and refused while the story was already built.
+      let lookDone = false, noted = null;
       if (Object.keys(fields).length && isStyleNote(fields)) {
         // Story Atom's look node keeps one style line: the genre and tone go into it, so the person's words are kept (they were dropped).
         const line = [fields.style_line, fields.genre && `genre: ${fields.genre}`, fields.tone && `tone: ${fields.tone}`].filter(Boolean).join('; ').slice(0, 500);
         const style = await ensureStyleNode(ctx, project, line);
         if (style) {
           const r = await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project });
-          if (r?.accepted !== false || r?.already) return { held: false, written: true, node_name: STORY_LOOK, tell: 'The look of the story now carries that.' };
+          lookDone = r?.accepted !== false || Boolean(r?.already);
         }
+      }
+      // Words that fit no field of a character, place or prop are a story detail: the story's notes inbox (Graph Note) takes them.
+      if (text && (lookDone || !Object.keys(fields).length)) noted = await storyNote(ctx, project, name === STORY_LOOK ? text : `${name}: ${text}`);
+      if (lookDone || noted) {
+        return { held: false, written: lookDone, noted: Boolean(noted), ...(noted ? { inbox: noted } : {}),
+          tell: [lookDone && 'The look of the story now carries that.', noted && 'The rest is noted for the story.'].filter(Boolean).join(' ') };
       }
       const picture = media_id ? await pictureTo(ctx, project, { name, media_id, role }) : null;
       return { held: false, write_now: Boolean(Object.keys(fields).length || text), ...(picture ? { picture } : {}), tell: picture?.tell ?? null };
@@ -397,6 +413,15 @@ const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || Strin
 // Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
 // default, set by the first pick): the link carries the workspace, and the workspace is told to use this node. Morpheus stamps the
 // STYLE REFERENCE ONLY band on the style_ref role whenever a generation uses it.
+/** A story detail sent to the story's notes inbox (Graph Note) on a built story: the inbox id, or null when it could not be sent. */
+async function storyNote(ctx, project, text) {
+  if (!ctx.graphNote?.note) return null;
+  try {
+    const before = await ctx.graphNote.status(project);
+    if (!before?.running) await ctx.graphNote.start(project);
+    return (await ctx.graphNote.note(project, { text: String(text).slice(0, 2000), kind: 'note' }))?.id ?? null;
+  } catch { return null; }
+}
 /** The story's look node, filed through Story Atom's forms when the story has none (its style line: the person's words, else plain). */
 async function ensureStyleNode(ctx, project, styleLine = '') {
   const found = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');

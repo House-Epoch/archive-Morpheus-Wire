@@ -120,10 +120,12 @@ test('hold before any graph exists is allowed without a build', async () => {
   assert.equal(r.held, true);
 });
 
-test('hold refuses fields that fill_fields does not know, and empty holds', async () => {
+test('hold keeps a word with no field as note text (never refused), and refuses empty holds', async () => {
   const ctx = fakeCtx({ build: { project: P, status: 'running' } });
-  // "hair" is an everyday name for appearance now (EJ loop); a word with no field is still refused.
-  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { favourite_song: 'red' } }), /invalid_field/);
+  // "hair" is an everyday name for appearance now (EJ loop); a word with no field is kept as note text (EJ loop 7).
+  const kept = await run(ctx, { action: 'hold', name: 'Julie', fields: { favourite_song: 'red' } });
+  assert.equal(kept.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'favourite song: red');
   await assert.doesNotReject(run(ctx, { action: 'hold', name: 'Julie', fields: { hair: 'red' } }));
   await assert.doesNotReject(run(ctx, { action: 'hold', fields: { visual_style: 'grainy live action', mood: 'tense' } }));
   await assert.rejects(run(ctx, { action: 'hold', name: 'Julie' }), /nothing_to_hold/);
@@ -403,10 +405,12 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(later.waiting, []);
 });
 
-test('hold errors name the right fields, so a wrong call corrects itself', async () => {
+test('hold with no name still asks for one; an unknown field under a name is kept as text', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
   await assert.rejects(run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } }), /name_required/);
-  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } }), /invalid_field: julie_look\. Fields: cast: appearance, age/);
+  const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } });
+  assert.equal(r.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'julie look: seventeen');
 });
 
 test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Aunt Mary', async () => {
@@ -419,10 +423,12 @@ test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Au
   assert.equal(ctx.notes.length, 0);
 });
 
-test('hold refuses the story look mixed with a character in one note, and says how to split it', async () => {
+test('hold splits the story look from a character in one note: the look part to the story look', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
-  await assert.rejects(run(ctx, { action: 'hold', name: 'style and looks', fields: { style_line: 'grainy 90s', wardrobe: 'yellow raincoat' } }), /split_hold: hold the story look alone/);
-  assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+  const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { style_line: 'grainy 90s', wardrobe: 'yellow raincoat' } });
+  assert.equal(r.held, true);
+  const notes = await ctx.store.readHeld('u1', P);
+  assert.deepEqual(notes.map(n => [n.name, n.fields]), [['the story look', { style_line: 'grainy 90s' }], ['Julie', { wardrobe: 'yellow raincoat' }]]);
 });
 
 test('hold accepts the field names the model uses: outfit, mark, inside, and style for the story look', async () => {
@@ -550,4 +556,20 @@ test('plan: the look counts as set from the look node (its style reference pictu
   const bare = fakeCtx({ graph: [], overview: { time_points: 5 } });
   const r2 = await run(bare, { action: 'plan' });
   assert.equal(r2.needs.includes('style (look, palette, rendering)'), true);
+});
+
+// EJ loop 7, the live call: a built story, the look's genre and tone with a detail that fits no field. The look is written, the detail
+// goes to the story's notes inbox, and nothing is refused.
+test('hold on a built story: look fields written, an unknown detail noted for the story, nothing refused', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const fillTool = (await import('./fill-fields.mjs')).TOOLS.find(t => t.name === 'fill_fields');
+  const orig = fillTool.handler;
+  fillTool.handler = async () => ({ accepted: true });
+  try {
+    const r = await run(ctx, { action: 'hold', name: 'The Story', fields: { genre: 'period drama', tone: 'quietly tense', main_place: 'the pavilion across the canal' } });
+    assert.equal(r.written, true);
+    assert.equal(r.noted, true);
+    assert.deepEqual(ctx.notes, [{ text: 'The Story: main place: the pavilion across the canal', kind: 'note' }]);
+  } finally { fillTool.handler = orig; }
 });
