@@ -1859,3 +1859,11 @@ test('loop 8: a graph edit the person asked for is a quick save; a skill load is
   assert.equal(isQuickSave('skill', JSON.stringify({ action: 'load', name: 'graph-edit' })), false);
   assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { request: 'combine them' } })), false);
 });
+
+test('a reply never carries its own picture or file links; a lead-in left pointing at nothing goes too', async () => {
+  const { dropReplyLinks } = await import('./chat.mjs');
+  const reply = 'Two pictures have come back so far. Here they are:\n\n![Preview 1](http://localhost:3217/dev-storage/Some Title//output_0.png)\n\n![Preview 2](http://localhost:3217/dev-storage/Some Title//output_0.png)\n\nShall we go on?';
+  assert.equal(dropReplyLinks(reply), 'Two pictures have come back so far.\n\nShall we go on?');
+  assert.equal(dropReplyLinks('See [the card](https://example.com/x) above.'), 'See the card above.');
+  assert.equal(dropReplyLinks('Nothing to strip here.'), 'Nothing to strip here.');
+});

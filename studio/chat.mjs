@@ -221,6 +221,21 @@ export function unsavedClaim(text, { wrote = false, makingSet = true, earlier = 
 // The reply word cap (Gate A) for a dispatched question woven into a reply: drop its recap paragraph, then its detail sentence.
 export const REPLY_WORDS = 70;
 const wordCount = t => String(t ?? '').split(/\s+/).filter(Boolean).length;
+// A reply never carries its own picture or file links: the page shows pictures as cards, and a link the model writes is a guess
+// (one put the project title where a media id goes). Image and http links are dropped, a plain link keeps its words, and a lead-in
+// left pointing at nothing ("Here they are:") goes with them.
+const REPLY_IMAGE_RE = /!\[[^\]]*\]\([^)]*\)/g;
+const REPLY_LINK_RE = /\[([^\]]*)\]\((?:https?:|\/)[^)]*\)/g;
+const BARE_URL_RE = /\bhttps?:\/\/\S+/g;
+const LEAD_IN_RE = /(?:^|\s)(?:here (?:they are|it is|is one|are they)|see (?:them|it) below|take a look)\s*:\s*$/i;
+export function dropReplyLinks(text) {
+  const s = String(text ?? '');
+  const stripped = s.replace(REPLY_IMAGE_RE, '').replace(REPLY_LINK_RE, '$1').replace(BARE_URL_RE, '');
+  if (stripped === s) return s;
+  const paras = stripped.split(/\n{2,}/).map(p => p.split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n')).filter(Boolean);
+  return paras.map(p => p.replace(LEAD_IN_RE, '').trim()).filter(Boolean).join('\n\n');
+}
+
 export function capDispatch(text) {
   const src = String(text ?? '');
   if (wordCount(src) <= REPLY_WORDS) return src;
@@ -2425,6 +2440,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (failed !== out) { fixes.push('failed_check'); out = failed; }
     const unverified = dropVerifyTalk(out, notice ? '' : String(userEntry?.display ?? userEntry?.content ?? ''));
     if (unverified !== out) { fixes.push('verify_talk'); out = lastQuestion(unverified) ? unverified : [unverified.trim(), await questionFor()].filter(Boolean).join('\n\n'); }
+    const linkless = dropReplyLinks(out);
+    if (linkless !== out) { fixes.push('reply_link'); out = linkless; }
     const internal = dropInternalWrites(out);
     if (internal !== out) { fixes.push('internal_write'); out = internal; }
     if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
