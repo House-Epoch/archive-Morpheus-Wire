@@ -41,6 +41,7 @@ import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './
 import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, makeExploreImages } from './explore-images.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
+import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -367,6 +368,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
         project = started?.structuredContent?.project_id;
         if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+        await store.putSource(person.id, project, { name: title, text: source }).catch(() => {});
       }
     } else {
       if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
@@ -378,6 +380,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
       project = started?.structuredContent?.project_id;
       if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      await store.putSource(person.id, project, { name: name.trim(), text: source }).catch(() => {});
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
@@ -431,7 +434,10 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
   const report = e => {
-    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') state.stage1_done = true;
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') {
+      state.stage1_done = true;
+      invalidateStoryCache(state.project);
+    }
     recordEvent(state, e);
     persistEventsSoon(state);
   };
@@ -439,6 +445,7 @@ function launchPregraph(person, state) {
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
+      invalidateStoryCache(state.project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
@@ -613,10 +620,17 @@ app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   res.json(await skillOps.graphNoteStatus(await personFor(req), req.params.project));
 }));
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
-  res.json(await skillOps.graphNoteInbox(await personFor(req), req.params.project, req.body));
+  const person = await personFor(req);
+  const out = await skillOps.graphNoteInbox(person, req.params.project, req.body);
+  invalidateStoryCache(req.params.project);
+  res.json(out);
 }));
 app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) => {
   res.json(await skillOps.graphNoteReceipt(await personFor(req), req.params.project, req.params.id));
+}));
+app.get('/studio-api/story-context/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await getProjectStoryContext(person, req.params.project, { force: req.query.refresh === '1' }));
 }));
 
 // Add Source (directive 62): new source on an existing project. The pre-graph runs on the new time points only, then the result
@@ -643,6 +657,107 @@ const chatBusy = new Map();
 const gate = turnGate();
 const drain = createDrain({ turns: chatBusy, log: turnLog });
 const STOP_OR_PAUSE_RE = /^\s*(?:please\s+)?(?:stop|pause|hold)(?:\s+(?:now|here|for now|this|that|it|the task|the job))?(?:\s*,?\s*please)?[.!]?\s*$/i;
+
+// Per-project Story Knowledge Cache & Recache Registry (D-20261025-017):
+// Ensures the chat model and fill_fields(explore) always have grounded Era, Setting, Cast, Places, Style, and Source excerpt context,
+// and immediately recaches whenever a pregraph build step, graph_note, fill_fields(write), or source upload occurs.
+const projectStoryCache = new Map();
+const projectRecacheCounts = new Map();
+
+function invalidateStoryCache(project) {
+  if (!project) return;
+  for (const k of projectStoryCache.keys()) {
+    if (k.endsWith(':' + project)) projectStoryCache.delete(k);
+  }
+  projectRecacheCounts.set(project, (projectRecacheCounts.get(project) || 0) + 1);
+}
+
+async function getProjectStoryContext(person, project, { force = false } = {}) {
+  if (!project) return null;
+  const key = `${person.id}:${project}`;
+  const active = activeBuildOf(pregraphs, person.id);
+  const isBuilding = Boolean(active && active.project === project && active.status === 'running');
+  const ttlMs = isBuilding ? 12000 : 45000;
+  const cached = projectStoryCache.get(key);
+  if (!force && cached && Date.now() - cached.cachedAtMs < ttlMs) return cached.data;
+
+  let sourceText = '';
+  let sourceName = null;
+  try {
+    const held = await store.getSource(person.id, project);
+    if (held?.text) {
+      sourceText = String(held.text);
+      sourceName = held.name ?? null;
+    }
+  } catch {}
+  if (!sourceText) {
+    for (const st of pregraphs.values()) {
+      if (st.project === project && st.source) {
+        sourceText = String(st.source);
+        sourceName = st.name ?? null;
+        break;
+      }
+    }
+  }
+
+  let characters = [], locations = [], props = [], styles = [], overview = null;
+  try {
+    const saClient = await mcp(person, 'sa');
+    const [ovRes, charRes, locRes, propRes, styleRes] = await Promise.all([
+      saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+    ]);
+    overview = ovRes?.structuredContent ?? null;
+    characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
+    props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
+    styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
+  } catch {}
+
+  const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
+  const worldSummary = extractStoryWorldSummary({ text: sourceText, locations, styleLine });
+  const charSummary = characters.slice(0, 8).map(c => {
+    const desc = [c.description, c.fields?.appearance, c.fields?.wardrobe].filter(Boolean).join(', ');
+    return desc ? `${c.name} (${desc.slice(0, 100)})` : c.name;
+  }).join('; ');
+  const locSummary = locations.slice(0, 6).map(l => {
+    const desc = [l.description, l.fields?.lighting].filter(Boolean).join(', ');
+    return desc ? `${l.name} (${desc.slice(0, 80)})` : l.name;
+  }).join('; ');
+  const excerpt = sourceText ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 550) : '';
+
+  const noteLines = [];
+  if (worldSummary) noteLines.push(`- World / Era / Setting: ${worldSummary}`);
+  if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
+  if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
+  if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+
+  const data = {
+    project,
+    cachedAt: new Date().toISOString(),
+    recacheCount: projectRecacheCounts.get(project) || 0,
+    hasSource: Boolean(sourceText),
+    sourceName,
+    sourceWords: sourceText ? sourceText.split(/\s+/).filter(Boolean).length : 0,
+    timePoints: overview?.time_points ?? 0,
+    characterCount: characters.length,
+    locationCount: locations.length,
+    propCount: props.length,
+    styleCount: styles.length,
+    characters: characters.map(c => c.name).filter(Boolean),
+    locations: locations.map(l => l.name).filter(Boolean),
+    props: props.map(p => p.name).filter(Boolean),
+    styleLine: styleLine || null,
+    worldSummary: worldSummary || null,
+    promptContext: worldSummary,
+    systemNote: noteLines.length ? `Story context on file for this project (use only these facts; keep all sketches and questions faithful to this era and setting):\n${noteLines.join('\n')}` : '',
+  };
+  projectStoryCache.set(key, { cachedAtMs: Date.now(), data });
+  return data;
+}
 const conversations = createConversationService({
   store,
   // Off until the conversation migration (20261025230525) is applied to the database: set STUDIO_CONVERSATIONS_ENABLED=true then.
@@ -739,6 +854,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
     uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
+    storyContext: () => getProjectStoryContext(person, project),
+    invalidateStoryCache: () => invalidateStoryCache(project),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
     exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
   };
@@ -854,6 +971,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     }
     // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
     const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+    if (attachment) invalidateStoryCache(project);
     text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();

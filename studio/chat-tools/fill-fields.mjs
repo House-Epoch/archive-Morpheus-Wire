@@ -517,6 +517,32 @@ const FRAMES = {
     ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story']],
 };
 const STORY_MAX = 900;
+const ERA_CUES_RE = /\b(Ming(?:\s+Dynasty)?|Qing(?:\s+Dynasty)?|Tang(?:\s+Dynasty)?|Song(?:\s+Dynasty)?|Han(?:\s+Dynasty)?|Joseon|Edo(?:\s+period)?|Meiji|Feudal|Medieval|Renaissance|Victorian|Edwardian|Regency|Ancient\s+[A-Z][a-z]+|Imperial\s+[A-Z][a-z]+|1[5-9]\d0s|20\d0s|cyberpunk|steampunk|post-apocalyptic|noir|western)\b/gi;
+const SETTING_CUES_RE = /\b(pavilion|canal|courtyard|pagoda|teahouse|lanterns?|silk|hanfu|robes?|tunic|gown|kimono|carriage|horseback|sword|ink-wash|scrolls?|bamboo|lotus|orchid)\b/gi;
+
+/** Extracts a concise era, setting, and world context line from story text, location nodes, and style nodes so sketches never drift into modern anachronisms. */
+export function extractStoryWorldSummary({ text = '', locations = [], styleLine = '' } = {}) {
+  const src = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const eras = [...new Set((src.match(ERA_CUES_RE) || []).map(s => s.trim()))].slice(0, 4);
+  const settingCues = [...new Set((src.match(SETTING_CUES_RE) || []).map(s => s.toLowerCase()))].slice(0, 6);
+  const locNames = (Array.isArray(locations) ? locations : [])
+    .map(l => (typeof l === 'string' ? l : l?.name ?? l?.node ?? ''))
+    .map(s => String(s).trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  const parts = [];
+  if (eras.length) parts.push(`Era/Period: ${eras.join(', ')} (period-accurate attire and architecture, no modern jeans or contemporary clothing)`);
+  else if (settingCues.some(c => ['pavilion', 'hanfu', 'pagoda', 'teahouse', 'scroll', 'scrolls', 'robes', 'robe', 'tunic'].includes(c))) {
+    parts.push(`Historical traditional setting (${settingCues.join(', ')}; period-appropriate traditional attire, no modern jeans or contemporary street clothes)`);
+  }
+  if (locNames.length) parts.push(`Story settings: ${locNames.join(', ')}`);
+  else if (settingCues.length) parts.push(`Setting motifs: ${settingCues.join(', ')}`);
+  if (styleLine) parts.push(`Visual style: ${String(styleLine).trim()}`);
+  if (src && !parts.length) {
+    parts.push(`Story premise: ${src.slice(0, 220).replace(/\s+\S*$/, '')}`);
+  }
+  return parts.join('. ');
+}
 
 /** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
 // What a sketch is drawn from: the node's description and real fields, never Story Atom's own bookkeeping (its notes log every pronoun
@@ -619,10 +645,32 @@ export function sketchOptions(node, type, context = {}) {
   const person = type === 'cast' ? personOf(node) : null;
   const what = person ? `a ${person}` : { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
   const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
+  // The story's setting (lane-chat D-20261025-017) when the world read gave none, so a sketch is never placed outside its story.
+  const setting = !context.world && String(context.setting ?? '').trim() ? ` Story world & setting: ${String(context.setting).trim()}.` : '';
   return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
     label,
-    prompt: `${node.name}, ${what}. ${frame}. ${facts} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
+    prompt: `${node.name}, ${what}. ${frame}. ${facts}${setting} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
   }));
+}
+
+async function resolveExploreWorldContext(ctx, project, node) {
+  let worldContext = '';
+  if (typeof ctx?.storyContext === 'function') {
+    try {
+      const info = await ctx.storyContext(project, node);
+      if (typeof info === 'string') worldContext = info.trim();
+      else if (info && typeof info === 'object') {
+        worldContext = String(info.promptContext || info.worldSummary || info.summaryLine || '').trim();
+      }
+    } catch {}
+  }
+  if (!worldContext && typeof ctx?.store?.getSource === 'function' && ctx?.person?.id) {
+    try {
+      const held = await ctx.store.getSource(ctx.person.id, project);
+      if (held?.text) worldContext = extractStoryWorldSummary({ text: held.text });
+    } catch {}
+  }
+  return worldContext;
 }
 
 async function explore(ctx, project, a) {
@@ -668,7 +716,9 @@ async function explore(ctx, project, a) {
     }
   }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
-  const context = await storyWorld(ctx, project).catch(() => ({}));
+  const world = await storyWorld(ctx, project).catch(() => ({}));
+  const setting = await resolveExploreWorldContext(ctx, project, node).catch(() => '');
+  const context = { ...world, ...(setting ? { setting } : {}) };
   // Details the person gave while the story was building wait as held notes (cover hold): they belong in the sketch too.
   if (node) {
     const held = await heldFor(ctx, project, node.name).catch(() => []);
@@ -680,7 +730,8 @@ async function explore(ctx, project, a) {
   } else {
     // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
     const said = node ? [type === 'cast' && personOf(node) ? `a ${personOf(node)}` : '', storyLine(node)].filter(Boolean).join('; ') : '';
-    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''} ${sketchContext(context)}` }));
+    const place = !context.world && setting ? ` (Story world & setting: ${setting})` : '';
+    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place} ${sketchContext(context)}` }));
   }
   if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));
   const labels = options.map(o => o.label);
