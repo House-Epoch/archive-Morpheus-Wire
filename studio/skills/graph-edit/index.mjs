@@ -149,17 +149,35 @@ async function rename(ctx, project, a) {
   return now?.name === to ? outcome([`It is now called ${to}.`], []) : outcome([], [`The name did not change; it is still ${now?.name ?? n.name}.`]);
 }
 
+// What can nest under what (EJ 2026-10-26): a place inside a place (its parent); a state under the cast member, place, prop or wardrobe
+// it changes (its base, of_node: an altered appearance under its cast member, a prop's states under the prop); wardrobe under the cast
+// member who wears it (worn_by). Names are matched among these kinds first, so a same-named item of another kind never makes it ask.
+const NEST_CHILD = ['locations', 'state', 'wardrobe'];
+const NEST_HOLDER = ['locations', 'characters', 'props', 'wardrobe'];
+const STATE_BASES = ['characters', 'locations', 'props', 'wardrobe'];
+const ids = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []);
 async function nest(ctx, project, a) {
-  const p = await pair(ctx, project, a, ['locations']);
-  if (p.stop) return p.stop;
-  const { from: c, to: parent } = p;
-  if (c.kind !== 'locations') return outcome([], [`${c.name} can't be placed inside another item yet.`]);
-  if (parent.kind !== 'locations' || parent.node === c.node) return outcome([], [`${parent.name} can't hold ${c.name}.`]);
-  if (c.fields?.parent === parent.node) return outcome([`${c.name} is already inside ${parent.name}.`], []);
-  const no = await write(ctx, project, { locations: [{ node: c.node, parent: parent.node }] });
-  if (no) return outcome([], [`${c.name} is not inside ${parent.name}: ${refusal(no)}`]);
+  const x = await pickIn(ctx, project, a, 'node', NEST_CHILD);
+  if (x.stop) return x.stop;
+  const y = await pickIn(ctx, project, a, 'target', NEST_HOLDER);
+  if (y.stop) return y.stop;
+  const c = x.node, holder = y.node;
+  if (holder.node === c.node) return outcome([], [`${c.name} can't hold itself.`]);
+  let form, holds, said;
+  if (c.kind === 'locations' && holder.kind === 'locations') {
+    if (c.fields?.parent === holder.node) return outcome([`${c.name} is already inside ${holder.name}.`], []);
+    form = { locations: [{ node: c.node, parent: holder.node }] }; holds = n => n?.fields?.parent === holder.node; said = 'inside';
+  } else if (c.kind === 'state' && STATE_BASES.includes(holder.kind)) {
+    if (c.fields?.of_node === holder.node) return outcome([`${c.name} already belongs to ${holder.name}.`], []);
+    form = { state: [{ node: c.node, of_node: holder.node }] }; holds = n => n?.fields?.of_node === holder.node; said = 'a state of';
+  } else if (c.kind === 'wardrobe' && holder.kind === 'characters') {
+    if (ids(c.fields?.worn_by).includes(holder.node)) return outcome([`${holder.name} already wears ${c.name}.`], []);
+    form = { wardrobe: [{ node: c.node, worn_by: unique([...ids(c.fields?.worn_by), holder.node]) }] }; holds = n => ids(n?.fields?.worn_by).includes(holder.node); said = 'worn by';
+  } else return outcome([], [`${c.name} can't go under ${holder.name}: a place goes inside a place, a state under what it changes, wardrobe under who wears it.`]);
+  const no = await write(ctx, project, form);
+  if (no) return outcome([], [`${c.name} is not ${said} ${holder.name}: ${refusal(no)}`]);
   const now = await readNode(ctx, project, c.node);
-  return now?.fields?.parent === parent.node ? outcome([`${c.name} is now inside ${parent.name}.`], []) : outcome([], [`${c.name} is not inside ${parent.name} yet.`]);
+  return holds(now) ? outcome([`${c.name} is now ${said} ${holder.name}.`], []) : outcome([], [`${c.name} is not ${said} ${holder.name} yet.`]);
 }
 
 /** Moves one moment's presence of a node on or off (cast, props or location), and the node's own moment list with it. */

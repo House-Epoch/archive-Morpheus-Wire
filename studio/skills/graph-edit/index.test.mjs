@@ -53,12 +53,14 @@ function apply(forms, N, M, Pa, refuse, rejected) {
   for (const e of forms.time_point ?? []) {
     for (const k of ['cast', 'props', 'location']) if (k in e) M[e.time_point][k] = e[k];
   }
-  for (const kind of ['characters', 'locations', 'props']) {
+  for (const kind of ['characters', 'locations', 'props', 'state', 'wardrobe']) {
     for (const e of forms[kind] ?? []) {
       const n = N[e.node];
       if (refuse[e.node]) { rejected.push({ kind: 'invalid_form', node: e.node, message: refuse[e.node] }); continue; }
       if ('name' in e) n.name = e.name;
       if ('parent' in e) n.fields.parent = e.parent;
+      if ('of_node' in e) n.fields.of_node = e.of_node;
+      if ('worn_by' in e) n.fields.worn_by = [...e.worn_by];
       if ('owner' in e) n.fields.owner = e.owner;
       if ('born_from' in e) Pa[e.node] = [...e.born_from];
       if ('time_points' in e) n.time_point_ids = [...e.time_points];
@@ -228,7 +230,7 @@ test('nest: a place goes inside a place by its parent field; a character says pl
   assert.deepEqual(out.done, ['Bathroom is now inside Julie House.']);
   const no = fakeGraph();
   const refused = await graphEdit({ ctx: no.ctx, ...input('nest', { node: 'Mr. Grant', target: 'Julie House' }) });
-  assert.deepEqual(refused.not_done, ['Mr. Grant can\'t be placed inside another item yet.']);
+  assert.deepEqual(refused.not_done, ['Mr. Grant can\'t go under Julie House: a place goes inside a place, a state under what it changes, wardrobe under who wears it.']);
   assert.equal(no.writes().length, 0);
 });
 
@@ -647,4 +649,17 @@ test('nest: a prop with the same name as the place never makes it ask which one'
   const out = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'Bathroom', target: 'Julie House' }) });
   assert.equal(out.ask, undefined, 'only places are candidates for nest');
   assert.deepEqual(g.writes()[0].forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
+});
+
+test('nest: a state goes under what it changes (of_node); wardrobe under the cast member who wears it (worn_by)', async () => {
+  const b = base();
+  b.nodes.state_x = { ...b.nodes.location_bath, node: 'state_x', kind: 'state', name: 'soaked coat', fields: { of_node: 'location_bath' } };
+  b.nodes.wardrobe_coat = { ...b.nodes.location_bath, node: 'wardrobe_coat', kind: 'wardrobe', name: 'grey coat', fields: { worn_by: [] } };
+  const g = fakeGraph({ nodes: b.nodes });
+  const s = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'soaked coat', target: 'Mr. Grant' }) });
+  assert.deepEqual(g.writes()[0].forms, { state: [{ node: 'state_x', of_node: 'character_grant' }] });
+  assert.deepEqual(s.done, ['soaked coat is now a state of Mr. Grant.']);
+  const w = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'grey coat', target: 'Mr. Grant' }) });
+  assert.deepEqual(g.writes()[1].forms, { wardrobe: [{ node: 'wardrobe_coat', worn_by: ['character_grant'] }] });
+  assert.deepEqual(w.done, ['grey coat is now worn by Mr. Grant.']);
 });
