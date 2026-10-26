@@ -186,13 +186,13 @@ test('cast sheet never takes a blank entry: a cast member with no front is refus
     err => err.message === 'references_missing' && JSON.stringify(err.details.entities) === JSON.stringify([{ node: 'character_ghost', kind: 'cast', missing: ['front'] }]));
 });
 
-test('location sheet: top-down first, icon second, sub-locations by connection count; prop sheet by connection count', async () => {
+test('location sheet: icon first, sub-locations by connection count, top-down last (lowest priority); prop sheet by connection count', async () => {
   const a = await solid(2048, 1152, '#aaa'), b = await solid(512, 512, '#bbb');
   const loc = { node: 'location_diner', topdown: a, icon: b, sublocations: [{ node: 'sublocation_booth', icon: b, connections: 2 }, { node: 'sublocation_counter', icon: b, connections: 7 }] };
-  assert.deepEqual(locationItems(loc).map(i => i.key), ['location_diner:topdown', 'location_diner:icon', 'sublocation_counter:icon', 'sublocation_booth:icon']);
+  assert.deepEqual(locationItems(loc).map(i => i.key), ['location_diner:icon', 'sublocation_counter:icon', 'sublocation_booth:icon', 'location_diner:topdown']);
   const sheet = await locationSheet(loc);
   assert.deepEqual(await size(sheet.bytes), [2048, 1152]);
-  assert.equal(sheet.placed[0].key, 'location_diner:topdown');
+  assert.equal(sheet.placed[0].key, 'location_diner:icon');
   assert.deepEqual(propItems([{ node: 'prop_cup', cell: b, connections: 1 }, { node: 'prop_locket', cell: b, connections: 5 }]).map(i => i.key), ['prop_locket', 'prop_cup']);
   assert.deepEqual(await size((await propSheet([{ node: 'prop_locket', cell: b, connections: 1 }])).bytes), [2048, 1152]);
 });
@@ -237,4 +237,11 @@ test('director board composed at 5040×2160: frames in place, cast sidebar, loca
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
   assert.deepEqual(await pixel(board.bytes, BOARD.location.x + 700, BOARD.location.y + 400), [255, 0, 255], 'location top-down');
   await assert.rejects(composeDirectorBoard({ frames: [] }), /invalid_board/);
+});
+
+test('the cell guide holds each cell number and its verbatim source text', async () => {
+  const { cellParagraphs } = await import('../src/core/compose/layout-sheet.js');
+  const p = cellParagraphs({ time_point: 'time_point_0003', source: '  A cup slides along the bar. ', action: 'The cup slides.' }, 3);
+  assert.deepEqual(p.slice(0, 2), ['3 · time_point_0003', 'SOURCE: A cup slides along the bar.']);
+  assert.ok(p.includes('ACTION: The cup slides.'));
 });

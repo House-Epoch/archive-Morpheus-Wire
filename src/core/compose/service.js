@@ -127,7 +127,7 @@ export async function composeBoardSheets(ctx, p) {
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.prop = s.cut;
   }
-  // One-shot board inputs (spec 165): template (the layout sheet), then cast, location, props. The style is a sentence in
+  // One-shot board inputs (spec 165): the cell guide (layout sheet), then location, cast, props (EJ 2026-10-26). The style is a sentence in
   // the prompt (style_sentence), never an image.
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
     location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_line: p.style_line });

@@ -127,13 +127,15 @@ export async function castSheet(cast) {
   return { ...(await render(items)), kind: 'cast', dropped_cast: dropped };
 }
 
-// LOCATION SHEET (one location per board): 1 dollhouse top-down, always first · 2 main perspective (icon) · 3+ sub-location
-// perspectives by connection count (fewest appearances = lowest priority = cut first). A state at T replaces the base.
+// LOCATION SHEET (one location per board), treated like the cast sheet (EJ, 2026-10-26): 1 main perspective (icon) · 2+ sub-location
+// perspectives by connection count · the dollhouse top-down LAST, the lowest priority, so crowding cuts it first. A state at T
+// replaces the base.
 export function locationItems(location) {
   const subs = [...(location.sublocations || [])].sort((a, b) => (b.connections ?? 0) - (a.connections ?? 0) || String(a.node).localeCompare(String(b.node)));
-  return [['topdown', location.topdown], ['icon', location.icon]].filter(([, b]) => b).map(([name, bytes]) => ({ key: location.node + ':' + name, bytes }))
+  return [location.icon ? { key: location.node + ':icon', bytes: location.icon } : null]
     .concat(subs.filter(s => s.icon).map(s => ({ key: s.node + ':icon', bytes: s.icon })))
-    .map((it, priority) => ({ ...it, priority }));
+    .concat(location.topdown ? [{ key: location.node + ':topdown', bytes: location.topdown }] : [])
+    .filter(Boolean).map((it, priority) => ({ ...it, priority }));
 }
 export async function locationSheet(location) {
   const items = locationItems(location);

@@ -154,9 +154,9 @@ test('board edit prompt accepts 1 to 6 frames and rejects 0 or 7',()=>{
   assert.throws(()=>P.boardEditPrompt({frames:Array(7).fill(f)}), /board_frames_out_of_range/);
 });
 
-test('board input order is template, cast, location, props, with the style as text',()=>{
+test('board input order is the cell guide, location, cast, props, with the style as text',()=>{
   const r = P.boardInputOrder({template:'T', cast:['C1','C2'], location:'L', props:['P1'], style_line:'  Graphic noir, muted teal.  '});
-  assert.deepEqual(r, {images:['T','C1','C2','L','P1'], style_sentence:'Graphic noir, muted teal.'});
+  assert.deepEqual(r, {images:['T','L','C1','C2','P1'], style_sentence:'Graphic noir, muted teal.'});
 });
 
 test('board input order works without a location and with no props',()=>{

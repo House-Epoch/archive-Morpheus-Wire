@@ -67,8 +67,8 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
     cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie, states: [{ node: 'state_julie_wet', time_points: ['time_point_0001'], images: wet }] },
       { node: 'character_evan_mercer', billing: 2, images: evan }, { node: 'character_absent', billing: 3, images: absent }],
     location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_line: 'Hand-inked noir, rain-soaked streets.' }));
-  // Spec 165: template (the layout sheet) → cast → location → props; the style is a sentence, not an image.
-  assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.cast, r.sheets.location, r.sheets.prop], 'template → cast → location → props');
+  // EJ 2026-10-26: the cell guide (layout sheet) → location → cast → props; the style is a sentence, not an image.
+  assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop], 'cell guide → location → cast → props');
   assert.equal(r.style_sentence, 'Hand-inked noir, rain-soaked streets.');
   // The served compositor output must be usable by the real strict provider tool schema without caller conversion.
   const prepare = executionTools.find(tool => tool.name === 'prepare_provider_job');
@@ -77,7 +77,7 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
     dissect: { kind: 'storyboard', board: { time_points: tps.map(tp => ({ time_point: tp.time_point, verbatim: 'Source.' })) } },
     idempotency_key: 'compose-handoff-0001' };
   const parsed = prepare.input.parse({ ...request, inputs: r.provider_inputs });
-  assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.cast, r.sheets.location, r.sheets.prop]);
+  assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop]);
   assert.ok(parsed.inputs.every(input => input.role === 'image_references'));
   assert.equal(prepare.input.safeParse({ ...request, inputs: r.generation_inputs }).success, false, 'legacy bare ids are not provider input objects');
   assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'no style ref for video');
