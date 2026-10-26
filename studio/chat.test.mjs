@@ -1831,7 +1831,7 @@ test('lookDescriber reads the look picture through its Morpheus delivery link an
   const { lookDescriber } = await import('./chat.mjs');
   const seen = [];
   const morpheus = async (name, args) => { seen.push([name, args]); return { structuredContent: { _meta: { delivery_url: 'http://localhost:3217/dev-storage/x.png' } } }; };
-  const fetchImpl = async () => ({ ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+  const fetchImpl = async () => ({ ok: true, headers: { get: h => (h === 'content-type' ? 'image/png' : null) }, body: (async function* () { yield new Uint8Array([1, 2, 3]); })() });
   const call = async ({ messages }) => {
     assert.match(messages[0].content, /only the visual style/);
     assert.equal(messages[1].content[1].type, 'image_url');

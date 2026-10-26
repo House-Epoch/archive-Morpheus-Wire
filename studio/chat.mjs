@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, toolsFor, unwrap } from './tools.mjs';
+import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
 import { dispatchQuestion } from './chat-dispatch.mjs';
@@ -846,14 +847,12 @@ const LOOK_SYSTEM = 'Describe only the visual style of this picture in one line 
 const LOOK_MAX_BYTES = 8 * 1024 * 1024;
 export function lookDescriber({ call, morpheus, project, fetchImpl = fetch }) {
   return async media_id => {
-    const d = unwrap(await morpheus('get_media_delivery', { project_id: project, media_id }));
-    const url = d?._meta?.delivery_url ?? d?.delivery_url ?? d?.url;
-    if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return '';
-    const res = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
-    if (!res.ok) return '';
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (!bytes.length || bytes.length > LOOK_MAX_BYTES) return '';
-    const type = /^image\/(png|jpeg|webp)$/.test(res.headers.get('content-type') ?? '') ? res.headers.get('content-type') : 'image/png';
+    const raw = await morpheus('get_media_delivery', { project_id: project, media_id });
+    const url = deliveryUrlOf(raw) ?? deliveryUrlOf(unwrap(raw));
+    // Read capped as it streams (https, or http to this machine; an image type; never past LOOK_MAX_BYTES).
+    const got = await fetchImageCapped(url, { max: LOOK_MAX_BYTES, fetchImpl, timeoutMs: 10000 });
+    if (!got) return '';
+    const { bytes, type } = got;
     const r = await within(call({ messages: [{ role: 'system', content: LOOK_SYSTEM }, { role: 'user', content: [{ type: 'text', text: 'The picture:' }, { type: 'image_url', image_url: { url: `data:${type};base64,${bytes.toString('base64')}` } }] }], onText: () => undefined }), 20000);
     return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   };

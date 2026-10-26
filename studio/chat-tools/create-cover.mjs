@@ -457,8 +457,10 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
 // runs, or no look node yet) it waits with the held story look, and match links it.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function styleRef(ctx, project, a) {
-  // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id).
-  const media_id = await mediaOf(ctx, a);
+  // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id); with neither, the
+  // look's own clean picture (its reference, else its style reference) is made into the sheet again (loop 7: "set my picture as the
+  // style reference" was answered with the newest upload, a place's picture).
+  const media_id = (await mediaOf(ctx, a)) ?? await currentLookPicture(ctx, project);
   if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
   const building = Boolean(await buildFor(ctx, project));
   let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
@@ -485,6 +487,13 @@ async function styleRef(ctx, project, a) {
       .catch(() => undefined);
   }
   return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
+}
+/** The look's clean picture: its plain reference (kept beside the sheet), else its style reference; null when the story has none. */
+async function currentLookPicture(ctx, project) {
+  const style = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
+  const media = style ? (await readFull(ctx, project, style.id))?.media ?? [] : [];
+  const latest = role => media.filter(m => m?.role === role && !m.stale).at(-1)?.media_id ?? null;
+  return latest('reference') ?? latest('style_ref');
 }
 /**
  * The style reference sheet: the chosen picture first, then the other cells of the latest look trial in this chat (six cells, 16:9,

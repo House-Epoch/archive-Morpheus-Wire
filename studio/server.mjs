@@ -40,6 +40,7 @@ import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -731,12 +732,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     },
     mediaBytes: async media_id => {
       const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
-      const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
-      if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return null;
-      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-      if (!res.ok) return null;
-      const bytes = Buffer.from(await res.arrayBuffer());
-      return bytes.length && bytes.length <= 16 * 1024 * 1024 ? bytes : null;
+      return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
     uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
