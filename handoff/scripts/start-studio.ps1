@@ -30,6 +30,9 @@ if ($Dev) {
   # Story Atom on main (sibling storyatom-cloud-mcp-main, else STAGE2_SA_ROOT) in its SA_DEV_USER mode: no token, local store.
   $saMain = Join-Path (Split-Path $root -Parent) 'storyatom-cloud-mcp-main'
   if (Test-Path $saMain) { $env:STAGE2_SA_ROOT = $saMain }
+  # Its data survives restarts in a journal file (storyatom-cloud-mcp SA_DEV_STORE_FILE, PR #38), under its gitignored folder.
+  $env:SA_DEV_STORE_FILE = 'story-atom-data/dev-store.jsonl'
+  if ($env:STUDIO_RESTART_SA -eq '1') { Stop-Port 3216 }
   if (-not (Get-NetTCPConnection -LocalPort 3216 -State Listen -ErrorAction SilentlyContinue)) {
     $env:SA_DEV_USER = 'user_ejdev'; $env:SA_PORT = '3216'
     Start-Process -WindowStyle Hidden -WorkingDirectory $env:STAGE2_SA_ROOT -FilePath node -ArgumentList 'service/server.mjs' -RedirectStandardOutput "$root\.data-loop\sa.out.log" -RedirectStandardError "$root\.data-loop\sa.err.log"
