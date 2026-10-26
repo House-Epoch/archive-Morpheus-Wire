@@ -1,3 +1,13 @@
+> ## MANDATORY RULE: no code checks on LLM output (EJ, 2026-10-26)
+> Applies to every agent and every change in Story Atom and Morpheus Wire. Read it before writing any code that touches an LLM call or a graph write.
+> - **The graph is purely semantic.** Every merge, edge, parent and owner is a meaning the LLM decided. Code never computes, infers, adds, splits or removes a relation.
+> - **Never** write code that checks, verifies, validates, gates, filters, ranks away, corrects or overrides what an LLM returned, or what it does to the graph.
+> - What the LLM **leaves out stays out**. What it **merges is merged**; what it **edges is edged**. A node it creates **incomplete stays incomplete**.
+> - **No deterministic checks.** The one allowed deterministic step is the **name merge PRE-BINDING**, which shrinks the blast radius for the LLM's investigation. Nothing deterministic runs after an LLM answer.
+> - **Code changes only from experiments EJ explicitly approved.** A mechanical guardrail for these operations is impossible and must never be attempted. A wrong LLM result is fixed in the prompt, never by code around the answer.
+>
+> Full rule: business-vault `Projects/MorpheusWire/Rule-No-Code-Checks.md`.
+
 # morpheus-cloud-mcp
 
 Morpheus Wire, the media layer of Story House (docs/samo is the spec; file 12 is the master). It makes, stores and
