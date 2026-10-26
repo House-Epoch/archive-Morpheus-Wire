@@ -1553,6 +1553,19 @@ const momentsOf = (script = '') => {
 // N89 (ruling 1): a moment already proposed ("Shall we go with <moment>?") is used: it is done or it was offered, so it is not offered again.
 const proposedMoments = (entries = []) => new Set((entries ?? []).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim())
   .map(e => PROPOSAL_Q_RE.exec(lastQuestion(String(e.content)).trim())?.[1]).filter(Boolean).map(normOption));
+// N94 (ruling 2): the words of a light detail; a light answer that holds one of them answers the light ("warm lamp" is light).
+const LIGHT_Q_RE = /^What should the light be like in /;
+const LIGHT_WORDS_RE = /\b(light|lamp|fog|dark|glow|warm|cold|shadow)/i;
+// N94 (ruling 2): a detail question is done once the person's answer to it is in. The answer is the next person message after the question.
+const detailDone = (question, entries = []) => {
+  const list = entries ?? [];
+  const at = list.reduce((found, e, i) => (e?.role === 'assistant' && String(e.content ?? '').trim() && lastQuestion(String(e.content)).trim() === question ? i : found), -1);
+  if (at < 0) return false;
+  const reply = list.slice(at + 1).find(e => e?.role === 'user' && !e.notice);
+  if (!reply) return false;
+  const said = answerOf(reply);
+  return LIGHT_Q_RE.test(question) ? LIGHT_WORDS_RE.test(said) : substantiveAnswer(said);
+};
 /**
  * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
  * scene's question is its start question (the first), a moment question naming the next scene, else the picture question. `name` is what a
@@ -1586,9 +1599,10 @@ export function productionSteps({ making = null, held = [], entries = [], script
   if (moment) return [{ name: moment, question: NEXT_MOMENT_Q }];
   // N90 (ruling 1): with every moment done too, each scene gets one detail question, then each main character one, each asked once (a question
   // already asked is done). After them the final question, which may repeat.
-  const asked = new Set((entries ?? []).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => lastQuestion(String(e.content)).trim()));
+  // N94 (ruling 2): a detail question is done once its answer is in: a light answer holds light words, any other detail a substantive answer.
+  // An asked question with no such answer stays open.
   const detail = [...scenes.map(s => `What should the light be like in ${s}?`), ...(held ?? []).filter(n => n?.name && n.fields?.role).map(n => `What is ${n.name} doing in ${scenes[0]}?`)];
-  const left = detail.find(q => !asked.has(q));
+  const left = detail.find(q => !detailDone(q, entries));
   // N91 (ruling 4): the final question comes last. While the cast looks or the places are open, their question is asked instead.
   if (!left) {
     const open = answeredTopics(entries, held, script);
@@ -1694,6 +1708,8 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // ready did not start, so its inner question does not lead (the missing step is named instead).
   // N59 (O5): a yes to the places (after 'world') asks the place question first, as its step's inner question.
   const inner = started ? innerQuestion(started, held) : after === 'world' ? innerQuestion('world', held) : null;
+  // N94 (ruling 1, A11): a yes that started a step asks its inner question first, even when that question was asked before, unless it is answered.
+  if (inner && !drop(inner) && !isAnsweredQuestion(inner, entries, held)) return inner;
   const ladder = [
     inner && !drop(inner) ? inner : null,
     finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
