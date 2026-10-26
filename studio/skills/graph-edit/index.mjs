@@ -159,7 +159,9 @@ const ids = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []);
 async function nest(ctx, project, a) {
   const x = await pickIn(ctx, project, a, 'node', NEST_CHILD);
   if (x.stop) return x.stop;
-  const y = await pickIn(ctx, project, a, 'target', NEST_HOLDER);
+  // What may hold it depends on what it is, so a same-named item of another kind never makes the holder ask either (blind audit 10).
+  const holderKinds = { locations: ['locations'], state: STATE_BASES, wardrobe: ['characters'] }[x.node.kind] ?? NEST_HOLDER;
+  const y = await pickIn(ctx, project, a, 'target', holderKinds);
   if (y.stop) return y.stop;
   const c = x.node, holder = y.node;
   if (holder.node === c.node) return outcome([], [`${c.name} can't hold itself.`]);

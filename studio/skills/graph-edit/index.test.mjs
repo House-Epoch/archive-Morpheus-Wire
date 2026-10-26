@@ -663,3 +663,12 @@ test('nest: a state goes under what it changes (of_node); wardrobe under the cas
   assert.deepEqual(g.writes()[1].forms, { wardrobe: [{ node: 'wardrobe_coat', worn_by: ['character_grant'] }] });
   assert.deepEqual(w.done, ['grey coat is now worn by Mr. Grant.']);
 });
+
+test('nest: a person with the same name as the holding place never makes the holder ask which one', async () => {
+  const b = base();
+  b.nodes.character_house = { ...b.nodes.location_bath, node: 'character_house', kind: 'characters', name: 'Julie House', fields: {} };
+  const g = fakeGraph({ nodes: b.nodes });
+  const out = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'Bathroom', target: 'Julie House' }) });
+  assert.equal(out.ask, undefined);
+  assert.deepEqual(g.writes()[0].forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
+});
