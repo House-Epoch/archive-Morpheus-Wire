@@ -6,6 +6,7 @@ import '../vendor/graph-navigator/graph-navigator.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
+import { WorkspaceHeader } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
@@ -26,20 +27,6 @@ const CONVERSATION_OUTPUTS = [
   { value: 'comic', label: 'Comic' }, { value: 'music_video', label: 'Music video' },
 ];
 const CONVERSATION_ASPECTS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
-const conversationOutputLabel = (value: string) => CONVERSATION_OUTPUTS.find(x => x.value === value)?.label ?? value;
-// The dropdown's value that opens the new-conversation dialog instead of switching.
-const NEW_CONVERSATION = '__new__';
-// A look id (media_style_ink_wash) in plain words (Ink Wash).
-const lookLabel = (value?: string | null) => (value ? value.replace(/^media_style_/, '').replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()) : null);
-// A conversation's name in the dropdown: its workspace title once one is set, else its own title.
-const workspaceName = (c: StudioConversation) => (c.workspace_id || c.output ? c.title : c.title === 'Legacy conversation' ? 'First conversation' : c.title);
-/** The workspace settings the header shows, each set or not (EJ: plain names; `unset` is what an open one reads). */
-const workspaceSettings = (c: StudioConversation | null) => [
-  { key: 'scope', label: 'Scope', unset: 'Scope unknown', value: c?.scope_label || null },
-  { key: 'aspect', label: 'Aspect ratio', unset: 'Aspect ratio', value: c?.aspect_ratio ?? null },
-  { key: 'style', label: 'Style', unset: 'Style', value: lookLabel(c?.media_style) },
-  { key: 'output', label: 'Output', unset: 'Output', value: c?.output ? conversationOutputLabel(c.output) : null },
-];
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
 const PASTE_AS_SCRIPT = 3000;
 const MAX_SCRIPT = 600000;
@@ -838,28 +825,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
         {/* EJ 2026-10-25: the chat's header is its workspace. The project (story, graph) stays the same across conversations; each
-            conversation is one workspace on it (what we make, its shape, scope and look), picked from the dropdown, and the settings
-            line shows what is set, so the person sees a setting land. No Clear: a new conversation starts fresh instead. */}
-        <header className="st-chat-head">
-          <div className="st-chat-who">
-            {name ? <span className="st-chat-project" title={name}>{name}</span> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}
-            {conversationsAvailable && !legacyFallback && conversations.length ? (
-              <select className="st-chat-switch" aria-label="Conversation" data-testid="studio-conversation-select" value={conversationId}
-                disabled={conversationsLoading || busy || creatingConversation}
-                onChange={e => { if (e.target.value === NEW_CONVERSATION) openNewConversation(); else selectConversation(e.target.value); }}>
-                {conversations.map(c => <option key={c.id} value={c.id}>{workspaceName(c)}</option>)}
-                <option value={NEW_CONVERSATION}>+ New conversation…</option>
-              </select>
-            ) : <strong className="st-chat-switch is-static">{activeConversation ? workspaceName(activeConversation) : 'Chat'}</strong>}
-            <ul className="st-chat-settings" aria-label="Workspace settings" data-testid="studio-workspace-settings">
-              {workspaceSettings(activeConversation).map(s => (
-                <li key={s.key} className={s.value ? 'is-set' : 'is-open'} title={s.value ? `${s.label}: ${s.value}` : `${s.label}: not set yet`}>
-                  {s.value ? <><span className="st-setting-label">{s.label}</span> {s.value}</> : s.unset}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </header>
+            conversation is one workspace on it, picked from the menu, and the slate shows what is set, so the person sees a setting
+            land. No Clear: a new conversation starts fresh instead. */}
+        <WorkspaceHeader projectName={name ?? ''} conversations={conversations} activeId={conversationId}
+          switchable={conversationsAvailable && !legacyFallback && conversations.length > 0}
+          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask} />
         {createOpen ? (
           <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
