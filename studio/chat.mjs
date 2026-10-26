@@ -961,6 +961,9 @@ const prevAsk = (entries = []) => {
 // gate's option is keeping the story as it is.
 // A question that asks for a character ("Who should we picture first?", "Which character should we picture next?"), N67 (B14, nd-28).
 const CHARACTER_Q_RE = /\b(who|character|characters)\b/i;
+// N95 (ruling 1): a reply that says who it starts with ("We will start with **Julie**") has answered the character question it asks.
+const STATED_START_RE = /\b(we will|we['’]ll|let['’]s|I would|I['’]d) (start|begin) with \*{0,2}[A-Z]/i;
+const statedAnswer = (q, text = '') => CHARACTER_Q_RE.test(q) && STATED_START_RE.test(text);
 /** The first option of the open topic a question asks (N58, B21): the first held place or cast name, or the first making option; null when none. */
 const optionFor = (question, held = [], script = '') => {
   // N64: "Which moment comes next, <name> or <another>?" proposes its own first name, not the opening.
@@ -1687,7 +1690,7 @@ const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 
 // `after` is the forward step the person said yes to (excluded from the forward questions); `started` is that step when it started now (its inner question leads).
 // `complete` is true once the build's Complete step is seen (N58, B14): the making question is asked only after it.
 // `avoidSameTopic` (N58, B10) is set by the repeat guard: the pick is then never on the topic the previous reply asked.
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false } = {}) {
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false, stated = '' } = {}) {
   const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
   // N72 (ruling 2, B1): a character the script's cast cues name, with no held note and no settled look, is still to look at: "How does Julie look?".
   const heldNames = new Set((held ?? []).map(n => n?.name));
@@ -1709,9 +1712,11 @@ export function fallbackQuestion({ finished = false, making = null, building = f
   // N59 (O5): a yes to the places (after 'world') asks the place question first, as its step's inner question.
   const inner = started ? innerQuestion(started, held) : after === 'world' ? innerQuestion('world', held) : null;
   // N94 (ruling 1, A11): a yes that started a step asks its inner question first, even when that question was asked before, unless it is answered.
-  if (inner && !drop(inner) && !isAnsweredQuestion(inner, entries, held)) return inner;
+  // N95 (ruling 1): nor when the reply being written already states its answer ("We will start with Julie" for "Who should we picture first?").
+  const innerLead = inner && !drop(inner) && !statedAnswer(inner, stated) ? inner : null;
+  if (innerLead && !isAnsweredQuestion(innerLead, entries, held)) return innerLead;
   const ladder = [
-    inner && !drop(inner) ? inner : null,
+    innerLead,
     finished && complete && !MAKING.includes(making) && !answeredTopics(entries, held).form ? MAKING_QUESTION : null,
     (building || cover) && !looked ? LOOK_QUESTION : null,
     ...(looked ? [...lookless, ...cueLookless].map(n => `How does ${n.name} look?`) : []),
@@ -2526,10 +2531,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const gapQuestion = async () => fallbackQuestion({ ...state, held: await heldOf(), entries, after: yesStep, started: startStep, complete: completeSeenNow(), script: await scriptText(), deferred });
   // The next question for the repeat guard (N58, B2, B10): never on the topic the previous reply asked, and never a question already answered.
   // N65 (B11): with no form set, the change question is not the replacement of a repeated gap; an unasked story question is (never the generic gate).
-  const repeatFreeQuestion = async () => {
+  const repeatFreeQuestion = async (stated = '') => {
     if (cardShown) return CARD_QUESTION;
     const held = await heldOf();
-    const q = await fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred });
+    const q = await fallbackQuestion({ ...state, held, entries, after: yesStep, started: startStep, complete: completeSeenNow(), avoidSameTopic: true, script: await scriptText(), deferred, stated });
     // N67 (B10): the generic stand-in is never a question the person already answered (its topic is settled), nor one the chat asked.
     return q === CHANGE_QUESTION && !MAKING.includes(state.making) ? GENERIC_QUESTIONS.find(g => !assistantText(entries).includes(g) && !isAnsweredQuestion(g, entries, held)) ?? q : q;
   };
@@ -2652,8 +2657,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // N72 (ruling 4): a question whose answer the same reply just stated ("We will start with Julie" + "Who should we picture first?") is replaced by
     // the next gap, and the option bullets that belong to it are dropped.
-    if (CHARACTER_Q_RE.test(lastQuestion(out)) && /\b(we will|we['’]ll|let['’]s|I would|I['’]d) (start|begin) with \*{0,2}[A-Z]/i.test(out)) {
-      out = replaceLastQuestion(dropSentences(out, s => /^\s*[-*•]\s/.test(s)), await repeatFreeQuestion());
+    if (statedAnswer(lastQuestion(out), out)) {
+      out = replaceLastQuestion(dropSentences(out, s => /^\s*[-*•]\s/.test(s)), await repeatFreeQuestion(out));
       fixes.push('stated_answer');
     }
     if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
