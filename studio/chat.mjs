@@ -896,6 +896,8 @@ const answeredKey = (k, a) => (k === 'cast' ? a.cast : k.startsWith('look:') ? a
  * Every question check and question picker reads this one rule (questionFor, the repeat guard, the making question, the forward order).
  */
 export function isAnsweredQuestion(question, entries = [], held = [], script = '') {
+  // N89 (ruling 1, interview rows): "Which moment should we picture next?" is answered by a yes or deferral to it, until the proposal that answer makes.
+  if (String(question ?? '').trim() === NEXT_MOMENT_Q) return nextMomentAnswered(entries);
   // N73 (ruling 1): an age question about a character whose age the script or a held note states is answered.
   if (ageSettled(question, '', held, script)) return true;
   // N74 (ruling 1): an age the person answered in the chat ("How old is Julie?" -> "She is seventeen") settles that character's age.
@@ -917,6 +919,22 @@ export function isAnsweredQuestion(question, entries = [], held = [], script = '
   // N64 (A5, A8): a cover question is answered by a yes to the cover, or by an approved age of the character it names.
   return keys.every(k => (k === 'cover' ? a.cover || a.ageNames.some(n => String(question).includes(n)) : answeredKey(k, a)));
 }
+// N89 (ruling 1): a yes or deferral to the next-moment question is answered; the proposal after it reopens the slot.
+const nextMomentAnswered = (entries = []) => {
+  let answeredAt = -1, proposedAt = -1, asked = null;
+  (entries ?? []).forEach((e, i) => {
+    if (e?.role === 'assistant' && String(e.content ?? '').trim()) {
+      asked = String(e.content).trim();
+      if (PROPOSAL_Q_RE.test(lastQuestion(asked).trim())) proposedAt = i;
+      return;
+    }
+    if (e?.role !== 'user' || e.notice) return;
+    const a = String(e.display ?? e.content ?? '').trim();
+    if (asked && lastQuestion(asked).trim() === NEXT_MOMENT_Q && (isYes(a) || isDeferral(a))) answeredAt = i;
+    asked = null;
+  });
+  return answeredAt >= 0 && proposedAt < answeredAt;
+};
 /** True when two questions ask about the same open topic (N58, B2, B10): the same non-empty topic set, so the repeat is caught by topic, not text. */
 export const sameTopic = (a, b, held = []) => {
   const x = questionTopics(a, held).sort().join();
@@ -1482,6 +1500,23 @@ const placeStepName = (entries = [], held = [], script = '') => {
 };
 // N88 (ruling 1): the open question once every scene step is done and no distinct scene is known.
 const NEXT_MOMENT_Q = 'Which moment should we picture next?';
+// N89 (ruling 1): the moments of the script after its scene headings: its action sentences, in script order ("Julie, seventeen, cycles the cliff
+// road with a bag of bread."). A heading, a character cue (all capitals) and a fragment of fewer than three words are not moments.
+const momentsOf = (script = '') => {
+  const out = [];
+  for (const raw of String(script ?? '').split('\n')) {
+    const line = raw.trim();
+    if (!line || SCENE_RE.test(line) || /^[A-Z][A-Z .'-]*$/.test(line)) continue;
+    for (const part of line.split(/(?<=[.!?])\s+/)) {
+      const t = part.replace(/[.!?]+$/, '').trim();
+      if (t.split(/\s+/).length >= 3) out.push(t);
+    }
+  }
+  return [...new Set(out)];
+};
+// N89 (ruling 1): a moment already proposed ("Shall we go with <moment>?") is used: it is done or it was offered, so it is not offered again.
+const proposedMoments = (entries = []) => new Set((entries ?? []).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim())
+  .map(e => PROPOSAL_Q_RE.exec(lastQuestion(String(e.content)).trim())?.[1]).filter(Boolean).map(normOption));
 /**
  * The ordered production steps still open for the form (N65): each undone scene as a question, then the look-over, then the ready check. A
  * scene's question is its start question (the first), a moment question naming the next scene, else the picture question. `name` is what a
@@ -1506,7 +1541,12 @@ export function productionSteps({ making = null, held = [], entries = [], script
   const steps = scenes.map((s, i) => ({ s, i })).filter(({ s }) => !done.has(s)).map(({ s, i }) => stepOf(s, i));
   // N88 (ruling 1, A10): with every scene step done, no done scene is offered again (its picture question included); the next step is the open
   // question about the moment, until a distinct scene is known.
-  return steps.length ? steps : [{ name: null, question: NEXT_MOMENT_Q }];
+  if (steps.length) return steps;
+  // N89 (ruling 1): with every scene done, the open question names the next moment in script order, not yet proposed; a yes or deferral to it
+  // is answered with that moment's proposal (the reply's deferral branch, N89).
+  const used = proposedMoments(entries);
+  const moment = momentsOf(script).find(m => !used.has(normOption(m)));
+  return [{ name: moment ?? null, question: NEXT_MOMENT_Q }];
 }
 /** The next production question for the form (N65), or null when the form is not set. */
 export const productionQuestion = (args = {}) => (MAKING.includes(args.making) ? productionSteps(args)[0].question : null);
@@ -2015,7 +2055,8 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   const forwardDone = forwardStep(q) === 'cast_looks' && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && (isYes(p.answer) || substantiveAnswer(p.answer)));
   // N80 (ruling 1): a start or moment question the person already said yes to is done, so it is not asked again (live39 L39-A10).
   // N88 (ruling 1, A10): the picture question of a scene the yes already did is done too: a scene is never offered again.
-  const stepDone = (START_Q_RE.test(q) || MOMENT_Q_RE.test(q) || PICTURE_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer));
+  const stepDone = ((START_Q_RE.test(q) || MOMENT_Q_RE.test(q) || PICTURE_Q_RE.test(q)) && settledPairs(history).some(p => questionKey(lastQuestion(p.question)) === questionKey(q) && isYes(p.answer)))
+    || (q === NEXT_MOMENT_Q && nextMomentAnswered(history));
   // N83 (ruling 2, B7): a who-first question the first subject already settles is answered, even as the inner question of a yes that started cast looks.
   const firstSettled = WHO_FIRST_RE.test(q) && answeredTopics(history, held, script).firstSubject;
   if (firstSettled || (!inner && (stepDone || (!production && (forwardDone || isAnsweredQuestion(q, history, held, script)))))) return 2;
@@ -2642,7 +2683,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     // N71 (L31-A8): a reply that offers one face to confirm asks for that confirmation ("Is that Evan?"), never another question.
     const faceName = /\bone face to confirm\b/i.test(out) ? /\*\*([A-Z][^*]{0,40})\*\*/.exec(out)?.[1]?.trim() ?? null : null;
-    if (faceName && !/^(is that|shall we go with) /i.test(lastQuestion(out))) {
+    if (faceName && !/^(is that|shall we go with that face)/i.test(lastQuestion(out).trim())) {
       out = replaceLastQuestion(out, `Is that ${faceName}?`);
       fixes.push('face_confirm');
     }
@@ -2704,7 +2745,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
         fixes.push('pick_start');
-      } else if (!notice && isDeferral(personText) && deferName && !AGE_Q_RE.test(prevQ)) {
+      } else if (!notice && (isDeferral(personText) || (isYes(personText) && prevQ === NEXT_MOMENT_Q)) && deferName && !AGE_Q_RE.test(prevQ)) {
         // N78: a deferral to an age question keeps its age proposal (N73), not a scene the step plan names.
         const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
         out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
