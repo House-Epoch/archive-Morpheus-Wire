@@ -186,13 +186,13 @@ export const CAST_CELL_SHOTS = Object.freeze({
   eyes: 'an extreme close-up of both eyes, level and centered across the middle of the frame, from brow to cheekbone',
   profile_left: 'the head in LEFT profile, facing left, head and neck, on a soft white-to-grey gradient',
   profile_right: 'the head in RIGHT profile, facing right, head and neck, on a soft white-to-grey gradient',
-  back_head: 'the back of the head, head and neck, on a soft white-to-grey gradient',
+  back_head: 'the back of the head seen from directly behind, head and neck, the face not visible, on a soft white-to-grey gradient',
 });
 export function castCellPrompt(piece, { style_line, name, appearance, age, wardrobe, mark, photo = false }) {
   const notable = notableMark(mark);
   const first = piece === 'front' || piece === 'portrait';
   return [
-    `One picture of ONE character, ${clean(name)}: ${CAST_CELL_SHOTS[piece]}.`,
+    `One picture of ONE character, ${clean(name)}: ${CAST_CELL_SHOTS[piece]}. A single view of one person only, never a second figure or a second view.`,
     `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     notable && `Notable mark: ${notable}.`,
     first ? (photo && 'Match the person in image 2 exactly.') : 'The same person as images 2 and 3: the same face, hair, proportions and wardrobe.',

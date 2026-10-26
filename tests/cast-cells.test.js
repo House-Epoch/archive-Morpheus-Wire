@@ -72,3 +72,21 @@ test('the composed sheet keeps the guide lines between the cells', async () => {
   assert.equal(px(648, 500), 0, 'the front/back line');
   assert.equal(px(CAST_CELLS.front.x, 500), 255);
 });
+
+test('an approved cast cells item starts once at a time and runs at most max_jobs times without a new approval', async () => {
+  const { prepareWaveItem } = await import('../src/core/tools/execution.js');
+  const wave = { state: 'approved', workspace_id: WS, items: [{ key: NODE + ':cast_cells', node: NODE, slot: 'cast_cells', route: 'cast_cells', params: {} }] };
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const ctx = { owner: 'user_x', images: async () => { throw Error('unused'); }, log: () => {},
+    repo: { wave: async () => wave, media: async () => ({ links: [] }) },
+    storyAtom: { raiseFlag: async () => ({}), graphFields: async () => { await gate; throw Object.assign(Error('cast_identity_unknown'), { status: 409 }); } } };
+  const p = { project_id: 'project_x', wave_id: 'wave_' + 'c'.repeat(32), item: NODE + ':cast_cells', provider: 'higgsfield', idempotency_key: 'cells-test-0001' };
+  const [a, b] = await Promise.all([prepareWaveItem(ctx, p), prepareWaveItem(ctx, p)]);
+  assert.deepEqual([a.data.state, b.data.state].sort(), ['running', 'running']);
+  release();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal((await prepareWaveItem(ctx, p)).data.state, 'running', 'one retry after a failure');
+  await new Promise(r => setTimeout(r, 30));
+  await assert.rejects(prepareWaveItem(ctx, p), /WAVE_ITEM_USED/, 'never a third run without a new approval');
+});

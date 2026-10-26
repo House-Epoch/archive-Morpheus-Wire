@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES } from '../execution/routes.js';
+import { ROUTES, routeOf } from '../execution/routes.js';
 import { coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
@@ -180,17 +180,25 @@ export async function linkStoredResult(ctx, p) {
 }
 
 // A cast sheet item of an approved wave (cast_cells): the seven pictures are made by code in the background (compose/cast-cells.js); this
-// returns at once. One run per item: a run in progress or a sheet already linked under its key is never started again. A failure raises
-// a flag; nothing is charged twice (the card's approval is the wave's).
-const CELL_RUNS = new Map();
+// returns at once. One run per item: a run in progress or a sheet already linked under its key is never started again, and an approved item
+// runs at most its route's max_jobs times (a failed run may be retried once, never more, without a new approval; security review). The
+// run is claimed before any await, so two calls at once cannot both start it. A failure raises a flag. Known: the attempt count is kept
+// in memory, so a restart of the service allows the item's attempts again (as the provider timeout count, RUN-LOG).
+const CELL_RUNS = new Map(), CELL_ATTEMPTS = new Map();
 async function startCastCellsItem(ctx, p, request) {
   const run_key = castCellsRunKey(p.wave_id, p.item);
   const base = { wave_id: p.wave_id, item_key: p.item, run_key, node: request.node, route: 'cast_cells' };
   if (CELL_RUNS.has(run_key)) return { data: { ...base, state: 'running' }, summary: 'The cast sheet is being made (seven pictures).' };
-  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: request.node })).links ?? [];
-  const done = links.find(l => l.slot === 'cast_turnaround' && l.association_meta?.run_key === run_key);
-  if (done) return { data: { ...base, state: 'done', sheet: done.media_id }, summary: 'This cast sheet is already made.' };
   if (!ctx.images) throw coded('openai_images_not_configured', 503);
+  if ((CELL_ATTEMPTS.get(run_key) ?? 0) >= (routeOf('cast_cells').max_jobs ?? 1)) throw coded('WAVE_ITEM_USED', 409, { wave_id: p.wave_id, item_key: p.item });
+  let release;
+  CELL_RUNS.set(run_key, new Promise(r => { release = r; }));
+  try {
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: request.node })).links ?? [];
+    const done = links.find(l => l.slot === 'cast_turnaround' && l.association_meta?.run_key === run_key);
+    if (done) { CELL_RUNS.delete(run_key); release(); return { data: { ...base, state: 'done', sheet: done.media_id }, summary: 'This cast sheet is already made.' }; }
+  } catch (error) { CELL_RUNS.delete(run_key); release(); throw error; }
+  CELL_ATTEMPTS.set(run_key, (CELL_ATTEMPTS.get(run_key) ?? 0) + 1);
   const run = makeCastCells(ctx, { project_id: p.project_id, workspace_id: request.workspace_id ?? null, node: request.node, run_key })
     .then(r => ctx.log?.({ event: 'cast_cells_done', run_key, node: request.node, sheet: r.sheet, pieces: r.pieces.length }))
     .catch(async error => {
@@ -198,8 +206,7 @@ async function startCastCellsItem(ctx, p, request) {
       await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'provider_failure', node: request.node,
         message: 'The cast sheet of ' + request.node + ' could not be made (' + error.message + ').' }).catch(() => {});
     })
-    .finally(() => CELL_RUNS.delete(run_key));
-  CELL_RUNS.set(run_key, run);
+    .finally(() => { CELL_RUNS.delete(run_key); release(); });
   return { data: { ...base, state: 'running', cells: 7 }, summary: 'Started the cast sheet: seven pictures, then the sheet and its pieces.' };
 }
 

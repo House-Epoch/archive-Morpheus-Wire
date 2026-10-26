@@ -33,7 +33,7 @@ export const ROUTES = Object.freeze({
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
   // CAST SHEET BY CELLS (EJ 2026-10-26): the wave's cast sheet. Seven low-quality OpenAI pictures, one per cell of the cast guide, run
   // by code (compose/cast-cells.js), not a provider job; priced per picture (cells x the table price, EJ: 0.1 credit each).
-  cast_cells: { code: 'cast_cells', model: OPENAI_GPT, args: { quality: 'low' }, cells: 7, fallback: null, wave: 'references', size: '2048x1152', max_jobs: 1 },
+  cast_cells: { code: 'cast_cells', model: OPENAI_GPT, args: { quality: 'low' }, cells: 7, fallback: null, wave: 'references', size: '2048x1152', max_jobs: 2 },
   // Prop base (round 2, Nik): text only, Seedream 5 Flash, 1:1. No template, no style image; the STYLE LINE is text.
   prop_base: { ...IMAGE, model: SEEDREAM, args: aspectArgs('1:1'), fallback: null, wave: 'references', size: SQUARE, max_jobs: 2 },
   // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input. Seedream 5 Flash, 1 credit.
