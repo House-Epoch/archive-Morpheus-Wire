@@ -653,7 +653,7 @@ test('style_ref: the composed six-cell sheet becomes the style reference, the cl
 
 // EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
 // (loop 7: the line read from style.png marked the new sheet stale, and the replaced picture of Mei came back as the look).
-test('style_ref: the sheet and the clean pick are linked as the base (rebase), keyed apart from older plain links', async () => {
+test('style_ref: the sheet and the clean pick are linked as plain links, never a rebase (it would mark the other look pictures stale)', async () => {
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
@@ -664,8 +664,8 @@ test('style_ref: the sheet and the clean pick are linked as the base (rebase), k
   ctx.uploadPicture = async () => ({ media_id: SHEET });
   await run(ctx, { action: 'style_ref', media_id: CLEAN });
   const links = ctx.links.map(([, a]) => a);
-  assert.deepEqual(links.map(a => [a.role, a.media_id, a.rebase]), [['style_ref', SHEET, true], ['reference', CLEAN, true]]);
-  const key = 'link_' + createHash('sha256').update([P, look.node, CLEAN, 'reference:base', ''].join('|')).digest('hex').slice(0, 24);
+  assert.deepEqual(links.map(a => [a.role, a.media_id, a.rebase]), [['style_ref', SHEET, undefined], ['reference', CLEAN, undefined]]);
+  const key = 'link_' + createHash('sha256').update([P, look.node, CLEAN, 'reference', ''].join('|')).digest('hex').slice(0, 24);
   assert.equal(links[1].idempotency_key, key);
 });
 

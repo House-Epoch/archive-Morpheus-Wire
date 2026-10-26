@@ -541,8 +541,8 @@ async function styleRef(ctx, project, a) {
   // as a plain reference. When the sheet cannot be made, the clean picture is the style reference, as before.
   const sheet = await styleSheet(ctx, project, a, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
-  // The clean pick replaces the look's earlier one (rebase), and stays current when the look's words change.
-  if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', rebase: true, idempotency_key: linkKey(project, style.id, media_id, 'reference:base') }));
+  // The clean pick stays beside the sheet (Story Atom keeps a look's pictures current when its words change; the newest one counts).
+  if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
   // The look's words: given with the pick, they are written now. With none, the line is read from the picture in the background, but only
   // when the look has no real line yet or its picture changed (loop 7: a description overwrote the person's own words for the same look).
   const said = txt(a.fields?.style_line ?? a.text);
@@ -607,9 +607,10 @@ const workspaceOf = async (ctx, project) => (ctx.conversationId ? (ctx.workspace
   : (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project }).catch(() => null))?.current_workspace_id || null);
 async function linkStyleRef(ctx, project, node, media_id) {
   const workspace_id = await workspaceOf(ctx, project);
-  // rebase: the look's words are written after its picture (or read from it in the background), and that edit must not mark it stale.
-  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', rebase: true, ...(workspace_id ? { workspace_id } : {}),
-    idempotency_key: linkKey(project, node, media_id, 'style_ref:base' + (workspace_id ? ':' + workspace_id : '')) }));
+  // Never a rebase: on the look node that would mark its other pictures stale. Story Atom keeps a look's pictures current when its words
+  // change, and the same picture linked again is current again.
+  unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node, role: 'style_ref', ...(workspace_id ? { workspace_id } : {}),
+    idempotency_key: linkKey(project, node, media_id, 'style_ref' + (workspace_id ? ':' + workspace_id : '')) }));
   if (!workspace_id) return null;
   // The workspace's look goes the way the workspace tool sends it: a conversation's through its own configure path and scope checks.
   if (ctx.conversationId && typeof ctx.configureWorkspace === 'function') await ctx.configureWorkspace({ action: 'style', media_style: node });
