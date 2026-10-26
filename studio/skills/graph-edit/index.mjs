@@ -368,7 +368,9 @@ async function foldApply(ctx, project, W, L) {
   // 5. child items whose parents include the loser: the same parents with the winner in place of the loser
   if (pointing.born.length) {
     const byForm = {};
-    for (const c of pointing.born) (byForm[c.kind] ??= []).push({ node: c.id, born_from: unique([...(g0.parents[c.id] ?? []).filter(p => p !== L.node), W.node]) });
+    // The winner itself may come from the loser: it keeps its other parents only (never itself; Story Atom drops a self-parent and kept the
+    // old link, so the loser could not retire, loop 8). An empty list clears its parents.
+    for (const c of pointing.born) (byForm[c.kind] ??= []).push({ node: c.id, born_from: unique([...(g0.parents[c.id] ?? []).filter(p => p !== L.node), ...(c.id === W.node ? [] : [W.node])]) });
     const no = await write(ctx, project, byForm);
     if (no) return stuckAt(pointing.born.map(c => `${c.name} still comes from ${L.name}: ${refusal(no)}`));
     done.push(`Items that came from ${L.name} now come from ${W.name}.`);
