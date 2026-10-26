@@ -52,10 +52,10 @@ test('dispatch: with nothing known and no picture, the lead invites shaping it t
 });
 
 test('dispatch: a picture that is not an "I picture" first guess is left out; names keep their capitals mid-sentence', () => {
-  const text = renderDispatch('place', '', { known: [], picture: 'The pavilion is red.', open: [{ field: 'lighting', ask: 'Lantern light in the Pavilion' }, { field: 'weather', ask: 'Pavilion mornings in the rain' }] }, namesIn('Mei watches from the Pavilion across the canal.'));
-  assert.doesNotMatch(text, /The pavilion is red/);
-  assert.match(text, /tell me about lantern light in the Pavilion — and Pavilion mornings in the rain\./);
-  assert.deepEqual([...namesIn('Mei watches Lin from the Lu Xian Pavilion. Lin sells orchids.')], ['Lin', 'Lu', 'Xian', 'Pavilion']);
+  const text = renderDispatch('place', '', { known: [], picture: 'The house is red.', open: [{ field: 'lighting', ask: 'Lantern light in the Harbour House' }, { field: 'weather', ask: 'Harbour House mornings in the rain' }] }, namesIn('Ada watches from the Harbour House across the canal.'));
+  assert.doesNotMatch(text, /The house is red/);
+  assert.match(text, /tell me about lantern light in the Harbour House — and Harbour House mornings in the rain\./);
+  assert.deepEqual([...namesIn('Ada watches Tom from the Harbour House. Tom sells lilies.')], ['Tom', 'Harbour', 'House']);
 });
 
 test('dispatch: the prompt never invents story facts and allows only a first-guess picture', () => {
@@ -92,7 +92,7 @@ test('dispatch: a slow call times out to the stock question', async () => {
 
 test('dispatch: prompts that are copies of each other are swapped for the plain per-detail prompts', async () => {
   const { renderDispatch, DEFAULT_ASK } = await import('./chat-dispatch.mjs');
-  const same = f => `What ${f.replace('_', ' ')} are the main places in the short film about Mei and Min Zhu`;
+  const same = f => `What ${f.replace('_', ' ')} are the main places in the short film about Ada and Min Zhu`;
   const open = ['what', 'era', 'time_of_day', 'weather', 'lighting', 'palette'].map(field => ({ field, ask: same(field) }));
   const text = renderDispatch('place', '', { known: [], open });
   assert.ok(text);

@@ -41,7 +41,7 @@ const LABEL = {
 };
 
 // Age in the text: digits ("34 years old", "age 34", "30s", "early 30s") or words ("early thirties", "in his fifties", "thirty-something").
-// A number in words counts only with "aged" before it or "years old" after it ("aged sixteen", "sixteen-year-old"; loop 7: "Aged sixteen"
+// A number in words counts only with "aged" before it or "years old" after it ("aged sixteen", "sixteen-year-old"; loop 7: an age in words
 // was asked again as a missing age), never alone ("two people").
 const AGE_WORD = '(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)';
 const AGE_RE = new RegExp(String.raw`\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b|\baged?\s+${AGE_WORD}\b|\b${AGE_WORD}[- ]years?[- ]old\b`, 'i');
@@ -369,7 +369,7 @@ export function pickByName(nodes, name) {
 /** Finds the node by its name with story_atom_find (the same search as graph_find). */
 async function findByName(ctx, project, name) {
   // A name search over the whole story lists actions and lines first (a lead's name is in hundreds of them), so the exact node
-  // never came back and "Mei" read as ambiguous. The fillable kinds are searched one by one; the same node once.
+  // never came back and a plain first name read as ambiguous. The fillable kinds are searched one by one; the same node once.
   const lists = await Promise.all(FILLABLE_KINDS.map(kind => sa(ctx, 'story_atom_find', { project_id: project, query: name, kind })
     .then(r => (Array.isArray(r?.nodes) ? r.nodes : [])).catch(() => [])));
   const seen = new Set();
@@ -592,8 +592,8 @@ export function sketchContext({ world = '', look = '' } = {}) {
 }
 
 // Who a character is, as the story's own words show it: a word in its description or look ("woman", "man", "girl", "boy"), else the
-// pronouns its mentions use (Story Atom keeps them in the node's notes as 'absorbs mention "He"'). Loop 7: "Lean flower seller" was
-// drawn as a woman, and earlier a man as women; the story calls him "he" and "Master Lin" throughout. Null when the story does not say.
+// pronouns its mentions use (Story Atom keeps them in the node's notes as 'absorbs mention "He"'). Loop 7: a man described only by his trade was
+// drawn as a woman, though the story calls him "he" throughout. Null when the story does not say.
 const HE_RE = /\babsorbs mention "(?:he|him|his|himself)"/gi;
 const SHE_RE = /\babsorbs mention "(?:she|her|hers|herself)"/gi;
 export function personOf(node) {

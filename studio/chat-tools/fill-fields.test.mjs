@@ -206,8 +206,8 @@ test('explore: with no options and no name it asks for who to sketch', async () 
 
 test('explore: when the graph is not built yet, a character name still sketches plain options without failing', async () => {
   const ctx = fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] } });
-  const out = await tool.handler(ctx, { action: 'explore', node: 'Mei' });
-  assert.equal(out.node_name, 'Mei');
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Ada' });
+  assert.equal(out.node_name, 'Ada');
   assert.equal(out.type, 'cast');
   assert.ok(Array.isArray(out.explore) && out.explore.length >= 1);
 });
@@ -535,7 +535,7 @@ test('explore: held mid-build details join the sketch, and the result says what 
   forgetWorld(P);
 });
 
-// EJ loop (Gate 3, live): "Mei" was refused as ambiguous (the whole-story search lists actions first) and "hair" as an invalid field.
+// EJ loop (Gate 3, live): "Ada" was refused as ambiguous (the whole-story search lists actions first) and "hair" as an invalid field.
 test('write: a lead found by name among the fillable kinds, everyday words mapped to their fields', async () => {
   const { plainFields } = await import('./fill-fields.mjs');
   assert.deepEqual(plainFields('cast', [['hair', 'long and loose, a red ribbon'], ['face', 'freckled'], ['clothing', 'a faded jacket'], ['age', '16']]),
@@ -646,10 +646,10 @@ test('an age in words counts with "aged" or "years old", never a number word alo
 
 test('a character is sketched as the man or woman the story shows: a word in its look, else the pronouns of its mentions', async () => {
   const { personOf, sketchOptions } = await import('./fill-fields.mjs');
-  const lin = { name: 'Lin', description: '', fields: { appearance: 'Lean flower seller, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
+  const lin = { name: 'Tom', description: '', fields: { appearance: 'Lean baker, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
   assert.equal(personOf(lin), 'man');
   assert.equal(personOf({ fields: { appearance: 'From the picture: young adult woman, black hair pinned up' } }), 'woman');
-  assert.equal(personOf({ fields: { appearance: 'Lean flower seller' } }), null, 'unknown when the story does not say');
-  assert.match(sketchOptions(lin, 'cast')[0].prompt, /^Lin, a man\. /);
+  assert.equal(personOf({ fields: { appearance: 'Lean baker' } }), null, 'unknown when the story does not say');
+  assert.match(sketchOptions(lin, 'cast')[0].prompt, /^Tom, a man\. /);
   assert.doesNotMatch(sketchOptions(lin, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
 });

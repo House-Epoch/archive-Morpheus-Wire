@@ -158,13 +158,13 @@ test('turn budget: a sketch (fill_fields explore) past the 18 s budget still run
   let round = 0;
   const callModel = async ({ tools }) => {
     clock.t += 4000;
-    if (!tools.length) return { text: 'Here are quick sketches of Mei. Which one is closest?', calls: [], usage: {} };
-    if (round++) return { text: 'Here are quick sketches of Mei. Which one is closest?', calls: [], usage: {} };
+    if (!tools.length) return { text: 'Here are quick sketches of Ada. Which one is closest?', calls: [], usage: {} };
+    if (round++) return { text: 'Here are quick sketches of Ada. Which one is closest?', calls: [], usage: {} };
     return { text: '', calls: [toolCall('a', 'projects', { action: 'list' }), toolCall('b', 'projects', { action: 'list' }),
-      toolCall('s', 'fill_fields', { action: 'explore', options: [{ label: 'Portrait', prompt: 'Mei, head and shoulders' }] })], usage: {} };
+      toolCall('s', 'fill_fields', { action: 'explore', options: [{ label: 'Portrait', prompt: 'Ada, head and shoulders' }] })], usage: {} };
   };
   const ctx = { ...budgetCtx(store, clock), explore: async () => [{ id: 'ex_aaaaaaaaaaaa', label: 'Portrait' }] };
-  await runChatTurn({ person, project: P, text: 'show me what Mei should look like', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t });
+  await runChatTurn({ person, project: P, text: 'show me what Ada should look like', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t });
   const entries = await store.readChat('u1', P);
   const sketch = entries.find(e => e.role === 'tool' && e.tool_call_id === 's');
   assert.ok(sketch, 'the sketch call has a result');

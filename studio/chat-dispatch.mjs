@@ -121,7 +121,7 @@ export function parseDispatch(text) {
   try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
 }
 
-/** The story's proper names: capitalized words the facts use mid-sentence (never only after a full stop), e.g. Mei, Lin, Pavilion. */
+/** The story's proper names: capitalized words the facts use mid-sentence (never only after a full stop), e.g. Ada, Tom, Harbour. */
 export function namesIn(facts) {
   const names = new Set();
   for (const m of String(facts ?? '').matchAll(/(?<![.!?:\n-]\s*)(?<=[a-z,;]\s+)([A-Z][\w’']*)/g)) names.add(m[1].replace(/['’]s$/, ''));

@@ -1084,7 +1084,7 @@ export function questionTopics(question, held = []) {
     if (k !== 'look') out.push(k);
     else {
       const who = (held ?? []).filter(n => n?.name && q.includes(n.name)).map(n => `look:${n.name}`);
-      // A look question that names someone is that person's look, held or not (loop 8: "Shall I sketch how Mei looks?" counted as the film's
+      // A look question that names someone is that person's look, held or not (loop 8: "Shall I sketch how <name> looks?" counted as the film's
       // look, already chosen, and was replaced by a stock place question).
       const named = who.length ? who : STYLE_QUESTION_RE.test(q) || !q.includes('?') ? [] : questionNames(q).slice(0, 1).map(n => `look:${n}`);
       out.push(...(named.length ? named : ['look']));
@@ -1863,7 +1863,7 @@ export function ownOptionsKept(text, held = []) {
 // story: it is dropped. A question that asks which one a description is ("Which lighthouse is it?") is replaced by the next gap question.
 // Matching talk is the chat's own filing ("I will match it to the place"); a story or look sentence that "matches your picture" is not (loop 7:
 // such a sentence was dropped and the reply's question was left asking "for her" about no one).
-// Filing talk only ("pin it to the right place"): never "pin down" (settle) or a hairpin ("hair pinned back", loop 8: a proposal for Mei
+// Filing talk only ("pin it to the right place"): never "pin down" (settle) or a hairpin ("hair pinned back", loop 8: a proposal for a character
 // was dropped and left a bare "go ahead with that?").
 export const PIN_TALK_RE = /\bpin(?:s|ned|ning)?\s+(?:\S+\s+){0,2}(?:to|onto)\b|\bmatch(?:es|ed|ing)?\s+(?:it|them|that|this|those|these|each|the notes?|your answers?)\s+(?:to|with)\b|\bbefore anything else moves\b|\bwhich one is it\b/i;
 export const DISAMBIG_Q_RE = /\bwhich (?:[\w'’-]+ )?is it\?/i;
@@ -2016,7 +2016,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
   // Before the build the graph holds no world, so the story's period, place and culture are read once from its own text (cached per
   // person and project) and carried by every sketch and the story block (live: an intake sketch drew a European street for a story
-  // set by a Chinese canal).
+  // set somewhere else entirely).
   // EJ loop 7: also while the story builds (and after, until its world nodes exist): the graph has time points before it has a world,
   // and a mid-build look sketch drew a European village and a northern moor. Cached, so a turn after the first reads it for free.
   const preWorld = typeof dispatch?.call === 'function'

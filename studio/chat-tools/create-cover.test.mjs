@@ -487,23 +487,23 @@ test('style_ref: held with the story look during the build, linked to the look n
 
 // EJ: a picture held by name while the story built (a picked sketch, no details) lands on the node of exactly that name once it is ready.
 test('match: a held picture-only note is linked as the icon of the node with exactly its name, and the note is dropped', async () => {
-  const mei = N('character_mei', 'characters', 'Mei', {});
-  const terrace = N('location_mei_terrace', 'locations', "Mei's terrace", {});
+  const mei = N('character_ada', 'characters', 'Ada', {});
+  const terrace = N('location_mei_terrace', 'locations', "Ada's terrace", {});
   const ctx = fakeCtx({ graph: [mei, terrace] });
   const MEDIA = 'media_' + 'b'.repeat(32);
-  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Mei', fields: {}, text: '', pictures: [{ media_id: MEDIA, role: 'icon' }], at: '2026-10-24T10:00:00.000Z' }]);
-  // Both nodes are candidates for "Mei"; a picture-only note says nothing of its kind, so the exact name wins and nothing is asked.
-  assert.deepEqual(candidatesFor([mei, terrace].map(n => ({ id: n.node, name: n.name, kind: n.kind })), 'Mei').map(c => c.name), ['Mei', "Mei's terrace"]);
+  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Ada', fields: {}, text: '', pictures: [{ media_id: MEDIA, role: 'icon' }], at: '2026-10-24T10:00:00.000Z' }]);
+  // Both nodes are candidates for "Ada"; a picture-only note says nothing of its kind, so the exact name wins and nothing is asked.
+  assert.deepEqual(candidatesFor([mei, terrace].map(n => ({ id: n.node, name: n.name, kind: n.kind })), 'Ada').map(c => c.name), ['Ada', "Ada's terrace"]);
   const r = await run(ctx, { action: 'match' });
-  assert.deepEqual(r.written, [{ name: 'Mei', node_name: 'Mei', note_id: 'held_1' }]);
+  assert.deepEqual(r.written, [{ name: 'Ada', node_name: 'Ada', note_id: 'held_1' }]);
   assert.deepEqual(r.ask, []);
   assert.deepEqual(r.failed, []);
   assert.equal(ctx.links.length, 1, 'one link');
   const [native, args] = ctx.links[0];
   assert.equal(native, 'link_node_media');
   // The person's picture is the node's base (rebase), so a later detail edit keeps it.
-  const key = 'link_' + createHash('sha256').update([P, 'character_mei', MEDIA, 'icon:base', ''].join('|')).digest('hex').slice(0, 24);
-  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_mei', role: 'icon', rebase: true, idempotency_key: key });
+  const key = 'link_' + createHash('sha256').update([P, 'character_ada', MEDIA, 'icon:base', ''].join('|')).digest('hex').slice(0, 24);
+  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_ada', role: 'icon', rebase: true, idempotency_key: key });
   assert.equal(ctx.notes.length, 0, 'no details held: no graph note');
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
 });
@@ -652,7 +652,7 @@ test('style_ref: the composed six-cell sheet becomes the style reference, the cl
 });
 
 // EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
-// (loop 7: the line read from style.png marked the new sheet stale, and the replaced picture of Mei came back as the look).
+// (loop 7: the line read from style.png marked the new sheet stale, and the replaced picture of Ada came back as the look).
 test('style_ref: the sheet and the clean pick are linked as plain links, never a rebase (it would mark the other look pictures stale)', async () => {
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
@@ -716,7 +716,7 @@ test('a picture linked to a character is read into words on its record once, in 
 });
 
 test('plan reads a picture already on a place into words when its record has none', async () => {
-  const pavilion = N('location_pavilion', 'locations', 'Pavilion', {}, { count: 3 });
+  const pavilion = N('location_pavilion', 'locations', 'Harbour House', {}, { count: 3 });
   pavilion.media = [{ role: 'icon', media_id: 'media_' + '7'.repeat(32) }];
   const ctx = fakeCtx({ graph: [pavilion], overview: { time_points: 4 } });
   const asked = [];
@@ -724,28 +724,28 @@ test('plan reads a picture already on a place into words when its record has non
   await run(ctx, { action: 'plan' });
   await new Promise(r => setTimeout(r, 5));
   assert.deepEqual(asked, [['media_' + '7'.repeat(32), 'location']]);
-  assert.match(ctx.notes.at(-1).text, /Pavilion's description is now: "From the picture: An open wooden pavilion over still water at dusk\."/);
+  assert.match(ctx.notes.at(-1).text, /Harbour House's description is now: "From the picture: An open wooden pavilion over still water at dusk\."/);
 });
 
 test('hold on a built story: how a place looks (appearance) is written as the place\'s description', async () => {
   const garden = N('location_garden', 'locations', 'garden', {});
   const ctx = fakeCtx({ graph: [garden], overview: { time_points: 5 } });
-  const r = await run(ctx, { action: 'hold', name: 'garden', fields: { appearance: 'Clay pots of orchids beside the shed, warm afternoon light.' } });
+  const r = await run(ctx, { action: 'hold', name: 'garden', fields: { appearance: 'Clay pots of lilies beside the shed, warm afternoon light.' } });
   assert.equal(r.written, true);
   assert.equal(r.node_name, 'garden');
-  assert.match(ctx.notes.at(-1).text, /garden's description is now: "Clay pots of orchids beside the shed, warm afternoon light\."/);
+  assert.match(ctx.notes.at(-1).text, /garden's description is now: "Clay pots of lilies beside the shed, warm afternoon light\."/);
 });
 
-test('hold with names inside the keys ("garden_appearance", "Mei_visible_marks"): each saved on its own record', async () => {
+test('hold with names inside the keys ("garden_appearance", "Ada_visible_marks"): each saved on its own record', async () => {
   const garden = N('location_garden', 'locations', 'garden', {});
-  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
+  const mei = N('character_ada', 'characters', 'Ada', { appearance: 'Aged sixteen, wearing ceremonial red clothes.' });
   const ctx = fakeCtx({ graph: [garden, mei], overview: { time_points: 5 } });
-  const r = await run(ctx, { action: 'hold', name: 'garden and Mei', fields: { garden_appearance: 'Clay pots of orchids beside the shed.', Mei_visible_marks: 'No marks.' } });
+  const r = await run(ctx, { action: 'hold', name: 'garden and Ada', fields: { garden_appearance: 'Clay pots of lilies beside the shed.', Ada_visible_marks: 'No marks.' } });
   assert.equal(r.written, true);
-  assert.deepEqual(r.parts.map(p => p.node_name), ['garden', 'Mei']);
+  assert.deepEqual(r.parts.map(p => p.node_name), ['garden', 'Ada']);
   const texts = ctx.notes.map(n => n.text).join('\n');
-  assert.match(texts, /garden's description is now: "Clay pots of orchids beside the shed\."/);
-  assert.match(texts, /Mei's appearance is now: "Aged sixteen, wearing ceremonial red clothes, no visible marks\."/);
+  assert.match(texts, /garden's description is now: "Clay pots of lilies beside the shed\."/);
+  assert.match(texts, /Ada's appearance is now: "Aged sixteen, wearing ceremonial red clothes, no visible marks\."/);
   assert.doesNotMatch(texts, /has a no marks/i);
 });
 
@@ -764,14 +764,14 @@ test('a picture read onto a character keeps the person\'s stated age: the pictur
 
 test('references wait for the graph notes: a cast member with no look, age or outfit, or a place with no words, is a need', async () => {
   const { referencesNeeds } = await import('./create-cover.mjs');
-  const lin = N('character_lin', 'characters', 'Lin', {}, { count: 9 });
-  const mei = N('character_mei', 'characters', 'Mei', { appearance: 'Aged sixteen, slight, black hair pinned up, wearing a deep-blue robe.' }, { count: 12 });
-  const shop = N('location_lin_s_shop', 'locations', "Lin's shop", {}, { count: 5 });
+  const lin = N('character_tom', 'characters', 'Tom', {}, { count: 9 });
+  const mei = N('character_ada', 'characters', 'Ada', { appearance: 'Aged sixteen, slight, black hair pinned up, wearing a deep-blue robe.' }, { count: 12 });
+  const shop = N('location_tom_s_shop', 'locations', "Tom's shop", {}, { count: 5 });
   const ctx = fakeCtx({ graph: [lin, mei, shop], overview: { time_points: 5 } });
-  const needs = await referencesNeeds(ctx, P, ['character_lin', 'character_mei', 'location_lin_s_shop']);
-  assert.equal(needs[0], "Lin's look, age and outfit");
-  assert.ok(!needs.some(n => n.startsWith('Mei')), 'Mei has her look, age and outfit');
-  assert.equal(needs.at(-1), "how Lin's shop looks");
+  const needs = await referencesNeeds(ctx, P, ['character_tom', 'character_ada', 'location_tom_s_shop']);
+  assert.equal(needs[0], "Tom's look, age and outfit");
+  assert.ok(!needs.some(n => n.startsWith('Ada')), 'Ada has her look, age and outfit');
+  assert.equal(needs.at(-1), "how Tom's shop looks");
 });
 
 test('style_ref: several sketches of the same trial linked as the look at once make one sheet, not one each', async () => {

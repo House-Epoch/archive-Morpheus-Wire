@@ -77,7 +77,7 @@ const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(
   .sort((a, b) => Number(Boolean(a.stale)) - Number(Boolean(b.stale)) || PICTURE_ORDER.indexOf(a.role) - PICTURE_ORDER.indexOf(b.role))[0]?.media_id ?? null;
 const describeOf = node => txt(node?.fields?.appearance) || txt(node?.fields?.description) || txt(node?.description);
 // The look node's picture of a role: the newest link not replaced by a newer one. Stale counts too: the look's words change after its
-// picture is set (loop 7: the line read from the picture marked the new sheet stale, and the replaced picture of Mei came back as the look).
+// picture is set (loop 7: the line read from the picture marked the new sheet stale, and a replaced cast portrait came back as the look).
 const latestLink = (media, role) => (Array.isArray(media) ? media : []).filter(m => m?.role === role && !m.superseded).at(-1)?.media_id ?? null;
 
 // EJ: a picture on a character, place or prop is also kept in words on that record ("From the picture: ..."), so the story can be drawn
@@ -117,7 +117,7 @@ export function minorOf(node) {
   return age !== null && age < 18;
 }
 // A picture becomes a minor character's reference only when a look at it finds nothing suggestive (loop 8: a person's picture with a
-// plunging neckline was linked to a sixteen-year-old's record before the chat objected; references feed every later image of them).
+// plunging neckline was linked to a teenage character's record before the chat objected; references feed every later image of them).
 // Null when the picture may be linked, else the refusal. A picture that cannot be checked is not linked.
 export async function minorPictureRefusal(ctx, project, node, media_id) {
   const full = node?.description !== undefined || node?.fields ? node : await readFull(ctx, project, node?.id ?? node?.node);
@@ -157,7 +157,7 @@ async function plan(ctx, project) {
   const placeNodes = await Promise.all(places.map(async p => ({ name: p.name, node: await readFull(ctx, project, p.id) })));
   // EJ: the cover waits until the main cast's appearance and a main place are locked in (saved, or a picture given); the rest is optional.
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured || !c.missing.includes('look'));
-  // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: the garden's saved look
+  // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: a place's saved look
   // was asked for again).
   const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(describeOf(p.node)) || hasText(p.node?.fields?.lighting));
   const needs = [];
@@ -179,14 +179,14 @@ async function plan(ctx, project) {
   const coverPlace = cover_place ? placeOf(cover_place) : null;
   const tell = ready
     ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open but optional: ${words(needs.slice(0, 2))}` : ''}.`
-    // Worded as the next thing to propose, not a status (loop 7: relayed as "the garden's look hasn't been saved yet").
+    // Worded as the next thing to propose, not a status (loop 7: relayed as "<place>'s look hasn't been saved yet").
     : `Before the cover: ${words(needs.slice(0, 3))}. Propose the first from the story; never call it unsaved.`;
   return { building: false, ready, needs, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
 }
 
 // EJ loop 8: reference pictures are made from the graph's words (look, age, outfit; a place's description), so the chat adds those notes
 // first: a references wave for a cast member or place that lacks them is not priced or sent. With no nodes named, the main cast and
-// the most used place are checked. Returns [] when ready, else the plain needs ("Lin's look, age and outfit").
+// the most used place are checked. Returns [] when ready, else the plain needs ("Tom's look, age and outfit").
 const REF_CAST_NEEDS = ['appearance', 'age', 'wardrobe'];
 export async function referencesNeeds(ctx, project, nodeIds = []) {
   const fillable = await fillableOf(ctx, project);
@@ -253,7 +253,7 @@ function aliased(given, named) {
   return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === 'look' ? (named ? 'appearance' : 'style_line') : (ALIAS[k] ?? k), v]));
 }
 
-// One hold per name, but the chat sometimes sends several in one with the name in each key ("garden_appearance", "Mei_visible_marks",
+// One hold per name, but the chat sometimes sends several in one with the name in each key ("garden_appearance", "Ada_visible_marks",
 // loop 7: both went to the story's notes, not their records): each such key is held under its own name.
 const PER_NAME_KEY = /^(.+?)_(?:visible_)?(appearance|looks?|marks?|outfit|clothes|clothing|wardrobe|age|description|lighting|light|material|details|hair|face)$/i;
 const perNameKey = k => !ALL_FIELDS.includes(k) && !ALIAS[k] && PER_NAME_KEY.exec(k);
@@ -323,12 +323,12 @@ async function hold(ctx, project, a) {
       }
       const picture = media_id ? await pictureTo(ctx, project, { name, media_id, role }) : null;
       // A character's, place's or prop's details on a built story are written now on the node of that name (loop 7: "Yes, the red outfit
-      // for Mei" answered write_now and the chat never made the write). An unclear name is asked; no node at all keeps write_now.
+      // for <name>" answered write_now and the chat never made the write). An unclear name is asked; no node at all keeps write_now.
       if (Object.keys(fields).length && !isStyleNote(fields)) {
         const kinds = kindsForFields(fields);
         const pool = (await fillableOf(ctx, project)).filter(n => n.kind !== 'media_style');
         let cands = candidatesFor(pool.filter(n => !kinds || kinds.includes(n.kind)), name);
-        // How a thing looks (appearance) fits a place or prop too, as its description (loop 7: "the garden" matched no character, so the
+        // How a thing looks (appearance) fits a place or prop too, as its description (loop 7: a place's name matched no character, so the
         // person's words for it were never saved).
         if (!cands.length && Object.keys(fields).every(k => k === 'appearance')) cands = candidatesFor(pool, name);
         const exact = cands.filter(c => normName(c.name) === normName(name));
@@ -434,8 +434,8 @@ async function match(ctx, project, a) {
   for (const note of [...rest]) {
     // The story's look goes to the media style node; everything else is matched by name.
     const look = isLookNote(note);
-    // A note's fields say what it is (age or wardrobe: a character; lighting: a place): only nodes of that kind compete (live: "Mei"
-    // asked "Is Mei's terrace the same person as Mei?"). Two characters that could both be the name (Mary / Aunt Mary) are still asked.
+    // A note's fields say what it is (age or wardrobe: a character; lighting: a place): only nodes of that kind compete (live: "Ada"
+    // asked "Is Ada's terrace the same person as Ada?"). Two characters that could both be the name (Mary / Aunt Mary) are still asked.
     const kinds = kindsForFields(note.fields);
     const cands = look ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style' && (!kinds || kinds.includes(n.kind))), note.name);
     // The look waits for its node: the expression level grows after the build, so nothing is asked, guessed or reported as saved.
@@ -463,7 +463,7 @@ async function match(ctx, project, a) {
     if (named && !refuse) pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
     // Written without asking only when the one candidate has exactly the held name; a partial match (Mary / Aunt Mary) is asked.
     else if (!named && cands.length === 1 && (look || normName(cands[0].name) === normName(note.name))) pick = cands[0];
-    // A picture-only note says nothing of its kind: the one node with exactly its name wins ("Mei" over "Mei's terrace").
+    // A picture-only note says nothing of its kind: the one node with exactly its name wins ("Ada" over "Ada's terrace").
     else if (!named && note.pictures?.length && !Object.keys(note.fields ?? {}).length) {
       const exact = cands.filter(c => normName(c.name) === normName(note.name));
       if (exact.length === 1) pick = exact[0];
