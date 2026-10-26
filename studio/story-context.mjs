@@ -39,7 +39,8 @@ export async function storyContext({ project, timePoints, readSource, readList, 
     for (let i = 0; i < ids.length && parts.join(' ').length < STORY_TEXT_CHARS; i += SOURCE_BATCH) {
       const got = await readSource(ids.slice(i, i + SOURCE_BATCH)).catch(() => []);
       if (!Array.isArray(got) || !got.length) break;
-      parts.push(...got.map(s => String(s ?? '')));
+      // Story Atom answers { time_point, order, text } per time point; a plain string is taken as the text.
+      parts.push(...[...got].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0)).map(s => String(typeof s === 'string' ? s : s?.text ?? '')));
     }
     words = parts.join(' ').replace(/\s+\n/g, '\n');
   }

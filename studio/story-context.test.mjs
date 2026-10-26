@@ -8,7 +8,8 @@ test('story context: a built story carries its own words, then who and where, re
   const asked = [];
   const text = await storyContext({
     project: P, timePoints: 100,
-    readSource: async ids => { asked.push(ids.length); return ids.map(id => `Words of ${id}.`); },
+    // Story Atom's shape, out of order on purpose: the block keeps story order.
+    readSource: async ids => { asked.push(ids.length); return ids.map((id, i) => ({ time_point: id, order: i, text: `Words of ${id}.` })).reverse(); },
     readList: async kind => (kind === 'characters' ? 'Ada (40 time points); Bo (12)' : 'The harbour; The mill'),
   });
   assert.deepEqual(asked, [96, 4]);

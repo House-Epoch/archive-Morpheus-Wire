@@ -1,5 +1,5 @@
 // The Studio chat: the compact system prompt, stored conversation state, the tool loop, and the OpenAI streaming caller (gpt-6-luna).
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
@@ -715,12 +715,13 @@ const cardTool = (name, data) => {
  * a build running or waiting, time points past zero). Any error is an unknown fact.
  */
 async function nowState(ctx, project, store, user) {
-  let build = null, timePoints, unfinished = false, finished = false, making = null;
+  let build = null, timePoints, nodes, unfinished = false, finished = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
     try {
       const overview = await unwrap(await ctx.sa('story_atom_projects', { action: 'open', project_id: project }));
       timePoints = overview.time_points;
+      nodes = overview.nodes;
       unfinished = graphUnfinished(overview);
       finished = graphFinished(overview);
     } catch { timePoints = undefined; }
@@ -728,7 +729,7 @@ async function nowState(ctx, project, store, user) {
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
-  const facts = { project, timePoints, build, unfinished, finished };
+  const facts = { project, timePoints, nodes, build, unfinished, finished };
   return { ...nowOf(facts, making), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 /** The phase key (which tools the model gets, N30) and the NOW line for facts and the making choice. */
@@ -758,17 +759,22 @@ function attachedNote(attachment, text) {
 }
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
-// The story context block per project (studio/story-context.mjs): built from this project's source and graph, reused while fresh.
+// The story context block per person and project (studio/story-context.mjs): built from this project's source and graph, reused while fresh.
 const storyContexts = createStoryContextCache();
+/** The provider prompt-cache key: a hash of the person and the project, so cached prefixes are never shared across people. */
+export const promptCacheKey = (user, project) => (user && project ? createHash('sha256').update(user + '\u0000' + project).digest('hex').slice(0, 32) : null);
 /**
  * This turn's story context, or null. A built story reads its source words (story_atom_source) and its characters and places
  * (graph_find); before the build, the newest attached document or pasted script stands in. Only with a Story Atom reader (ctx.sa).
  */
-async function turnStoryContext({ ctx, store, user, project, timePoints, entries }) {
-  if (!project || typeof ctx?.sa !== 'function') return null;
+async function turnStoryContext({ ctx, store, user, project, timePoints, nodes, entries }) {
+  // Only after Story Atom's open answered for this person (nowState: an owned project has a time point count, 0 before the build).
+  if (!project || !user || typeof ctx?.sa !== 'function' || !Number.isInteger(timePoints)) return null;
   const doc = [...entries].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => TEXT_KINDS.has(f?.kind));
-  const key = `${Number.isInteger(timePoints) ? timePoints : 0}:${doc?.id ?? ''}`;
-  return storyContexts.get(project, key, () => storyContext({
+  // The version: time points, node count (a save that adds a character or place) and the newest document; any change rebuilds.
+  const key = `${timePoints}:${Number.isInteger(nodes) ? nodes : ''}:${doc?.id ?? ''}`;
+  // Per person and project: one person's block (their attachments, their story) is never served to another.
+  return storyContexts.get(user + '/' + project, key, () => storyContext({
     project, timePoints,
     readSource: async ids => unwrap(await ctx.sa('story_atom_source', { project_id: project, time_points: ids }))?.source ?? [],
     readList: async kind => {
@@ -1822,7 +1828,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   let state = await nowState(ctx, project, store, user); // read once per user turn, not per model loop; a making stored in the turn updates it
   let now = state.line;
   // The story context (in-context priming): the story's own words and who and where, one system message after SYSTEM on every call.
-  const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, entries }).catch(() => null);
+  const storyBlock = await turnStoryContext({ ctx, store, user, project, timePoints: state.facts?.timePoints, nodes: state.facts?.nodes, entries }).catch(() => null);
+  log({ event: 'story_context', turn_id: turnId, chars: storyBlock?.length ?? 0 });
   // The per-turn line for a yes: a ready step starts now (once; it is accepted and not offered again); a step that is not ready names
   // what comes first, so the reply offers that step instead of looping.
   const yesNote = startStep ? [{ role: 'system', content: `The person said yes to ${STEP_LABEL[startStep]}: start it now (load its skill and run it: cast looks -> fill-media-fields for the main cast; places -> fill-media-fields for the main places; storyboard -> build-storyboard), do not ask the same question again.` }]
@@ -1876,7 +1883,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
-      try { return await callModel({ messages, tools, signal: sig, cacheKey: project || null, onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
+      try { return await callModel({ messages, tools, signal: sig, cacheKey: promptCacheKey(user, project), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
       catch (error) {
         const wait = retryWaits[tries];
         if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
@@ -2639,7 +2646,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       return finish();
     } finally { call.done(); }
     turns++;
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
+    // The context load of each call (EJ loop): prompt tokens and how many of them the provider served from its cache.
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
     // Only the turn's final message asks. A message that also calls tools is shown before the turn ends, so its "?" becomes a statement now.
@@ -2788,7 +2796,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       return finish();
     } finally { call.done(); }
     turns++;
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok' });
+    // The context load of each call (EJ loop): prompt tokens and how many of them the provider served from its cache.
+    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     await fixReply(r);
     await stepLead(r);
