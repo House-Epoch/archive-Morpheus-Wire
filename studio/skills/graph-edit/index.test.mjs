@@ -454,6 +454,24 @@ test('fold with a place whose parent is the loser: the parent moves to the winne
   assert.equal(out.done.at(-1), 'a back room is folded into Julie House and no longer shows in the story.');
 });
 
+test('fold with a state of the loser: the state moves under the winner (of_node), then the loser retires', async () => {
+  const nodes = base().nodes;
+  nodes.state_soaked = { node: 'state_soaked', kind: 'state', name: 'soaked', version: 1, fields: { of_node: 'character_adult' }, time_point_ids: [], retired: false, semantic_relations: [] };
+  const g = fakeGraph({ nodes });
+  await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
+  assert.deepEqual(g.writes().find(w => w.forms.state).forms, { state: [{ node: 'state_soaked', of_node: 'character_grant' }] });
+  assert.equal(g.N.character_adult.retired, true);
+});
+
+test('nest: a place never goes inside a place that is already inside it', async () => {
+  const nodes = base().nodes;
+  nodes.location_bath.fields.parent = 'location_house';
+  const g = fakeGraph({ nodes });
+  const out = await graphEdit({ ctx: g.ctx, ...input('nest', { node: 'Julie House', target: 'Bathroom' }) });
+  assert.deepEqual(out.not_done, ['Julie House can\'t go inside Bathroom: Bathroom is already inside Julie House.']);
+  assert.equal(g.writes().length, 0);
+});
+
 test('fold with a child whose born_from is the loser: the child\'s parents move to the winner, then the loser retires', async () => {
   const g = fakeGraph({ parents: { character_rosa: ['character_adult'] } });
   await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));

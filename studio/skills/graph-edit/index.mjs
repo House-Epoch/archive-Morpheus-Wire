@@ -168,6 +168,11 @@ async function nest(ctx, project, a) {
   let form, holds, said;
   if (c.kind === 'locations' && holder.kind === 'locations') {
     if (c.fields?.parent === holder.node) return outcome([`${c.name} is already inside ${holder.name}.`], []);
+    // Never a loop: a place does not go inside a place that is already inside it (neither would have a top-level place).
+    for (let up = holder, seen = new Set(); up?.fields?.parent && !seen.has(up.node) && seen.size < 50; up = await readNode(ctx, project, up.fields.parent)) {
+      seen.add(up.node);
+      if (up.fields.parent === c.node) return outcome([], [`${c.name} can't go inside ${holder.name}: ${holder.name} is already inside ${c.name}.`]);
+    }
     form = { locations: [{ node: c.node, parent: holder.node }] }; holds = n => n?.fields?.parent === holder.node; said = 'inside';
   } else if (c.kind === 'state' && STATE_BASES.includes(holder.kind)) {
     if (c.fields?.of_node === holder.node) return outcome([`${c.name} already belongs to ${holder.name}.`], []);
@@ -291,7 +296,7 @@ async function retire(ctx, project, a) {
 }
 
 // The form kind that holds each reference field, by field name (forms.mjs). A reference in any other field cannot be moved by fold.
-const REF_FORM = { owner: 'props', parent: 'locations', identity_of: 'characters', worn_by: 'wardrobe', members: 'factions', from: 'relationships', to: 'relationships' };
+const REF_FORM = { owner: 'props', parent: 'locations', identity_of: 'characters', worn_by: 'wardrobe', of_node: 'state', members: 'factions', from: 'relationships', to: 'relationships' };
 const refersTo = (v, id) => v === id || (Array.isArray(v) ? v.some(x => refersTo(x, id)) : Boolean(v) && typeof v === 'object' && Object.values(v).some(x => refersTo(x, id)));
 const posOf = r => (r.position !== undefined ? { position: r.position } : {});
 const graphRead = (ctx, project) => sa(ctx, 'story_atom_graph', { project_id: project });
