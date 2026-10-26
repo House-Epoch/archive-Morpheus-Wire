@@ -1175,7 +1175,7 @@ const genericPick = (question, { reply = '', prior = '' } = {}) => {
   return list.options.length ? { type: questionType(list.lead), options: list.options } : null;
 };
 /** The option a deferral names (N60): the chain above. `ctx` = { held, reply, script, said } (the held notes, the reply, the script text, the person's messages). */
-export const deferralOption = (question, { held = [], reply = '', prior = '', script = '', said = [], answered = null, accepted = [] } = {}) => {
+export const deferralOption = (question, { held = [], reply = '', prior = '', script = '', said = [], answered = null, accepted = [], history = [] } = {}) => {
   if (AGE_Q_RE.test(String(question ?? ''))) return ageOption(question, { held, reply, script });
   const pick = genericPick(question, { reply, prior });
   if (pick && typeFits(pick.type, pick.options[0])) return pick.options[0];
@@ -1183,7 +1183,9 @@ export const deferralOption = (question, { held = [], reply = '', prior = '', sc
   // N82 (ruling: option types): a colour, clothing or hair question takes its option from its own type only, never from the reply's chain.
   if (type === 'colour' || type === 'clothing' || type === 'hair') return typedOption(type, question, { held, script, said, answered, accepted });
   const character = CHARACTER_Q_RE.test(String(question ?? ''));
-  const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said])];
+  // N93 (ruling 4, L47-A8): a who-first deferral with no held cast or script cue takes a name the chat already gave in bold ("**Julie**").
+  const chatName = WHO_FIRST_RE.test(String(question ?? '')) ? personNamesIn(history.join('\n'), [])[0] ?? null : null;
+  const candidates = [optionFor(question, held, script), questionTopics(question, held).includes('place') ? sceneName(script) : null, replyOption(reply), nameOption([script, ...said]), chatName];
   // N91 (ruling 2): a look, feel or tone question never takes a place name as its option.
   const notPlace = o => !(LOOK_Q_RE.test(String(question ?? '')) && isPlaceName(o));
   return candidates.find(o => usableOption(o, { said, script, held, character, answered, accepted }) && typeFits(type, o) && notPlace(o)) ?? null;
@@ -2603,7 +2605,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const heldNow = await heldOf();
       // N91 (ruling 2): the options come from the deferred reply, else the last earlier reply that listed options for the same question type.
       const prior = lastPickReply(view.slice(0, Math.max(0, view.indexOf(userEntry))), questionType(deferredQ));
-      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, prior, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view) });
+      const history = view.filter(e => e?.role === 'assistant' && !e.notice).map(e => String(e.content ?? ''));
+      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, prior, script: await scriptText(), said, answered: answeredTopics(view, heldNow), accepted: acceptedOptions(view), history });
       if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
     }
     // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
