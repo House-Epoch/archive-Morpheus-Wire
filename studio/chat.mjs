@@ -179,9 +179,25 @@ export function unsavedClaim(text, { wrote = false, makingSet = true, earlier = 
 }
 /** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
 export function localClaims(text, ctx = {}) {
-  return String(text ?? '')
+  const claimed = String(text ?? '')
     .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
     .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
+  return dropNoNews(claimed);
+}
+// N81 (ruling 4): a no-news status sentence ("Nothing new was noted ...", "... not saved yet just now", "nothing new went in") is dropped when it
+// carries no named detail (a bold phrase, a digit, or a capitalised word after the first). A question is never dropped.
+const NO_NEWS_RE = /\bnothing\b[^?]*\b(noted|saved|went in|made|recorded|new)\b|\bnot saved yet just now\b/i;
+const namedDetail = s => /\*\*|\d/.test(s) || /\s[A-Z][\p{L}']*/u.test(s);
+/** The text without its no-news status sentences (N81, ruling 4); the text as given when none is dropped. */
+export function dropNoNews(text) {
+  const src = String(text ?? '');
+  let dropped = false;
+  const kept = src.replace(/[^.!?\n]+[.!?]*[ \t]*/g, s => {
+    if (!NO_NEWS_RE.test(s) || s.includes('?') || namedDetail(s)) return s;
+    dropped = true;
+    return '';
+  });
+  return dropped ? kept.replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n') : src;
 }
 // N80 (ruling 3): "A storyboard first, noted." is a soft save claim. With no landed save in the turn (a cover hold is not a save), the sentence says
 // the thing is not saved yet: "A storyboard first is not saved yet."
@@ -886,6 +902,11 @@ export function isAnsweredQuestion(question, entries = [], held = [], script = '
   if (AGE_Q_RE.test(String(question ?? '')) && named.length && settledPairs(entries).some(p => !p.proposed && AGE_Q_RE.test(p.topic) && substantiveAnswer(p.answer) && questionNames(p.topic).some(n => named.includes(n)))) return true;
   // N79 (ruling 1): a question that asks who comes first is answered once the first subject is settled, whatever the cast gaps say.
   if (WHO_FIRST_RE.test(String(question ?? '')) && answeredTopics(entries, held, script).firstSubject) return true;
+  // N81 (ruling 2, A7): a yes to "Is that <name>?" identifies the person, so "Which one is <description>?" about the description the reply gave is answered.
+  const described = /^Which one is (.+?)\?$/i.exec(String(question ?? '').trim())?.[1];
+  const sameWords = s => String(s ?? '').toLowerCase().replace(/\band\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  if (described && settledPairs(entries).some(p => /^Is that\b/i.test(lastQuestion(p.question).trim()) && isYes(p.answer))
+    && (entries ?? []).some(e => e?.role === 'assistant' && sameWords(e.content).includes(sameWords(described)))) return true;
   const keys = questionTopics(question, held);
   if (!keys.length) return false;
   // N72 (B1): "How does <Name> look?" for a script cue name that no held note or look pair carries is open, though its topic (the overall look) is answered.
@@ -946,8 +967,10 @@ const sceneName = (script = '') => {
 const DETERMINER_RE = /^(The|A|An)\s/;
 // The option a reply's own sentence names: the first bolded phrase, else a capitalised phrase that is not the sentence's first word, else the
 // subject noun phrase before "is" / "are" ("The cliff path is the first place we see." -> "the cliff path").
+// N81 (ruling 1, A5): a status or claim line ("Nothing from just now is saved yet.") is never the source of an option.
+const STATUS_LINE_RE = /\b(saved|noted|nothing|still open|still needs|did not go through)\b/i;
 const replyOption = (reply = '') => {
-  const sentence = String(reply ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).find(s => s && !s.includes('?')) ?? '';
+  const sentence = String(reply ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).find(s => s && !s.includes('?') && !STATUS_LINE_RE.test(s)) ?? '';
   if (!sentence) return null;
   const bold = /\*\*([^*]+)\*\*/.exec(sentence)?.[1]?.trim();
   if (bold && bold.split(/\s+/).length <= OPTION_MAX_WORDS) return bold;
@@ -971,6 +994,8 @@ const namesAnswered = (option, answered) => Boolean(answered?.look) && /\b(style
 // `character` (N66, B14): a character question's option is never a place name.
 const usableOption = (option, { said = [], script = '', held = [], character = false, answered = null, accepted = [] } = {}) => {
   if (!option || FILLER_OPTION_RE.test(option)) return null;
+  // N81 (ruling 1, A5): an option never starts with Nothing, No, Not or Still, and never runs past six words.
+  if (/^(nothing|no|not|still)\b/i.test(option) || option.trim().split(/\s+/).length > 6) return null;
   // N79 (ruling 2): an option the person already accepted ("Shall we go with X?" + yes) is not proposed again.
   if (accepted.includes(normOption(option))) return null;
   if (character && isPlaceName(option)) return null;
@@ -1811,7 +1836,7 @@ const optionIn = s => /\bgo with\s+([^.?!]+?)[.?!]*\s*$/i.exec(String(s ?? '').t
 // N79 (ruling 2): an option in its normal form: lower case, no markup (* _ ` and quote marks), no articles. "**The lighthouse**" is "lighthouse".
 // N80 (live36 L36-B): "the opening at lighthouse" is the lighthouse option, so a leading "opening at/of/in" is not part of the option.
 const normOption = s => String(s ?? '').replace(/[*_`"“”‘’]/g, '').toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^opening (at|of|in) /, '');
-/** The number of the first invariant the text breaks (1 to 5), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
+/** The number of the first invariant the text breaks (1 to 7), or 0 when every invariant holds. An empty text breaks none (no reply is forced). */
 export function brokenInvariant(text, { history = [], held = [], script = '', making = null, started = null, notice = false, partial = false, confirm = null, proposalTurn = false, complete = true, building = false } = {}) {
   const out = String(text ?? '');
   if (!out.trim()) return 0;
@@ -1852,6 +1877,8 @@ export function brokenInvariant(text, { history = [], held = [], script = '', ma
   if (gapsOpen && !formChoice && (OPEN_STEP_Q_RE.test(q) || REVIEW_KIND_RE.test(q) || isStoryboardQ(q) || q === OPENING_QUESTION)) return 5;
   // N80 (ruling 2, I6): while a build is under way, the making question ("What are we making ...") is asked only after its Complete step; before it the earliest open gap is asked.
   if (building && !complete && MAKING_ASK_RE.test(q)) return 6;
+  // N81 (ruling 3, I7): a reply that states the answer to its own "who comes first" question ("**Julie** is first.") does not ask it again.
+  if (WHO_FIRST_RE.test(q) && sentenceParts(core).some(s => !s.includes('?') && /\b(is|are) first\b/i.test(s))) return 7;
   return 0;
 }
 /**
@@ -2488,6 +2515,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // Only a question-guarded turn has the one-question rule (N61), so only its replies get the stage.
     // Every part that ends in a question is checked (I2 to I5); the canonical pass also checks the turn's one question (I1).
     // N80 (ruling 4): the age a reply gives a scripted character is the script's, on the final text (the steps above may have added a sentence).
+    // N81 (ruling 4): a no-news status sentence with no named detail is dropped on every path.
+    const noNews = dropNoNews(out);
+    if (noNews !== out) { fixes.push('no_news'); out = noNews; }
     const agedFinal = heldAgeFix(out, heldNotes, scriptNow);
     if (agedFinal !== out) { fixes.push('held_age'); out = agedFinal; }
     if (questionGuard && out.trim()) {
