@@ -1,5 +1,7 @@
 // Studio chat and project store. The interface is small so Supabase can replace the dev file backend later:
-//   appendChat(user, project, entries[]), readChat(user, project), clearChat(user, project),
+//   appendChat(user, project, entries[], conversationId?), readChat(user, project, conversationId?), clearChat(user, project, conversationId?),
+//   createConversation(user, project), listConversations(user, project), getConversation(user, project, id?) (legacy transcript/state is the default),
+//   setConversationWorkspace(user, project, id, canonicalReadback) (host calls this only after canonical readback),
 //   getProjects(user) -> { [project_id]: { name?, archived?, created_at?, opened_at?, updated } },
 //   setProject(user, project_id, { name?, archived?, created_at?, opened_at?, making? }) (created_at/opened_at are server-only ISO strings; making is comic, storyboard, video or null),
 //   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
@@ -19,6 +21,7 @@ import { studioBackend, studioClient } from './db/client.mjs';
 import { ATTACHMENT_ID, TEXT_KINDS, attachmentMeta } from './attachments.mjs';
 import { toPlainText } from './convert.mjs';
 import { MAKING } from './build-facts.mjs';
+import { createSupabaseOperationReceipts, createUnavailableOperationReceipts } from './operation-receipts.mjs';
 
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 /** Converts one chat file: { text, words } when it can be read, null when not (the file is kept either way). */
@@ -33,16 +36,51 @@ const newestFirst = (a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''
 
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
+const CONVERSATION = /^conversation_[a-f0-9]{32}$/;
+export const LEGACY_CONVERSATION_ID = 'conversation_legacy';
+const LEGACY_CONVERSATION = LEGACY_CONVERSATION_ID;
+const isMissingConversationSchema = error => /(?:studio_store_)?(?:42P01|42703|42P10|PGRST204|PGRST205)/u.test(String(error?.message || error?.code || ''));
+const legacyConversation = (user, project) => ({ id: LEGACY_CONVERSATION, user_id: user, project_id: project, workspace_id: null, title: 'Legacy conversation', output: null, aspect_ratio: null, runtime_seconds: null, legacy: true });
 const bad = message => Object.assign(new Error(message), { status: 400 });
 const okUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user'); return user; };
 const WORKSPACE = /^workspace_[a-z0-9_]{1,160}$/;
 const MEDIA_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 const okWorkspace = workspace => { if (typeof workspace !== 'string' || !WORKSPACE.test(workspace)) throw bad('invalid_workspace'); return workspace; };
+const canonicalConversationFields = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw bad('invalid_canonical_workspace_readback');
+  const title = conversationTitle(value.title);
+  const workspace_id = okWorkspace(value.workspace_id);
+  if (typeof value.output !== 'string' || !value.output.trim() || value.output.length > 80) throw bad('invalid_canonical_output');
+  if (typeof value.aspect_ratio !== 'string' || !/^\d{1,4}:\d{1,4}$/u.test(value.aspect_ratio) || value.aspect_ratio.split(':').some(part => Number(part) < 1)) throw bad('invalid_canonical_aspect_ratio');
+  const runtime_seconds = value.runtime_seconds === undefined || value.runtime_seconds === null ? null : value.runtime_seconds;
+  if (runtime_seconds !== null && (!Number.isInteger(runtime_seconds) || runtime_seconds < 1 || runtime_seconds > 86400)) throw bad('invalid_canonical_runtime');
+  const extra = {};
+  if (value.media_style !== undefined) {
+    if (value.media_style !== null && (typeof value.media_style !== 'string' || !value.media_style.trim() || value.media_style.length > 160)) throw bad('invalid_canonical_media_style');
+    extra.media_style = value.media_style ? value.media_style.trim() : null;
+  }
+  if (value.scope_label !== undefined) {
+    if (value.scope_label !== null && (typeof value.scope_label !== 'string' || !value.scope_label.trim() || value.scope_label.length > 120)) throw bad('invalid_canonical_scope_label');
+    extra.scope_label = value.scope_label ? value.scope_label.trim() : null;
+  }
+  return { workspace_id, title, output: value.output.trim(), aspect_ratio: value.aspect_ratio, runtime_seconds, ...extra };
+};
 const okOrder = ids => {
   if (!Array.isArray(ids) || ids.length > 300 || ids.some(i => typeof i !== 'string' || !MEDIA_ID.test(i)) || new Set(ids).size !== ids.length) throw bad('invalid_order');
   return [...ids];
 };
 const okProject = project => { if (typeof project !== 'string' || !PROJECT.test(project)) throw bad('invalid_project'); return project; };
+const okConversation = id => {
+  if (id !== LEGACY_CONVERSATION && (typeof id !== 'string' || !CONVERSATION.test(id))) throw bad('invalid_conversation');
+  return id;
+};
+const conversationTitle = title => {
+  if (title == null) return 'New chat';
+  if (typeof title !== 'string') throw bad('invalid_conversation_title');
+  const value = title.trim();
+  if (!value || value.length > 120) throw bad('invalid_conversation_title');
+  return value;
+};
 const HELD_ID = /^held_\d{1,6}$/;
 const HELD_MAX = 100;
 /** Held notes: at most HELD_MAX per project, each with a held id. Copied, so the caller cannot change the stored list. */
@@ -103,11 +141,18 @@ function serializer() {
 export function createFileStore(dir) {
   const serial = serializer();
   const chatFile = (user, project) => path.join(dir, 'chats', okUser(user), okProject(project) + '.jsonl');
+  const chatThreadsDir = (user, project) => path.join(dir, 'chats', okUser(user), okProject(project) + '.conversations');
+  const conversationFile = (user, project, id) => id === LEGACY_CONVERSATION ? chatFile(user, project) : path.join(chatThreadsDir(user, project), okConversation(id) + '.jsonl');
+  const conversationsFile = (user, project) => path.join(chatThreadsDir(user, project), 'index.json');
   const projectsFile = user => path.join(dir, 'projects', okUser(user) + '.json');
   const sourceFile = (user, project) => path.join(dir, 'sources', okUser(user), okProject(project) + '.json');
   const orderFile = (user, project) => path.join(dir, 'comic-order', okUser(user), okProject(project) + '.json');
-  const heldFile = (user, project) => path.join(dir, 'held', okUser(user), okProject(project) + '.json');
-  const planFile = (user, project) => path.join(dir, 'graph-plans', okUser(user), okProject(project) + '.json');
+  const heldFile = (user, project, id = LEGACY_CONVERSATION) => id === LEGACY_CONVERSATION
+    ? path.join(dir, 'held', okUser(user), okProject(project) + '.json')
+    : path.join(dir, 'held', okUser(user), okProject(project) + '.conversations', okConversation(id) + '.json');
+  const planFile = (user, project, id = LEGACY_CONVERSATION) => id === LEGACY_CONVERSATION
+    ? path.join(dir, 'graph-plans', okUser(user), okProject(project) + '.json')
+    : path.join(dir, 'graph-plans', okUser(user), okProject(project) + '.conversations', okConversation(id) + '.json');
   // Ids are generated here and checked again on read, so a file path never comes from the request or the file name.
   const attachmentFile = (user, project, id, ext) => path.join(dir, 'attachments', okUser(user), okProject(project), id + ext);
   const readOrders = async file => {
@@ -117,6 +162,18 @@ export function createFileStore(dir) {
   const readProjects = async user => {
     try { const v = JSON.parse(await readFile(projectsFile(user), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
     catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
+  };
+  const readConversationIndex = async (user, project) => {
+    try {
+      const rows = JSON.parse(await readFile(conversationsFile(user, project), 'utf8'));
+      return Array.isArray(rows) ? rows.filter(row => row && (row.id === LEGACY_CONVERSATION || CONVERSATION.test(row.id)) && row.user_id === user && row.project_id === project) : [];
+    } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return []; throw error; }
+  };
+  const legacyConversation = (user, project) => ({ id: LEGACY_CONVERSATION, user_id: user, project_id: project, workspace_id: null, title: 'Legacy conversation', legacy: true });
+  const findConversation = async (user, project, id) => {
+    okUser(user); okProject(project); okConversation(id);
+    const stored = await serial(conversationsFile(user, project), async () => (await readConversationIndex(user, project)).find(row => row.id === id) ?? null);
+    return stored ?? (id === LEGACY_CONVERSATION ? legacyConversation(user, project) : null);
   };
   // The converted text of a document file. A file from before conversion ran is converted now, once, and its text kept.
   const attachmentText = async (user, project, id) => {
@@ -151,14 +208,61 @@ export function createFileStore(dir) {
     });
   };
   return {
-    async appendChat(user, project, entries) {
-      const file = chatFile(user, project);
+    operationReceipts: createUnavailableOperationReceipts(),
+    async createConversation(user, project) {
+      okUser(user); okProject(project);
+      const file = conversationsFile(user, project), id = 'conversation_' + randomBytes(16).toString('hex');
+      const now = new Date().toISOString();
+      const conversation = { id, user_id: user, project_id: project, workspace_id: null, title: 'New chat', output: null, aspect_ratio: null, runtime_seconds: null, created_at: now, updated_at: now };
+      await serial(file, async () => {
+        const rows = await readConversationIndex(user, project);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file + '.tmp', JSON.stringify([...rows, conversation]));
+        await rename(file + '.tmp', file);
+      });
+      return structuredClone(conversation);
+    },
+    async listConversations(user, project) {
+      okUser(user); okProject(project);
+      const rows = await serial(conversationsFile(user, project), () => readConversationIndex(user, project));
+      if (!rows.some(row => row.id === LEGACY_CONVERSATION)) rows.unshift(legacyConversation(user, project));
+      return rows.map(row => structuredClone(row));
+    },
+    async getConversation(user, project, id = LEGACY_CONVERSATION) { return structuredClone(await findConversation(user, project, id)); },
+    async setConversationWorkspace(user, project, id, canonicalReadback) {
+      okUser(user); okProject(project); okConversation(id);
+      const current = await findConversation(user, project, id);
+      if (!current) throw bad('conversation_not_found');
+      const bound = canonicalConversationFields(canonicalReadback);
+      if (current.workspace_id && current.workspace_id !== bound.workspace_id) throw Object.assign(new Error('conversation_workspace_mismatch'), { status: 409 });
+      const file = conversationsFile(user, project);
+      let updated;
+      await serial(file, async () => {
+        const rows = await readConversationIndex(user, project);
+        const at = rows.findIndex(row => row.id === id);
+        const next = { ...current, ...bound, updated_at: new Date().toISOString() };
+        if (at >= 0) rows[at] = next; else rows.push(next);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file + '.tmp', JSON.stringify(rows));
+        await rename(file + '.tmp', file);
+        updated = next;
+      });
+      return structuredClone(updated);
+    },
+    async appendChat(user, project, entries, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      if (!await findConversation(user, project, id)) throw bad('conversation_not_found');
+      const file = conversationFile(user, project, id);
       const lines = (entries || []).map(e => JSON.stringify(e) + '\n').join('');
       if (!lines) return;
       await serial(file, async () => { await mkdir(path.dirname(file), { recursive: true }); await appendFile(file, lines); });
     },
-    async readChat(user, project) {
-      const file = chatFile(user, project);
+    async readChat(user, project, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      if (!await findConversation(user, project, id)) throw bad('conversation_not_found');
+      const file = conversationFile(user, project, id);
       let text;
       try { text = await serial(file, () => readFile(file, 'utf8')); }
       catch (error) { if (error.code === 'ENOENT') return []; throw error; }
@@ -169,8 +273,11 @@ export function createFileStore(dir) {
       }
       return out;
     },
-    async clearChat(user, project) {
-      const file = chatFile(user, project);
+    async clearChat(user, project, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      if (!await findConversation(user, project, id)) throw bad('conversation_not_found');
+      const file = conversationFile(user, project, id);
       await serial(file, () => rm(file, { force: true }));
     },
     async putSource(user, project, source) {
@@ -263,13 +370,17 @@ export function createFileStore(dir) {
       return [...ids];
     },
     // The answers held while a build runs: one list per person and project, replaced whole (atomic: tmp file, then rename).
-    async readHeld(user, project) {
-      const file = heldFile(user, project);
+    async readHeld(user, project, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      if (!await findConversation(user, project, conversationId)) throw bad('conversation_not_found');
+      const file = heldFile(user, project, conversationId);
       try { const v = JSON.parse(await serial(file, () => readFile(file, 'utf8'))); return Array.isArray(v) ? v : []; }
       catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return []; throw error; }
     },
-    async writeHeld(user, project, notes) {
-      const file = heldFile(user, project), list = okHeld(notes);
+    async writeHeld(user, project, notes, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      if (!await findConversation(user, project, conversationId)) throw bad('conversation_not_found');
+      const file = heldFile(user, project, conversationId), list = okHeld(notes);
       await serial(file, async () => {
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file + '.tmp', JSON.stringify(list));
@@ -277,13 +388,17 @@ export function createFileStore(dir) {
       });
       return structuredClone(list);
     },
-    async readGraphPlan(user, project) {
-      const file = planFile(user, project);
+    async readGraphPlan(user, project, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      if (!await findConversation(user, project, conversationId)) throw bad('conversation_not_found');
+      const file = planFile(user, project, conversationId);
       try { const v = JSON.parse(await serial(file, () => readFile(file, 'utf8'))); return v && typeof v === 'object' ? v : null; }
       catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
-    async writeGraphPlan(user, project, plan) {
-      const file = planFile(user, project);
+    async writeGraphPlan(user, project, plan, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      if (!await findConversation(user, project, conversationId)) throw bad('conversation_not_found');
+      const file = planFile(user, project, conversationId);
       await serial(file, async () => {
         if (plan === null) { await rm(file, { force: true }); return; }
         await mkdir(path.dirname(file), { recursive: true });
@@ -312,9 +427,31 @@ export function createFileStore(dir) {
 }
 
 export function createMemoryStore() {
-  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map(), attachments = new Map(), held = new Map(), plans = new Map();
+  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map(), attachments = new Map(), held = new Map(), plans = new Map(), conversations = new Map();
   const key = (user, project) => okUser(user) + '/' + okProject(project);
+  const conversationKey = (user, project, id) => key(user, project) + '/' + okConversation(id);
+  const legacyRow = (user, project) => ({ id: LEGACY_CONVERSATION, user_id: okUser(user), project_id: okProject(project), workspace_id: null, title: 'Legacy conversation', output: null, aspect_ratio: null, runtime_seconds: null, legacy: true });
+  const findConversation = (user, project, id = LEGACY_CONVERSATION) => structuredClone(conversations.get(conversationKey(user, project, id)) || (id === LEGACY_CONVERSATION ? legacyRow(user, project) : null));
+  const requireConversation = (user, project, id) => { const row = findConversation(user, project, id); if (!row) throw bad('conversation_not_found'); return row; };
+  const scopedKey = (user, project, id = LEGACY_CONVERSATION) => id === LEGACY_CONVERSATION ? key(user, project) : conversationKey(user, project, id);
   return {
+    operationReceipts: createUnavailableOperationReceipts(),
+    async createConversation(user, project) {
+      okUser(user); okProject(project);
+      const now = new Date().toISOString();
+      const row = { id: 'conversation_' + randomBytes(16).toString('hex'), user_id: user, project_id: project, workspace_id: null, title: 'New chat', output: null, aspect_ratio: null, runtime_seconds: null, created_at: now, updated_at: now };
+      conversations.set(conversationKey(user, project, row.id), row);
+      return structuredClone(row);
+    },
+    async listConversations(user, project) { return [findConversation(user, project), ...[...conversations.values()].filter(row => row.user_id === user && row.project_id === project && row.id !== LEGACY_CONVERSATION).map(row => structuredClone(row))]; },
+    async getConversation(user, project, id = LEGACY_CONVERSATION) { return findConversation(user, project, id); },
+    async setConversationWorkspace(user, project, id, canonicalReadback) {
+      const current = requireConversation(user, project, id), bound = canonicalConversationFields(canonicalReadback);
+      if (current.workspace_id && current.workspace_id !== bound.workspace_id) throw Object.assign(new Error('conversation_workspace_mismatch'), { status: 409 });
+      const next = { ...current, ...bound, updated_at: new Date().toISOString() };
+      conversations.set(conversationKey(user, project, id), next);
+      return structuredClone(next);
+    },
     async putAttachment(user, project, file) {
       const meta = { ...attachmentMeta(file), at: new Date().toISOString() };
       const id = 'att_' + randomBytes(8).toString('hex');
@@ -351,9 +488,9 @@ export function createMemoryStore() {
       const held = attachments.get(key(user, project) + '/' + id);
       return held ? { ...held.meta, bytes: Buffer.from(held.bytes) } : null;
     },
-    async appendChat(user, project, entries) { const k = key(user, project); chats.set(k, [...(chats.get(k) || []), ...structuredClone(entries || [])]); },
-    async readChat(user, project) { return structuredClone(chats.get(key(user, project)) || []); },
-    async clearChat(user, project) { chats.delete(key(user, project)); },
+    async appendChat(user, project, entries, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); const k = scopedKey(user, project, conversationId); chats.set(k, [...(chats.get(k) || []), ...structuredClone(entries || [])]); },
+    async readChat(user, project, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); return structuredClone(chats.get(scopedKey(user, project, conversationId)) || []); },
+    async clearChat(user, project, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); chats.delete(scopedKey(user, project, conversationId)); },
     async putSource(user, project, source) { const e = sourceEntry(source); sources.set(key(user, project), e); return { name: e.name, words: e.words }; },
     async getSource(user, project) { return structuredClone(sources.get(key(user, project)) || null); },
     async getComicOrder(user, project, workspace) { okWorkspace(workspace); return structuredClone(orders.get(key(user, project) + '/' + workspace) || null); },
@@ -362,10 +499,10 @@ export function createMemoryStore() {
       orders.set(k, ids);
       return [...ids];
     },
-    async readHeld(user, project) { return structuredClone(held.get(key(user, project)) || []); },
-    async writeHeld(user, project, notes) { const list = okHeld(notes); held.set(key(user, project), list); return structuredClone(list); },
-    async readGraphPlan(user, project) { return structuredClone(plans.get(key(user, project)) || null); },
-    async writeGraphPlan(user, project, plan) { if (plan === null) plans.delete(key(user, project)); else plans.set(key(user, project), structuredClone(plan)); },
+    async readHeld(user, project, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); return structuredClone(held.get(scopedKey(user, project, conversationId)) || []); },
+    async writeHeld(user, project, notes, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); const list = okHeld(notes); held.set(scopedKey(user, project, conversationId), list); return structuredClone(list); },
+    async readGraphPlan(user, project, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); return structuredClone(plans.get(scopedKey(user, project, conversationId)) || null); },
+    async writeGraphPlan(user, project, plan, conversationId = LEGACY_CONVERSATION) { requireConversation(user, project, conversationId); if (plan === null) plans.delete(scopedKey(user, project, conversationId)); else plans.set(scopedKey(user, project, conversationId), structuredClone(plan)); },
     async getProjects(user) { return structuredClone(projects.get(okUser(user)) || {}); },
     async setProject(user, project_id, patch) {
       okProject(project_id);
@@ -390,10 +527,11 @@ const iso = v => (v == null ? null : new Date(v).toISOString());
 export function createSupabaseDb(client) {
   const filter = (query, where) => Object.entries(where).reduce((q, [k, v]) => q.eq(k, v), query);
   const check = ({ data, error }) => {
-    if (error) throw Object.assign(new Error('studio_store_' + (error.code || 'error')), { status: 500 });
+    if (error) throw Object.assign(new Error('studio_store_' + (error.code || 'error')), { status: 500, code: error.code || 'error' });
     return data;
   };
   return {
+    async rpc(name, args) { return check(await client.rpc(name, args)); },
     async select(table, where = {}, { order = [], limit } = {}) {
       let q = filter(client.from(table).select('*'), where);
       for (const [column, ascending] of order) q = q.order(column, { ascending });
@@ -473,18 +611,88 @@ export function createSupabaseStore({ db }) {
     ...(row.making ? { making: row.making } : {}),
     updated: iso(row.updated_at),
   });
+  const conversationOf = row => row ? ({
+    id: row.id, user_id: row.user_id, project_id: row.project_id,
+    workspace_id: row.workspace_id ?? null, title: row.title,
+    output: row.output ?? null, aspect_ratio: row.aspect_ratio ?? null, runtime_seconds: row.runtime_seconds ?? null,
+    created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+  }) : null;
+  const getConversation = async (user, project, id = LEGACY_CONVERSATION) => {
+    try {
+      const [row] = await db.select('studio_conversations', {
+        user_id: okUser(user), project_id: okProject(project), id: okConversation(id),
+      }, { limit: 1 });
+      return conversationOf(row);
+    } catch (error) {
+      if (!isMissingConversationSchema(error)) throw error;
+      return id === LEGACY_CONVERSATION ? legacyConversation(user, project) : null;
+    }
+  };
+  const requireConversation = async (user, project, id) => {
+    const row = await getConversation(user, project, id);
+    if (!row) throw bad('conversation_not_found');
+    return row;
+  };
+  const legacyConversationRow = async (user, project) => {
+    const row = await getConversation(user, project, LEGACY_CONVERSATION);
+    if (!row) throw Object.assign(new Error('legacy_conversation_missing'), { status: 503 });
+    return row;
+  };
   return {
-    async appendChat(user, project, entries) {
+    operationReceipts: createSupabaseOperationReceipts({ db }),
+    async createConversation(user, project) {
       okUser(user); okProject(project);
-      const rows = (entries || []).map(e => ({ user_id: user, project_id: project, entry: structuredClone(e) }));
-      await db.insert('studio_chat_entries', rows);
+      const now = new Date().toISOString();
+      const row = { id: 'conversation_' + randomBytes(16).toString('hex'), user_id: user, project_id: project, workspace_id: null, title: 'New chat', output: null, aspect_ratio: null, runtime_seconds: null, created_at: now, updated_at: now };
+      try { await db.insert('studio_conversations', [row]); }
+      catch (error) { if (isMissingConversationSchema(error)) throw Object.assign(new Error('conversation_schema_unavailable'), { status: 503 }); throw error; }
+      return await requireConversation(user, project, row.id);
     },
-    async readChat(user, project) {
-      const rows = await db.select('studio_chat_entries', { user_id: okUser(user), project_id: okProject(project) }, { order: [['seq', true]] });
+    async listConversations(user, project) {
+      let rows;
+      try { rows = await db.select('studio_conversations', { user_id: okUser(user), project_id: okProject(project) }, { order: [['created_at', false]] }); }
+      catch (error) { if (isMissingConversationSchema(error)) return [legacyConversation(user, project)]; throw error; }
+      if (!rows.some(row => row.id === LEGACY_CONVERSATION)) throw Object.assign(new Error('legacy_conversation_missing'), { status: 503 });
+      return rows.map(conversationOf);
+    },
+    async getConversation(user, project, id = LEGACY_CONVERSATION) { return getConversation(user, project, id); },
+    async setConversationWorkspace(user, project, id, canonicalReadback) {
+      okUser(user); okProject(project); okConversation(id);
+      const current = await requireConversation(user, project, id);
+      const bound = canonicalConversationFields(canonicalReadback);
+      if (current.legacy) throw Object.assign(new Error('conversation_schema_unavailable'), { status: 503 });
+      if (current.workspace_id && current.workspace_id !== bound.workspace_id) throw Object.assign(new Error('conversation_workspace_mismatch'), { status: 409 });
+      await db.update('studio_conversations', { user_id: user, project_id: project, id }, { ...bound, updated_at: new Date().toISOString() });
+      return await requireConversation(user, project, id);
+    },
+    async appendChat(user, project, entries, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      const owner = await (id === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, id));
+      const rows = (entries || []).map(e => ({ user_id: user, project_id: project, ...(owner.legacy ? {} : { conversation_id: id }), entry: structuredClone(e) }));
+      await db.insert('studio_chat_entries', rows);
+      if (owner.legacy) return;
+      if (rows.length) await db.update('studio_conversations', { user_id: user, project_id: project, id }, { updated_at: new Date().toISOString() });
+    },
+    async readChat(user, project, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      const owner = await (id === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, id));
+      let rows;
+      if (owner.legacy) {
+        try { rows = await db.select('studio_chat_entries', { user_id: user, project_id: project, conversation_id: id }, { order: [['seq', true]] }); }
+        catch (error) { if (!isMissingConversationSchema(error)) throw error; rows = await db.select('studio_chat_entries', { user_id: user, project_id: project }, { order: [['seq', true]] }); }
+      } else rows = await db.select('studio_chat_entries', { user_id: user, project_id: project, conversation_id: id }, { order: [['seq', true]] });
       return rows.map(r => r.entry);
     },
-    async clearChat(user, project) {
-      await db.remove('studio_chat_entries', { user_id: okUser(user), project_id: okProject(project) });
+    async clearChat(user, project, conversationId) {
+      okUser(user); okProject(project);
+      const id = conversationId == null ? LEGACY_CONVERSATION : okConversation(conversationId);
+      const owner = await (id === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, id));
+      if (owner.legacy) {
+        try { await db.remove('studio_chat_entries', { user_id: user, project_id: project, conversation_id: id }); }
+        catch (error) { if (!isMissingConversationSchema(error)) throw error; await db.remove('studio_chat_entries', { user_id: user, project_id: project }); }
+      } else await db.remove('studio_chat_entries', { user_id: user, project_id: project, conversation_id: id });
     },
     async putSource(user, project, source) {
       okUser(user); okProject(project);
@@ -559,24 +767,48 @@ export function createSupabaseStore({ db }) {
       await db.upsert('studio_comic_orders', { user_id: user, project_id: project, workspace_id: workspace, media_ids: ids }, ['user_id', 'project_id', 'workspace_id']);
       return [...ids];
     },
-    async readHeld(user, project) {
-      const [row] = await db.select('studio_held_notes', { user_id: okUser(user), project_id: okProject(project) }, { limit: 1 });
+    async readHeld(user, project, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      const owner = await (conversationId === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, conversationId));
+      let row;
+      try { [row] = await db.select('studio_held_notes', { user_id: user, project_id: project, conversation_id: conversationId }, { limit: 1 }); }
+      catch (error) { if (conversationId !== LEGACY_CONVERSATION || !isMissingConversationSchema(error)) throw error; [row] = await db.select('studio_held_notes', { user_id: user, project_id: project }, { limit: 1 }); }
       return row && Array.isArray(row.notes) ? row.notes : [];
     },
-    async writeHeld(user, project, notes) {
-      okUser(user); okProject(project);
+    async writeHeld(user, project, notes, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      const owner = await (conversationId === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, conversationId));
       const list = okHeld(notes);
-      await db.upsert('studio_held_notes', { user_id: user, project_id: project, notes: list }, ['user_id', 'project_id']);
+      try {
+        await db.upsert('studio_held_notes', { user_id: user, project_id: project, conversation_id: conversationId, notes: list }, ['user_id', 'project_id', 'conversation_id']);
+      } catch (error) {
+        if (conversationId !== LEGACY_CONVERSATION || !isMissingConversationSchema(error)) throw error;
+        await db.upsert('studio_held_notes', { user_id: user, project_id: project, notes: list }, ['user_id', 'project_id']);
+      }
       return structuredClone(list);
     },
-    async readGraphPlan(user, project) {
-      const [row] = await db.select('studio_graph_plans', { user_id: okUser(user), project_id: okProject(project) }, { limit: 1 });
+    async readGraphPlan(user, project, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      const owner = await (conversationId === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, conversationId));
+      let row;
+      try { [row] = await db.select('studio_graph_plans', { user_id: user, project_id: project, conversation_id: conversationId }, { limit: 1 }); }
+      catch (error) { if (conversationId !== LEGACY_CONVERSATION || !isMissingConversationSchema(error)) throw error; [row] = await db.select('studio_graph_plans', { user_id: user, project_id: project }, { limit: 1 }); }
       return row && row.plan && typeof row.plan === 'object' ? row.plan : null;
     },
-    async writeGraphPlan(user, project, plan) {
-      okUser(user); okProject(project);
-      if (plan === null) { await db.remove('studio_graph_plans', { user_id: user, project_id: project }); return; }
-      await db.upsert('studio_graph_plans', { user_id: user, project_id: project, plan }, ['user_id', 'project_id']);
+    async writeGraphPlan(user, project, plan, conversationId = LEGACY_CONVERSATION) {
+      okUser(user); okProject(project); okConversation(conversationId);
+      const owner = await (conversationId === LEGACY_CONVERSATION ? legacyConversationRow(user, project) : requireConversation(user, project, conversationId));
+      const scope = { user_id: user, project_id: project, conversation_id: conversationId };
+      if (plan === null) {
+        try { await db.remove('studio_graph_plans', scope); }
+        catch (error) { if (conversationId !== LEGACY_CONVERSATION || !isMissingConversationSchema(error)) throw error; await db.remove('studio_graph_plans', { user_id: user, project_id: project }); }
+        return;
+      }
+      try { await db.upsert('studio_graph_plans', { ...scope, plan }, ['user_id', 'project_id', 'conversation_id']); }
+      catch (error) {
+        if (conversationId !== LEGACY_CONVERSATION || !isMissingConversationSchema(error)) throw error;
+        await db.upsert('studio_graph_plans', { user_id: user, project_id: project, plan }, ['user_id', 'project_id']);
+      }
     },
     async getProjects(user) {
       const rows = await db.select('studio_projects', { user_id: okUser(user) });

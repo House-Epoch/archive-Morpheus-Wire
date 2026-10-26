@@ -24,8 +24,9 @@ import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs'
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
+import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
@@ -608,11 +609,51 @@ const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
 const gate = turnGate();
 const drain = createDrain({ turns: chatBusy, log: turnLog });
+const STOP_OR_PAUSE_RE = /^\s*(?:please\s+)?(?:stop|pause|hold)(?:\s+(?:now|here|for now|this|that|it|the task|the job))?(?:\s*,?\s*please)?[.!]?\s*$/i;
+const conversations = createConversationService({
+  store,
+  enabled: env.STUDIO_CONVERSATIONS_ENABLED !== 'false',
+  assertProject: (person, project) => findProject(person, project),
+  workspace: async (person, args) => unwrap(await (await mcp(person, 'sa')).call('story_atom_workspace', args)),
+});
+const conversationRuntimes = new Map();
+function runtimeFor(person, project, conversation) {
+  const infrastructure = conversationInfrastructure({ gate, busy: chatBusy, user: person.id, project, id: conversation.id });
+  let runtime = conversationRuntimes.get(infrastructure.key);
+  if (!runtime) {
+    runtime = { ...infrastructure, conversation, store: conversationStore(store, conversation.id) };
+    runtime.lateToolNotices = makeLateToolNotices(runtime);
+    conversationRuntimes.set(infrastructure.key, runtime);
+  }
+  runtime.conversation = conversation;
+  return runtime;
+}
+function makeLateToolNotices(runtime) {
+  return createLateToolNotices(runtime);
+}
+function createLateToolNotices(runtime) {
+  return createLateToolNoticeScheduler({
+    store: runtime.store, busy: runtime.busy, gate: runtime.gate, admit: options => admitTurn(options), stopPattern: STOP_OR_PAUSE_RE,
+    run: (item, notice, admission) => runChatTurn({
+      person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
+      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL, questionGuard: true,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      record: entry => recordCost({ user: item.person.id, ...entry }),
+    }),
+    onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
+  });
+}
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
-function chatCtx(person, project) {
+function chatCtx(person, project, runtime = null, sendEvent = null) {
+  const turnStore = runtime?.store ?? store;
   const media = mediaTools(person, mcp);
-  return {
-    person, project, store,
+  const context = {
+    person, project, store: turnStore,
+    ...(runtime && runtime.conversation.id !== LEGACY_CONVERSATION_ID ? { conversationId: runtime.conversation.id, workspaceId: runtime.conversation.workspace_id } : {}),
+    operationReceipts: turnStore.operationReceipts,
+    onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
     ...skillToolCtx(skillOps, person),
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
     morpheus: (native, args) => media.call(native, args),
@@ -639,6 +680,35 @@ function chatCtx(person, project) {
     imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
   };
+  if (context.conversationId) {
+    context.configureWorkspace = async args => {
+      const result = await conversations.deferOrConfigure(person, project, context.conversationId, args);
+      runtime.conversation = result.conversation;
+      context.conversationId = result.conversation.id;
+      context.workspaceId = result.conversation.workspace_id;
+      if (result.deferred) {
+        runtime.store = conversationStore(store, result.conversation.id);
+        context.store = runtime.store;
+        sendEvent?.('conversation_switched', {
+          conversation: result.conversation,
+          previous_conversation_id: result.previous_conversation_id,
+          changed_pillars: result.changed_pillars,
+        });
+      } else {
+        sendEvent?.('conversation_updated', { conversation: result.conversation });
+      }
+      return {
+        ...result.workspace,
+        ...(result.deferred ? { deferred: true, conversation_id: result.conversation.id, previous_conversation_id: result.previous_conversation_id, changed_pillars: result.changed_pillars } : {}),
+      };
+    };
+    context.refreshWorkspace = async () => {
+      runtime.conversation = await conversations.refresh(person, project, context.conversationId);
+      context.workspaceId = runtime.conversation.workspace_id;
+      sendEvent?.('conversation_updated', { conversation: runtime.conversation });
+    };
+  }
+  return context;
 }
 
 // Chat attachments (studio/attachments.mjs): one raw file per request. Auth runs before any body byte is read.
@@ -688,8 +758,10 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
-  const key = person.id + ':' + project;
-  // The admission runs here, before any await, so a request in the same tick as another sees its claim (N31). A build step that
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  const key = runtime.key;
+  // Admission is synchronous after ownership resolution, so concurrent requests see its claim (N31). A build step that
   // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
   // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
   const arrivedAt = Date.now();
@@ -721,24 +793,40 @@ app.post('/studio-api/chat', route(async (req, res) => {
     // The page leaving does not end the turn (N44): the reply is stored, and the page reads it from the chat when it comes back (N38).
     // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
     const { send, end } = streamWriter(res, stop.signal);
+    const turnCtx = chatCtx(person, project, runtime, send);
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true, dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL }, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
+      person, project, text, attachment, files, notice,
+      store: new Proxy(runtime.store, {
+        get(target, prop) {
+          const currentStore = runtime.store ?? target;
+          const val = currentStore[prop];
+          return typeof val === 'function' ? val.bind(currentStore) : val;
+        },
+      }),
+      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
     end();
-  } finally { chatBusy.delete(key); gate.finish(key); }
+  } finally { chatBusy.delete(key); gate.finish(key); void runtime.lateToolNotices.drain(person.id + ':' + project); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
   const project = projectParam(String(req.query.project || ''));
-  const entries = await store.readChat(person.id, project);
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
   res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
 }));
 app.delete('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  await store.clearChat(person.id, projectParam(String(req.query.project || '')));
+  const project = projectParam(String(req.query.project || ''));
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
+  await runtime.store.clearChat(person.id, project);
   res.json({ ok: true });
 }));
 
@@ -749,6 +837,18 @@ const findProject = async (person, id) => {
   if (!found) throw fail(404, 'not_found');
   return found;
 };
+app.get('/studio-api/conversations', route(async (req, res) => {
+  res.json(await conversations.list(await personFor(req), projectParam(String(req.query.project || ''))));
+}));
+app.post('/studio-api/conversations', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.body?.project);
+  if (req.body?.from_conversation_id) {
+    res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
+    return;
+  }
+  res.json(await conversations.create(person, project, req.body || {}));
+}));
 app.get('/studio-api/projects', route(async (req, res) => {
   res.json({ projects: await listProjects(await personFor(req)) });
 }));

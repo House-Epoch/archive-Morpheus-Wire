@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, createLateToolNoticeScheduler, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -215,6 +215,80 @@ test('deadline: a tool call still running at the tool wait is not awaited; the r
   assert.equal(rows[1].ok, true);
 });
 
+test('late tool lifecycle: pending result wakes one scoped continuation; duplicate, stop, and newer-turn events do not wake again', async () => {
+  const store = createMemoryStore();
+  const busy = new Map(), active = new Set();
+  const gate = { running: key => active.has(key), finish: key => active.delete(key) };
+  const scopeKey = personId => `${personId}:${P}`;
+  const startedAt = '2026-10-25T21:00:00.000Z';
+  const completedAt = '2026-10-25T21:00:02.000Z';
+  const late = { tool_call_id: 'late-job-1', started_at: startedAt, completed_at: completedAt, outcome: 'skill-pending' };
+  let finishTool, finishFollowup;
+  const followupDone = new Promise(resolve => { finishFollowup = resolve; });
+  const seen = [];
+  let continuationHistory = '', continuationToolCount = 0;
+  let scheduler;
+  scheduler = createLateToolNoticeScheduler({
+    store, busy, gate,
+    admit: ({ key }) => { active.add(key); busy.set(key, true); return { state: 'run', stop: new AbortController() }; },
+    run: async (item, notice) => {
+      seen.push({ person: item.person.id, project: item.project, step: notice.step });
+      assert.equal(scheduler.enqueue(item.person, item.project, late), false, 'the same result is deduplicated while processing');
+      await runChatTurn({
+        person: item.person, project: item.project, text: '', notice, store, ctx: mkCtx(store), model: 'm',
+        callModel: async ({ tools, messages }) => {
+          continuationToolCount = tools.length;
+          continuationHistory = messages.map(m => String(m.content ?? '')).join('\n');
+          return { text: 'The request is still waiting for its receipt and has not been saved. Should I check the receipt again?', calls: [], usage: {} };
+        },
+      });
+      finishFollowup();
+    },
+  });
+  const ctx = {
+    ...mkCtx(store),
+    sa: async name => name === 'story_atom_node'
+      ? new Promise(resolve => { finishTool = resolve; })
+      : ok({ time_points: 0 }),
+    onLateToolResult: result => scheduler.enqueue(person, P, result),
+  };
+  let calls = 0;
+  await runChatTurn({
+    person, project: P, text: 'Check the project.', store, ctx, model: 'm', toolWaitMs: 0,
+    callModel: async ({ tools }) => ++calls === 1
+      ? { text: '', calls: [toolCall(late.tool_call_id, 'graph_node', { node: 'cast_julie' })], usage: {} }
+      : { text: 'The project result is still pending. What should we do next?', calls: [], usage: {} },
+  });
+  assert.equal(typeof finishTool, 'function');
+  finishTool(ok({ status: 'pending', job_id: 'job_1' }));
+  await Promise.race([followupDone, new Promise((_, reject) => setTimeout(() => reject(new Error('late continuation timed out')), 1000))]);
+  assert.deepEqual(seen, [{ person: 'u1', project: P, step: 'skill-pending' }]);
+  assert.ok(continuationToolCount > 0, 'continuation can take a safe next action');
+  assert.match(continuationHistory, /pending/i);
+  assert.match(continuationHistory, /job_1/);
+  const rows = await store.readChat(person.id, P);
+  const replies = rows.filter(e => e.role === 'assistant').map(e => e.content);
+  assert.match(replies.at(-1), /still waiting for its receipt and has not been saved/i);
+  assert.equal(rows.filter(e => e.role === 'assistant' && e.tool_calls?.length).length, 1, 'the continuation did not repeat the tool');
+  assert.equal(scheduler.enqueue(person, P, late), false, 'completed result remains deduplicated');
+
+  const runCount = seen.length;
+  const stopStore = createMemoryStore();
+  const stopScheduler = createLateToolNoticeScheduler({ store: stopStore, busy, gate, admit: options => { active.add(options.key); return { state: 'run', stop: new AbortController() }; }, run: async () => { seen.push({ stopped: true }); } });
+  await stopStore.appendChat(person.id, P, [{ role: 'user', content: 'Please stop.', at: '2026-10-25T21:00:01.000Z' }]);
+  stopScheduler.enqueue(person, P, { ...late, tool_call_id: 'late-stop', outcome: 'skill-success' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(seen.length, runCount, 'a stop since the tool started suppresses the wake');
+
+  const newerStore = createMemoryStore();
+  const newerScheduler = createLateToolNoticeScheduler({ store: newerStore, busy, gate, admit: options => { active.add(options.key); return { state: 'run', stop: new AbortController() }; }, run: async () => { seen.push({ newer: true }); } });
+  await newerStore.appendChat(person.id, P, [{ role: 'user', content: 'I have the result; continue.', at: '2026-10-25T21:00:03.000Z' }]);
+  newerScheduler.enqueue(person, P, { ...late, tool_call_id: 'late-newer', outcome: 'skill-success' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(seen.length, runCount, 'a newer user turn already saw the result and suppresses auto-wake');
+  assert.equal(scheduler.pending(scopeKey(person.id)), 0);
+});
+
 test('local fixes: internal words become story words, and only the last "?" stays a question', () => {
   assert.equal(localWords('The Graph is ready. Node two is held, on my side.'), 'The Story is ready. Part two is noted, for now.');
   assert.equal(localWords('Next gap is the look. The pipeline is up.'), 'Next question is the look. The process is up.');
@@ -384,7 +458,7 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
-  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story and the next useful production step, asking only for the smallest missing decision.');
 });
 
 test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
@@ -406,18 +480,19 @@ test('PROMPT_VERSION is chat-8 and every model cost record carries it', async ()
   assert.equal(rec.prompt_version, 'chat-8');
 });
 
-test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
+test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /You drive and gatekeep: lead, never wait to be led\./);
-  assert.match(s, /Walk the seven phases: confirm a good-enough phase briefly, move on; never past a missing Exit\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
+  assert.match(s, /^You use goal-directed Socratic elicitation/m);
+  assert.match(s, /Track stated facts separately from tentative ideas\./);
+  assert.match(s, /Never ask again for a supplied output or runtime\./);
+  assert.match(s, /Ask one focused question when a choice is needed/);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
-  assert.doesNotMatch(s, /Never name phases, skills or tools/);
+  assert.doesNotMatch(s, /You drive and gatekeep/);
 });
 
-test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
+test('persona: vague replies get one tentative default and a confirmation question', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Passive replies \("ok", "you decide", "whatever", "sounds good"\): propose one default and ask to confirm it\. Never record or say a choice the person did not state\./);
+  assert.match(s, /For a vague answer, offer one useful default and ask whether they want it; do not record it first\./);
 });
 
 test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars', async () => {
@@ -426,14 +501,15 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 13000, 'tool JSON length ' + JSON.stringify(modelTools()).length);
-  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story and the next useful production step, asking only for the smallest missing decision.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
-  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  const building = 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)';
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), building);
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), building);
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
@@ -569,16 +645,12 @@ test('attached script: a short one is answered from the text on the next turn to
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
 });
 
-test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
+test('persona: one focused question when needed, with saved workspace choices reused', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Every reply ends with exactly one specific question, its last line\. One "\?" per reply\. Never open or dead-end\./);
-  // TASK-215 (Nik 2026-10-25): investigate, never invent: one question carries every sub-question its topic needs, and asks for references.
-  assert.match(s, /Investigate, never invent: one question carries every sub-question its topic needs\./);
-  assert.match(s, /then one question that also asks for references\. Save only what the person states\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
-  assert.match(s, /Gap order: cover \(style, genre, tone\), cast looks, places, then anything unresolved\. Keep prying, during a build too\./);
-  assert.doesNotMatch(s, /One or two questions/);
-  assert.doesNotMatch(s, /At most 2/);
+  assert.match(s, /Ask one focused question when a choice is needed/);
+  assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
+  assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
+  assert.doesNotMatch(s, /Investigate, never invent/);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
@@ -975,24 +1047,24 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.match(s, /Now: the story was cut off unfinished; first call build_graph with no arguments/);
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; first ask what we are making (comic, storyboard or video; film, trailer, social or music video) and its shape, then record it (projects, action making) and its workspace';
+  const ASK = 'the story is finished; if the person has not named an output, first ask what we are making (comic, storyboard or video); otherwise keep it and ask only missing settings, then record its workspace';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
   for (const making of ['comic', 'storyboard', 'video']) assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making }), COVER, making);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: false }), COVER, 'not finished: no question');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: gather missing output settings and set up its workspace when tools allow; look, cast, places; hold story writes; no second build)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.match(s, /^Now: the story is finished; first ask what we are making/m);
+  assert.match(s, /^Now: the story is finished; if the person has not named an output, first ask what we are making/m);
 });
 
 test('runChatTurn: a finished graph asks what we make; once the choice is stored, the NOW line moves on to the cover', async () => {
@@ -1005,7 +1077,7 @@ test('runChatTurn: a finished graph asks what we make; once the choice is stored
   };
   const callModel = async ({ messages }) => { systems.push(messages[0].content); return { text: 'Which one is it?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm' });
-  assert.match(systems[0], /^Now: the story is finished; first ask what we are making/m);
+  assert.match(systems[0], /^Now: the story is finished; if the person has not named an output, first ask what we are making/m);
   await store.setProject('u1', P, { making: 'storyboard' });
   await runChatTurn({ person, project: P, text: 'A storyboard.', store, ctx, callModel, model: 'm' });
   assert.match(systems[1], /^Now: COVER or later/m);
@@ -1090,8 +1162,8 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   assert.match(s, /Say "press Approve" only when the NOW line says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
   assert.match(s, /notes waiting/);
-  assert.match(s, /3 COVER: once the NOW line says finished, ask what we are making/);
-  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /no making choice/);
+  assert.match(s, /3 COVER: after the graph, keep the named output and ask only missing settings/);
+  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /gather missing output settings/);
 });
 
 test('N11 caps: SYSTEM under 7000 at every NOW state with every skill, tool JSON under 13000', () => {

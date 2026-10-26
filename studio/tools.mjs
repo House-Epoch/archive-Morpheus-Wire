@@ -13,8 +13,15 @@ import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
-const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
-const SA_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_SA, '../../../storyatom/storyatom-cloud-mcp/skill/');
+const rootOf = (envName, rel, altRels = []) => {
+  if (envName) return path.resolve(envName);
+  for (const r of [rel, ...altRels]) {
+    const p = fileURLToPath(new URL(r, import.meta.url));
+    if (existsSync(p)) return p;
+  }
+  return fileURLToPath(new URL(rel, import.meta.url));
+};
+const SA_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_SA, '../../../storyatom/storyatom-cloud-mcp/skill/', ['../../storyatom-cloud-mcp/skill/', '../../../../storyatom-cloud-mcp/skill/']);
 const MW_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_MW, '../../morpheus-cloud-mcp/');
 
 function discoverSkills() {
@@ -116,10 +123,30 @@ const IMAGE_SHAPE = { '4:5': '3:4' };
 
 /** The active workspace's shape for images, or null when the project has no workspace or no shape set. */
 async function workspaceImageShape(ctx, project_id) {
+  if (ctx.conversationId) {
+    if (project_id !== ctx.project) throw new Error('conversation_project_mismatch');
+    if (!ctx.workspaceId) return null;
+    const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ctx.workspaceId, conversation_id: ctx.conversationId });
+    return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
+  }
   const project = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
   if (!project.current_workspace_id) return null;
   const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: project.current_workspace_id });
   return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
+}
+
+export async function conversationWorkspace(ctx, args) {
+  if (!ctx.conversationId) return sa(ctx, 'story_atom_workspace', clean({ ...args, project_id: needProject(ctx, args) }));
+  if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
+  if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
+    if (!ctx.configureWorkspace) throw new Error('conversation_workspace_unavailable');
+    return ctx.configureWorkspace(args);
+  }
+  if (!ctx.workspaceId) return { status: 'workspace_not_configured', note: 'Use the person’s stated output, aspect and duration to create this conversation’s workspace. Ask only for missing choices; do not invent confirmed settings.' };
+  if (['delete', 'select'].includes(args.action)) throw new Error('conversation_workspace_binding_fixed');
+  const result = await sa(ctx, 'story_atom_workspace', clean({ ...args, project_id: ctx.project, conversation_id: ctx.conversationId, workspace_id: ctx.workspaceId }));
+  if (!['read', 'list'].includes(args.action) && ctx.refreshWorkspace) await ctx.refreshWorkspace();
+  return result;
 }
 
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
@@ -256,13 +283,14 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'One per output and shape (a 16:9 film and a 9:16 social cut are two). create: name, output, aspect_ratio, time_points (its slice; none = all). delete removes the workspace only. ASK the shape before create or aspect; never guess.',
+    description: 'This chat’s workspace. Create from stated output/aspect/duration; ask only missing choices. Read before asking again. Never guess confirmed settings.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
+      runtime_seconds: { type: 'integer', minimum: 1 },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
-    handler: (ctx, a) => sa(ctx, 'story_atom_workspace', clean({ ...a, project_id: needProject(ctx, a) })),
+    handler: conversationWorkspace,
   },
   {
     name: 'media',
@@ -392,7 +420,7 @@ const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status']
 const BUILD_TOOLS = ['build_graph', 'build_graph_status'];
 const PHASE_ONLY = {
   // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
-  STORY: ['add_source', 'build_graph', 'build_graph_status'],
+  STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
   GRAPH_WAIT: GRAPH_TOOLS,
   GRAPH_BUILD: GRAPH_TOOLS,
