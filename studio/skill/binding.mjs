@@ -56,6 +56,8 @@ const SCHEMA_OPTS = {
 // Round 1 mention calls (directive 53 / OVERRIDE 8): pronouns and vague mentions resolved per time point (refers_to), in the Round 1 wave.
 export const MENTION_KINDS = ['characters', 'locations'];
 export const MERGECHECK_KINDS = ['characters', 'locations'];
+// EXP-020: parallel time slices before Round 1 (BINDING_SLICES=1); same answer form as the kind's whole-list call
+export const SLICE_KINDS = ['characters', 'locations'];
 const MENTION_SCHEMA = {
   characters: { kinds: ['characters'], relations: ['refers_to'] },
   locations: { kinds: ['locations'], relations: ['refers_to'] },
@@ -65,8 +67,9 @@ export const PARENT_DESC = 'the place this one sits inside: the id of an existin
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(reconcile|mentions|mergecheck)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'reconcile' && !RECONCILE_KINDS.includes(m[2])) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(reconcile|mentions|mergecheck|slice)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]]) || (m[1] === 'reconcile' && !RECONCILE_KINDS.includes(m[2])) || (m[1] === 'mergecheck' && !MERGECHECK_KINDS.includes(m[2]))
+    || (m[1] === 'slice' && !SLICE_KINDS.includes(m[2]))) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -148,6 +151,7 @@ const callTypesOf = () => [
   ...RECONCILE_KINDS.map(kind => `binding_reconcile_${kind}`),
   ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
   ...MERGECHECK_KINDS.map(kind => `binding_mergecheck_${kind}`),
+  ...SLICE_KINDS.map(kind => `binding_slice_${kind}`),
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -673,6 +677,46 @@ const kindRow = async (ctx, g, ev, kind) => {
 };
 
 /**
+ * EXP-020: parallel time slices (BINDING_SLICES=1, pass 1). The story is cut into windows of config.bindingSliceTps time points (30, the
+ * old pass B window); every window x kind is one call, all at once, reading only that window's text and nodes. Its groups go to
+ * codeMerges as candidates (the merge check still splits two people who share a name) and its parents join Round 1's parent
+ * candidates. Returns {groups: {characters, locations}, parents, stats}.
+ */
+export async function runSlices(ctx, g) {
+  const size = Math.max(5, Math.floor(Number(ctx.config?.bindingSliceTps ?? 30)) || 30);
+  const windows = chunkOf(g.tps, size);
+  const listed = kind => g.byKind(kind).filter(n => !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
+  const nameOf = id => g.nodes.get(id)?.name ?? id;
+  const t0 = Date.now();
+  const jobs = windows.flatMap((tps, w) => SLICE_KINDS.map(kind => {
+    const ids = new Set(tps.map(t => t.id));
+    const nodes = listed(kind).filter(n => n.time_points.some(t => ids.has(t)));
+    return { w, kind, tps, nodes };
+  })).filter(j => j.nodes.length > 1);
+  const answers = await Promise.all(jobs.map(j => callBinding(ctx, {
+    round: 1, kind: j.kind, job: `${j.kind}_slice${j.w + 1}`, variant: 'slice',
+    body: { window: `${j.tps[0].id}..${j.tps.at(-1).id}`, source: j.tps.map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n'),
+      nodes: j.nodes.map(n => ({ id: n.id, name: n.name, time_points: n.time_points.filter(t => j.tps.some(x => x.id === t)) })) },
+  })));
+  const out = { groups: { characters: [], locations: [] }, parents: [], stats: { windows: windows.length, calls: jobs.length, failed: 0, groups: 0, parents: 0 } };
+  jobs.forEach((j, i) => {
+    const d = answers[i];
+    if (!d) { out.stats.failed++; return; }
+    const valid = new Set(j.nodes.map(n => n.id));
+    for (const gr of normGroups(d.groups, valid, nameOf)) out.groups[j.kind].push({ ...gr, window: j.w + 1 });
+    if (j.kind === 'locations') for (const p of Array.isArray(d.parents) ? d.parents : []) {
+      if (p && valid.has(p.node) && typeof p.parent === 'string' && p.parent.trim() && p.parent !== p.node) out.parents.push({ node: p.node, parent: p.parent, evidence: p.evidence, time_point: p.time_point, via: `slice ${j.w + 1}` });
+    }
+  });
+  out.stats.groups = out.groups.characters.length + out.groups.locations.length;
+  out.stats.parents = out.parents.length;
+  out.stats.ms = Date.now() - t0;
+  await ctx.record({ kind: 'binding_slices', mode: 'binding', project: ctx.project, round: 1, ...out.stats,
+    groups: Object.fromEntries(SLICE_KINDS.map(k => [k, out.groups[k].map(gr => ({ window: gr.window, members: gr.members }))])) });
+  return out;
+}
+
+/**
  * EXP-004: deterministic merges first (Nik 2026-10-25), checked by the agents.
  * Today's code families (shortFormFamilies / nameFamilies) plus merge-rules.mjs (surnames; named place fragments) are joined, then ONE
  * mergecheck call sees every merge with each member's evidence and may split a member out (never add). Confirmed members leave the
@@ -694,7 +738,10 @@ async function codeMerges(ctx, g, ev, kind) {
   const t0 = Date.now();
   const proven = mode ? provenPairs(gateNodes, tpText, { mode, kind, nextTp }) : [];
   const fromSource = proven.map(p => ({ target: p.a, members: [p.a, p.b], rule: p.rule, why: [`source ${p.time_point}: "${p.quote}"`] }));
-  const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra, ...fromSource]);
+  // EXP-020: a time slice's group is a candidate like a name rule's, so the merge check reads it with every member's evidence
+  const fromSlices = (ctx.slices?.groups?.[kind] ?? []).map(gr => ({ target: gr.members[0], members: gr.members, rule: 'time slice',
+    why: [`window ${gr.window}${gr.evidence?.length ? ` (${gr.evidence.slice(0, 3).join(', ')})` : ''}: ${gr.why ?? ''}`] }));
+  const joined = joinMerges([...base.groups.map(gr => ({ target: gr.members[0], members: gr.members, rule: 'name family', why: [String(gr.evidence ?? '')] })), ...extra, ...fromSource, ...fromSlices]);
   const { auto, check } = mode ? gateMerges(joined, proven) : { auto: [], check: joined };
   const gate = mode ? { mode, ms: Date.now() - t0, proven_pairs: proven.length, auto_merges: auto.length, auto_members: auto.reduce((s, m) => s + m.members.length, 0),
     check_merges: check.length, check_members: check.reduce((s, m) => s + m.members.length, 0),
@@ -1497,9 +1544,12 @@ async function runRound1(ctx, pass) {
   const out = {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
+  // EXP-020: the slices run beside the mention and time of day calls; the grouping rows wait for them (their groups are merge candidates)
+  const slicing = ctx.config?.bindingSlices && pass === 1 && !ctx.scope
+    ? guard(ctx, 'slices', () => runSlices(ctx, g), null).then(s => { ctx.slices = s; return s; }) : Promise.resolve(null);
   const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
-    chars: () => guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
-    locs: () => guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
+    chars: () => slicing.then(() => guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } })),
+    locs: () => slicing.then(() => guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } })),
     tod: () => guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
     charMentions: () => guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
     locMentions: () => guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
@@ -1515,7 +1565,9 @@ async function runRound1(ctx, pass) {
   out.name_families = familyStats(g);
   out.sub_places = sub.parents.length;
   // directive 59: every parent candidate of the wave (grouping answers, location mention answers, same_as-to-part_of)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
+  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g)),
+    ...((await slicing)?.parents ?? [])];
+  out.slices = ctx.slices?.stats ?? null;
 
   const w = tail => rkey(pass, 1, 'w.' + tail);
   let t = newTally('binding_1_characters');

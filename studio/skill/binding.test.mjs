@@ -510,8 +510,9 @@ test('pickCanonical and canonicalMap', () => {
 
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
-  // 6 base kinds + the wardrobe reconcile + 2 Round 1 mention calls + 2 merge checks (characters, locations; EXP-004)
-  assert.equal(Object.keys(p).length, 11);
+  // 6 base kinds + the wardrobe reconcile + 2 Round 1 mention calls + 2 merge checks (characters, locations; EXP-004) + 2 time slices (EXP-020)
+  assert.equal(Object.keys(p).length, 13);
+  assert.ok(p.binding_slice_characters.includes('time slice') && p.binding_slice_locations.includes('"parents"'));
   assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
   assert.ok(p.binding_mergecheck_characters.includes('"splits"') && p.binding_mergecheck_locations.includes('merge check'));
   assert.deepEqual(p, bindingTier1s(defs));
@@ -1236,4 +1237,32 @@ test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the ch
   assert.equal(a.count('mergecheck_characters'), 1);
   for (const id of ['c1', 'c2', 'c3']) assert.deepEqual(sa.st.parents[id], ['c4'], id);   // each carries the canonical Tony Stark node
   assert.equal(sa.st.parents.c5, undefined);
+});
+
+test('EXP-020: parallel time slices run before the grouping rows; their groups reach the merge check and their parents the parent step', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type, body, n }) => {
+    if (type === 'slice_characters') return { groups: body.nodes.some(x => x.id === 'c2') && body.nodes.some(x => x.id === 'c3') ? [grp('JULIE MERCER', ['c2', 'c3'])] : [], personas: [] };
+    if (type === 'slice_locations') return { groups: [], parents: [] };
+    return fullRespond({ type, body, n });
+  });
+  const r = run(sa, a.ask, { bindingSlices: true, bindingSliceTps: 4 });
+  await r.go();
+  assert.ok(a.count('slice_characters') >= 1, 'one call per window with two or more characters');
+  const sliceTps = a.log.filter(l => l.type === 'slice_characters').map(l => l.body.window);
+  assert.ok(sliceTps.every(w => /^time_point_\d{4}\.\.time_point_\d{4}$/.test(w)));
+  const check = a.log.find(l => l.type === 'mergecheck_characters');
+  assert.ok(check.body.merges.some(m => m.rules.includes('time slice')), 'a slice group is a merge candidate the agents check');
+  const rec = r.records.find(x => x.kind === 'binding_slices');
+  assert.ok(rec && rec.calls >= 1 && rec.groups.characters.length >= 1);
+  // the grouping rows wait for the slices: every slice call is logged before the characters call
+  const firstChars = a.log.findIndex(l => l.type === 'characters');
+  assert.ok(a.log.every((l, i) => l.type !== 'slice_characters' || i < firstChars));
+});
+
+test('EXP-020: slices are off by default (main unchanged)', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  await run(sa, a.ask).go();
+  assert.equal(a.count('slice_characters') + a.count('slice_locations'), 0);
 });
