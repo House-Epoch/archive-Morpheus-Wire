@@ -568,8 +568,12 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
   // left the Approve card on the page with nothing behind it).
   if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
-    // One build at a time per person: a press while another build runs is refused, as a new build would be.
-    if (pregraphActive.has(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
+    // The same gates a resume passes: allowlisted person, provider key ready, not lapsed (30 min, as the sweep), one build at a time.
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (Date.now() - Date.parse(state.requested) > 1800000) throw fail(409, 'not_awaiting_approval');
+    if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
     pregraphActive.add(person.id);
     state.launch = () => launchPregraph(person, state);
   }
