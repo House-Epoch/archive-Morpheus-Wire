@@ -564,6 +564,15 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  // A waiting run restored after a restart lost its launch (never stored): the person's press re-arms it. The build reads the story
+  // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
+  // left the Approve card on the page with nothing behind it).
+  if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
+    // One build at a time per person: a press while another build runs is refused, as a new build would be.
+    if (pregraphActive.has(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
+    pregraphActive.add(person.id);
+    state.launch = () => launchPregraph(person, state);
+  }
   const decision = approveRun(state);
   if (decision.error) throw fail(409, decision.error);
   res.json({ id: state.id, project: state.project, status: state.status });
