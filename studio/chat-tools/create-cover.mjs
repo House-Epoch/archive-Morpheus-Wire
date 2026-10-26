@@ -212,7 +212,10 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
       const missing = (chk.missing ?? []).filter(f => REF_CAST_NEEDS.includes(f)).map(f => LABEL[f] ?? f);
       if (missing.length) needs.push(`${n.name}'s ${words(missing)}`);
     } else if (type === 'location' || type === 'prop') {
-      if (!describeOf(await readFull(ctx, project, n.id))) needs.push(`how ${n.name} looks`);
+      const full = await readFull(ctx, project, n.id);
+      if (!describeOf(full)) needs.push(`how ${n.name} looks`);
+      // A place's eye-level picture is lit as the story says, never guessed: its light is a note first (Morpheus Wire refuses it without).
+      else if (type === 'location' && !hasText(full?.fields?.lighting) && !/\b(light|lit|lamp|lantern|sun|moon|candle|dusk|dawn|shadow|glow)/i.test(describeOf(full))) needs.push(`the light at ${n.name}`);
     }
   }
   return needs;
