@@ -66,12 +66,21 @@ if ($Dev) {
 }
 
 Stop-Port 3911
-$saExport = if ($sa) { "set `"STAGE2_SA_ROOT=$sa`" && " } else { "" }
-$apiCmd = "cmd.exe /c `"set STUDIO_PORT=3911&& set STUDIO_STORE=file&& set FILE_DIR=.data-loop&& set STUDIO_HOMEPAGE_ORIGIN=https://morpheuswire.io&& ${saExport}node --env-file=.env studio/server.mjs 1>>`"$root\.data-loop\studio.out.log`" 2>>`"$root\.data-loop\studio.err.log`"`""
+# A process made through Win32_Process Create does not inherit this script's environment: every variable the API or the page
+# needs is written into its command line (loop 8: the -Dev settings never reached them, so the page asked for a sign-in and the
+# API pointed at the cloud services).
+function Export-Env([string[]]$names) {
+  ($names | Where-Object { [Environment]::GetEnvironmentVariable($_) } | ForEach-Object { "set `"$_=$([Environment]::GetEnvironmentVariable($_))`" && " }) -join ''
+}
+$apiEnv = Export-Env @('STUDIO_PORT', 'STUDIO_STORE', 'FILE_DIR', 'STUDIO_HOMEPAGE_ORIGIN', 'STAGE2_SA_ROOT', 'STORY_ATOM_ORIGIN', 'MORPHEUS_SDK_ORIGIN',
+  'MORPHEUS_CLOUD_ORIGIN', 'STUDIO_SA_DEV_TOKENLESS', 'STUDIO_DEV_NO_AUTH', 'STUDIO_CONVERSATIONS_ENABLED', 'SA_DEV_INTERNAL_TOKEN_FILE', 'MW_INTERNAL_URL')
+$apiCmd = "cmd.exe /c `"${apiEnv}node --env-file=.env studio/server.mjs 1>>`"$root\.data-loop\studio.out.log`" 2>>`"$root\.data-loop\studio.err.log`"`""
 Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $apiCmd; CurrentDirectory = $root } | Out-Null
 if ($Only -ne 'api') {
   Stop-Port 5911
-  $viteCmd = "cmd.exe /c `"node node_modules/vite/bin/vite.js --mode studio --port 5911 --strictPort 1>>`"$root\.data-loop\vite.out.log`" 2>>`"$root\.data-loop\vite.err.log`"`""
+  # vite.config.ts reads STUDIO_PORT (the /studio-api proxy), MORPHEUS_CLOUD_ORIGIN and LIVE_HOMEPAGE; the page reads VITE_*.
+  $viteEnv = Export-Env @('VITE_STUDIO_DEV_NO_AUTH', 'STUDIO_PORT', 'MORPHEUS_CLOUD_ORIGIN', 'LIVE_HOMEPAGE')
+  $viteCmd = "cmd.exe /c `"${viteEnv}node node_modules/vite/bin/vite.js --mode studio --port 5911 --strictPort 1>>`"$root\.data-loop\vite.out.log`" 2>>`"$root\.data-loop\vite.err.log`"`""
   Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $viteCmd; CurrentDirectory = $root } | Out-Null
 }
 for ($i = 0; $i -lt 30; $i++) {
