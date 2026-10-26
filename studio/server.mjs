@@ -1141,7 +1141,10 @@ async function prepareWaveItems(person, project_id, wave_id) {
   for (const it of items) {
     const item = it?.key ?? it;
     if (typeof item !== 'string') continue;
-    await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) }).catch(() => undefined);
+    // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
+    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
+      .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
+    if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
   }
 }
 app.post('/studio-api/waves/approve', route(async (req, res) => {
