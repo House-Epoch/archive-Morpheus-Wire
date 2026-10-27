@@ -9,8 +9,13 @@ cd "$ROOT"
 mkdir -p .data-loop
 
 export STUDIO_PORT=3911 STUDIO_STORE=file FILE_DIR=.data-loop STUDIO_HOMEPAGE_ORIGIN=https://morpheuswire.io
-SA="$(dirname "$ROOT")/storyatom-cloud-mcp"
-if [ -d "$SA" ]; then export STAGE2_SA_ROOT="$SA"; else echo "warning: storyatom-cloud-mcp not found at $SA; the graph build needs it." >&2; fi
+# STAGE2_SA_ROOT set beforehand wins (the umbrella's dev-stack sets it); else the first sibling Story Atom checkout found.
+if [ -z "${STAGE2_SA_ROOT:-}" ]; then
+  for c in "$(dirname "$ROOT")/story-atom" "$(dirname "$ROOT")/storyatom-cloud-mcp-main" "$(dirname "$ROOT")/storyatom-cloud-mcp"; do
+    if [ -d "$c" ]; then export STAGE2_SA_ROOT="$c"; break; fi
+  done
+fi
+if [ -z "${STAGE2_SA_ROOT:-}" ]; then echo "warning: no Story Atom checkout found next to $ROOT; the graph build needs one (set STAGE2_SA_ROOT)." >&2; fi
 
 stop_port() { local pids; pids="$(lsof -ti tcp:"$1" -sTCP:LISTEN 2>/dev/null || true)"; [ -n "$pids" ] && kill $pids 2>/dev/null || true; }
 
