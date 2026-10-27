@@ -181,7 +181,7 @@ test('explore passes the options and returns id and label only, with the fixed t
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
   assert.match(out.tell, /^Here are quick examples\. The images show on a card by themselves; never write links, image addresses or ids\./);
   // EJ: a picked sketch goes on its story card at once, through the media link with its explore_id.
-  assert.match(out.tell, /One the person picks goes on its story card at once: media link, explore_id, role icon\./);
+  assert.match(out.tell, /The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon\./);
   assert.doesNotMatch(out.tell, /only for choosing/);
 });
 

@@ -33,8 +33,9 @@ export const TOOL_BUDGET_MS = 18000;
 export const TOOL_ROUNDS = 3;
 /** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
 export const TOOL_WAIT_MS = 30000;
-/** A rewrite of the final reply starts only with this many ms or more left before the deadline; otherwise the fixes are local. */
-export const REWRITE_MS = 12000;
+/** The final reply always has this much of the deadline: tool calls and tool rounds stop being awaited this long before it (loop
+ *  NK-20261026: a sketch awaited until 35 s left the final call 5 s, and the reply was cut to its first word). */
+export const FINAL_RESERVE_MS = 12000;
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
 // A look-up the turn had no time for (a receipt, a check, a plan) saves nothing, so it is never news (loop 7: a skipped receipt for a note
@@ -2195,7 +2196,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const guard = [];
     let r;
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
-    const call = timed(toolWaitMs);
+    const call = timed(Math.min(toolWaitMs, DEADLINE_MS - FINAL_RESERVE_MS));
     try {
       const modelToolDefs = interviewHost && interviewPrepared
         ? interviewHost.modelToolsForTurn({ phase: state.phase, ctx, prepared: interviewPrepared })
@@ -2254,7 +2255,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const work = interviewHost && interviewPrepared
         ? interviewHost.runToolForTurn({ ctx: toolCtx, prepared: interviewPrepared, phase: state.phase, name: c.name, args: c.args })
         : runTool(toolCtx, c.name, c.args);
-      const res = await within(work, sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed());
+      // A sketch is awaited longer than other tools, never past the final reply's reserve; one still running is stored when it lands.
+      const res = await within(work, Math.min(sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed(), DEADLINE_MS - FINAL_RESERVE_MS - elapsed()));
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
         timeUp = true;

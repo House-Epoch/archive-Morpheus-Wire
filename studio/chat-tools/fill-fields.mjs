@@ -752,7 +752,7 @@ async function explore(ctx, project, a) {
     ...about,
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
-    tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. One the person picks goes on its story card at once: media link, explore_id, role icon.'
+    tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon.'
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
       // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
       + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),

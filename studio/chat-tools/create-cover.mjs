@@ -245,13 +245,13 @@ async function coverSketch(ctx, project) {
   let references = [];
   if (typeof ctx.mediaBytes === 'function') {
     references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
-    if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and let the person pick one.' };
+    if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
   }
   const note = references.length ? ' The first image is the style reference only: match its medium, light, palette and texture exactly; never draw the sheet, its band or its text. The other images are the cast and the place as they look: keep those looks.' : '';
   const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
   const images = Array.isArray(got) ? got : got?.explore ?? [];
   return { node_name: 'the cover', type: 'cover', explore: images.map(({ id, label }) => ({ id, label })),
-    tell: 'Here are cover options. The images show on a card by themselves; never write links or ids. The one the person picks becomes the cover: cover set with its explore_id.' };
+    tell: 'Here are cover options. The images show on a card by themselves; never write links or ids. The card has no pick button: ask the person to name the one they like; it becomes the cover: cover set with its explore_id.' };
 }
 
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
