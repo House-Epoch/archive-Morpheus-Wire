@@ -151,6 +151,11 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     boardInputs: (user, body) => call('/internal/board_inputs', body, user),
     // The workspaces of a project (graceful chat intake, intake.js): [{ workspace_id, name }]. Requested from Story Atom
     // (HANDOFF on the Graceful chat intake card); until it answers, a call without workspace_id is refused plainly.
+    // Graph notes (sa-graphnote schema v1, tools/graph-notes.js): the calling agent's chosen path, forwarded as it was given.
+    // Requested from Story Atom as internal endpoints with the bodies of story_atom_graph_note_write / _inbox (HANDOFF on the
+    // Graph notes from media card).
+    graphNoteWrite: (user, body) => call('/internal/graph_note_write', body, user),
+    graphNoteInbox: (user, body) => call('/internal/graph_note_inbox', body, user),
     projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
