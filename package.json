@@ -19,13 +19,15 @@
     "serve": "node service/server.mjs",
     "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
     "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "test": "node --test \"test/**/*.test.mjs\" \"pregraph/**/*.test.mjs\"",
+    "test:pregraph": "node --test \"pregraph/**/*.test.mjs\""
   },
   "workspaces": [
     "display/graph-navigator",
     "display/source-view"
   ],
   "dependencies": {
+    "gpt-tokenizer": "^4.1.0",
     "pdfjs-dist": "6.4.299"
   }
 }
