@@ -1259,10 +1259,12 @@ test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the ch
   assert.equal(sa.st.parents.c5, undefined);
 });
 
-test('runTwoWaveLocations + isWorldLocation: Wave 1 resolves local rooms/twins in parallel; Wave 2 resolves macro containers while Planetary Guard prevents Earth from swallowing buildings', async () => {
-  const { CONFIG: PG } = await import('../pregraph.mjs');
+test('runTwoWaveLocations + isWorldLocation: sequential 3-step pipeline (time_graph -> inverted_collision_binding -> parallel_2_wave_micro) combines collision merges with 2-wave micro-calls and Planetary Guard', async () => {
+  const { CONFIG: PG, PREGRAPH_STEPS } = await import('../pregraph.mjs');
   assert.equal(PG.twoWaveLocations, true);
-  const { isWorldLocation, runTwoWaveLocations, indexGraph } = await import('./binding.mjs');
+  assert.deepEqual(PREGRAPH_STEPS, ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+  const { BINDING_STEPS, isWorldLocation, runTwoWaveLocations, indexGraph } = await import('./binding.mjs');
+  assert.deepEqual(BINDING_STEPS, ['inverted_collision_binding', 'parallel_2_wave_micro']);
   assert.equal(isWorldLocation('Earth', 'building'), true);
   assert.equal(isWorldLocation('distant habitable planet', 'area'), true);
   assert.equal(isWorldLocation('Command Center', 'building'), false);
@@ -1275,16 +1277,26 @@ test('runTwoWaveLocations + isWorldLocation: Wave 1 resolves local rooms/twins i
     { id: 'l_hab_planet', kind: 'locations', name: 'distant habitable planet', time_points: ['time_point_0003'] },
     { id: 'l_angel', kind: 'locations', name: 'Angel Grove', time_points: ['time_point_0004'] },
     { id: 'l_cmd', kind: 'locations', name: 'Command Center', time_points: ['time_point_0005'] },
+    { id: 'l_cmd_dup', kind: 'locations', name: 'The Command Center', time_points: ['time_point_0005'] },
     { id: 'l_chamber', kind: 'locations', name: 'chamber', time_points: ['time_point_0005'] },
     { id: 'l_corridor', kind: 'locations', name: 'corridor', time_points: ['time_point_0006'] },
   ];
   const g = indexGraph({ time_points: tps, nodes: rawNodes });
   const locNodes = g.byKind('locations');
 
+  // Prior output from Step 2 (inverted_collision_binding): merged l_cmd_dup into l_cmd, and tried to parent l_cmd under l_earth (which Planetary Guard must strip!)
+  const priorCollisionRow = {
+    groups: [{ canonical: 'Command Center', members: ['l_cmd', 'l_cmd_dup'], evidence: ['time_point_0005'], why: 'collision bucket merge' }],
+    raw: { parents: [{ node: 'l_cmd', parent: 'l_earth', evidence: 'on Earth', time_point: 'time_point_0005' }] },
+    stats: { chunks: 2, step: 'inverted_collision_binding' },
+  };
+
   const ask = async ({ callType, prompt }) => {
     const body = JSON.parse(prompt);
     const id = body.target?.id;
     if (callType === 'binding_locations_wave1') {
+      assert.equal(body.step, 'parallel_2_wave_micro_w1');
+      assert.notEqual(id, 'l_cmd_dup', 'Already-merged non-canonical member from inverted_collision_binding is skipped in Wave 1');
       if (id === 'l_chamber') return { text: JSON.stringify({ scale: 'room', same_as: null, parent: 'l_cmd', evidence: 'inside Command Center' }) };
       if (id === 'l_corridor') return { text: JSON.stringify({ scale: 'part', same_as: null, parent: 'l_cmd', evidence: 'Command Center corridor' }) };
       if (id === 'l_earth') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
@@ -1294,7 +1306,7 @@ test('runTwoWaveLocations + isWorldLocation: Wave 1 resolves local rooms/twins i
       if (id === 'l_cmd') return { text: JSON.stringify({ scale: 'building', same_as: null, parent: null, evidence: '' }) };
     }
     if (callType === 'binding_locations_wave2') {
-      // Even if the model tries to return l_earth as parent of l_angel, Planetary Guard strips world nodes from candidate_roots AND blocks it!
+      assert.equal(body.step, 'parallel_2_wave_micro_w2');
       if (id === 'l_angel') {
         assert.ok(!body.candidate_roots.some(r => r.id === 'l_earth'), 'Planetary Guard excludes Earth from non-world candidate_roots');
         return { text: JSON.stringify({ same_as: null, parent: 'l_earth', evidence: 'on Earth' }) };
@@ -1306,20 +1318,24 @@ test('runTwoWaveLocations + isWorldLocation: Wave 1 resolves local rooms/twins i
   };
 
   const ctx = {
-    config: { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna', twoWaveLocations: true },
+    config: { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna', collisionBuckets: true, twoWaveLocations: true },
     ask,
     record: async () => {},
     project: 'test_proj',
     signal: null,
   };
-  const out = await runTwoWaveLocations(ctx, g, new Map(), locNodes);
+  const out = await runTwoWaveLocations(ctx, g, new Map(), locNodes, priorCollisionRow);
+  assert.deepEqual(out.stats.step_sequence, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.equal(out.stats.collision_chunks, 2);
+  // Step 2 collision group (l_cmd + l_cmd_dup) preserved
+  assert.ok(out.groups.some(grp => grp.members.includes('l_cmd') && grp.members.includes('l_cmd_dup')));
   // Wave 1 nested chamber & corridor under Command Center (l_cmd)
   assert.ok(out.items.parents.some(c => c.node === 'l_chamber' && c.parent === 'l_cmd'));
   assert.ok(out.items.parents.some(c => c.node === 'l_corridor' && c.parent === 'l_cmd'));
   // Wave 2 nested Command Center (l_cmd) under Angel Grove (l_angel)
   assert.ok(out.items.parents.some(c => c.node === 'l_cmd' && c.parent === 'l_angel'));
-  // Planetary Guard blocked Angel Grove -> Earth!
-  assert.ok(!out.items.parents.some(c => c.node === 'l_angel' && c.parent === 'l_earth'), 'Planetary Guard blocks Earth from parenting Angel Grove');
+  // Planetary Guard blocked both Angel Grove -> Earth AND prior l_cmd -> Earth!
+  assert.ok(!out.items.parents.some(c => c.parent === 'l_earth'), 'Planetary Guard blocks Earth from parenting any building or area');
   // World-to-world same_as is allowed (l_hab_planet + l_planet)
   assert.ok(out.groups.some(grp => grp.members.includes('l_planet') && grp.members.includes('l_hab_planet')), 'World-to-world same_as allowed');
 });
