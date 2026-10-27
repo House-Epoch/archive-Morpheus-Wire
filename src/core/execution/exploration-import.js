@@ -4,6 +4,7 @@ import { mediaId, nodeId, projectId, workspaceId } from '../ids.js';
 import { extensionOf } from './provider-output.js';
 import { fetchHostStyle, hostFile } from './host-style-import.js';
 import { linkMedia } from './links.js';
+import { SHEET_ROUTES, boardInternal, isInternalMedia } from '../board-policy.js';
 
 // IMAGE-FIRST INPUTS (EJ Q1 and Q7, 2026-10-26). The Studio makes the exploration pictures (gpt-image-2, low) and owns them
 // (Rule-Clear-Authority detail 9). The one the person picks for a cast member or a place becomes that node's base picture here:
@@ -43,6 +44,12 @@ async function storeFile(ctx, p, key) {
 export async function importExplorationImage(ctx, p) {
   const key = hash(JSON.stringify([ctx.owner, p.project_id, p.node, p.idempotency_key]));
   const media = p.file ? await storeFile(ctx, p, key) : await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: p.media_id });
+  // The internal board, a working sheet or a whole cast sheet is never a person's pick (the same refusal as link_node_media).
+  if (isInternalMedia(media)) throw boardInternal();
+  if (media.job_id) {
+    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id: p.project_id, job_id: media.job_id }).catch(() => null);
+    if (SHEET_ROUTES.has(job?.spec?.route)) throw boardInternal();
+  }
   if (media.status !== 'ready') throw fail('media_not_ready', 409);
   if (media.variant !== 'clean' || !/^image\/(png|jpeg|webp)$/.test(media.mime_type)) throw fail('invalid_request', 400, { reason: 'exploration_image_not_a_picture' });
   const association_meta = { source: 'exploration', subject: p.kind, selected_by_person: true, ...(p.safety ? { safety: p.safety } : {}) };

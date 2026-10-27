@@ -49,7 +49,7 @@ Work happens inside the open workspace (its time points, in its own running orde
 - Compositors and code jobs (free, deterministic): `plan_boards`, `compose_board_sheets`, `compose_director_board`,
   `assemble_workspace`; `prepare_style_transfer` prepares paid style transfer jobs under APPROVE.
 - Image-first: `import_exploration_image` makes the exploration picture the person picked the node's base.
-- Graph notes: `send_graph_note` hands a note to Story Atom's sa-graphnote (you choose `direct` or `inbox`); Morpheus Wire
+- Graph notes: `send_graph_note` hands a note to Story Atom's sa-graphnote (you choose direct write or inbox); Morpheus Wire
   never writes the graph itself.
 - Handoffs: `raise_flag`, `frame_flag`, `rebase_choices`. Audio: `set_master_audio`, `set_clip_audio`.
 - Providers and status: `list_media_providers`, `list_provider_tools`, `get_provider_tool_schema`, `service_status`.

@@ -45,6 +45,12 @@ test('exactly one of file or media_id, and only a person\'s pick', async t => {
   assert.equal((await s.call('import_exploration_image', { ...base, media_id: m.media_id, file, idempotency_key: 'explore-0004' })).isError, true);
   assert.equal((await s.call('import_exploration_image', { ...base, idempotency_key: 'explore-0005' })).isError, true);
   assert.equal((await s.call('import_exploration_image', { ...base, media_id: m.media_id, selected_by_person: false, idempotency_key: 'explore-0006' })).isError, true);
+  // A director board or working sheet is refused like link_node_media refuses it.
+  const board = await readyMedia(s.db, { key: 'reserve-explore-board' });
+  await s.db.query("update public.mwcp_media set metadata=jsonb_build_object('kind','morpheus.director_board/v1') where media_id=$1", [board.media_id]);
+  const refused = await s.call('import_exploration_image', { ...base, media_id: board.media_id, idempotency_key: 'explore-0008' });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /board_internal/);
   const place = await s.call('import_exploration_image', { ...base, node: 'location_kitchen', kind: 'location', media_id: m.media_id, idempotency_key: 'explore-0007' });
   assert.match(place._meta['mw/payload'].uses, /location routes do not take it as an input yet/);
 });
