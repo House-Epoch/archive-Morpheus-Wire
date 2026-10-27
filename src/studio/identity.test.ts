@@ -222,6 +222,30 @@ test('PLACE / AREA nests under the place known as PLACE, keeping its own names a
   assert.deepEqual(s.stats.nested, { 'L4.LOCATION': 3 });
 });
 
+test('PLAN-010 D: the parent Story Atom wrote (props.parent, an id or a name) nests a sub-location first; the slash name is the fallback', () => {
+  const g: G = {
+    timepoints: [tp(1), tp(2), tp(3)],
+    nodes: [
+      node('l_station', 'L4.LOCATION', 'ORBITAL STATION'),
+      node('l_lab', 'L4.LOCATION', 'TECH LAB', { parent: 'l_station' }),
+      node('l_hall', 'L4.LOCATION', 'HALLWAY', { parent: 'l_station' }),
+      node('l_door', 'L4.LOCATION', 'DOOR', { parent: 'l_lab' }),
+      node('l_corr', 'L4.LOCATION', 'CORRIDOR', { parent: 'Orbital Station' }),
+      // The parent Story Atom wrote wins over a slash name that points elsewhere.
+      node('l_dock', 'L4.LOCATION', 'HANGAR / DOCK', { parent: 'l_station' }),
+      node('l_hangar', 'L4.LOCATION', 'HANGAR'),
+      // A parent that is not a place (or unknown) is not a parent: the slash name still nests it.
+      node('c_ana', 'L4.CAST', 'ANA'),
+      node('l_bay', 'L4.LOCATION', 'HANGAR / BAY', { parent: 'c_ana' }),
+    ],
+    edges: [tpe('l_station', 1), tpe('l_lab', 2), tpe('l_hall', 2), tpe('l_door', 3), tpe('l_corr', 3), tpe('l_dock', 1), tpe('l_hangar', 1), tpe('c_ana', 1), tpe('l_bay', 2)],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.areas.get('l_station')!.map((a) => a.label).sort(), ['CORRIDOR', 'DOOR', 'HALLWAY', 'HANGAR / DOCK', 'TECH LAB']);
+  assert.deepEqual(s.areas.get('l_hangar')!.map((a) => a.label), ['HANGAR / BAY']);
+  assert.deepEqual(s.graph.nodes.filter((n) => n.type === 'L4.LOCATION').map((n) => n.label).sort(), ['HANGAR', 'ORBITAL STATION']);
+});
+
 test('a sub-area never nests under an ambiguous place name', () => {
   const g: G = {
     timepoints: [tp(1)],

@@ -197,6 +197,14 @@ export function shapeIdentities(g: Graph): Shaped {
   const areaParent = new Map<string, string>();
   for (const n of nodes) {
     if (!isPlace(n.type) || ident(n.id) !== n.id) continue;
+    // The parent Story Atom's binding wrote (props.parent: a place's id, or its name) comes first (PLAN-010 D); the "PLACE / AREA"
+    // name is the fallback for places that have none.
+    const said = n.props?.parent;
+    if (typeof said === 'string' && said.trim()) {
+      const byNode = byId.get(said);
+      const p = byNode && isPlace(byNode.type) ? ident(said) : placeByName.get(placeKey(said));
+      if (p && p !== n.id) { areaParent.set(n.id, p); continue; }
+    }
     const names = [n.label, ...(groups.get(n.id)?.members.map((m) => m.label) ?? [])];
     find: for (const name of names) {
       const parts = name.split('/').map((x) => x.trim()).filter(Boolean);
