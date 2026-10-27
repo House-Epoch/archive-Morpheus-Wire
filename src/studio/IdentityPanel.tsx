@@ -81,6 +81,21 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, rang
     return u.size;
   }, [entries, areas]);
   const disguises = shaped.disguises.filter(d => d.node === nodeId || d.of === nodeId);
+  const relations = useMemo(() => {
+    const outRel: Record<string, string[]> = {};
+    const inRel: Record<string, string[]> = {};
+    for (const e of shaped.graph.edges) {
+      if (!e.kind || e.kind === 'time_point' || e.kind === 'born_from' || e.kind === 'same_as' || e.kind === 'disguise_of') continue;
+      if (e.source === nodeId && nameOf.has(e.target)) {
+        const list = (outRel[e.kind] ??= []);
+        if (!list.includes(e.target)) list.push(e.target);
+      } else if (e.target === nodeId && nameOf.has(e.source)) {
+        const list = (inRel[e.kind] ??= []);
+        if (!list.includes(e.source)) list.push(e.source);
+      }
+    }
+    return { outRel, inRel };
+  }, [shaped.graph.edges, nodeId, nameOf]);
   // Every other name, whether or not it is in view.
   const others = group ? group.members.filter(m => m.id !== nodeId && m.label !== node?.label) : [];
   const hasAka = others.length > 0;
@@ -190,6 +205,40 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, rang
           </section>
         ) : null}
         {failed ? <p className="st-id-quiet" role="alert">The source lines could not be loaded.</p> : null}
+        {(relations.outRel.spoken_by?.length || relations.outRel.done_by?.length || relations.outRel.involves?.length || relations.inRel.spoken_by?.length || relations.inRel.done_by?.length) ? (
+          <section aria-label="Placement" data-testid="identity-placement">
+            {relations.outRel.spoken_by?.length ? (
+              <div className="st-id-name">
+                <h4 className="st-id-sec">Spoken by</h4>
+                <div className="st-id-name-head">{relations.outRel.spoken_by.map(id => <span key={id}>{nameButton(id)} </span>)}</div>
+              </div>
+            ) : null}
+            {relations.outRel.done_by?.length ? (
+              <div className="st-id-name">
+                <h4 className="st-id-sec">Performed by</h4>
+                <div className="st-id-name-head">{relations.outRel.done_by.map(id => <span key={id}>{nameButton(id)} </span>)}</div>
+              </div>
+            ) : null}
+            {relations.outRel.involves?.length ? (
+              <div className="st-id-name">
+                <h4 className="st-id-sec">Involves</h4>
+                <div className="st-id-name-head">{relations.outRel.involves.map(id => <span key={id}>{nameButton(id)} </span>)}</div>
+              </div>
+            ) : null}
+            {relations.inRel.spoken_by?.length ? (
+              <div className="st-id-name">
+                <h4 className="st-id-sec">Lines spoken ({relations.inRel.spoken_by.length})</h4>
+                <div className="st-id-lines">{relations.inRel.spoken_by.slice(0, 12).map(id => <div key={id} style={{ marginBottom: 4 }}>{nameButton(id)}</div>)}</div>
+              </div>
+            ) : null}
+            {relations.inRel.done_by?.length ? (
+              <div className="st-id-name">
+                <h4 className="st-id-sec">Actions performed ({relations.inRel.done_by.length})</h4>
+                <div className="st-id-lines">{relations.inRel.done_by.slice(0, 12).map(id => <div key={id} style={{ marginBottom: 4 }}>{nameButton(id)}</div>)}</div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
         {disguises.length ? (
           <section aria-label="Disguises">
             <h4 className="st-id-sec">Disguises</h4>

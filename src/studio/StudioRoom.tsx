@@ -88,7 +88,14 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       const [lo, hi] = built.windowRange();
       setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
     };
-    const nav = built = new GraphNavigator(box.current, { onWindow: readWindow, onViewChange: readWindow });
+    const nav = built = new GraphNavigator(box.current, {
+      onWindow: readWindow,
+      onViewChange: readWindow,
+      onSelect: sel => {
+        if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
+        if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
+      },
+    });
     navRef.current = nav;
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
