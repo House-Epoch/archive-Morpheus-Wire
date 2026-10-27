@@ -42,10 +42,11 @@ export async function callTool(ctx, name, args, run = runTool) {
  * The wave tool's arguments for one wave. `nodes` (optional) become item prefixes "<node>:" so every item of those nodes is included
  * (the wave tool takes item keys or prefixes ending in ":"). `exclude` is passed through as item keys. Absent nodes: the wave's scope is all.
  */
-export function waveArgs({ project_id, wave, step = 'estimate', nodes, exclude }) {
+export function waveArgs({ project_id, workspace_id, wave, step = 'estimate', nodes, exclude }) {
   return {
     action: step === 'request' ? 'request_approval' : 'estimate',
     project_id,
+    ...(workspace_id ? { workspace_id } : {}),
     wave,
     ...(nodes ? { include: nodes.map(n => `${n}:`) } : {}),
     ...(exclude?.length ? { exclude } : {}),

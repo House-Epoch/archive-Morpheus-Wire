@@ -159,6 +159,18 @@ test('wave: no approve action; request_approval injects the idempotency key', as
   assert.ok(!('approval_url' in r.data));
 });
 
+test('wave: a call without workspace_id goes out with the active workspace (conversation first, else the project current one)', async () => {
+  const conv = stubCtx({ conversationId: 'conv_1', workspaceId: 'ws_conv' });
+  assert.equal((await runTool(conv, 'wave', JSON.stringify({ action: 'estimate', wave: 'output' }))).ok, true);
+  assert.deepEqual(conv.calls.at(-1), ['morpheus', 'estimate_wave', { wave: 'output', project_id: P, workspace_id: 'ws_conv' }]);
+  const proj = stubCtx();
+  const open = proj.sa;
+  proj.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'open'
+    ? (proj.calls.push(['sa', name, args]), ok({ project_id: args.project_id, current_workspace_id: 'ws_current' })) : open(name, args));
+  assert.equal((await runTool(proj, 'wave', JSON.stringify({ action: 'read', wave_id: WAVE }))).ok, true);
+  assert.deepEqual(proj.calls.at(-1), ['morpheus', 'read_wave', { wave_id: WAVE, project_id: P, workspace_id: 'ws_current' }]);
+});
+
 test('wave: request_approval returns a compact card binding for the chat card, never a ticket', async () => {
   const approve = { project_id: P, workspace_id: 'ws_1', wave_id: 'wave_' + 'a'.repeat(32), manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
   const ctx = stubCtx({ async morpheus(native, args) { ctx.calls.push(['morpheus', native, args]);

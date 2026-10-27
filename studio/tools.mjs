@@ -139,6 +139,12 @@ const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3'
 // Image shapes GPT Image takes: a workspace shape it lacks uses the nearest one (4:5 -> 3:4).
 const IMAGE_SHAPE = { '4:5': '3:4' };
 
+/** The workspace a call is about: the conversation's own, else the project's current one, else undefined. */
+async function activeWorkspaceId(ctx, project_id) {
+  if (ctx.conversationId) return ctx.workspaceId || undefined;
+  return (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id || undefined;
+}
+
 /** The active workspace's shape for images, or null when the project has no workspace or no shape set. */
 async function workspaceImageShape(ctx, project_id) {
   if (ctx.conversationId) {
@@ -494,6 +500,11 @@ const BASE_TOOLS = [
     async handler(ctx, a) {
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
+      // Morpheus Wire media takes every wave call per workspace (it refuses one without): a call with no id is about the active one.
+      if (!args.workspace_id) {
+        const ws = await activeWorkspaceId(ctx, args.project_id);
+        if (ws) args.workspace_id = ws;
+      }
       // A wave named only by moments of the story is the storyboards wave (loop 8: the chat left the wave out for "the storyboard of
       // the opening", got the references wave and 0 items). A storyboard item is keyed by its board's FIRST moment
       // ("<time point>:storyboard:..."), so each named moment becomes the prefix of the board that holds it: the latest board start at
