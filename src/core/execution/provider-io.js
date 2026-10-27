@@ -119,6 +119,17 @@ export function dispatchArguments(spec, bindings) {
   return out;
 }
 
+// What the provider itself reported spending on this job, passed through as it sent it (Rule-Clear-Authority detail 8:
+// Higgsfield and Runway track their own amounts; Morpheus Wire shows them and keeps no sum of its own). The top-level
+// fields of the receipt whose names speak of credits, cost, price, charge or balance; null when the provider sent none.
+const AMOUNT_FIELD = /credit|cost|price|charge|balance/i;
+export function providerReportedAmount(response) {
+  const p = payloadOf(response);
+  if (!p || typeof p !== 'object') return null;
+  const fields = Object.entries(p).filter(([key, value]) => AMOUNT_FIELD.test(key) && ['number', 'string'].includes(typeof value));
+  return fields.length ? Object.fromEntries(fields) : null;
+}
+
 // ---------------------------------------------------------------- outputs
 // The provider job ids a generate_* receipt names (job_id, jobs[].job_id, job_ids[], results[].job_id), at most twelve.
 export function receiptJobIds(response) {

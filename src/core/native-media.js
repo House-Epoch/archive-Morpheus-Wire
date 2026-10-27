@@ -33,7 +33,6 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "cancel_provider_job",
   "recover_provider_job",
   "get_execution_updates",
-  "estimate_wave",
   "request_wave_approval",
   "read_wave",
   "plan_boards",

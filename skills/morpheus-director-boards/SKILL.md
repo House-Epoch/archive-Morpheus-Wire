@@ -37,8 +37,8 @@ are stitched from the TAGGED copies of the references.
 
 ## Run
 
-1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board. Show it as
-   storyboard FRAMES: each item's `frames` (its time points) × `credits_per_frame`, never as boards. Then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
+1. `request_wave_approval` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board. Show it as
+   storyboard FRAMES: each item's `frames` (its time points) × `credits_per_frame`, never as boards; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
    its time points' graph details from Story Atom (location, time of day, cast, props, action) and its verbatim source as `source`, each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and

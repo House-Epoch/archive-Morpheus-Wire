@@ -41,7 +41,7 @@ Work happens inside the open workspace (its time points, in its own running orde
 
 ## Tools
 
-- Required media and approval: `estimate_wave`, `request_wave_approval`, `read_wave` (one workspace, one wave:
+- Required media and approval: `request_wave_approval`, `read_wave` (one workspace, one wave:
   references, storyboards, output, rebuild).
 - Jobs: `prepare_provider_job`, `read_provider_job`, `collect_provider_job`, `cancel_provider_job`, `recover_provider_job`,
   `get_execution_updates`; `execute_provider_job` (the queue normally submits approved jobs itself).

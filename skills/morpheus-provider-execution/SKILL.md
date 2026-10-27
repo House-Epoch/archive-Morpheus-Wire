@@ -97,12 +97,13 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 
-1. **Estimate.** `estimate_wave` with `project_id`, `workspace_id` and `wave` (`include` or `exclude` with item keys to
-   make only some). It returns every item (`key`, `label`, `route`, `model`, `credits`, `fallback_credits`) and the
-   `estimate_credits`. Slots Morpheus has no route for come back in `unrouted`; report them. Nothing is written.
-2. **Show it.** Tell the person in a few lines: how many items of each kind and the estimate in credits.
-3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
-   and reprices; you cannot name a price. Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
+1. **Request approval.** `request_wave_approval` with `project_id`, `workspace_id`, `wave` (`include` or `exclude` with item
+   keys to make only some) and an `idempotency_key`. It freezes every item (`key`, `label`, `route`, `model`, `credits`,
+   `fallback_credits`) and the `estimate_credits`; the service counts and prices, you cannot name a price. Slots Morpheus
+   has no route for come back in `unrouted`; report them.
+2. **Show it.** Tell the person in a few lines: how many items of each kind and the amount in credits. Once jobs run,
+   each job's `provider_reported_amount` is what the provider itself reported spending; show that, never your own sum.
+3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at

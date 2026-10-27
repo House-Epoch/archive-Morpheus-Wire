@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { EXTEND_TAIL_SECONDS, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 
-// Generation waves of ONE workspace (docs/samo 01 §3: required_media = estimate_wave / request_wave_approval / read_wave
+// Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
 // Morpheus prices each slot from its route table and freezes the list for the APPROVE widget. No ceiling, no ledger:
 // the estimate is the only cost shown (01 rules 5, 12).

@@ -42,7 +42,7 @@ export function toolsFor(profile) {
 }
 
 const INVOKING = { link_node_media: ['Linking the media…', 'Media linked'], list_media: ['Loading media…', 'Media loaded'],
-  estimate_wave: ['Counting the required media…', 'Estimate ready'], request_wave_approval: ['Preparing the approval…', 'Waiting for APPROVE'] };
+  request_wave_approval: ['Preparing the approval…', 'Waiting for APPROVE'] };
 
 // uiUri: the versioned widget address (UI_URI with a content hash), so hosts that cache by address load new builds.
 // Descriptions describe rather than instruct: ChatGPT flags imperative tool descriptions as "Suspicious Instruction".

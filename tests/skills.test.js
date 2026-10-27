@@ -137,7 +137,7 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const tools = new Set(TOOLS.map(t => t.name));
   const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
   for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
-  for (const t of ['estimate_wave', 'request_wave_approval', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
+  for (const t of ['request_wave_approval', 'read_wave', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);
   assert.ok(!/open_workspace|graph_node|save_graph|vault_|morpheus_story_atom|write_story_node|create_project|verify_workspace|six-level|complete_level/.test(text));
   assert.match(text, /Story Atom\*\* owns users, projects, the graph/);

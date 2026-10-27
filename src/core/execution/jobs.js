@@ -1,7 +1,7 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
 import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
-import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
+import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
@@ -34,6 +34,8 @@ export function jobView(job) {
     output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
+    // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
+    provider_reported_amount: providerReportedAmount(job.response),
     inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
     association: job.spec.association || null, wave_id: job.wave_id || null, item_key: job.item_key || null,
     // A transport response is NOT media. Only ingested outputs are persisted.

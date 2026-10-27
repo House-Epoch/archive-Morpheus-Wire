@@ -38,8 +38,7 @@ Use only when the piece needs narration or off-screen speech.
    script is the only source; never invent lines.
 2. Each line is one item on the `voiceover` route: Higgsfield `text2speech_v2` with the ElevenLabs engine
    (`variant: "elevenlabs"`), a preset voice the person picked (`list_voices`), 0.15 credits a line.
-3. `estimate_wave` with `wave: "output"` lists the lines Story Atom marks as required; show it and
-   `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation. Then prepare each line with
+3. `request_wave_approval` with `wave: "output"` freezes the lines Story Atom marks as required; show them. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation. Then prepare each line with
    `prepare_provider_job` (`route: "voiceover"`, the line as the prompt, `association`: `role: "voiceover"`, the time
    point or workspace node it belongs to), as `morpheus_provider_execution` describes.
 

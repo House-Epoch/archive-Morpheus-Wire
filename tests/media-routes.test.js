@@ -141,11 +141,11 @@ test('make-references refuses an unknown kind', async () => {
 
 test('the wave tools take kinds: optional, the five kinds only; default is all kinds', () => {
   const base = { project_id: 'project_0001', workspace_id: 'workspace_0001', wave: 'references' };
-  const estimate = waveTools.find(t => t.name === 'estimate_wave');
-  assert.deepEqual(estimate.input.parse(base).kinds, []);
-  assert.deepEqual(estimate.input.parse({ ...base, kinds: ['cast', 'prop'] }).kinds, ['cast', 'prop']);
-  assert.throws(() => estimate.input.parse({ ...base, kinds: ['vehicle'] }));
+  assert.equal(waveTools.find(t => t.name === 'estimate_wave'), undefined, 'no estimate tool (Rule-Clear-Authority detail 8)');
   const request = waveTools.find(t => t.name === 'request_wave_approval');
+  assert.deepEqual(request.input.parse({ ...base, idempotency_key: 'idem-000000' }).kinds, []);
+  assert.deepEqual(request.input.parse({ ...base, kinds: ['cast', 'prop'], idempotency_key: 'idem-000000' }).kinds, ['cast', 'prop']);
+  assert.throws(() => request.input.parse({ ...base, kinds: ['vehicle'], idempotency_key: 'idem-000000' }));
   assert.deepEqual(request.input.parse({ ...base, kinds: ['state'], idempotency_key: 'idem-000001' }).kinds, ['state']);
 });
 

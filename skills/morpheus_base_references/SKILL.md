@@ -29,7 +29,7 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
      draft, then the final top-down edited from the draft to the icon's quality (`inputs`: `step: "perspective"` as
      image 1, `step: "draft"` as image 2); all on Nano Banana 2.1.
    - prop: one grid of square cells, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
-4. Price and approve through the `references` wave (`estimate_wave`, `request_wave_approval`, the APPROVE widget), then
+4. Price and approve through the `references` wave (`request_wave_approval`, the APPROVE widget), then
    prepare, submit and collect through `morpheus_provider_execution`. No media is generated merely by reading this skill.
 5. Review the result against the node before the person sees it (`morpheus_visual_review_and_refinement`); raise a flag
    for anything that contradicts the graph. A failed automatic check gets one retry, then a flag.
