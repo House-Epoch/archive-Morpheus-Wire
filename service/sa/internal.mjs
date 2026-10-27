@@ -25,6 +25,7 @@ import { ownedProject, findOrCreateUser } from './projects.mjs';
 import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listApiKeys } from './auth.mjs';
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
 import { graphFields, boardInputs } from './media-inputs.mjs';
+import { mediaIntake } from './media-intake.mjs';
 import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
@@ -117,6 +118,8 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
       return { status: 200, body: await linkMedia(store, { project_id, link_id: b.link_id ?? null, node: b.node, media_id: b.media_id, role: b.role,
         workspace_id: b.workspace_id ?? null, time_point: b.time_point ?? null, rebase: b.rebase ?? false, slot: b.slot ?? null }) };
     }
+    // B5 media intake: the form MW sends with submitted media (tag, storage split, assignment); see media-intake.mjs
+    if (path === '/internal/media_intake') return { status: 200, body: await mediaIntake(store, { ...b, project_id }) };
     if (path === '/internal/raise_flag') { const f = await raiseFlag(store, flagFromMorpheus(b)); return { status: 200, body: { ok: true, flag_id: f.id } }; }
     if (path === '/internal/frame_flag') return { status: 200, body: await frameFlag(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point, value: b.value }) };
     return { status: 404, body: { error: 'not_found' } };
