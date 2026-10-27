@@ -607,8 +607,11 @@ export async function importExploration(ctx, project, node, media_id, checked = 
   const kind = EXPLORED_KIND(String(node ?? ''));
   if (!kind) return null;
   const workspace_id = await workspaceOf(ctx, project);
-  return unwrap(await ctx.morpheus('import_exploration_image', { project_id: project, ...(workspace_id ? { workspace_id } : {}), node, kind, media_id,
-    selected_by_person: true, ...(checked ? { safety: 'clean' } : {}), idempotency_key: linkKey(project, node, media_id, 'exploration_base') }));
+  // A Morpheus Wire without the tool yet (morpheus-media#28 not deployed) says it is not available: the picture is then linked as before.
+  const out = await ctx.morpheus('import_exploration_image', { project_id: project, ...(workspace_id ? { workspace_id } : {}), node, kind, media_id,
+    selected_by_person: true, ...(checked ? { safety: 'clean' } : {}), idempotency_key: linkKey(project, node, media_id, 'exploration_base') })
+    .catch(error => { if (/import_exploration_image is not available/.test(String(error?.message ?? ''))) return null; throw error; });
+  return out === null ? null : unwrap(out);
 }
 
 // Checkpoint 1 (EJ): the style reference, set while the story builds or right after. The sketch the person picked is stored in

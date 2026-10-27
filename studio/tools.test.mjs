@@ -479,7 +479,13 @@ test('media link: a picked sketch on a cast member or place is imported by Morph
   await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'location_shed', role: 'reference' }));
   assert.equal(ctx.calls.filter(c => c[1] === 'import_exploration_image').at(-1)[2].kind, 'location');
   await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'prop_orchid', role: 'reference' }));
-  assert.equal(ctx.calls.at(-1)[1], 'link_node_media');
+  assert.equal(ctx.calls.at(-1)[1], 'link_node_media');  // A Morpheus Wire without the import tool yet (not deployed): the picked sketch is linked as before.
+  const old = stubCtx({ exploreMedia: async () => ({ media_id: PICKED }) });
+  const morpheus = old.morpheus;
+  old.morpheus = async (native, args) => (native === 'import_exploration_image'
+    ? Promise.reject(Object.assign(new Error('import_exploration_image is not available'), { status: 502 })) : morpheus(native, args));
+  assert.equal((await runTool(old, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'character_mei', role: 'reference' }))).ok, true);
+  assert.equal(old.calls.at(-1)[1], 'link_node_media');
 });
 
 test('media list: director board rows never reach the person; a frame row is kept', async () => {
