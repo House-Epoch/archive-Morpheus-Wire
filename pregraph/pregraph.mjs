@@ -32,6 +32,7 @@ export const CONFIG = {
   noCodeMerges: env.PREGRAPH_CODE_MERGES !== '1',
   collisionBuckets: env.PREGRAPH_COLLISION_BUCKETS !== '0',
   collisionBucketMax: num(env.PREGRAPH_COLLISION_BUCKET_MAX, 18),
+  twoWaveLocations: env.PREGRAPH_TWO_WAVE_LOCATIONS !== '0',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

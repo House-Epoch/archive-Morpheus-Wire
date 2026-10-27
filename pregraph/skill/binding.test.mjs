@@ -1258,3 +1258,68 @@ test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the ch
   for (const id of ['c1', 'c2', 'c3']) assert.deepEqual(sa.st.parents[id], ['c4'], id);   // each carries the canonical Tony Stark node
   assert.equal(sa.st.parents.c5, undefined);
 });
+
+test('runTwoWaveLocations + isWorldLocation: Wave 1 resolves local rooms/twins in parallel; Wave 2 resolves macro containers while Planetary Guard prevents Earth from swallowing buildings', async () => {
+  const { CONFIG: PG } = await import('../pregraph.mjs');
+  assert.equal(PG.twoWaveLocations, true);
+  const { isWorldLocation, runTwoWaveLocations, indexGraph } = await import('./binding.mjs');
+  assert.equal(isWorldLocation('Earth', 'building'), true);
+  assert.equal(isWorldLocation('distant habitable planet', 'area'), true);
+  assert.equal(isWorldLocation('Command Center', 'building'), false);
+  assert.equal(isWorldLocation('Angel Grove', 'area'), false);
+
+  const tps = Array.from({ length: 12 }, (_, i) => ({ id: `time_point_${String(i + 1).padStart(4, '0')}`, order: i + 1, text: `scene ${i + 1} prose` }));
+  const rawNodes = [
+    { id: 'l_earth', kind: 'locations', name: 'Earth', time_points: ['time_point_0001'] },
+    { id: 'l_planet', kind: 'locations', name: 'planet', time_points: ['time_point_0002'] },
+    { id: 'l_hab_planet', kind: 'locations', name: 'distant habitable planet', time_points: ['time_point_0003'] },
+    { id: 'l_angel', kind: 'locations', name: 'Angel Grove', time_points: ['time_point_0004'] },
+    { id: 'l_cmd', kind: 'locations', name: 'Command Center', time_points: ['time_point_0005'] },
+    { id: 'l_chamber', kind: 'locations', name: 'chamber', time_points: ['time_point_0005'] },
+    { id: 'l_corridor', kind: 'locations', name: 'corridor', time_points: ['time_point_0006'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes: rawNodes });
+  const locNodes = g.byKind('locations');
+
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    const id = body.target?.id;
+    if (callType === 'binding_locations_wave1') {
+      if (id === 'l_chamber') return { text: JSON.stringify({ scale: 'room', same_as: null, parent: 'l_cmd', evidence: 'inside Command Center' }) };
+      if (id === 'l_corridor') return { text: JSON.stringify({ scale: 'part', same_as: null, parent: 'l_cmd', evidence: 'Command Center corridor' }) };
+      if (id === 'l_earth') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_planet') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_hab_planet') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_angel') return { text: JSON.stringify({ scale: 'area', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_cmd') return { text: JSON.stringify({ scale: 'building', same_as: null, parent: null, evidence: '' }) };
+    }
+    if (callType === 'binding_locations_wave2') {
+      // Even if the model tries to return l_earth as parent of l_angel, Planetary Guard strips world nodes from candidate_roots AND blocks it!
+      if (id === 'l_angel') {
+        assert.ok(!body.candidate_roots.some(r => r.id === 'l_earth'), 'Planetary Guard excludes Earth from non-world candidate_roots');
+        return { text: JSON.stringify({ same_as: null, parent: 'l_earth', evidence: 'on Earth' }) };
+      }
+      if (id === 'l_cmd') return { text: JSON.stringify({ same_as: null, parent: 'l_angel', evidence: 'in Angel Grove' }) };
+      if (id === 'l_hab_planet') return { text: JSON.stringify({ same_as: 'l_planet', parent: null, evidence: 'the planet' }) };
+    }
+    return { text: JSON.stringify({ scale: 'building', same_as: null, parent: null, evidence: '' }) };
+  };
+
+  const ctx = {
+    config: { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna', twoWaveLocations: true },
+    ask,
+    record: async () => {},
+    project: 'test_proj',
+    signal: null,
+  };
+  const out = await runTwoWaveLocations(ctx, g, new Map(), locNodes);
+  // Wave 1 nested chamber & corridor under Command Center (l_cmd)
+  assert.ok(out.items.parents.some(c => c.node === 'l_chamber' && c.parent === 'l_cmd'));
+  assert.ok(out.items.parents.some(c => c.node === 'l_corridor' && c.parent === 'l_cmd'));
+  // Wave 2 nested Command Center (l_cmd) under Angel Grove (l_angel)
+  assert.ok(out.items.parents.some(c => c.node === 'l_cmd' && c.parent === 'l_angel'));
+  // Planetary Guard blocked Angel Grove -> Earth!
+  assert.ok(!out.items.parents.some(c => c.node === 'l_angel' && c.parent === 'l_earth'), 'Planetary Guard blocks Earth from parenting Angel Grove');
+  // World-to-world same_as is allowed (l_hab_planet + l_planet)
+  assert.ok(out.groups.some(grp => grp.members.includes('l_planet') && grp.members.includes('l_hab_planet')), 'World-to-world same_as allowed');
+});

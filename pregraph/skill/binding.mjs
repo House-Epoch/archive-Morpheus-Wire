@@ -748,11 +748,200 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
+const WORLD_TOKENS = new Set(['earth', 'planet', 'planets', 'space', 'cosmos', 'universe', 'galaxy', 'dimension', 'dimensions', 'void']);
+export function isWorldLocation(name, scale = '') {
+  if (scale === 'world') return true;
+  const nn = normName(name);
+  if (!nn) return false;
+  if (WORLD_TOKENS.has(nn)) return true;
+  const toks = nn.split(' ');
+  return toks.at(-1) === 'planet' || toks.at(-1) === 'dimension' || toks.at(-1) === 'dimensions' || nn === 'outer space';
+}
+
+const LOC_WAVE1_SYSTEM = `You are Wave 1 of a semantic spatial resolver for unstructured story text.
+You are given ONE target location mention, the raw prose around its appearance (~125 words), and the other location mentions tagged nearby in that prose window.
+Assume the text is completely unstructured prose.
+Decide from the prose alone:
+1. scale: "part" (door, window, desk, nexus, corner, entrance) | "room" (classroom, kitchen, corridor, hallway, chamber, lab, office, cave interior, locker room, observation deck) | "building" (school, house, home, station, warehouse, command center, pyramid, arena, bar, workshop, spacecraft) | "area" (district, forest, approach, mountainous region, mountain peak, battlefield, field, octagon, ruins, maze) | "world" (planet, earth, space, dimension, void)
+2. same_as: id of a nearby candidate if the prose shows they are the exact same place under a different phrase (e.g. "the station" -> "Gas Station", "behind the building" -> "Behind Gas Station", "the pyramid" -> "Pyramid"), else null. Never merge a smaller part/room into its container.
+3. parent: id of the nearby candidate that physically contains or owns this target place in this prose stretch (e.g. "door" -> "classroom", "classroom" -> "high school", "urban maze" -> "warehouse district"), else null. A "world" (like Earth or space) is never the direct parent of a room or building.
+4. evidence: exact short quote from the prose window (or name match) showing the link; empty when both same_as and parent are null.
+Reply with JSON only.`;
+
+const LOC_WAVE2_SYSTEM = `You are Wave 2 of a semantic spatial reducer for unstructured story text.
+You are given ONE surviving root location (which had no local parent in Wave 1) and the list of other surviving root locations across the story.
+Decide from the text snippets:
+1. same_as: id of another surviving root location if they are the exact same recurring place across the story (e.g. "WAREHOUSE DISTRICT" and "Abandoned Warehouse District", "the pyramid" and "Pyramid"), else null.
+2. parent: id of a larger surviving container location (such as a city, district, mountain peak, or main facility complex) that physically contains this place (e.g. "Angel Grove High School" inside "Angel Grove", "Pyramid" at "Alignment Site - Mountain Peak"), else null. Never assign a planet/world (like Earth or space) as the parent of a building, city, or district.
+3. evidence: short quote or reason from the text snippets; empty when both are null.
+Reply with JSON only.`;
+
+/**
+ * Two-Wave Massively Parallel Location Consolidation (Wave 1: 1-call-per-node Local Stamp -> Wave 2: Surviving Container Reduce)
+ * with Planetary / Macro-World Guard so planetary nodes (Earth, planet, space) never swallow buildings/districts into one giant bubble.
+ */
+export async function runTwoWaveLocations(ctx, g, ev, nodes) {
+  if (!nodes.length) return { groups: [], personas: [], items: { parents: [] }, raw: { parents: [] }, stats: { chunks: 0, mode: 'two_wave_microcalls' } };
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config.bindingEffort ?? config.repairEffort ?? 'low';
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const nameOf = id => g.nodes.get(id)?.name ?? id;
+  const w1Format = { name: 'loc_wave1_stamp', schema: S.obj({
+    scale: S.enum(['part', 'room', 'building', 'area', 'world'], 'spatial scale'),
+    same_as: S.nstr('id of nearby candidate that is the exact same place, or null'),
+    parent: S.nstr('id of nearby candidate that contains this place, or null'),
+    evidence: S.str('exact quote from the prose window; empty when none'),
+  }) };
+
+  // Wave 1: 1 parallel micro-call per location node (~125 words of surrounding prose + local [-6, +4] TP candidates)
+  const w1Results = await Promise.all(nodes.map(async n => {
+    if (signal?.aborted) return { id: n.id, scale: 'building', same_as: null, parent: null, evidence: '' };
+    const centerIdx = n.idx?.[0] ?? 0;
+    const lo = Math.max(0, centerIdx - 3), hi = Math.min(g.tps.length - 1, centerIdx + 2);
+    const prose = g.tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
+    const nameEvIds = new Set(nameEvidenceOf(g, n.id).map(e => e.id));
+    const nearby = nodes.filter(other => other.id !== n.id && (nameEvIds.has(other.id) || (other.idx ?? []).some(oi => oi >= centerIdx - 6 && oi <= centerIdx + 4)))
+      .map(other => ({ id: other.id, name: other.name, at: other.time_points?.[0] }));
+    const validNearby = new Set(nearby.map(x => x.id));
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave1', model: config.repairModel, system: LOC_WAVE1_SYSTEM,
+        prompt: JSON.stringify({ target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
+        effort, maxTokens: 400, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch {}
+    await record({
+      kind: 'model', stage: 'binding_1_locations', mode: 'binding', round: 1, job: `loc_w1_${n.id}`,
+      provider: config.provider, model: config.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    const scale = parsed?.scale || 'building';
+    const same_as = validNearby.has(parsed?.same_as) && parsed.same_as !== n.id ? parsed.same_as : null;
+    let parent = !same_as && validNearby.has(parsed?.parent) && parsed.parent !== n.id ? parsed.parent : null;
+    if (parent && isWorldLocation(nameOf(parent)) && !isWorldLocation(n.name, scale)) parent = null;
+    return { id: n.id, scale, same_as, parent, evidence: String(parsed?.evidence ?? ''), tp: n.time_points?.[0] ?? '' };
+  }));
+
+  const scaleById = new Map(w1Results.map(r => [r.id, r.scale]));
+  const worldIds = new Set(nodes.filter(n => isWorldLocation(n.name, scaleById.get(n.id))).map(n => n.id));
+  // Filter any Wave 1 parent that points to a world node unless the child itself is a world node
+  for (const r of w1Results) {
+    if (r.parent && worldIds.has(r.parent) && !worldIds.has(r.id)) r.parent = null;
+  }
+
+  // Surviving roots: nodes with neither same_as nor parent after Wave 1
+  const survivingRoots = w1Results.filter(r => !r.same_as && !r.parent);
+  const rootRoster = survivingRoots.map(r => {
+    const n = byId.get(r.id);
+    const tp0 = n?.idx?.[0] ?? 0;
+    return { id: r.id, name: n?.name ?? r.id, scale: r.scale, is_world: worldIds.has(r.id), first_tp: n?.time_points?.[0], snippet: String(g.tps[tp0]?.text ?? '').slice(0, 140) };
+  });
+  const validRootIds = new Set(survivingRoots.map(r => r.id));
+  const w2Format = { name: 'loc_wave2_reduce', schema: S.obj({
+    same_as: S.nstr('id of another surviving root that is the exact same recurring place, or null'),
+    parent: S.nstr('id of a non-world surviving container root that physically contains this place, or null'),
+    evidence: S.str('short quote or reason; empty when none'),
+  }) };
+
+  // Wave 2: 1 parallel micro-call per surviving root (with Planetary Guard: world nodes excluded from parent candidates of non-worlds)
+  const w2Results = await Promise.all(survivingRoots.map(async r => {
+    if (signal?.aborted || survivingRoots.length <= 1) return { id: r.id, same_as: null, parent: null, evidence: '', tp: r.tp };
+    const mine = rootRoster.find(o => o.id === r.id);
+    const others = rootRoster.filter(o => o.id !== r.id && (mine.is_world ? o.is_world : !o.is_world));
+    if (!others.length) return { id: r.id, same_as: null, parent: null, evidence: '', tp: r.tp };
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave2', model: config.repairModel, system: LOC_WAVE2_SYSTEM,
+        prompt: JSON.stringify({ target: mine, candidate_roots: others }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
+        effort, maxTokens: 400, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch {}
+    await record({
+      kind: 'model', stage: 'binding_1_locations', mode: 'binding', round: 1, job: `loc_w2_${r.id}`,
+      provider: config.provider, model: config.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    const allowedSet = new Set(others.map(o => o.id));
+    const same_as = allowedSet.has(parsed?.same_as) && parsed.same_as !== r.id ? parsed.same_as : null;
+    let parent = !same_as && allowedSet.has(parsed?.parent) && parsed.parent !== r.id ? parsed.parent : null;
+    if (parent && worldIds.has(parent) && !worldIds.has(r.id)) parent = null;
+    return { id: r.id, same_as, parent, evidence: String(parsed?.evidence ?? ''), tp: r.tp };
+  }));
+
+  // Combine Wave 1 + Wave 2 same_as links via Union-Find into canonical groups
+  const uf = new Map(nodes.map(n => [n.id, n.id]));
+  const find = x => { while (uf.get(x) !== x) { uf.set(x, uf.get(uf.get(x))); x = uf.get(x); } return x; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) uf.set(rb, ra); };
+  for (const r of [...w1Results, ...w2Results]) {
+    if (r.same_as && uf.has(r.id) && uf.has(r.same_as)) union(r.same_as, r.id);
+  }
+  const compMap = new Map();
+  for (const n of nodes) {
+    const root = find(n.id);
+    if (!compMap.has(root)) compMap.set(root, []);
+    compMap.get(root).push(n.id);
+  }
+  const groups = [];
+  for (const [root, rawMembers] of compMap.entries()) {
+    if (rawMembers.length < 2) continue;
+    // Order canonical member first: prefer the Union-Find target root or the most specific named place (lowest placeSize, then longest name)
+    const sorted = [...rawMembers].sort((a, b) => {
+      if (a === root && b !== root) return -1;
+      if (b === root && a !== root) return 1;
+      return nameOf(b).length - nameOf(a).length;
+    });
+    const canonId = sorted[0];
+    groups.push({
+      canonical: String(nameOf(canonId)).trim(),
+      members: sorted,
+      evidence: uniq(sorted.flatMap(m => g.nodes.get(m)?.time_points ?? [])).slice(0, 4),
+      why: 'two-wave semantic location merge',
+    });
+  }
+
+  // Combine Wave 1 + Wave 2 parents (preventing 2-cycles A <-> B)
+  const parentMap = new Map();
+  for (const r of [...w1Results, ...w2Results]) {
+    if (!r.parent || r.same_as) continue;
+    if (worldIds.has(r.parent) && !worldIds.has(r.id)) continue;
+    // Prevent immediate 2-node parent cycle
+    const other = parentMap.get(r.parent);
+    if (other && other.parent === r.id) continue;
+    parentMap.set(r.id, { node: r.id, parent: r.parent, evidence: r.evidence || nameOf(r.parent), time_point: r.tp || (g.nodes.get(r.id)?.time_points?.[0] ?? '') });
+  }
+  const parents = [...parentMap.values()];
+  const stats = {
+    chunks: nodes.length + survivingRoots.length,
+    wave1_calls: nodes.length,
+    wave2_calls: survivingRoots.length,
+    surviving_roots: survivingRoots.length,
+    world_nodes_guarded: [...worldIds],
+    mode: 'two_wave_microcalls',
+  };
+  return { groups, personas: [], items: { parents }, raw: { parents }, stats };
+}
+
 const kindRow = async (ctx, g, ev, kind) => {
   const fam = ctx.config?.noCodeMerges ? { groups: [], drop: new Set(), stats: null } : await codeMerges(ctx, g, ev, kind);
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
+  if (kind === 'locations' && ctx.config?.twoWaveLocations) {
+    const row = await runTwoWaveLocations(ctx, g, ev, smallestFirst(listed));
+    return { ...row, groups: [...fam.groups, ...row.groups] };
+  }
   const row = await runChunkedRow(ctx, g, ev, {
     round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
     rowSpec: chunk => {
