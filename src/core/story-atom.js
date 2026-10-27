@@ -147,6 +147,8 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     // MW → SA: the graph fields a preset route cannot take from the caller (STYLE LINE, location CONTENTS). Story Atom
     // does not expose this endpoint yet (proposed in s5-wire.md); until it does the call fails and the route is refused.
     graphFields: (user, body) => call('/internal/graph_fields', body, user),
+    // One storyboard's inputs: the board holding a time point, its cells (verbatim source first), location, cast and props.
+    boardInputs: (user, body) => call('/internal/board_inputs', body, user),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),

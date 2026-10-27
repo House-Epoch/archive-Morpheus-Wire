@@ -111,6 +111,8 @@ export function render({ tool, result, profile, config }) {
 // Error envelope (docs/contracts/README.md). Contract codes carry details and a sentence for people.
 const where = d => (d?.cid ? d.cid + ' (' + (d.scope ?? 'shared') + ')' : 'This node');
 const HUMAN = {
+  // THE ONE STORYBOARD GATE (EJ 2026-10-26): every cast member in the board has its full sheet or an explicit skip.
+  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (wave references, the person approves the card), or, only if the person says so, write "skip" in their sheet field.',
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
   APPROVAL_REQUIRED: d => (d?.reason || 'This single job waits for its APPROVE widget; contextual chat/voice confirmation is available for properly frozen saved waves through Story Atom story_atom_approval') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),

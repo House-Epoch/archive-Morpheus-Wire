@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES } from '../execution/routes.js';
-import { coded, waveItemRequest } from '../execution/waves.js';
+import { ROUTES, routeOf } from '../execution/routes.js';
+import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
+import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
+import { linkMedia } from '../execution/links.js';
+import { presetAssociation } from '../execution/preset-links.js';
+import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 
@@ -51,20 +55,184 @@ const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'],
 // The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
 // priced params are the item's; the inputs (template, style reference, parent sheet, chained images) and the prompt fields come
 // from the graph. Only the wave, the item key and the provider are named; nothing here submits a job.
-async function prepareWaveItem(ctx, p) {
+export async function prepareWaveItem(ctx, p) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
   const graph = await itemGraph(ctx, p, request);
   // The prompt field is the provider's default: a wave item never names its own.
   return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
+// A storyboard item of an approved wave builds its own inputs (EJ 2026-10-26): Story Atom gives the board holding the item's time point
+// (cells with verbatim source, location, cast, props, style line, and each entity's confirmed states with their time points); this
+// service resolves each entity's pictures from its own links in this workspace (cast sheet crops, the location's icon and top-down,
+// sub-location icons, prop cells, the same for each state); compose_board_sheets builds the cell guide and the location, cast and prop
+// sheets, each entity at the state covering its time points (MEDIA_LOCKED §3); the cut plan freezes the cells, the sidebar cast and the
+// top-down for the director board. A missing reference refuses the item before anything is stored (references_missing).
+const CAST_CROPS = { front: 'front', back: 'back', icon: 'icon', eyes: 'eyes', back_of_head: 'back_head', mark: 'mark' };
+// A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
+async function currentSlots(ctx, project_id, node, workspace_id = null) {
+  const all = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+  const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
+  const links = all.filter(l => !l.workspace_id || !workspace_id || mine(l)).sort((a, b) => Number(mine(b)) - Number(mine(a)));
+  const by = new Map();
+  for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
+  return { slot: s => by.get(s)?.media_id, links };
+}
+// A state's pictures, in the shape of its base's: a state sheet is cut at the base sheet's lines and its icon is state_icon; a place
+// state is an edit of the top-down and keeps the base's eye-level icon; a prop state is its grid cell.
+async function stateImages(kind, state, slotsOf, base) {
+  const { links, slot } = await slotsOf(state.node);
+  const cur = links.filter(l => !l.is_stale);
+  const crop = suffix => cur.find(l => l.slot && l.slot !== 'state_icon' && l.slot.endsWith('_' + suffix))?.media_id;
+  const pick = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+  if (kind === 'cast') return pick({ ...Object.fromEntries(Object.entries(CAST_CROPS).filter(([k]) => k !== 'icon').map(([k, v]) => [k, crop(v)])), icon: slot('state_icon') });
+  if (kind === 'location') return pick({ topdown: cur.find(l => l.slot === 'location_state' || l.role === 'state')?.media_id, icon: base.icon });
+  return pick({ cell: cur.find(l => l.slot === 'prop_grid_cell')?.media_id ?? slot('prop_base') });
+}
+async function statesOf(kind, entity, slotsOf, base) {
+  const out = [];
+  for (const s of entity.states ?? []) out.push({ node: s.node, time_points: s.time_points ?? [], differences: s.differences ?? null, images: await stateImages(kind, s, slotsOf, base) });
+  return out;
+}
+// The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
+// omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
+export async function storyboardPlan(bi, slotsOf) {
+  assertCastSheets(bi);
+  const cast = [], sidebar = [], omitted = [];
+  for (const c of bi.cast ?? []) {
+    // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
+    if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
+    const { slot } = await slotsOf(c.node);
+    const crop = name => slot('cast_turnaround_' + name);
+    const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
+    const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
+    const states = await statesOf('cast', c, slotsOf);
+    cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
+    sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}) });
+  }
+  let location;
+  if (bi.location) {
+    const { slot } = await slotsOf(bi.location.node);
+    const subs = [];
+    for (const s of bi.location.sublocations ?? []) {
+      const icon = (await slotsOf(s.node)).slot('location_icon');
+      if (icon) subs.push({ node: s.node, icon, connections: s.connections ?? 0 });
+      else omitted.push({ node: s.node, kind: 'sublocation' });
+    }
+    // The top-down is step 3, or step 1 when the person chose to keep it (that choice is linked in the same slot, preset-links.js).
+    // The draft is never taken on its own: a place with neither is refused (references_missing).
+    const base = { topdown: slot('location_topdown'), icon: slot('location_icon') };
+    // A place without its top-down and eye-level pictures never holds the board: it goes in without its sheet, named in omitted.
+    if (!base.topdown || !base.icon) omitted.push({ node: bi.location.node, kind: 'location' });
+    else {
+      const states = await statesOf('location', bi.location, slotsOf, base);
+      location = { node: bi.location.node, name: bi.location.name, ...base, sublocations: subs, ...(states.length ? { states } : {}) };
+    }
+  }
+  const props = [];
+  for (const pr of bi.props ?? []) {
+    const { links, slot } = await slotsOf(pr.node);
+    const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
+    const states = await statesOf('prop', pr, slotsOf);
+    if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
+    else omitted.push({ node: pr.node, kind: 'prop' });
+  }
+  const time_points = bi.time_points.map(t => ({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
+    ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.source ? { source: t.source } : {}), cast: t.cast ?? [], props: t.props ?? [], ...(t.action ? { action: t.action } : {}) }));
+  const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
+  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', dialogue: t.dialogue ?? [] })),
+    cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
+  return { compose, dissect, omitted };
+}
+// The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
+// graph is refused (board_changed) rather than prepared from a board the person did not approve.
+async function prepareStoryboardItem(ctx, p, request) {
+  const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  const now = (bi.time_points ?? []).map(t => t.time_point);
+  if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
+  const { compose, dissect, omitted } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
+  const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
+    association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  if (!omitted.length || !r?.data) return r;
+  const count = kind => omitted.filter(o => o.kind === kind).length;
+  const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(', ');
+  return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
+}
+
+// A stored result that was never linked (its job carried no association, or its cut failed) is linked where its route says and
+// cut at its known lines: code only, no provider call, no spend (loop 8: the first live cast sheet was stored but never cut).
+// The node is the job's association, else its wave item's. A repeat is a no-op (keyed links).
+export async function linkStoredResult(ctx, p) {
+  const job = await ctx.repo.execution(ctx.owner, 'read', { project_id: p.project_id, job_id: p.job_id });
+  const out = (job?.outputs || []).find(o => o.status === 'ready');
+  if (job?.state !== 'ingested' || !out) throw coded('job_not_ingested', 409, { job_id: p.job_id, state: job?.state ?? null });
+  let association = job.spec.association?.node ? job.spec.association : null;
+  if (!association && job.wave_id && job.item_key) {
+    const item = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: job.wave_id, item_key: job.item_key });
+    association = presetAssociation(job.spec.route, { node: item.node, parent_node: item.parent_node });
+  }
+  if (!association) throw coded('association_unknown', 409, { job_id: p.job_id, route: job.spec.route });
+  association = { ...association, workspace_id: association.workspace_id ?? job.workspace_id ?? null };
+  const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: out.media_id });
+  await linkMedia(ctx, p.project_id, { ...association, media_id: out.media_id }, { idempotency_key: 'stored-' + job.job_id });
+  const dissected = job.spec.dissect ? await dissectAfterIngest(ctx, { ...job, spec: { ...job.spec, association } },
+    { media_id: out.media_id, bytes: await ctx.repo.download(m.object_path), mime: m.mime_type }) : null;
+  const pieces = dissected?.media?.length ?? 0;
+  return { data: { job_id: job.job_id, media_id: out.media_id, association, dissected }, summary: `Linked the stored result to ${association.node}${pieces ? ' and cut it into ' + pieces + ' pieces' : ''}. No paid job ran.` };
+}
+
+// A cast sheet item of an approved wave (cast_cells): the seven pictures are made by code in the background (compose/cast-cells.js); this
+// returns at once. One run per item: a run in progress or a sheet already linked under its key is never started again, and an approved item
+// runs at most its route's max_jobs times (a failed run may be retried once, never more, without a new approval; security review). The
+// run is claimed before any await, so two calls at once cannot both start it. A failure raises a flag. Known: the attempt count is kept
+// in memory, so a restart of the service allows the item's attempts again (as the provider timeout count, RUN-LOG).
+const CELL_RUNS = new Map(), CELL_ATTEMPTS = new Map();
+async function startCastCellsItem(ctx, p, request) {
+  const run_key = castCellsRunKey(p.wave_id, p.item);
+  const base = { wave_id: p.wave_id, item_key: p.item, run_key, node: request.node, route: 'cast_cells' };
+  if (CELL_RUNS.has(run_key)) return { data: { ...base, state: 'running' }, summary: 'The cast sheet is being made (seven pictures).' };
+  if (!ctx.images) throw coded('openai_images_not_configured', 503);
+  if ((CELL_ATTEMPTS.get(run_key) ?? 0) >= (routeOf('cast_cells').max_jobs ?? 1)) throw coded('WAVE_ITEM_USED', 409, { wave_id: p.wave_id, item_key: p.item });
+  let release;
+  CELL_RUNS.set(run_key, new Promise(r => { release = r; }));
+  try {
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: request.node })).links ?? [];
+    const done = links.find(l => l.slot === 'cast_turnaround' && l.association_meta?.run_key === run_key);
+    if (done) { CELL_RUNS.delete(run_key); release(); return { data: { ...base, state: 'done', sheet: done.media_id }, summary: 'This cast sheet is already made.' }; }
+  } catch (error) { CELL_RUNS.delete(run_key); release(); throw error; }
+  CELL_ATTEMPTS.set(run_key, (CELL_ATTEMPTS.get(run_key) ?? 0) + 1);
+  const run = makeCastCells(ctx, { project_id: p.project_id, workspace_id: request.workspace_id ?? null, node: request.node, run_key })
+    .then(r => ctx.log?.({ event: 'cast_cells_done', run_key, node: request.node, sheet: r.sheet, pieces: r.pieces.length }))
+    .catch(async error => {
+      ctx.log?.({ event: 'cast_cells_failed', run_key, node: request.node, code: error.message });
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'provider_failure', node: request.node,
+        message: 'The cast sheet of ' + request.node + ' could not be made (' + error.message + ').' }).catch(() => {});
+    })
+    .finally(() => { CELL_RUNS.delete(run_key); release(); });
+  return { data: { ...base, state: 'running', cells: 7 }, summary: 'Started the cast sheet: seven pictures, then the sheet and its pieces.' };
+}
+
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
 const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
-async function itemGraph(ctx, p, request) {
-  const answer = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+export async function itemGraph(ctx, p, request) {
+  const raw = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+  // Story Atom answers a place with `location` (its slice, which carries the name), a person with `identity`, a prop with `prop_slice`:
+  // the name and the location slice are read from there when the answer has no top-level field (a location draft was refused for a
+  // missing name while the slice held it).
+  // A person's appearance, age, wardrobe and mark come from `identity` too (a cast sheet prepared from a wave was refused,
+  // preset_field_missing, while Story Atom held all four; a numeric age is sent as text, as the route takes it).
+  const who = raw.identity ?? {};
+  const answer = { ...raw,
+    name: raw.name ?? raw.location?.name ?? who.character_name ?? raw.prop_slice?.name,
+    appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
+    wardrobe: raw.wardrobe ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
+    location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }
 export const executionTools = [
@@ -113,6 +281,9 @@ export const executionTools = [
       'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
       'Returns running with poll_after_seconds while the provider works.',
     input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
+  { ...write, name: 'link_stored_result', title: 'Link and cut a stored result',
+    description: 'For an ingested job whose result was stored but never linked or cut: link it where its route says (its wave item\'s node) and cut a sheet or grid at its known lines. Code only; no provider call, no spend.',
+    input: z.object({ ...job, idempotency_key: z.string().min(8).max(100) }).strict(), run: linkStoredResult },
   { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
     input: z.object({ ...job, ...version }).strict(), run: cancelProviderJob },

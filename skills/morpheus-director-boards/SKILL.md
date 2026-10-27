@@ -22,11 +22,11 @@ free) groups the workspace's time points into boards by these rules; use it, nev
 
 ## Inputs, in order (04 media wiring)
 
-1. The SHOT LAYOUT SHEET (code-built 3×2, 3024×1296): each cell holds only that time point's graph details.
-2. The location sheet (the dollhouse top-down first, then the perspective icon and sub-locations).
+1. The CELL GUIDE (code-built 3×2, 3024×1296): each cell holds its number, that time point's graph details and its verbatim source text (last).
+2. The location sheet (the perspective icon first, then sub-locations; the dollhouse top-down last, cut first when crowded).
 3. The cast sheet (billing order; a state at the time point replaces its identity crops).
 4. The prop sheet (each prop's cell at the time point).
-The inputs are, in order: 1 the layout sheet (the template), then the cast sheet, the location sheet and the prop sheet.
+The inputs are, in order: 1 the cell guide, 2 the location sheet, 3 the cast sheet, then the prop sheet.
 The style is a sentence, never an image.
 
 **The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
@@ -40,7 +40,7 @@ are stitched from the TAGGED copies of the references.
 1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board. Show it as
    storyboard FRAMES: each item's `frames` (its time points) × `credits_per_frame`, never as boards. Then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
-   its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
+   its time points' graph details from Story Atom (location, time of day, cast, props, action) and its verbatim source as `source`, each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
    the STYLE LINE (a sentence, carried in the prompt). It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
    ready for the provider request. `generation_inputs` remains a media-id list for existing consumers.

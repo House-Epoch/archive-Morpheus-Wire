@@ -9,6 +9,8 @@
 import { coded } from '../prompts/route-prompts.js';
 
 export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
+// GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
+export const OPENAI_GPT = 'gpt_image_2_5_openai';
 export const VIDEO_RESOLUTION = '480p';
 export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
 
@@ -29,6 +31,9 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 export const ROUTES = Object.freeze({
   // Round 2 (Nik): an EDIT call on the service template; the inputs are set in prepareProviderJob (orderPresetInputs).
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
+  // CAST SHEET BY CELLS (EJ 2026-10-26): the wave's cast sheet. Seven low-quality OpenAI pictures, one per cell of the cast guide, run
+  // by code (compose/cast-cells.js), not a provider job; priced per picture (cells x the table price, EJ: 0.1 credit each).
+  cast_cells: { code: 'cast_cells', model: OPENAI_GPT, args: { quality: 'low' }, cells: 7, fallback: null, wave: 'references', size: '2048x1152', max_jobs: 2 },
   // Prop base (round 2, Nik): text only, Seedream 5 Flash, 1:1. No template, no style image; the STYLE LINE is text.
   prop_base: { ...IMAGE, model: SEEDREAM, args: aspectArgs('1:1'), fallback: null, wave: 'references', size: SQUARE, max_jobs: 2 },
   // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input. Seedream 5 Flash, 1 credit.
@@ -87,6 +92,8 @@ export const PRICE_TABLE = Object.freeze({
     { model: GPT, match: { quality: 'high', resolution: '4k' }, credits: 4.25 },
     { model: GPT, match: { quality: 'high', resolution: '2k' }, credits: 2.75 },
     { model: GPT, match: { quality: 'medium' }, credits: 0.5 },
+  // EJ 2026-10-26: one low-quality OpenAI picture (about $0.006 at cost).
+  { model: OPENAI_GPT, match: { quality: 'low' }, credits: 0.1 },
     { model: SEEDANCE, match: { mode: 'omni_reference', resolution: '480p' }, per_second: 3 },
     { model: SEEDANCE, match: { mode: 'video_edit', resolution: '480p' }, per_second: 3 },
     { model: SPEECH, credits: 0.15 },

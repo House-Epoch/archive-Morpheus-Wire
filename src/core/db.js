@@ -1,5 +1,5 @@
 import {chatPreviewRows} from './chat-preview.js';
-import {isBoardLink} from './board-policy.js';
+import {isHiddenLink} from './board-policy.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
@@ -13,7 +13,7 @@ const fail = (message, status, extra = {}) => Object.assign(Error(message), { st
 
 // Contract error codes. The SQL raises them with a JSON detail.
 export const DOMAIN_CODES = { REVISION_CONFLICT: 409, APPROVAL_REQUIRED: 403, PLAN_REFUSED: 409,
-  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409, REBUILD_WAITING: 409 };
+  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409, REBUILD_WAITING: 409, CAST_SHEET_MISSING: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;
@@ -94,7 +94,7 @@ export function repository(db) {
         for (const [i, row] of rows.entries()) if (row.signedUrl) previews[ready[i].media_id] = row.signedUrl;
       }
       // The composed director board is internal: its links leave the portal snapshot too.
-      return { ...snap, links: snap.links.filter(l => !isBoardLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
+      return { ...snap, links: snap.links.filter(l => !isHiddenLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
     },
     upload: async path => {
       const { data, error } = await storage().createSignedUploadUrl(path, { upsert: false });

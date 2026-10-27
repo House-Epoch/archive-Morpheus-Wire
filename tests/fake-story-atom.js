@@ -44,6 +44,8 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   app.post('/internal/required_media', (req, res) => res.json({ items: state.required.get(key(req)) || [] }));
   app.post('/internal/stale_set', (req, res) => res.json({ items: state.stale.get(key(req)) || [] }));
   app.post('/internal/graph_fields', (_req, res) => res.json(state.graph));
+  // The board holding a time point (cast with their sheet field); a board no test set has no cast.
+  app.post('/internal/board_inputs', (req, res) => res.json(state.boards?.get(req.body.time_point) ?? { node: req.body.time_point, time_points: [], cast: [], props: [], location: null }));
   app.post('/internal/link_media', (req, res) => { state.links.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
   app.post('/internal/raise_flag', (req, res) => { state.flags.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true, flag_id: 'flag_' + state.flags.length }); });
   app.post('/internal/frame_flag', (req, res) => { state.frames.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });

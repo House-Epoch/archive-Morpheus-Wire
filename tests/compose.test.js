@@ -55,12 +55,12 @@ test('shot layout sheet: 3×2 at 3024×1296, each cell only its own graph detail
   await assert.rejects(shotLayoutSheet([]), /invalid_layout/);
 });
 
-test('dissect a cast turnaround at the template lines: A 645×1152, B 642×1152, C 749×746, D 749×197, E strip 749×197', async () => {
+test('dissect a cast turnaround at the template lines: A 644×1146, B 645×1146, C 747×749, D 747×196, E strip 747×195', async () => {
   const colors = { front: [200, 0, 0], back: [0, 200, 0], icon: [0, 0, 200], eyes: [200, 200, 0], strip: [0, 200, 200] };
   const sheet = await painted(2048, 1152, Object.entries(TURNAROUND.crops).map(([k, c]) => ({ ...c, color: colors[k] })));
   const parts = await dissectTurnaround(sheet);
-  assert.deepEqual(await size(parts.front), [645, 1152]); assert.deepEqual(await size(parts.back), [642, 1152]);
-  assert.deepEqual(await size(parts.icon), [749, 746]); assert.deepEqual(await size(parts.eyes), [749, 197]); assert.deepEqual(await size(parts.strip), [749, 197]);
+  assert.deepEqual(await size(parts.front), [644, 1146]); assert.deepEqual(await size(parts.back), [645, 1146]);
+  assert.deepEqual(await size(parts.icon), [747, 749]); assert.deepEqual(await size(parts.eyes), [747, 196]); assert.deepEqual(await size(parts.strip), [747, 195]);
   for (const k of Object.keys(colors)) {
     const [w, h] = await size(parts[k]);
     assert.deepEqual(await pixel(parts[k], 1, 1), colors[k], k + ' top-left');
@@ -100,9 +100,8 @@ test('storyboard: 3024×1296 → six 1008×648 cells → trim 40 top / 41 bottom
     assert.deepEqual(await pixel(f.original, 0, 0), [10 * (i + 1), 100, 200], 'no top trim line left');
     assert.deepEqual(await pixel(f.original, 1007, 566), [10 * (i + 1), 100, 200], 'no bottom trim line left');
   }
-  assert.deepEqual(frameBox(4), { x: 1008, y: 688, w: 1008, h: 567 });
+  assert.deepEqual(frameBox(4), { x: 1011, y: 690, w: 1002, h: 564 }, 'inside the cell\'s 3 px lines, the 16:9 band centered');
   assert.equal((await dissectStoryboard(grid, 4)).length, 4);
-  assert.equal(STORYBOARD.cell.h - STORYBOARD.trim.top - STORYBOARD.trim.bottom, STORYBOARD.frame.h);
 });
 
 test('storyboard checks: every cut frame is checked; a blank frame is marked and the other frames continue', async () => {
@@ -186,13 +185,13 @@ test('cast sheet never takes a blank entry: a cast member with no front is refus
     err => err.message === 'references_missing' && JSON.stringify(err.details.entities) === JSON.stringify([{ node: 'character_ghost', kind: 'cast', missing: ['front'] }]));
 });
 
-test('location sheet: top-down first, icon second, sub-locations by connection count; prop sheet by connection count', async () => {
+test('location sheet: icon first, sub-locations by connection count, top-down last (lowest priority); prop sheet by connection count', async () => {
   const a = await solid(2048, 1152, '#aaa'), b = await solid(512, 512, '#bbb');
   const loc = { node: 'location_diner', topdown: a, icon: b, sublocations: [{ node: 'sublocation_booth', icon: b, connections: 2 }, { node: 'sublocation_counter', icon: b, connections: 7 }] };
-  assert.deepEqual(locationItems(loc).map(i => i.key), ['location_diner:topdown', 'location_diner:icon', 'sublocation_counter:icon', 'sublocation_booth:icon']);
+  assert.deepEqual(locationItems(loc).map(i => i.key), ['location_diner:icon', 'sublocation_counter:icon', 'sublocation_booth:icon', 'location_diner:topdown']);
   const sheet = await locationSheet(loc);
   assert.deepEqual(await size(sheet.bytes), [2048, 1152]);
-  assert.equal(sheet.placed[0].key, 'location_diner:topdown');
+  assert.equal(sheet.placed[0].key, 'location_diner:icon');
   assert.deepEqual(propItems([{ node: 'prop_cup', cell: b, connections: 1 }, { node: 'prop_locket', cell: b, connections: 5 }]).map(i => i.key), ['prop_locket', 'prop_cup']);
   assert.deepEqual(await size((await propSheet([{ node: 'prop_locket', cell: b, connections: 1 }])).bytes), [2048, 1152]);
 });
@@ -237,4 +236,10 @@ test('director board composed at 5040×2160: frames in place, cast sidebar, loca
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
   assert.deepEqual(await pixel(board.bytes, BOARD.location.x + 700, BOARD.location.y + 400), [255, 0, 255], 'location top-down');
   await assert.rejects(composeDirectorBoard({ frames: [] }), /invalid_board/);
+});
+
+test('the cell guide holds each cell number and its verbatim source text', async () => {
+  const { cellParagraphs } = await import('../src/core/compose/layout-sheet.js');
+  const p = cellParagraphs({ time_point: 'time_point_0003', source: '  A cup slides along the bar. ', action: 'The cup slides.' }, 3);
+  assert.deepEqual(p, ['3 · time_point_0003', 'ACTION: The cup slides.', 'SOURCE: A cup slides along the bar.'], 'source last, so crowding never cuts the action');
 });

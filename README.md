@@ -58,6 +58,39 @@ node scripts/reset-acceptance.mjs --project <story_atom_project_id> [--owner <us
 
 `npm test` builds `build-data/` first and runs the real SQL in PGlite with fake Story Atom and Higgsfield servers.
 
+### Local dev server (no sign-in, this machine only)
+
+```bash
+npm run build   # once, or use npm run dev:local which builds first
+node --env-file=<path to .env with OPENAI_API_KEY, HIGGSFIELD_API_KEY> scripts/dev-local.mjs
+```
+
+`scripts/dev-local.mjs` serves `http://127.0.0.1:3217/mcp` (`PORT`, loopback only; it refuses any other `DEV_HOST`).
+Every MCP request, with or without a bearer token, acts as `user_ejdev` (`DEV_USER`). Data lives in `.dev-local/`
+(PGlite in `pg/`, media bytes in `storage/`, signed URLs `http://localhost:<PORT>/dev-storage/<object path>`; PUT to the
+signed upload URL stores the bytes). The queue runner is on. `GET /dev/status` shows the provider and Story Atom state.
+
+Higgsfield: a stored OAuth grant (open `http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect` once) or
+`HIGGSFIELD_MCP_ACCESS_TOKEN` uses Higgsfield's MCP server, as in production. Without either, `HIGGSFIELD_API_KEY` (the
+platform key, which that MCP server rejects) runs the **dev-only platform path** (`scripts/dev-higgsfield-platform.mjs`):
+Higgsfield's image tools (`media_import_url`, `generate_image`, `jobs_wait`) served at `/dev/higgsfield-platform/mcp` on
+the platform REST API the Studio uses (`files/generate-upload-url`, `marketing-studio/image/flare`,
+`requests/{id}/status`). Every image route runs as GPT Image 2.5 Flare there (route model substituted and logged;
+`DEV_HF_FLARE_QUALITY=medium|high`, default medium; resolution 2k, or 1k when asked); video and audio routes are refused
+at prepare. Nothing is submitted before an approved job reaches the queue. `DEV_HIGGSFIELD_PLATFORM=0` turns it off.
+Result URLs must be on an allowlisted host (`PROVIDER_OUTPUT_HOSTS_JSON` adds hosts; an unknown one is logged as
+`dev_hf_platform_output_host_not_allowed`).
+
+Story Atom link (waves need it: required media, graph fields, presses): start this with
+`DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token` (created with a random token on first start) and Story Atom in
+dev mode with `SA_DEV_INTERNAL_TOKEN_FILE=<the same file>` and `MW_INTERNAL_URL=http://127.0.0.1:3217`. Without it the
+link is offline (handoffs held in the outbox) and waves answer `story_atom_not_configured`.
+
+```powershell
+$env:DEV_SERVICE_TOKEN_FILE = '.dev-local/story-atom-link.token'
+node --env-file=<path to .env> scripts/dev-local.mjs
+```
+
 
 ## Conversation approval
 

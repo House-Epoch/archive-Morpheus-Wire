@@ -10,7 +10,15 @@
 //
 // The explicit top-down choice: when the person keeps step 1 as the top-down, the draft is linked again as
 // location_topdown. Nothing computes this choice; it is a link the person asked for.
+// Cast (loop 8: a cast sheet prepared from a wave had no association, so it was stored but never cut or linked):
+//   cast turnaround · identity variant   role sheet  slot cast_turnaround  on the person; its crops cast_turnaround_<piece> (dissect)
+//   cast state sheet                     role state  slot cast_state       on the state; its crops cast_state_<piece>, icon state_icon
+//   location state                       role state  slot location_state   on the state (an edit of the base top-down)
 export const PRESET_LINKS = Object.freeze({
+  cast_turnaround: { role: 'sheet', slot: 'cast_turnaround' },
+  identity_variant: { role: 'sheet', slot: 'cast_turnaround' },
+  cast_state: { role: 'state', slot: 'cast_state' },
+  location_state: { role: 'state', slot: 'location_state' },
   location_draft: { role: 'reference', slot: 'location_draft' },
   location_icon: { role: 'icon', slot: 'location_icon' },
   location_final: { role: 'reference', slot: 'location_topdown' },

@@ -19,13 +19,14 @@ import { storyAtom as storyAtomLink } from './story-atom.js';
 import { internalRoutes } from './internal.js';
 import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
+import { openaiImages } from './execution/openai-images.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 
 const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
   // Round 2 review and storyboard refusals (review.js, waves.js): the person is told the reason, not a retry.
-  'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
+  'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'story_not_confirmed', 'preset_field_missing', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
   'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required', 'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed',
   'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error', 'unknown_tool', 'provider_dispatch_disabled',
   'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found', 'provider_prompt_field_invalid', 'video_resolution_above_default',
@@ -62,12 +63,14 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
   transcribe ??= whisperTranscriber(env);
+  // OpenAI Images for the cast sheet cells (execution/openai-images.js); null when OPENAI_API_KEY is not set.
+  images ??= openaiImages(env);
   trimTail ??= ffmpegTail(env);
   runFfmpeg ??= ffmpegRunner(env);
   // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
@@ -120,7 +123,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log };
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

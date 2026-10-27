@@ -15,7 +15,7 @@ export const MAX_OUTPUT_BYTES = 52428800; // the mwcp-media bucket and mwcp_medi
 // Higgsfield result CDNs. A leading dot allows any subdomain. Deployments can extend this with PROVIDER_OUTPUT_HOSTS_JSON;
 // the live list must be confirmed in the first paid acceptance run.
 export const OUTPUT_HOSTS = Object.freeze({
-  higgsfield: ['.higgsfield.ai', 'd8j0ntlcm91z4.cloudfront.net'],
+  higgsfield: ['.higgsfield.ai', 'd8j0ntlcm91z4.cloudfront.net', 'd3u0tzju9qaucj.cloudfront.net'],
   runway: [],
 });
 
@@ -60,7 +60,11 @@ export async function vetOutputUrl(text, { hosts, lookup = dnsLookup }) {
   let url;
   try { url = new URL(text); } catch { throw fail('output_origin_not_allowed'); }
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || isIP(url.hostname.replace(/^\[|\]$/g, ''))
-    || !hostAllowed(url.hostname.toLowerCase(), hosts)) throw fail('output_origin_not_allowed');
+    || !hostAllowed(url.hostname.toLowerCase(), hosts)) {
+    // The host only (never the signed path or query), so an operator can confirm a provider's result CDN for PROVIDER_OUTPUT_HOSTS_JSON.
+    console.log(JSON.stringify({ event: 'output_origin_refused', host: url.hostname.toLowerCase(), protocol: url.protocol }));
+    throw fail('output_origin_not_allowed');
+  }
   let addresses;
   try { addresses = await lookup(url.hostname, { all: true, verbatim: true }); } catch { throw fail('output_address_unsafe'); }
   // Every answer must be public: a mixed answer could steer the connection inward.
