@@ -65,3 +65,51 @@ Clause wording follows the Intent Card (`filter` = leaves out or drops what the 
 - Card paths: `skill/schema.mjs` and `skill/binding.mjs` are at `pregraph/skill/`. The card's `binding.mjs:306` is `splitPersonas` at line 307 (A9).
 - The card's `pregraph.mjs` line numbers 373, 385, 387, 741 match the current file.
 - `Rule-No-Code-Checks.md` is in the vault, not in this worktree, so it was not opened. Clause names are the Intent Card's wording.
+
+## E. Recommendation per CHECK row (EJ direction, 2026-10-27)
+
+EJ's direction: keep hard checks that protect a valid graph structure or a safe write; never silently rewrite or drop story meaning. Every CHECK row from A and B (32 rows) goes in one group:
+
+- **Group 1, KEEP (structural / write safety):** the check stops a write the schema cannot hold (unknown field, wrong kind, dangling id, bad type). Keep it, as long as the model's words stay readable (in notes or in the run record).
+- **Group 2, PRESERVE OR SURFACE (semantic filter or override):** the check changes or drops what the story means (identity, merges, parents, cast, places). Recommended: write what the model said, or keep it as visible text or a flag, instead of rewriting or dropping it.
+
+Review only. Nothing here is changed; each change waits for EJ's approval of that row.
+
+Totals: Group 1 = 13 rows (A7a, A7c, A7f, A7g, A7h, A7i, A8, B1, B2, B4, B7, B11, B12). Group 2 = 19 rows (A1, A2, A3, A4, A6, A7, A7b, A7d, A7e, A7j, A9, A9b, A10, B3, B5, B6, B8, B9, B13). Rows A7, A7j and B4 hold parts of both groups; each is counted once, under its main recommendation, and the table says which part goes where.
+
+| # | Group | Recommendation | Reason |
+|---|---|---|---|
+| A1 pregraph.mjs:373 | 2 | Keep a kind the job does not offer as text in notes (as `notesForMisfits` already does for fields), never drop it. | Today the whole entry is lost; the job shape is structural, but the content is story meaning. |
+| A2 pregraph.mjs:385 | 2 | Surface: write the pronoun or vague person as the model gave it, or keep the move to mentions but record it on the node ("written as mention: name"). | Reclassifying cast changes meaning silently; the mention path keeps the text, so this is the mildest row. |
+| A3 pregraph.mjs:387 | 2 | Keep the heading word as text (time point notes) instead of dropping it. | Dropped silently; a heading can name a real place. |
+| A4 pregraph.mjs:741 | 2 | Keep pronoun names in the presence list (or as notes) so presence is not lost. | Leaves out who is present in a moment. |
+| A6 schema.mjs:379 | 2 | Stop using the identity predicate to block links; write the link the model gave and raise a review flag ("differently named personas linked"). | Identity is meaning (Rule-No-Code-Checks 0 and 3); the predicate feeds A7b, A7d, A7e, A7j, A10. |
+| A7 schema.mjs:405 | 2 (mixed) | Split repairForms: keep its schema-shape parts (A7a, A7c, A7f to A7i), remove or convert its identity and lock parts (A7b, A7d, A7e, A7j identity). | Mixed function; the decision is per sub-row. |
+| A7a schema.mjs:449-451 | 1 | Keep. | A relation the schema has no rule for cannot be stored; the text already goes to notes. |
+| A7b schema.mjs:453-458 | 2 | Write the same_as the model gave; raise a review flag instead of blocking. | Blocks a merge the model decided (rule 3). |
+| A7c schema.mjs:466-467 | 1 | Keep. | Schema rule: a relation's time points must be its source node's; the cut ones already go to notes. |
+| A7d schema.mjs:502, 504-510 | 2 | Remove the keep-earlier parent lock; write the new parent as the model gave it. Persona-parent block as A6 (flag, not block). | The rule names this lock explicitly (rule 5; EXP-021 showed it stopped pass 2 from correcting 29-41 claims). Highest priority. |
+| A7e schema.mjs:514 | 2 | Write identity_of as given; flag for review. | Identity override. |
+| A7f schema.mjs:516 | 1 | Keep. | An unknown field cannot be stored; the value is already kept in notes. |
+| A7g schema.mjs:518-524 | 1 | Keep type coercion; when a number is clamped, add the original value to notes. | Range and type are schema limits; the clamp should not hide the model's number. |
+| A7h schema.mjs:529 | 1 | Keep. | Enum is a schema limit; the value is already kept in notes. |
+| A7i schema.mjs:532-534 | 1 | Keep. | A dangling id cannot be written; the name is already kept in notes. |
+| A7j schema.mjs:541-556 | 2 (mixed) | Keep the unknown-time-point, wrong-kind and unresolvable-parent cuts (write safety; add the cut values to notes where missing); remove the identity-conflict parent drop (:556) as in A6. | Mixed: three structural cuts, one identity rule. |
+| A8 schema.mjs:610 | 1 | No change of its own; it inherits the A7 decisions. | Wrapper that runs A7, then the advisory prevalidate. |
+| A9 binding.mjs:307-316 | 2 | Remove: do not split a group the model merged; keep the persona pair as a flag or notes. | Undoes a model merge (rule 3; rule 5 "no splitting of merges"). |
+| A9b binding.mjs:671 | 2 | Remove with A9. | Applies A9 to the round 1 characters. |
+| A10 binding.mjs:830-844 | 2 | Write the group as the model gave it: keep pronoun members, keep the model's canonical, flag identity conflicts instead of removing members. Keep only "a group of one is nothing to merge" (:843-844, structural). | Three overrides of a model merge; one harmless structural skip. |
+| B1 pregraph.mjs:383 | 1 | Keep the empty-name and exact-repeat skip; if a repeat carries different fields, add them to the first entry's notes. | An empty name has no id; an exact repeat adds nothing. |
+| B2 pregraph.mjs:409 | 1 | Keep (the time point location field holds one place); put the other named locations in the time point notes. | Field cardinality is structural; the other places still get their nodes. |
+| B3 pregraph.mjs:750-752 | 2 | Merge the later entry's other fields into the first (or its notes), not only its time points. | Story detail from later moments is lost silently. |
+| B4 binding.mjs:232-233 | 1 (mixed) | Keep the drop of ids that do not exist (write safety); a member the model put in two groups should be surfaced as a flag, not silently kept in the first. | Mixed: an invalid id vs. a model decision about overlap. |
+| B5 binding.mjs:237 | 2 | Use the model's canonical name; record the code's bestName only as a suggestion in notes. | Overrides the model's choice of name. |
+| B6 binding.mjs:248 | 2 | When the model answers a node twice, keep both (later wins, earlier in notes) instead of the first only. | Drops part of the answer silently. |
+| B7 binding.mjs:297 | 1 | Keep. | A pair with a missing id or the same id twice cannot be written. |
+| B8 binding.mjs:660 | 2 | Show the model every node, including the drop set's members, pronoun names and heading-only places (marked as such), so it can bind them. | Code decides what the model may see and so bind; pronoun nodes never get resolved. |
+| B9 binding.mjs:696-707 | 2 (review) | Probably keep: it carries out the model's own mergecheck split decision. Only "a merge left with fewer than 2 members is dropped" is code, and that is the structural group-of-one rule. Listed for EJ to confirm. | The model decided the split; code carries it out. |
+| B11 binding.mjs:413, 426 | 1 | Keep. | Binding must never send retire, delete, rename or split forms: write safety on what Binding may do, not on story meaning. |
+| B12 time-graph-owners.mjs:136 | 1 | Keep; list the unresolved names in the run record so they are visible. | No node to attach presence to; today only a counter. |
+| B13 binding.mjs:330-336, :918 | 2 (review) | Input-side text windows for evidence. The rule names "no text windows"; EJ decides whether the evidence windows stay as a prompt budget or widen to the full moment. | Not an output check, but it limits what the model reads. |
+
+**Suggested order if EJ approves changes:** A7d (parent lock) first; then the identity family A6, A7b, A7e, A7j:556, A9, A9b, A10 as one change (write plus flag); then the silent drops A1, A3, A4, B3, B6; then B5 and B8; then the small notes additions on group 1 rows (A7g, B1, B2, B12). Each change ships with tests that assert the model's answer lands as given.
