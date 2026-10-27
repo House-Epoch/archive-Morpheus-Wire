@@ -1091,22 +1091,49 @@ async function writeNotes(ctx, tally, lines) {
  */
 async function writeFacts(ctx, tally, build) {
   const g = await readGraph(ctx);
+  const canon = canonicalMap(g);
   const facts = build(g);
   const have = new Set(g.semantic.map(s => `${s.node}|${s.relation}|${s.target}`));
+  const byNode = new Map();
+  for (const s of g.semantic) {
+    if (!byNode.has(s.node)) byNode.set(s.node, []);
+    byNode.get(s.node).push(s);
+  }
   const label = t => g.nodes.get(t)?.name ?? t;
   const perNode = [], noteLines = new Map();
   const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
-  for (const [id, list] of facts) {
+  const touched = new Set(facts.keys());
+  for (const s of g.semantic) {
+    if (['spoken_by', 'done_by', 'involves'].includes(s.relation) && canon(s.target) !== s.target) touched.add(s.node);
+  }
+  for (const id of touched) {
     const n = g.nodes.get(id);
     if (!n) continue;
-    const entries = [];
+    const list = [...(facts.get(id) ?? [])];
+    const entries = [], prior = byNode.get(id) ?? [];
+    // Upgrade or evict stale Stage 1 non-canonical or superseded speaker/doer links
+    const canonSpeaker = list.find(f => f.relation === 'spoken_by' && f.text_only === undefined && g.nodes.has(f.target) && id !== f.target)?.target ?? null;
+    for (const s of prior) {
+      if (!['spoken_by', 'done_by', 'involves'].includes(s.relation)) continue;
+      const cTarget = canon(s.target);
+      const staleSpeaker = s.relation === 'spoken_by' && canonSpeaker && s.target !== canonSpeaker;
+      const nonCanon = cTarget !== s.target && g.nodes.has(cTarget) && id !== cTarget;
+      if (staleSpeaker || nonCanon) {
+        entries.push({ node: id, expected_version: n.version, operation: 'remove', relation: s.relation, target: s.target, time_points: s.time_points?.length ? s.time_points : n.time_points, ...(s.position ? { position: s.position } : {}) });
+        have.delete(`${id}|${s.relation}|${s.target}`);
+        if (nonCanon && !staleSpeaker && !list.some(f => f.relation === s.relation && f.target === cTarget)) {
+          list.push({ relation: s.relation, target: cTarget, time_points: s.time_points, ...(s.position ? { position: s.position } : {}) });
+        }
+      }
+    }
     for (const f of list) {
       if (f.text_only !== undefined) { noteOn(id, `${f.relation}: ${label(f.text_only)}`); continue; }
-      const key = `${id}|${f.relation}|${f.target}`;
-      if (!g.nodes.has(f.target) || id === f.target) { noteOn(id, `${f.relation}: ${label(f.target)}`); continue; }
+      const target = ['spoken_by', 'done_by', 'involves'].includes(f.relation) ? canon(f.target) : f.target;
+      const key = `${id}|${f.relation}|${target}`;
+      if (!g.nodes.has(target) || id === target) { noteOn(id, `${f.relation}: ${label(target)}`); continue; }
       if (have.has(key)) continue;   // already in the graph: nothing to write twice
       have.add(key);
-      entries.push({ node: id, expected_version: n.version, operation: 'add', relation: f.relation, target: f.target, time_points: f.time_points ?? n.time_points, ...(f.position ? { position: f.position } : {}) });
+      entries.push({ node: id, expected_version: n.version, operation: 'add', relation: f.relation, target, time_points: f.time_points ?? n.time_points, ...(f.position ? { position: f.position } : {}) });
     }
     if (entries.length) perNode.push(entries);
   }
@@ -1846,12 +1873,14 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e && inScope(ctx, t); });
     const inside = nodes.filter(n => n.idx.some(i => i >= s && i <= e) && atOf(n).length > 0);
     const source = g.tps.slice(s, e + 1).map(t => ({ id: t.id, text: t.text }));
+    const prevCtx = s > 0 ? g.tps.slice(Math.max(0, s - ROSTER_PAD), s).map(t => ({ id: t.id, text: t.text })) : [];
+    const nextCtx = e < g.tps.length - 1 ? g.tps.slice(e + 1, Math.min(g.tps.length, e + 1 + ROSTER_PAD)).map(t => ({ id: t.id, text: t.text })) : [];
     const roster = rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
     const rosterSet = new Set(roster.map(r => r.node));
     const owners = ownerResolver(g, canon, entities, rosterSet);
     const res = await resolveOnce(ctx, {
       round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
-      body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
+      body: { ...(prevCtx.length ? { prev_context: prevCtx } : {}), source, ...(nextCtx.length ? { next_context: nextCtx } : {}), [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
       valid: new Set(inside.map(n => n.id)), nameOf,
       groupKeys: ['continuations'], itemKeys: [cfg.itemKey],
     });
@@ -1881,17 +1910,18 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
       }
     }
   }
-  // A later piece of one continuous line / action with no owner of its own takes the first piece's owner.
+  // A piece of one continuous line / action with no owner of its own takes the owner from whichever piece in the continuation has one.
   for (const { res } of results) {
     for (const c of res.merged.continuations ?? []) {
-      const first = c.members[0];
-      for (let i = 1; i < c.members.length; i++) {
-        const m = c.members[i];
-        if (m === first) continue;
-        for (const rel of cfg.inherit) {
+      for (const rel of cfg.inherit) {
+        const donor = c.members.find(m => (facts.get(m) ?? []).some(x => x.relation === rel && x.text_only === undefined));
+        if (!donor) continue;
+        const donorFacts = (facts.get(donor) ?? []).filter(x => x.relation === rel && x.text_only === undefined);
+        for (const m of c.members) {
+          if (m === donor) continue;
           const mine = facts.get(m) ?? [];
-          if (mine.some(f => f.relation === rel)) continue;
-          for (const f of (facts.get(first) ?? []).filter(x => x.relation === rel)) { factsFor(facts, m, { ...f }); stats.inherited++; }
+          if (mine.some(f => f.relation === rel && f.text_only === undefined)) continue;
+          for (const f of donorFacts) { factsFor(facts, m, { ...f }); stats.inherited++; }
         }
       }
     }
@@ -1909,14 +1939,18 @@ const DIALOGUE = {
   },
 };
 const ACTION = {
-  kind: 'action', inherit: ['done_by'], rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
+  kind: 'action', inherit: ['done_by', 'involves'], rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
   facts: (e, owners, miss) => {
-    const out = [];
+    const out = [], doneTargets = new Set();
     for (const [key, relation] of [['done_by', 'done_by'], ['involves', 'involves']]) {
       const raw = Array.isArray(e[key]) ? e[key] : [];
       const ok = owners(raw);
       raw.filter(id => !owners([id]).length).forEach(id => { miss(owners.why(id)); out.push({ relation, text_only: String(id) }); });
-      for (const target of ok) out.push({ relation, target });   // a link to the node itself is written as text by writeFacts
+      for (const target of ok) {
+        if (relation === 'done_by') doneTargets.add(target);
+        else if (doneTargets.has(target)) continue;   // an entity already in done_by is not redundantly duplicated in involves
+        out.push({ relation, target });   // a link to the node itself is written as text by writeFacts
+      }
     }
     return out;
   },

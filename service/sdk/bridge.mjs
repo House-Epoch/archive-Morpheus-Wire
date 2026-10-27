@@ -130,6 +130,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       edges:[
         ...edges.filter(e=>ids.has(e.child_id)&&ids.has(e.parent_id)).map(e=>({source:e.child_id,target:e.parent_id,kind:'born_from'})),
         ...nodes.flatMap(n=>(n.time_points||[]).filter(t=>ids.has(t)).map(t=>({source:n.id,target:t,kind:'time_point'}))),
+        ...nodes.flatMap(n=>(Array.isArray(n.fields?._semantic_relations)?n.fields._semantic_relations:[])
+          .filter(r=>typeof r?.relation==='string'&&r.relation!=='same_as'&&typeof r?.target==='string'&&r.target!==n.id&&ids.has(r.target))
+          .map(r=>({source:n.id,target:r.target,kind:r.relation,...(r.position?{position:r.position}:{})}))),
       ],
     };
     let media_status='unavailable',media_count=0;
