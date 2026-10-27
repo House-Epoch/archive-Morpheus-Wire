@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, routeOf } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
+import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
@@ -263,7 +264,9 @@ export const executionTools = [
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
       dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
-      idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
+      idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'),
+    // A route not ready yet is refused at this door, after the storyboard gate (prepareProviderJob checks the gate first too).
+    run: async (ctx, p) => { await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route); return prepareProviderJob(ctx, p); } },
   { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
     description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +

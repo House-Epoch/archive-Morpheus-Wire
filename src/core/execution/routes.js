@@ -75,6 +75,15 @@ export const ROUTES = Object.freeze({
     args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
+// NOT READY YET (EJ 2026-10-27): routes with no built-in prompt that the first end-to-end test (graph, style, cast, one location,
+// six storyboard frames) does not use. They stay in the table (prices, history), but the agent cannot start them: a wave leaves
+// them out (unrouted, route_not_ready), prepare_provider_job refuses them, and a frame redo is refused. Their prompts come later.
+// The list is the server's setting (config.js routesNotReady, env ROUTES_NOT_READY): this default unless the env names others; the
+// test stack sets it empty so the job machinery these routes share stays tested.
+export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age', 'wardrobe', 'condition', 'frame_edit', 'frame_regenerate', 'comic_page', 'clip', 'clip_extend']));
+export const notReadyOf = ctx => ctx?.config?.routesNotReady ?? new Set();
+export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { reason: 'route_not_ready', route: name } });
+export function assertRouteReady(ctx, name) { if (notReadyOf(ctx).has(name)) throw routeNotReady(name); }
 export const VIDEO_MODELS = new Set([SEEDANCE]);
 export const routeOf = name => {
   const route = ROUTES[name] || null;

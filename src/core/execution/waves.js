@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { EXTEND_TAIL_SECONDS, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { EXTEND_TAIL_SECONDS, notReadyOf, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 
 // Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
@@ -89,7 +89,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
       const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
-      item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+      else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
     for (const required of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
@@ -97,6 +98,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       const r = required.slot === 'cast_turnaround' && !required.route ? { ...required, slot: 'cast_cells' } : required;
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
+      // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
+      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'route_not_ready' }); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }

@@ -36,7 +36,7 @@ const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
   'input_node_required', 'input_node_not_linked',
-  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required']);
+  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');

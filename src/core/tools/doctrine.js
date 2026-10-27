@@ -36,7 +36,7 @@ export function workflowContract(config = {}) {
   return {
     version: '0.8.2', source_commit: reference.source_commit, execution_mode: 'workspace_waves', story_owner: 'story_atom',
     media_planning: ['request_wave_approval', 'read_wave'],
-    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES),
+    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES).filter(r => !(config.routesNotReady?.has(r))), routes_not_ready: [...(config.routesNotReady ?? [])],
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [

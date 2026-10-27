@@ -66,6 +66,10 @@ MCP catalog ids.
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
+- Not ready yet (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
+  `comic_page`, `clip` and `clip_extend`. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
+  one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
+  can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
 - A cast member's base sheet in a wave is `cast_cells`, a code route outside this table: seven low-quality GPT Image 2.5 pictures on the
   OpenAI API, placed into the cast guide and cut by code (compose/cast-cells.js), 0.1 credit each. No provider job is prepared for it.

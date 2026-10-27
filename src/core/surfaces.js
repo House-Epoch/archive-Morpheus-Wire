@@ -129,6 +129,7 @@ const PLAIN = {
   workspace_required: d => d?.reason === 'several_workspaces' ? 'This project has several workspaces: ' + ids(d.workspaces) + '. Ask the person which one, then send its workspace_id.'
     : d?.reason === 'no_workspace' ? 'This project has no workspace yet. Open or create one in Story Atom, then send its workspace_id.'
     : 'Send workspace_id: the workspace of this project could not be looked up.',
+  route_not_ready: d => 'This step (' + (d?.route ?? 'route') + ') is not ready yet in Morpheus Wire, so nothing was started. Tell the person it comes later; do not try it another way.',
   storyboard_not_approved: d => 'The storyboard ' + (d?.board ? d.board + ' ' : '') + 'is not approved yet. Review its frames (review_results, submit_review), then approve_storyboard; the clip can start after that.',
   style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Finish the media style first; references wait for it.',
   story_not_confirmed: () => 'The story is not confirmed in Story Atom yet. Confirm it there, then ask for references again.',

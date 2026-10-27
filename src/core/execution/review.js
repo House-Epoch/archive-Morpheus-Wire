@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
-import { routeOf } from './routes.js';
+import { notReadyOf, routeNotReady, routeOf } from './routes.js';
 import { isBoardLink, isInternalMedia } from '../board-policy.js';
 import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
 
@@ -135,6 +135,9 @@ export async function submitReview(ctx, { project_id, wave_id, decisions }) {
   const rejected = decisions.filter(d => d.decision === 'redo').map(d => rowOf.get(d.item));
   let redo = null;
   if (rejected.length) {
+    // A frame redo runs on frame_regenerate, which is not ready yet (routes.js): refused plainly, nothing is recorded.
+    const notReady = rejected.find(r => notReadyOf(ctx).has(r.redo.route));
+    if (notReady) throw routeNotReady(notReady.redo.route);
     const items = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
     if (items.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => items[i] === null).map(r => r.item) });
     const wave_kind = redoWaveOf(items.map(i => i.route));
