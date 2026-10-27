@@ -233,6 +233,11 @@ export function isNoteWrite(name, args) {
 }
 // N96 (ruling 1): "I'll note it" and "I'll note that and keep going" are future-save promises: with no landed note or hold this turn they are dropped.
 const NOTE_PROMISE_RE = /\bI(?:['’]ll| will) note\b/i;
+// N96 (ruling 4, L49-B17): the person's instruction text ("Here's my script, build it:") is never a moment or a proposal option.
+const INSTRUCTION_TEXT_RE = /\bhere['’]?s my script\b|\bhere is my script\b|\bbuild (?:this|it):/i;
+/** The text without its sentences that carry the person's instruction text, unless the sentence is a question (N96, ruling 4). */
+export const dropInstructionSentences = text => dropSentences(text, s => INSTRUCTION_TEXT_RE.test(s) && !s.includes('?'));
+export const hasInstructionText = text => INSTRUCTION_TEXT_RE.test(String(text ?? ''));
 /** The text without its future-note promises (N96, ruling 1) when no note or hold landed (`noted`); a question is never dropped. */
 export const dropNotePromises = (text, { noted = false } = {}) => dropSentences(text, s => NOTE_PROMISE_RE.test(s) && !s.includes('?') && !noted);
 /** True when a sentence claims a note that the turn does not back ({ noteOk, noteFailed } from the turn) (N39). */
@@ -2754,6 +2759,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (isPlaceChoice(lastQuestion(out)) && answeredTopics(view, await heldOf(), await scriptText()).place) {
       out = replaceLastQuestion(dropSentences(out, s => /^\s*[-*•]\s/.test(s)), await openQuestionNow(out, view));
       fixes.push('place_disambig');
+    }
+    // N96 (ruling 4, L49-B17): a proposal that carries the person's instruction text is taken out; the open question is asked instead.
+    if (hasInstructionText(out)) {
+      const stripped = dropInstructionSentences(out);
+      out = hasInstructionText(lastQuestion(out)) ? replaceLastQuestion(stripped, await openQuestionNow(out, view)) : stripped;
+      if (!lastQuestion(out)) out = [out.trim(), await openQuestionNow(out, view)].filter(Boolean).join('\n\n');
+      fixes.push('instruction_text');
     }
     const built = await buildAskFix(out);
     if (built !== null && built !== out) { fixes.push('build_ask'); out = built; }

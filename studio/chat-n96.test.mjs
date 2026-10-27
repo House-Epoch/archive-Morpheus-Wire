@@ -1,7 +1,7 @@
 // N96 (loop 49, lead rulings 1-5): future-save promises, false "not saved" negations, the script body, and place choices (L49-A3, A7, B6, B17, B18).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { narrowUnsaved, scriptBody, isPlaceChoice, isNoteWrite, dropNotePromises } from './chat.mjs';
+import { narrowUnsaved, scriptBody, isPlaceChoice, isNoteWrite, dropNotePromises, dropInstructionSentences, hasInstructionText } from './chat.mjs';
 
 // Ruling 1: a note promise with no landed note is dropped; with one landed it stays.
 test('N96 ruling 1 (L49-A3): "I\'ll note it and keep going" with no landed note is a future-save promise and is dropped', () => {
@@ -47,6 +47,13 @@ test('N96 ruling 4 (L49-B17): the instruction prefix and title line are not read
   assert.doesNotMatch(body, /build it|Niece/);
   assert.match(body, /^EXT\. LIGHTHOUSE/);
   assert.match(body, /Julie, seventeen, climbs the stairs\./);
+});
+
+test('N96 ruling 4 (L49-B17): a proposal that carries the instruction text is dropped; a question is not', () => {
+  const bad = "I'd go with Here's my script, build it: The Lighthouse Keeper's Niece. Shall we go with Here's my script, build it: The Lighthouse Keeper's Niece?";
+  assert.equal(hasInstructionText(bad), true);
+  assert.equal(dropInstructionSentences("I'd go with Here's my script, build it: The Lighthouse Keeper's Niece.\n\nWhat tone fits it?"), 'What tone fits it?');
+  assert.equal(hasInstructionText('We will build it in the morning.'), false);
 });
 
 test('N96 ruling 4: a script with no heading keeps its lines', () => {
