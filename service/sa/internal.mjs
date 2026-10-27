@@ -120,6 +120,11 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     }
     // B5 media intake: the form MW sends with submitted media (tag, storage split, assignment); see media-intake.mjs
     if (path === '/internal/media_intake') return { status: 200, body: await mediaIntake(store, { ...b, project_id }) };
+    // graph notes for morpheus-media: the same answers as the MCP tools (skills/sa-graphnote), run as X-User-Id
+    if (path === '/internal/graph_note_write' || path === '/internal/graph_note_inbox') {
+      const { callTool } = await import('./tools.mjs');   // lazily: tools.mjs imports the engine
+      return { status: 200, body: await callTool({ store, deps: ctx.deps }, user, path === '/internal/graph_note_write' ? 'story_atom_graph_note_write' : 'story_atom_graph_note_inbox', b) };
+    }
     if (path === '/internal/raise_flag') { const f = await raiseFlag(store, flagFromMorpheus(b)); return { status: 200, body: { ok: true, flag_id: f.id } }; }
     if (path === '/internal/frame_flag') return { status: 200, body: await frameFlag(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point, value: b.value }) };
     return { status: 404, body: { error: 'not_found' } };

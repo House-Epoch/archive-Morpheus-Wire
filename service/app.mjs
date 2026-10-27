@@ -141,7 +141,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         const b = req.method === 'POST' ? await readBody(req) : { value: null };
         if (b.error) return send(res, 400, { error: 'invalid_request' });
         const headers = { authorization: req.headers.authorization, 'x-user-id': req.headers['x-user-id'] };
-        const out = await handleInternal({ store, serviceToken: internalToken }, { method: req.method, path, headers, body: b.value });
+        const out = await handleInternal({ store, serviceToken: internalToken, deps }, { method: req.method, path, headers, body: b.value });
         return send(res, out.status, out.body);
       }
       if (path === '/.well-known/oauth-protected-resource' || path === '/.well-known/oauth-protected-resource/mcp')
