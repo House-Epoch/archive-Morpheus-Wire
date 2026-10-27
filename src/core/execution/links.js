@@ -20,7 +20,8 @@ const coded = (message, status = 409, details) => Object.assign(Error(message), 
 const contract = (project_id, l) => ({ project_id, link_id: l.link_id, node: l.node, media_id: l.media_id, role: l.role,
   workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase), ...(l.slot ? { slot: l.slot } : {}) });
 
-// After clean links are written: hand every current clean link to Story Atom.
+// After clean links are written: hand every current clean link to Story Atom, as a media intake form (assign by node id; the tagged
+// copy's id when the picture has one, so Story Atom keeps the pair on one link; story-atom.js falls back to link_media).
 export async function afterLink(ctx, project_id, links) {
   const handed = [];
   for (const l of links) {
@@ -29,7 +30,8 @@ export async function afterLink(ctx, project_id, links) {
     if (!l.is_current) continue;
     // The composed director board and a whole cast sheet are internal: Story Atom is never handed them (Morpheus Wire working links).
     if (isHiddenLink(l)) continue;
-    const sent = await ctx.storyAtom.linkMedia(ctx.owner, contract(project_id, l));
+    const tagged = tagRole(l.role) ? (await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: l.media_id }).catch(() => null))?.tagged?.media_id ?? null : null;
+    const sent = await ctx.storyAtom.linkMedia(ctx.owner, { ...contract(project_id, l), assign: { node: l.node }, ...(tagged ? { tagged_media_id: tagged } : {}) });
     if (sent.delivered) await ctx.repo.media(ctx.owner, 'synced', { project_id, link_ids: [l.link_id] });
     handed.push({ link_id: l.link_id, delivered: sent.delivered, held: sent.held });
   }
@@ -38,8 +40,9 @@ export async function afterLink(ctx, project_id, links) {
 
 export async function linkMedia(ctx, project_id, link, { idempotency_key } = {}) {
   const data = await ctx.repo.media(ctx.owner, 'node_link', { project_id, idempotency_key, ...link });
-  const after = await afterLink(ctx, project_id, data.links);
+  // The tagged copy first, so its id goes to Story Atom with the link.
   await tagCopiesOf(ctx, project_id, data.links);
+  const after = await afterLink(ctx, project_id, data.links);
   return { ...data, handed: after.handed, held: after.held };
 }
 

@@ -25,9 +25,14 @@ export const graphNoteTools = [{
   input: graphNoteInput,
   run: async (ctx, p) => {
     const origin = { surface: 'morpheus_media', ...(p.agent ? { agent: p.agent } : {}), ...(p.request_id ? { request_id: p.request_id } : {}) };
-    const answer = p.path === 'direct'
-      ? await ctx.storyAtom.graphNoteWrite(ctx.owner, { project_id: p.project_id, note: p.note, ...(p.forms ? { forms: p.forms } : {}), origin })
-      : await ctx.storyAtom.graphNoteInbox(ctx.owner, { project_id: p.project_id, item: p.note, origin });
+    // A Story Atom without the graph-note routes (story-atom PR #43 not deployed) answers 404: said plainly, nothing was written.
+    const send = () => (p.path === 'direct'
+      ? ctx.storyAtom.graphNoteWrite(ctx.owner, { project_id: p.project_id, note: p.note, ...(p.forms ? { forms: p.forms } : {}), origin })
+      : ctx.storyAtom.graphNoteInbox(ctx.owner, { project_id: p.project_id, item: p.note, origin }));
+    const answer = await send().catch(error => {
+      if (error.status === 404) throw Object.assign(Error('graph_notes_not_available'), { status: 404, category: 'dependency', details: { reason: 'graph_notes_not_available', path: p.path } });
+      throw error;
+    });
     const summary = p.path === 'direct'
       ? 'Story Atom took the note' + (answer?.changed === true ? ' and changed the graph.' : '; the graph is unchanged.')
       : 'The note is in Story Atom\'s inbox' + (answer?.run ? ' (run ' + answer.run + ')' : '') + '; nothing is changed until that run is done.';
