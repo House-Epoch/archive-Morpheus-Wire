@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
 import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
-import { composeStyleSheet } from '../style-sheet.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
@@ -570,7 +569,7 @@ async function holdPicture(ctx, project, name, media_id, role) {
  * A picture for a character, place or prop by name (the media link with a name): before the story is ready it waits in the held
  * notes (the inbox) and match links it then; once ready it is linked to the one node of that name now, or the person is asked which.
  */
-export async function pictureTo(ctx, project, { name, media_id, role = 'icon' }) {
+export async function pictureTo(ctx, project, { name, media_id, role = 'icon', explored = false }) {
   const named = txt(name);
   if (!named) throw new Error('name_required');
   // The story's look ("the story look", "style", role style_ref) is the style reference, not a node picture.
@@ -586,11 +585,30 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon' })
   if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
   const { refusal, checked } = await minorPictureCheck(ctx, project, pick, media_id);
   if (refusal) return refusal;
+  // A sketch the person picked for a cast member or place is the base its pictures are drawn from (EJ Q1): Morpheus Wire imports it.
+  if (explored && await importExploration(ctx, project, pick.id, media_id, checked)) {
+    describeOnto(ctx, project, pick, media_id);
+    return { linked: true, node_name: pick.name, role: 'reference', tell: `That picture is now on ${pick.name} in the story.` };
+  }
   // The person's picture is the node's base (rebase): a later detail edit keeps it (Story Atom marks other pictures stale).
   unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, ...(checked ? { association_meta: { safety: 'clean' } } : {}),
     idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
   if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, media_id);
   return { linked: true, node_name: pick.name, role, tell: `That picture is now on ${pick.name} in the story.` };
+}
+
+// The kind Morpheus Wire takes an exploration picture for, from the record's id (cast or location); null for any other record.
+const EXPLORED_KIND = id => (/^character_/.test(id) ? 'cast' : /^location_/.test(id) ? 'location' : null);
+/**
+ * A picked exploration sketch (already stored, media_id) imported by Morpheus Wire as the base of a cast member or place: stored clean,
+ * linked as its reference and handed to Story Atom (import_exploration_image). The result, or null for a record of another kind.
+ */
+export async function importExploration(ctx, project, node, media_id, checked = false) {
+  const kind = EXPLORED_KIND(String(node ?? ''));
+  if (!kind) return null;
+  const workspace_id = await workspaceOf(ctx, project);
+  return unwrap(await ctx.morpheus('import_exploration_image', { project_id: project, ...(workspace_id ? { workspace_id } : {}), node, kind, media_id,
+    selected_by_person: true, ...(checked ? { safety: 'clean' } : {}), idempotency_key: linkKey(project, node, media_id, 'exploration_base') }));
 }
 
 // Checkpoint 1 (EJ): the style reference, set while the story builds or right after. The sketch the person picked is stored in
@@ -667,24 +685,31 @@ async function currentLookPicture(ctx, project) {
   const media = style ? (await readFull(ctx, project, style.id))?.media ?? [] : [];
   return latestLink(media, 'reference') ?? latestLink(media, 'style_ref');
 }
+/** One picture for compose_style_sheet from its bytes: base64 with its type (PNG, JPEG or WebP, read from the first bytes). */
+const sheetPicture = bytes => {
+  const b = Buffer.from(bytes);
+  const mime_type = b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : 'image/png';
+  return { data_base64: b.toString('base64'), mime_type };
+};
 /**
- * The style reference sheet: the chosen picture first, then the other cells of the latest look trial in this chat (six cells, 16:9,
- * the STYLE REFERENCE band, studio/style-sheet.mjs), stored in Morpheus Wire. Null when it cannot be made.
+ * The style reference sheet, composed by Morpheus Wire (compose_style_sheet, EJ Q5): the chosen picture first (the picked sketch's bytes,
+ * else the stored picture by id), then the other cells of the latest look trial in this chat. The clean sheet's media id; null when the
+ * project has no workspace yet (Morpheus Wire composes per workspace).
  */
 async function styleSheet(ctx, project, a, media_id) {
-  if (typeof ctx.uploadPicture !== 'function' || typeof ctx.exploreBytes !== 'function') return null;
+  const workspace_id = await workspaceOf(ctx, project);
+  if (!workspace_id) return null;
   const picked = EXPLORE_ID.test(String(a.explore_id ?? '')) ? a.explore_id : null;
-  const first = picked ? await ctx.exploreBytes(picked) : typeof ctx.mediaBytes === 'function' ? await ctx.mediaBytes(media_id) : null;
-  if (!first) return null;
+  const first = picked && typeof ctx.exploreBytes === 'function' ? await ctx.exploreBytes(picked) : null;
   const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
   const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
   const ids = (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked).slice(0, 5);
-  const rest = (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean);
-  const bytes = await composeStyleSheet([first, ...rest]);
-  // One upload per pick, never a replay: Morpheus answers a repeated key with a new upload slot over the ready sheet, which failed, and the
-  // raw picture became the style reference instead (loop 7). A fresh sheet is a fresh link in Morpheus and Story Atom.
-  const key = 'style-sheet-' + createHash('sha256').update([media_id, ...ids, Date.now(), Math.random()].join('|')).digest('hex').slice(0, 32);
-  return (await ctx.uploadPicture(bytes, 'style-reference.png', key))?.media_id ?? null;
+  const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
+  const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture)];
+  // Same pick, same trial, same workspace: the same sheet (Morpheus Wire answers a repeated key with the sheet it made).
+  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id, media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
+  const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, workspace_id, pictures, selected_by_person: true, idempotency_key: key }));
+  return MEDIA_ID.test(String(out?.media_id ?? '')) ? out.media_id : null;
 }
 const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;
 // Story Atom reads a workspace's style reference as the style_ref link on the media style node the workspace uses (or the project
@@ -725,6 +750,8 @@ async function linkStyleRef(ctx, project, node, media_id) {
   return workspace_id;
 }
 
+// Story Atom's own refusals of a cover (the action exists, the cover is wrong): passed on, never answered with the old link.
+const COVER_ERRORS = /\b(NO_SUCH_PROJECT|COVER_REQUIRED|INVALID_COVER_URL|INVALID_COVER)\b/;
 async function setCover(ctx, project, a) {
   // The cover: an approved image (media_id) or a picked cover option (explore_id, stored in Morpheus Wire first).
   const media_id = await mediaOf(ctx, a);
@@ -734,7 +761,11 @@ async function setCover(ctx, project, a) {
   // A look already set from the person's picture stays the look: the cover only joins it (EJ: the cover must not replace the style picture).
   const styled = Boolean(latestLink((await readFull(ctx, project, style.id))?.media, 'style_ref'));
   const roles = styled ? ['cover'] : ['cover', 'style_ref'];
-  for (const role of roles) {
+  // The cover is the project's own, kept by Story Atom (Rule-Clear-Authority 10): written with its cover action, no Morpheus Wire hop.
+  // A Story Atom without that action yet (story-atom#43 not deployed) answers with another error: the cover is then linked as before.
+  const inStoryAtom = await sa(ctx, 'story_atom_projects', { action: 'cover', project_id: project, cover: { media_id } })
+    .then(() => true, error => { if (COVER_ERRORS.test(String(error?.message ?? ''))) throw error; return false; });
+  for (const role of roles.filter(r => !(inStoryAtom && r === 'cover'))) {
     const args = { project_id: project, media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, media_id, role) };
     unwrap(await ctx.morpheus('link_node_media', args));
   }

@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
+import { describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -317,7 +317,8 @@ async function ownIcon(ctx, project_id, who) {
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
-  if (!a.media_id && a.explore_id !== undefined) {
+  const explored = !a.media_id && a.explore_id !== undefined;
+  if (explored) {
     if (!EXPLORE_ID.test(String(a.explore_id))) throw new Error('explore_id_invalid');
     if (typeof ctx.exploreMedia !== 'function') throw new Error('explore_link_unavailable');
     const media_id = (await ctx.exploreMedia(a.explore_id))?.media_id;
@@ -332,7 +333,7 @@ async function linkMedia(ctx, a) {
   // named (live: node "media_style", not a node id, was refused and the look never set).
   if (a.role === 'style_ref') return pictureTo(ctx, project_id, { name: 'the story look', media_id: a.media_id, role: 'style_ref' });
   // By name (no node id yet): before the story is ready the picture waits and lands then; once ready it is linked now.
-  if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon' });
+  if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon', explored });
   if (!a.node) throw new Error('node_required');
   if (!a.role) throw new Error('role_required');
   if (a.time_point !== undefined) timePointId(a.time_point);
@@ -350,6 +351,11 @@ async function linkMedia(ctx, a) {
     const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
     if (refusal) return refusal;
     if (checked) safety = 'clean';
+  }
+  // A picked sketch on a cast member or place is imported by Morpheus Wire as its base (EJ Q1), as when linked by name (pictureTo).
+  if (explored && !time_point) {
+    const imported = await importExploration(ctx, project_id, a.node, a.media_id, safety === 'clean');
+    if (imported) { describeOnto(ctx, project_id, { id: a.node }, a.media_id); return imported; }
   }
   // A reference or sheet on a story record is what the record is drawn from, as when linked by name (pictureTo): its base, so the words
   // later read from it never make it stale (loop 8: a cast reference linked by id went out of date when its own description was written).

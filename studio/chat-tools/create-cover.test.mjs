@@ -30,6 +30,7 @@ function fakeCtx({ graph = [], overview = {}, build = null, builds = [] } = {}) 
     async sa(name, args) {
       calls.push(['sa', name, args]);
       if (name === 'story_atom_projects') return { structuredContent: overview };
+      if (name === 'story_atom_workspace') return { structuredContent: { id: args.workspace_id } };
       if (name === 'story_atom_find') return { structuredContent: { nodes: graph.filter(n => !args.kind || n.kind === args.kind) } };
       if (name === 'story_atom_node') {
         const n = graph.find(x => x.node === args.node);
@@ -314,7 +315,9 @@ test('set: one link call per role, with the media tool call name and argument sh
   const media_id = 'media_0123456789abcdef0123456789abcdef';
   const r = await run(ctx, { action: 'set', media_id });
   assert.equal(r.linked, true);
-  assert.equal(ctx.links.length, 2);
+  // The cover is written into Story Atom by its own cover action; only the look goes through Morpheus Wire's link.
+  assert.deepEqual(ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2], { action: 'cover', project_id: P, cover: { media_id } });
+  assert.equal(ctx.links.length, 1);
   for (const [native, args] of ctx.links) {
     assert.equal(native, 'link_node_media');
     assert.deepEqual(Object.keys(args).sort(), ['idempotency_key', 'media_id', 'node', 'project_id', 'role']);
@@ -323,8 +326,21 @@ test('set: one link call per role, with the media tool call name and argument sh
     assert.equal(args.node, 'media_style_look');
     assert.match(args.idempotency_key, /^link_[0-9a-f]{24}$/);
   }
-  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover', 'style_ref']);
-  assert.notEqual(ctx.links[0][1].idempotency_key, ctx.links[1][1].idempotency_key);
+  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['style_ref']);
+});
+
+test('set: a Story Atom without the cover action yet links the cover through Morpheus Wire, as before; its own refusals are passed on', async () => {
+  const media_id = 'media_0123456789abcdef0123456789abcdef';
+  const old = fakeCtx({ graph: [style] });
+  const sa = old.sa.bind(old);
+  old.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'cover' ? Promise.reject(new Error('invalid_arguments: action')) : sa(name, args));
+  await run(old, { action: 'set', media_id });
+  assert.deepEqual(old.links.map(([, a]) => a.role), ['cover', 'style_ref']);
+  const refused = fakeCtx({ graph: [style] });
+  const sa2 = refused.sa.bind(refused);
+  refused.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'cover' ? Promise.reject(new Error('NO_SUCH_PROJECT')) : sa2(name, args));
+  await assert.rejects(() => run(refused, { action: 'set', media_id }), /NO_SUCH_PROJECT/);
+  assert.equal(refused.links.length, 0);
 });
 
 test('set with no style node yet: nothing linked', async () => {
@@ -524,7 +540,9 @@ test('style_ref: a given picture on a built story with no look node files the lo
   assert.equal(r.linked, true);
   const change = ctx.calls.find(([, name]) => name === 'story_atom_change');
   assert.deepEqual(change[2].forms.media_style[0], { name: 'The story look', style_line: 'warm sunlit film photograph, grain, deep indigo and red', description: 'warm sunlit film photograph, grain, deep indigo and red' });
-  // The picture goes through Morpheus's link (its ownership check), never written raw into Story Atom.
+  // The picture goes through Morpheus's link (its ownership check), never written raw into Story Atom. (The stub's sheet has no media
+  // id, so the clean picture is the style reference.)
+  ctx.links.splice(0, ctx.links.length, ...ctx.links.filter(([native]) => native === 'link_node_media'));
   assert.equal(ctx.links.length, 1);
   assert.equal(ctx.links[0][0], 'link_node_media');
   assert.equal(ctx.links[0][1].node, 'media_style_the_story_look');
@@ -537,7 +555,7 @@ test('style_ref: a given picture on a built story with no look node files the lo
   const { pictureTo } = await import('./create-cover.mjs');
   const again = await pictureTo(ctx, P, { name: 'the story look', media_id: MEDIA, role: 'icon' });
   assert.equal(again.linked, true);
-  assert.equal(ctx.links.every(([, args]) => args.role === 'style_ref'), true);
+  assert.equal(ctx.links.filter(([native]) => native === 'link_node_media').every(([, args]) => args.role === 'style_ref'), true);
 });
 
 // EJ loop 7: on a built story the look's tone and genre (sent in groups) were held and refused. They are written to the look node now.
@@ -629,24 +647,31 @@ test('cover set from a picked option keeps the person\'s style picture as the lo
   ctx.exploreMedia = async () => ({ media_id: 'media_' + '9'.repeat(32) });
   const r = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.deepEqual(r.roles, ['cover']);
-  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover']);
+  assert.deepEqual(ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2].cover, { media_id: 'media_' + '9'.repeat(32) });
+  assert.deepEqual(ctx.links, []);
 });
 
 test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
-  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3, current_workspace_id: 'workspace_film' } });
   const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
   const uploads = [];
   ctx.exploreMedia = async () => ({ media_id: CLEAN });
   ctx.exploreBytes = async () => png;
-  ctx.uploadPicture = async (bytes, name, key) => { uploads.push({ size: bytes.length, name, key }); return { media_id: SHEET }; };
+  const link = ctx.morpheus;
+  ctx.morpheus = async (native, args) => (native === 'compose_style_sheet' ? (uploads.push(args), { structuredContent: { media_id: SHEET } }) : link(native, args));
   await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_00000000000' + i, label: 'cell ' + i })) } }]);
   const r = await run(ctx, { action: 'style_ref', explore_id: 'ex_000000000001' });
   assert.equal(r.linked, true);
+  // Morpheus Wire composes the sheet: the chosen sketch first, then the trial's other five, as base64 PNGs, for the workspace.
   assert.equal(uploads.length, 1);
-  assert.equal(uploads[0].name, 'style-reference.png');
+  assert.equal(uploads[0].workspace_id, 'workspace_film');
+  assert.equal(uploads[0].selected_by_person, true);
+  assert.equal(uploads[0].pictures.length, 6);
+  assert.equal(uploads[0].pictures[0].mime_type, 'image/png');
+  assert.equal(uploads[0].pictures[0].data_base64, png.toString('base64'));
   const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
   assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
 });
@@ -657,11 +682,11 @@ test('style_ref: the sheet and the clean pick are linked as plain links, never a
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
-  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3, current_workspace_id: 'workspace_film' } });
   const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
-  ctx.mediaBytes = async () => png;
   ctx.exploreBytes = async () => png;
-  ctx.uploadPicture = async () => ({ media_id: SHEET });
+  const link = ctx.morpheus;
+  ctx.morpheus = async (native, args) => (native === 'compose_style_sheet' ? { structuredContent: { media_id: SHEET } } : link(native, args));
   await run(ctx, { action: 'style_ref', media_id: CLEAN });
   const links = ctx.links.map(([, a]) => a);
   assert.deepEqual(links.map(a => [a.role, a.media_id, a.rebase]), [['style_ref', SHEET, undefined], ['reference', CLEAN, undefined]]);
@@ -682,12 +707,8 @@ test('the look picture is the newest link not replaced: a stale newer one beats 
   const r = await run(ctx, { action: 'plan' });
   assert.equal(r.references[0], SHEET, 'the newest style reference, stale or not');
   // style_ref with no picture named remakes the sheet from the look's own clean picture: the newest reference, not the older one.
-  const seen = [];
-  ctx.mediaBytes = async id => { seen.push(id); return null; };
-  ctx.exploreBytes = async () => null;
-  ctx.uploadPicture = async () => null;
+  // (No workspace yet: Morpheus Wire composes per workspace, so the clean picture itself is the style reference.)
   await run(ctx, { action: 'style_ref' });
-  assert.deepEqual(seen, [NEW]);
   assert.equal(ctx.links.at(-1)[1].media_id, NEW);
 });
 
@@ -778,11 +799,12 @@ test('style_ref: several sketches of the same trial linked as the look at once m
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
-  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3, current_workspace_id: 'workspace_film' } });
   let uploads = 0;
   ctx.exploreMedia = async id => ({ media_id: 'media_' + id.slice(-1).repeat(32) });
   ctx.exploreBytes = async () => png;
-  ctx.uploadPicture = async () => { uploads++; return { media_id: 'media_' + 'f'.repeat(32) }; };
+  const link = ctx.morpheus;
+  ctx.morpheus = async (native, args) => (native === 'compose_style_sheet' ? (uploads++, { structuredContent: { media_id: 'media_' + 'f'.repeat(32) } }) : link(native, args));
   await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_0000000000a' + i, label: 'cell ' + i })) } }]);
   const out = await Promise.all([1, 2, 3, 4, 5, 6].map(i => run(ctx, { action: 'style_ref', explore_id: 'ex_0000000000a' + i })));
   assert.equal(uploads, 1);

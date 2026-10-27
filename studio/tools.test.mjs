@@ -541,6 +541,20 @@ test('the picture list names the records each picture is currently on, never a s
   assert.deepEqual(Object.fromEntries(on), { media_a: ['Ada (reference)'], media_b: ['the bakery (icon)'] });
 });
 
+test('media link: a picked sketch on a cast member or place is imported by Morpheus Wire as its base; on a prop it is a plain link', async () => {
+  const PICKED = 'media_' + 'c'.repeat(32);
+  const ctx = stubCtx({ exploreMedia: async () => ({ media_id: PICKED }) });
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'character_mei', role: 'reference' }));
+  assert.equal(r.ok, true);
+  const imported = ctx.calls.find(c => c[0] === 'morpheus' && c[1] === 'import_exploration_image');
+  assert.deepEqual({ ...imported[2], idempotency_key: undefined }, { project_id: P, node: 'character_mei', kind: 'cast', media_id: PICKED, selected_by_person: true, idempotency_key: undefined });
+  assert.ok(!ctx.calls.some(c => c[1] === 'link_node_media'));
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'location_shed', role: 'reference' }));
+  assert.equal(ctx.calls.filter(c => c[1] === 'import_exploration_image').at(-1)[2].kind, 'location');
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'prop_orchid', role: 'reference' }));
+  assert.equal(ctx.calls.at(-1)[1], 'link_node_media');
+});
+
 test('media list: director board rows never reach the person; a frame row is kept', async () => {
   const board = 'media_' + 'a'.repeat(32), frame = 'media_' + 'c'.repeat(32);
   const ctx = stubCtx({ async morpheus(native) {

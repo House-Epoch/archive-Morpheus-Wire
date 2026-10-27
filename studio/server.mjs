@@ -833,8 +833,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
       return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
     },
-    // The style reference sheet (create-cover styleRef): a sketch's bytes, a stored picture's bytes (its Morpheus delivery link, read
-    // here, never by the chat), and the composed sheet stored back in Morpheus Wire: { media_id }.
+    // The style reference sheet (create-cover styleRef, composed by Morpheus Wire): a picked sketch's bytes.
     exploreBytes: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });
       return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
@@ -843,7 +842,6 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
-    uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
     storyContext: () => getProjectStoryContext(person, project),
     invalidateStoryCache: () => invalidateStoryCache(project),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
