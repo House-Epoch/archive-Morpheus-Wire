@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readyMedia, users, PROJECT } from './helpers.js';
+import { mcpService, stack } from './stack.js';
+import { fakeStoryAtom } from './fake-story-atom.js';
+import { approvedPortrait } from '../src/core/execution/jobs.js';
+
+// IMAGE-FIRST INPUTS (EJ Q1/Q7): the exploration picture the person picked becomes the node's base, and the cast sheet takes it as
+// its person picture. Nothing is generated or paid; the link is handed to Story Atom.
+async function wired(t) {
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
+  const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
+  sa.state.tokens.set(s.token, { user_id: users[0] });
+  return { sa, s, ctx: { owner: users[0], repo: s.repo } };
+}
+const base = { project_id: PROJECT, node: 'character_julie', kind: 'cast', selected_by_person: true };
+
+test('a picked exploration picture becomes the cast member\'s base and the cast sheet\'s person picture', async t => {
+  const { sa, s, ctx } = await wired(t);
+  const m = await readyMedia(s.db);
+  const r = await s.call('import_exploration_image', { ...base, media_id: m.media_id, idempotency_key: 'explore-0001' });
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  const data = r._meta['mw/payload'];
+  assert.deepEqual([data.role, data.slot, data.rebase, data.paid], ['reference', 'exploration_base', true, false]);
+  assert.deepEqual(data.links.map(l => [l.node, l.role, l.slot, l.rebase]), [['character_julie', 'reference', 'exploration_base', true]]);
+  assert.ok(sa.state.links.some(l => l.media_id === m.media_id && l.node === 'character_julie' && l.rebase === true), 'handed to Story Atom');
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_julie' }, { age: 34 }), m.media_id);
+});
+
+test('someone who may be under eighteen takes the picture only with the Studio\'s safety look "clean"', async t => {
+  const { s, ctx } = await wired(t);
+  const m = await readyMedia(s.db);
+  await s.call('import_exploration_image', { ...base, node: 'character_kid', media_id: m.media_id, idempotency_key: 'explore-0002' });
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), null);
+  const clean = await readyMedia(s.db);
+  await s.call('import_exploration_image', { ...base, node: 'character_kid', media_id: clean.media_id, safety: 'clean', idempotency_key: 'explore-0003' });
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), clean.media_id);
+});
+
+test('exactly one of file or media_id, and only a person\'s pick', async t => {
+  const { s } = await wired(t);
+  const m = await readyMedia(s.db);
+  const file = { download_url: 'https://files.oaiusercontent.com/x', file_id: 'file_1' };
+  assert.equal((await s.call('import_exploration_image', { ...base, media_id: m.media_id, file, idempotency_key: 'explore-0004' })).isError, true);
+  assert.equal((await s.call('import_exploration_image', { ...base, idempotency_key: 'explore-0005' })).isError, true);
+  assert.equal((await s.call('import_exploration_image', { ...base, media_id: m.media_id, selected_by_person: false, idempotency_key: 'explore-0006' })).isError, true);
+  const place = await s.call('import_exploration_image', { ...base, node: 'location_kitchen', kind: 'location', media_id: m.media_id, idempotency_key: 'explore-0007' });
+  assert.match(place._meta['mw/payload'].uses, /location routes do not take it as an input yet/);
+});

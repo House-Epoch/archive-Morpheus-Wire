@@ -1,6 +1,7 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
+import { explorationImportTool } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
 import { boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
 
@@ -48,6 +49,7 @@ const refuseInternal = async (ctx, project_id, media_ids) => {
 
 export const mediaTools = [
   styleImportTool,
+  explorationImportTool,
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
     description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',

@@ -18,6 +18,9 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
    linked. A photo the person promotes is a reference as it is: upload it (inline widget), link it with
    `link_node_media` (`role: "reference"`, the subject's `node`, `slot` = the slot it fills). Uploads and promoted images
    count as filled; nothing is generated for them.
+   An exploration picture the person picked for a cast member or a place (made in the Studio) goes in with
+   `import_exploration_image` (`node`, `kind` cast or location, the host `file` or a stored `media_id`): it becomes the
+   node's base, and the cast sheet is drawn from it as the person picture.
 3. **The required media diff.** `request_wave_approval` with `project_id`, `workspace_id` and `wave: "references"` freezes it.
    Every item is one slot of one node: its route, model and credits. Slots with no route come back in `unrouted`: report them.
 
