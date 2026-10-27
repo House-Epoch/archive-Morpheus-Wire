@@ -17,6 +17,8 @@ import { headingOnly } from './skill/places.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
+export const PREGRAPH_STEPS = Object.freeze(['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
