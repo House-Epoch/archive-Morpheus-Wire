@@ -2,7 +2,7 @@
 // through a user-scoped adapter; no Homepage code or external MCP client is used.
 import { CONFIG, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
-import { startBackgroundRun } from './runs.mjs';
+import { startBackgroundRun, listRuns } from './runs.mjs';
 
 const unwrap = result => result?.structuredContent ?? {};
 
@@ -10,6 +10,10 @@ export async function startPregraphRun(store, user, project_id, { config = CONFI
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
+  // One graph writer per project: a second start returns the build already running (two would wait on each other
+  // through story_atom_next and spend the model twice).
+  const running = (await listRuns(store, project_id)).find(r => r.kind === 'pregraph_build' && r.status === 'running');
+  if (running) return { run: running.run, status: 'running', done: false, already_running: true };
 
   return startBackgroundRun(store, {
     project_id,

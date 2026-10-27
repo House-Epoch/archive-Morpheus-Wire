@@ -59,3 +59,22 @@ test('a fresh project builds end to end from one Story Atom tool call, with no S
   const next = await callTool(ctx, user.id, 'story_atom_next', { project_id: start.project_id });
   assert.ok(next.done === true || next.graph_done === true, 'canonical readback reports the graph done');
 });
+
+test('a second build start on the same project returns the build already running', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(1);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const config = {
+    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => { await gate; return { text: '{"action":"A person waits."}', input: 1, output: 1 }; },
+  };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  const first = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  const second = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  assert.equal(second.run, first.run);
+  assert.equal(second.already_running, true);
+  assert.equal((await store.list('sa_runs')).filter(r => r.kind === 'pregraph_build').length, 1);
+  release();
+  await settled(first.run);
+  assert.equal((await callTool(ctx, user.id, 'story_atom_run', { run: first.run })).graph_status, 'satisfied');
+});
