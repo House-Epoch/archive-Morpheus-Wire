@@ -317,6 +317,9 @@ test('set: one link call per role, with the media tool call name and argument sh
   assert.equal(r.linked, true);
   // The cover is written into Story Atom by its own cover action; only the look goes through Morpheus Wire's link.
   assert.deepEqual(ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2], { action: 'cover', project_id: P, cover: { media_id } });
+  // A picture named by id is opened through Morpheus Wire for this project first (its ownership check), then only the look is linked.
+  assert.deepEqual(ctx.links[0], ['get_media_delivery', { project_id: P, media_id }]);
+  ctx.links.shift();
   assert.equal(ctx.links.length, 1);
   for (const [native, args] of ctx.links) {
     assert.equal(native, 'link_node_media');
@@ -335,12 +338,17 @@ test('set: a Story Atom without the cover action yet links the cover through Mor
   const sa = old.sa.bind(old);
   old.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'cover' ? Promise.reject(new Error('invalid_arguments: action')) : sa(name, args));
   await run(old, { action: 'set', media_id });
-  assert.deepEqual(old.links.map(([, a]) => a.role), ['cover', 'style_ref']);
+  assert.deepEqual(old.links.filter(([native]) => native === 'link_node_media').map(([, a]) => a.role), ['cover', 'style_ref']);
   const refused = fakeCtx({ graph: [style] });
   const sa2 = refused.sa.bind(refused);
   refused.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'cover' ? Promise.reject(new Error('NO_SUCH_PROJECT')) : sa2(name, args));
   await assert.rejects(() => run(refused, { action: 'set', media_id }), /NO_SUCH_PROJECT/);
-  assert.equal(refused.links.length, 0);
+  assert.equal(refused.links.filter(([native]) => native === 'link_node_media').length, 0);
+  // A picture this person cannot open in Morpheus Wire never reaches Story Atom.
+  const foreign = fakeCtx({ graph: [style] });
+  foreign.morpheus = async native => { if (native === 'get_media_delivery') throw new Error('media_not_found'); return { structuredContent: { ok: true } }; };
+  await assert.rejects(() => run(foreign, { action: 'set', media_id }), /media_not_found/);
+  assert.ok(!foreign.calls.some(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover'));
 });
 
 test('set with no style node yet: nothing linked', async () => {

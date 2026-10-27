@@ -763,6 +763,9 @@ async function setCover(ctx, project, a) {
   const roles = styled ? ['cover'] : ['cover', 'style_ref'];
   // The cover is the project's own, kept by Story Atom (Rule-Clear-Authority 10): written with its cover action, no Morpheus Wire hop.
   // A Story Atom without that action yet (story-atom#43 not deployed) answers with another error: the cover is then linked as before.
+  // Story Atom keeps only the reference, so a picture named by id is first opened through Morpheus Wire for this project (its ownership
+  // check, as the link did); a picked sketch was stored for this person just now.
+  if (MEDIA_ID.test(String(a.media_id ?? ''))) unwrap(await ctx.morpheus('get_media_delivery', { project_id: project, media_id }));
   const inStoryAtom = await sa(ctx, 'story_atom_projects', { action: 'cover', project_id: project, cover: { media_id } })
     .then(() => true, error => { if (COVER_ERRORS.test(String(error?.message ?? ''))) throw error; return false; });
   for (const role of roles.filter(r => !(inStoryAtom && r === 'cover'))) {
