@@ -10,13 +10,14 @@ relatedTo: [graph-note, add-source]
 # pre-graph
 
 ## What it does
-Turns a project's source text into its minimum viable graph (MVG). Step one is Time Graph (time points, characters, locations, props). Step two is Graph Binding: one Round 1 wave that groups the nodes and resolves mentions and location parents, then one Round 2 pass for dialogue, action and wardrobe. The skill is a thin wrapper over `runPregraph` (`studio/pregraph.mjs:498`) in binding mode. There is no second pipeline.
+Turns a project's source text into its minimum viable graph (MVG). Step one is Time Graph (time points, characters, locations, props). Step two is Graph Binding: one Round 1 wave that groups the nodes and resolves mentions and location parents, then one Round 2 pass for dialogue, action and wardrobe. The migration candidate supports an opt-in Story Atom-owned build through `story_atom_pregraph_start` and `story_atom_run`; the legacy local `runPregraph` path remains available while the adapter is reviewed. There is no second pipeline.
 
 ## When to use it
 - A new project has source text and needs its first complete graph.
 - An existing project has time points but no MVG yet.
 - Do not use it to add a scene to a graph that already has an MVG. Use `add-source` for that, and `graph-note` for notes and corrections.
 - Chat wiring (current): the chat tool `build_graph` (`studio/tools.mjs:228`) calls `ctx.startPregraph` (`tools.mjs:240`), which is `chatCtx` at `studio/server.mjs:468-469` with `approved: false`. The run waits for the person's Approve press (`POST /studio-api/pregraph/:id/approve`, `server.mjs:378`) and does not start before it.
+- Story Atom-owned adapter: set `STUDIO_GRAPH_ENGINE_OWNER=story_atom` to route the approved run through Story Atom's owner-scoped start tool and read its durable run status. This path makes no local engine call. Leave the setting unset to use the existing runner until the API fixture round trip and migration review are accepted. Studio cancellation is not available for a running Story Atom-owned run yet; its delete route refuses rather than reporting a false cancellation.
 
 ## Inputs
 - Entry descriptor `PRE_GRAPH` (`studio/skills/pre-graph/index.mjs:5`). Exactly one of:

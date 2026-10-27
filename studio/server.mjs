@@ -49,6 +49,7 @@ import { recordEvent, seenList } from './pregraph-record.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
+import { startStoryAtomBuild, readStoryAtomBuild } from './storyatom-pregraph-adapter.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3106;
@@ -338,8 +339,10 @@ app.get('/studio-api/samples', route(async (req, res) => {
 async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
   // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
   // Checked before anything is created (a new project is started in Story Atom below).
+  const storyAtomOwnsBuild = env.STUDIO_GRAPH_ENGINE_OWNER === 'story_atom';
+  if (storyAtomOwnsBuild && stage1_only) throw fail(400, 'stage1_only_not_supported_by_story_atom_service');
   const ready = providerReady();
-  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  if (!storyAtomOwnsBuild && !ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
@@ -384,10 +387,10 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null, ...(storyAtomOwnsBuild ? { engine_owner: 'story_atom' } : {}) };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
-    state.launch = () => launchPregraph(person, state);
+    state.launch = () => storyAtomOwnsBuild ? launchStoryAtomPregraph(person, state) : launchPregraph(person, state);
     persistRun(state);
     if (approved) state.launch();
     return { id, project, status: state.status };
@@ -455,6 +458,28 @@ function launchPregraph(person, state) {
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
+/** Start the owner-scoped Story Atom run only after the existing Studio approval press. */
+async function launchStoryAtomPregraph(person, state) {
+  Object.assign(state, startedFields());
+  state.stop = new AbortController(); // lets runView truthfully keep a remotely running build marked running
+  delete state.launch;
+  state.status = 'running';
+  persistRun(state);
+  try {
+    const client = await mcp(livePerson(person), 'sa');
+    const run = await startStoryAtomBuild(client, state.project);
+    state.sa_run_id = run.run;
+    state.status = run.status;
+    persistRun(state);
+  } catch (error) {
+    state.status = 'failed';
+    state.result = { error: safeText(error?.message ?? error) };
+    state.finished = new Date().toISOString();
+    delete state.stop;
+    pregraphActive.delete(person.id);
+    persistRun(state);
+  }
+}
 /**
  * Holds a run for the person's Approve press (the chat's offer to resume): nothing launches here, the approve route runs `launch`.
  * The press is the only start, so the hold is stamped as a new request (the 30-minute lapse counts from the offer).
@@ -473,8 +498,8 @@ function resumePregraph(person, id, { approved = true } = {}) {
   try {
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
     const ready = providerReady();
-    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     const state = pregraphs.get(id);
+    if (state?.engine_owner !== 'story_atom' && !ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
     if (blocked === 'not_found') throw fail(404, 'not_found');
     if (blocked) throw fail(409, blocked);
@@ -484,7 +509,8 @@ function resumePregraph(person, id, { approved = true } = {}) {
     const launch = () => {
       state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
       recordEvent(state, { type: 'resumed', from_status, steps_done });
-      launchPregraph(person, state);
+      if (state.engine_owner === 'story_atom') launchStoryAtomPregraph(person, state);
+      else launchPregraph(person, state);
     };
     if (approved) launch(); else holdForApproval(state, launch);
     logLine({ kind: 'pregraph_resume', by: 'run', project: state.project, user: person.id, run_id: id, from_status, steps_done, approved });
@@ -498,9 +524,21 @@ function resumePregraph(person, id, { approved = true } = {}) {
  * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
  * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
  */
-function pregraphView(person, id) {
+async function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.engine_owner === 'story_atom' && state.sa_run_id) {
+    const client = await mcp(livePerson(person), 'sa');
+    const run = await readStoryAtomBuild(client, state.sa_run_id);
+    state.status = run.status === 'done' && run.graph_status && run.graph_status !== 'satisfied'
+      ? (run.graph_status === 'blocked' ? 'blocked' : 'needs_repair') : run.status;
+    state.result = run.result ?? (run.error ? { error: run.error } : null);
+    state.finished = run.done ? (run.finished_at ?? state.finished ?? new Date().toISOString()) : null;
+    state.graph_status = run.graph_status ?? null;
+    if (run.done) { pregraphActive.delete(person.id); delete state.stop; }
+    else state.stop ??= new AbortController();
+    persistRun(state);
+  }
   return runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
@@ -528,7 +566,7 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
   } finally { samplesActive.delete(person.id); }
 }));
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
-  res.json(pregraphView(await personFor(req), req.params.id));
+  res.json(await pregraphView(await personFor(req), req.params.id));
 }));
 // Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
 // Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
@@ -537,8 +575,9 @@ async function resumeRun(person, project, { approved = true } = {}) {
   // reserved: this call holds the person's slot (released on a failure here; a launched run releases it when it ends).
   let reserved = false;
   try {
+    const storyAtomOwnsBuild = env.STUDIO_GRAPH_ENGINE_OWNER === 'story_atom';
     const ready = providerReady();
-    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (!storyAtomOwnsBuild && !ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
     if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
     // A held run restored from the journal (no launch function) cannot be approved, so it does not count as the person's build.
@@ -556,9 +595,10 @@ async function resumeRun(person, project, { approved = true } = {}) {
     if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
     const id = 'pg_' + randomUUID();
     const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
+    if (storyAtomOwnsBuild) state.engine_owner = 'story_atom';
     pregraphs.set(id, state);
     logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
-    const launch = () => launchPregraph(person, state);
+    const launch = () => storyAtomOwnsBuild ? launchStoryAtomPregraph(person, state) : launchPregraph(person, state);
     if (approved) launch(); else holdForApproval(state, launch);
     return { run: { id, project, status: state.status } };
   } catch (error) {
@@ -580,14 +620,14 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
   // left the Approve card on the page with nothing behind it).
   if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
-    // The same gates a resume passes: allowlisted person, provider key ready, not lapsed (30 min, as the sweep), one build at a time.
+    // The same gates a resume passes: allowlisted person, configured owner, not lapsed (30 min, as the sweep), one build at a time.
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
     const ready = providerReady();
-    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (state.engine_owner !== 'story_atom' && !ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     if (Date.now() - Date.parse(state.requested) > 1800000) throw fail(409, 'not_awaiting_approval');
     if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
     pregraphActive.add(person.id);
-    state.launch = () => launchPregraph(person, state);
+    state.launch = () => state.engine_owner === 'story_atom' ? launchStoryAtomPregraph(person, state) : launchPregraph(person, state);
   }
   const decision = approveRun(state);
   if (decision.error) throw fail(409, decision.error);
@@ -600,6 +640,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.engine_owner === 'story_atom' && state.sa_run_id && state.status === 'running') throw fail(409, 'story_atom_run_cancellation_not_available');
   if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); persistRun(state); }
   state.stop?.abort();
   res.json({ id: state.id, cancelling: state.status === 'running' });
