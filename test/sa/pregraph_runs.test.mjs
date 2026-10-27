@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { callTool, TOOLS } from '../../service/sa/tools.mjs';
+import { settled } from '../../service/sa/runs.mjs';
+import { projectWithTimePoints } from '../helpers/project.mjs';
+
+test('Story Atom exposes an owner-scoped durable pregraph run and truthful canonical status', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(1);
+  const config = {
+    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 }),
+  };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  assert.ok(TOOLS.some(tool => tool.name === 'story_atom_pregraph_start'));
+
+  await assert.rejects(callTool(ctx, 'user_other', 'story_atom_pregraph_start', { project_id }), /NO_SUCH_PROJECT/);
+  assert.equal((await store.list('sa_runs')).length, 0, 'unauthorized start creates no run row');
+
+  const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  assert.equal(started.status, 'running');
+  assert.equal(started.project_id, project_id);
+  const initial = await callTool(ctx, user.id, 'story_atom_run', { run: started.run });
+  assert.equal(initial.kind, 'pregraph_build');
+  assert.equal(initial.completion_scope, 'graph_workflow');
+  await settled(started.run);
+
+  const final = await callTool(ctx, user.id, 'story_atom_run', { run: started.run });
+  assert.equal(final.done, true);
+  assert.equal(final.status, 'done');
+  assert.equal(final.result.completion_scope, 'graph_workflow');
+  assert.equal(final.graph_status, 'satisfied', 'graph success comes from Story Atom canonical readback');
+  await assert.rejects(callTool(ctx, 'user_other', 'story_atom_run', { run: started.run }), /NO_SUCH_RUN/);
+});
+
+test('a fresh project builds end to end from one Story Atom tool call, with no Studio code', async () => {
+  const { createMemoryStore } = await import('../../service/sa/store/memory.mjs');
+  const { createUser } = await import('../../service/sa/projects.mjs');
+  const store = createMemoryStore();
+  const user = await createUser(store, { name: 'EJ' });
+  const calls = [];
+  const config = {
+    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+    callModel: async ({ callType }) => { calls.push(callType); return { text: '{"action":"Ren waits by the door."}', input: 1, output: 1 }; },
+  };
+  const ctx = { store, deps: { pregraphConfig: config } };
+
+  // The source is still being cut when the build starts: the build waits on Story Atom's own cursor.
+  const start = await callTool(ctx, user.id, 'story_atom_start', { name: 'Fresh build', text: 'Ren waits by the door.\n\nThe rain stops.' });
+  const build = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id: start.project_id });
+  assert.equal(build.status, 'running');
+  await settled(start.run);
+  await settled(build.run);
+
+  const final = await callTool(ctx, user.id, 'story_atom_run', { run: build.run });
+  assert.equal(final.status, 'done', JSON.stringify(final.error ?? null));
+  assert.equal(final.graph_status, 'satisfied');
+  assert.ok(final.result.time_points >= 1, 'the Time Graph ran over the cut source');
+  assert.ok(calls.length >= 1, 'the model was called by Story Atom itself');
+  const next = await callTool(ctx, user.id, 'story_atom_next', { project_id: start.project_id });
+  assert.ok(next.done === true || next.graph_done === true, 'canonical readback reports the graph done');
+});

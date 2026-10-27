@@ -6,6 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
+import { startPregraphRun } from './pregraph_runs.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
@@ -96,8 +97,11 @@ export const TOOLS = [
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps, after_time_point: s('Optional time point id (time_point_0140) to insert the new source after. Its time points land strictly between that one and the next existing time point; existing time points are not changed. Omit to append at the end of the story.') }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
-  { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
+  { name: 'story_atom_run', annotations: READ, description: 'Status of an owned background run: job / jobs, done, result or error code. Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
+  { name: 'story_atom_pregraph_start', annotations: WRITE,
+    description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
@@ -188,6 +192,10 @@ export async function callTool(ctx, user, name, a = {}) {
   };
   switch (name) {
     case 'story_atom_skill': return SKILL();
+    case 'story_atom_pregraph_start': {
+      await owned();
+      return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    }
     case 'story_atom_start': {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
@@ -202,7 +210,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_next': {
       await owned();
       const runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running');
+      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId);
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
