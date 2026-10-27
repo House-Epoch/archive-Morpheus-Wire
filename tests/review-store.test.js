@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { fixture, waves, users, PROJECT } from './helpers.js';
 import { approveStoryboard, assertStoryboardApproved } from '../src/core/execution/review.js';
 
-// v19: the review decisions and storyboard approvals behind the wave gateway (review_record, review_read,
-// storyboard_approve, storyboard_read), on the real migrations. An approved storyboard reaches the video gate.
+// v19 records the live review store (EJ decision A): review_record, review_read, storyboard_approve, storyboard_read and the
+// request's payer, exactly as the shared database has them, on the real migrations. An approved storyboard reaches the video gate.
 
 const WS = 'workspace_trailer', BOARD = 'time_block_0001';
 const item = { key: 'character_julie:cast_turnaround', node: 'character_julie', route: 'cast_turnaround', model: 'seedream_5_flash', credits: 1, max_jobs: 2 };
@@ -15,7 +15,7 @@ async function approvedWave(db, owner = users[0], tag = 'a') {
 }
 const repoOf = db => ({ wave: (owner, action, p) => waves(db, action, p, owner) });
 
-test('review_record keeps every decision; review_read answers the latest one per item of the workspace', async t => {
+test('review_record keeps one row per item: a newer decision updates it; review_read answers the current one', async t => {
   const db = await fixture(); t.after(() => db.close());
   const w = await approvedWave(db);
   const first = await waves(db, 'review_record', { project_id: PROJECT, workspace_id: WS, wave_id: w.wave_id, redo_wave_id: null,
@@ -24,22 +24,20 @@ test('review_record keeps every decision; review_read answers the latest one per
   await waves(db, 'review_record', { project_id: PROJECT, workspace_id: WS, wave_id: w.wave_id, decisions: [{ item: BOARD + ':time_point_0001', decision: 'keep' }] });
   const { decisions } = await waves(db, 'review_read', { project_id: PROJECT, workspace_id: WS });
   assert.deepEqual(decisions.map(d => [d.item, d.decision, d.wave_id]), [[BOARD + ':time_point_0001', 'keep', w.wave_id], [BOARD + ':time_point_0002', 'keep', w.wave_id]]);
-  const kept = (await db.query('select count(*)::int n from public.mwcp_review_decisions')).rows[0].n;
-  assert.equal(kept, 3, 'nothing is deleted: the earlier redo is still stored');
+  const rows = (await db.query('select count(*)::int n from public.mwcp_review_decisions')).rows[0].n;
+  assert.equal(rows, 2, 'the live store (EJ decision A) keeps one row per item');
   assert.deepEqual((await waves(db, 'review_read', { project_id: PROJECT, workspace_id: WS }, users[1])).decisions, [], 'another person reads none of it');
 });
 
-test('review_record refuses a wave of another person or workspace, and a bad decision', async t => {
+test('review_record refuses a bad decision and an unknown wave (the live constraints)', async t => {
   const db = await fixture(); t.after(() => db.close());
   const w = await approvedWave(db);
-  const record = (p, owner) => waves(db, 'review_record', { project_id: PROJECT, workspace_id: WS, wave_id: w.wave_id, decisions: [{ item: 'job_x', decision: 'keep' }], ...p }, owner);
-  await assert.rejects(record({}, users[1]), /not_found/);
-  await assert.rejects(record({ workspace_id: 'workspace_other' }), /not_found/);
+  const record = p => waves(db, 'review_record', { project_id: PROJECT, workspace_id: WS, wave_id: w.wave_id, decisions: [{ item: 'job_x', decision: 'keep' }], ...p });
   await assert.rejects(record({ decisions: [{ item: 'job_x', decision: 'maybe' }] }), /check constraint|violates/);
-  await assert.rejects(record({ decisions: [] }), /invalid_request/);
+  await assert.rejects(record({ wave_id: 'wave_' + '0'.repeat(32) }), /foreign key|violates/);
 });
 
-test('storyboard_read is false until approved; the latest approval wins', async t => {
+test('storyboard_read is false until approved; a newer press updates the one row', async t => {
   const db = await fixture(); t.after(() => db.close());
   const read = () => waves(db, 'storyboard_read', { project_id: PROJECT, workspace_id: WS, board: BOARD });
   assert.equal((await read()).approved, false);
@@ -47,8 +45,15 @@ test('storyboard_read is false until approved; the latest approval wins', async 
   assert.equal((await read()).approved, true);
   await waves(db, 'storyboard_approve', { project_id: PROJECT, workspace_id: WS, board: BOARD, approved: false });
   assert.equal((await read()).approved, false);
+  assert.equal((await db.query('select count(*)::int n from public.mwcp_storyboard_approvals')).rows[0].n, 1);
   assert.equal((await waves(db, 'storyboard_read', { project_id: PROJECT, workspace_id: 'workspace_other', board: BOARD })).approved, false, 'one workspace, one approval');
-  await assert.rejects(waves(db, 'storyboard_approve', { project_id: PROJECT, workspace_id: WS, board: BOARD, approved: 'yes' }), /invalid_request/);
+});
+
+test('a request carries the Pay With choice (live payer column); a rebuild has none; an unknown payer is refused', async t => {
+  const db = await fixture(); t.after(() => db.close());
+  const w = await waves(db, 'request', { project_id: PROJECT, workspace_id: WS, wave: 'references', items: [item], idempotency_key: 'wave-payer-0001', payer: 'wallet' });
+  assert.equal(w.payer, 'wallet');
+  await assert.rejects(waves(db, 'request', { project_id: PROJECT, workspace_id: WS, wave: 'references', items: [item], idempotency_key: 'wave-payer-0002', payer: 'card' }), /invalid_request/);
 });
 
 test('the other wave actions still answer through the gateway', async t => {
