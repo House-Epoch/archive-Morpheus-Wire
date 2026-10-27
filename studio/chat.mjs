@@ -2075,14 +2075,10 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The person handed the choice back (N41): the reply's proposal is confirmed as its final question (fixReply).
   const deferred = !notice && isDeferral(text);
   let turns = 0, toolRounds = 0, timeUp = false;
-  let toolUsed = false, guarded = false, guardNext = null, cardShown = false;
+  let toolUsed = false, cardShown = false;
   // Sketches shown this turn (EJ loop): a reply that falls back for time asks about them, not about the card beside them.
   let sketchesShown = false;
-  // Per turn: a correction sent and not yet checked with graph_find; the last tool call's failure; each guard fires once.
-  let correctionOpen = false, checkGuarded = false, lastFailed = false, failGuarded = false;
-  // Per turn: a stale Approve is corrected once.
-  let staleGuarded = false;
-  // Per turn: the build steps folded into it (N25), and whether its final reply was withdrawn as a repeat (no later call then).
+  // Per turn: the build steps folded into it (N25).
   const carried = [];
   // The notices of those folded steps (N53): a reply that says a folded step stores its notice key, so a later notice for it is skipped.
   const folds = [];
@@ -2093,7 +2089,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     folds.push(...taken);
     return taken.map(n => n.step);
   };
-  let withdrawn = false;
   // The confirm question of a deferral's proposal (N59): it answers the deferred question, so the answered and repeat checks let it stand.
   let deferConfirm = '';
   const isConfirm = q => Boolean(deferConfirm) && questionKey(q) === questionKey(deferConfirm);
@@ -2142,70 +2137,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (signal?.aborted && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
       await standInReply(notice ? NOTICE_LEAD[notice.step] : TIMEOUT_LEAD, 'interrupted');
     }
-    // The invariant (N58, B12): a person turn is never silent. A turn that stored no assistant text for its message gets the stand-in (the lead and
-    // the gap question). Visible text, even without a question, is a reply and is kept as it is; a question this turn stored skips it (N55).
-    if (!notice && !entries.slice(entries.indexOf(userEntry) + 1).some(e => e?.role === 'assistant' && String(e.content ?? '').trim())) {
-      await standInReply(TIMEOUT_LEAD, 'silent');
-    }
-    if (questionGuard && !signal?.aborted && notice?.step !== OPEN_STEP) await endQuestion();
-    if (questionGuard && !signal?.aborted && notice?.step !== OPEN_STEP) await canonicalTurn();
     return { turns, aborted: Boolean(signal?.aborted), status: signal?.aborted ? 'interrupted' : failed ? 'failed' : 'completed' };
   };
-  // N61: every person turn and notice turn ends with one question (questionGuard). The visible reply is the turn's stored parts, joined as
-  // transcript() joins them. When that text does not end with a question, the next question is stored as a last part, which transcript()
-  // merges into the same message. The store is append-only, so an earlier part is not rewritten. A turn that already asks (N55) keeps its one
-  // question: no second "?" is added to it.
-  const endQuestion = async () => {
-    const visible = entries.slice(entries.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => e.content).join('\n\n');
-    // N62: a "?" inside quoted story dialogue is not the turn's question, so the turn then gets one.
-    const asks = unquoted(visible.trim());
-    if (/\?["'”’*_)\s]*$/.test(asks) || asks.includes('?')) return;
-    // N64 (item 1): the next question is always a concrete step (nextQuestion never gives the generic NEXT_QUESTION).
-    const question = await nextQuestion();
-    send('text', { delta: (visible.trim() ? '\n\n' : '') + question });
-    await persist({ role: 'assistant', content: question, at: new Date().toISOString() });
-    log({ event: 'reply_guard', turn_id: turnId, path: 'end', fixes: ['end_question'] });
-    await safeRecord({ kind: 'end_question_fix', ok: true });
-  };
-  // N69: the turn's visible text (its parts, joined as transcript() joins them) is guarded once, as a whole. The part-by-part guards cannot move a
-  // question an earlier part stored, so a text the guard changes is stored as one canonical part that supersedes this turn's parts: transcript()
-  // then shows it, and the page is replaced with it. No earlier entry is rewritten; the tool chips stay on the message.
-  const canonicalTurn = async () => {
-    const parts = entries.slice(entries.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim());
-    if (!parts.length) return;
-    const visible = parts.map(e => e.content).join('\n\n');
-    // The earlier turns are read as they are; this turn's parts are read with no text (their tool calls stay), so the guard reads one whole text.
-    const view = entries.map(e => (parts.includes(e) ? { ...e, content: '' } : e));
-    const { text: fixed, fixes } = await guardReply(visible, 'canonical', view);
-    log({ event: 'reply_guard', turn_id: turnId, path: 'canonical', fixes });
-    if (!fixed.trim() || fixed === visible) return;
-    await persist({ role: 'assistant', content: fixed, supersedes: parts.map(e => e.id).filter(Boolean), ...forwardField(fixed), at: new Date().toISOString() });
-    await safeRecord({ kind: 'canonical_fix', ok: true, fixes });
-    if (pageText.trim()) send('replace', { from: pageText, text: fixed });
-    else send('text', { delta: fixed });
-  };
-  // A finished reply that breaks the one-question rule is rewritten once by the model (no tools), then swapped in the page.
-  // A rewrite that still breaks the rule is not kept silently: the reply's own text (no "?" left in it) ends with one question,
-  // the card question when a card is shown this turn. A reply with no text at all gets that question alone (nothing to rewrite).
-  // One rewrite call (no tools) of a reply with the given instruction, ending by the deadline; null when it fails or comes back empty.
-  const rewrite = async (system, reply) => {
-    const t = timed(DEADLINE_MS);
-    try { return (await callModel({ messages: [{ role: 'system', content: system }, { role: 'user', content: reply }], signal: t.signal, onText: () => undefined }))?.text?.trim() || null; }
-    catch { return null; }
-    finally { t.done(); }
-  };
-  // A final reply that still says press Approve after the person pressed it: the run is read again now, and the line is replaced once, with no model call.
-  const fixStale = async r => {
-    const reply = r.text ?? '';
-    if (!questionGuard || !APPROVE_TELL_RE.test(reply) || signal?.aborted || !(await buildRunning(ctx, project))) return;
-    const fixed = reply.replace(/[^.!?\n]*\bpress (approve|continue building)\b[^.!?\n]*[.!?]?/gi, line => (line.startsWith(' ') ? ' ' : '') + BUILDING_NOW);
-    await safeRecord({ kind: 'stale_approve_fix' });
-    send('replace', { from: reply, text: fixed });
-    r.text = fixed;
-  };
-  // The final reply's problems, all at once: internal words, not one question, a contradiction, a choice or time nobody said.
-  // With REWRITE_MS or more left, one rewrite call fixes every flagged point; the local fixes then apply to what is left (or alone, when
-  // there is no time or the rewrite fails). A reply that is not flagged is not touched.
   // What the turn backs: a write tool that succeeded in it (a read does not count), and for a making claim the project's stored making.
   // The making is read only when the reply names a making and no write ran.
   const claimCtx = async reply => {
@@ -2355,278 +2288,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // The question this turn already stored (N55): the last question of its earlier parts, or '' when none. The store is append-only, so a
   // stored part is never rewritten; the one-question rule below reads this to leave the later parts without a question.
   const turnAsked = (view = entries) => view.slice(view.indexOf(userEntry) + 1).filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).map(e => lastQuestion(e.content)).filter(Boolean).at(-1) ?? '';
-  // THE store-time guard (N47): every assistant reply of this turn is stored through storeReply, on every path, and its text is fixed here
-  // first. In order: a "Starting X" sentence stays only when a tool that did the work succeeded in the turn (A13); a yes that starts a step
-  // never ends on that step's forward question, its inner question leads (a, N45/N47); a later step's forward question is not asked while an
-  // earlier step is open (A12); a last question equal to the previous reply's last question is replaced (b, N45). Returns the text and the fixes.
-  const guardReply = async (text, path, view = entries) => {
-    const fixes = [];
-    let out = String(text ?? '');
-    // A turn that already stored a question (N55) gets no gap question from this part: the turn ends with the one it has.
-    const asked = Boolean(turnAsked(view));
-    const listHeld = await heldOf();
-    // One question, last (N56, B1 B3 B4 A12): the other questions are dropped and the last one moves to the end. Read again at the end.
-    // N66 (B1): a question with its own options under it keeps them under it, so it is not moved last.
-    const oneLast = text => (asked ? dropSentences(text, s => isInterrogative(s)) : ownOptionsKept(text, listHeld) ? text : lastQuestionOnly(text));
-    // A made-up attribution ("just as you said") is dropped unless the person's own messages back it (N56, B16).
-    const attributed = dropMadeUpAttribution(out, view.filter(e => e?.role === 'user').map(e => String(e.content ?? '')).join(' '));
-    if (attributed !== out) { fixes.push('attribution'); out = attributed; }
-    // N63 (A8, A10): a sentence about the chat's own tool work ("timed out", "the save goes through", "the write") is dropped; a question is kept.
-    // No sketch was drawn this turn: "Here's a visual sketch: <words>" is a proposal in words, said as one (loop 7 claimed a sketch it never made).
-    if (!sketchesShown && SKETCH_CLAIM_RE.test(out)) { out = out.replace(SKETCH_CLAIM_RE, 'I picture '); fixes.push('sketch_claim'); }
-    const techFree = dropSentences(out, s => TECH_TALK_RE.test(s) && !s.includes('?'));
-    if (techFree !== out) { fixes.push('tech_talk'); out = techFree; }
-    // N71 (L31-B11, B12, B13): a review step is never asked, since no frame exists yet. Its sentences are dropped; a reply left without a question,
-    // or one that ended on the review question, gets the earliest open gap (the last scene step once every gap is answered).
-    const reviewFree = dropSentences(out, s => REVIEW_KIND_RE.test(s));
-    if (reviewFree !== out) {
-      fixes.push('review_step');
-      const gap = REVIEW_KIND_RE.test(lastQuestion(out)) || !lastQuestion(reviewFree)
-        ? earliestGap({ making: state.making, held: await heldOf(), entries: view, script: await scriptText() }) ?? await questionFor()
-        : null;
-      out = [reviewFree.trim(), gap].filter(Boolean).join('\n\n');
-    }
-    // N63 (A4, A10): a deferral's proposal names an option that answers the open question (the question asked before the person's deferral).
-    const deferredQ =!notice && isDeferral(String(userEntry.content ?? '')) ? prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry)))) : '';
-    if (deferredQ) {
-      const said = view.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? ''));
-      const heldNow = await heldOf();
-      const fixed = optionRepair(out, deferredQ, { held: heldNow, reply: out, script: await scriptText(), said, answered: answeredTopics(view, heldNow) });
-      if (fixed !== out) { fixes.push('deferral_option'); out = fixed; }
-    }
-    // N64 (CN63 B13): a proposed age for a held character is the held age (the script's when none is held), on every reply.
-    const aged = heldAgeFix(out, await heldOf(), await scriptText());
-    if (aged !== out) { fixes.push('held_age'); out = aged; }
-    // N66 (B16): a pinning or matching sentence is dropped, and a "which one is it" question is the next gap question (never asked of the person).
-    const talkFree = dropSentences(out, s => PIN_TALK_RE.test(s) && !s.includes('?'));
-    if (talkFree !== out) { fixes.push('pin_talk'); out = talkFree; }
-    // N67 (CN66 over-reach 3c): "That description is the lighthouse itself" names a held place only; with no such place held, the reply says what the
-    // description is and asks which place it is, as the normal place gap question.
-    const unheldClaim = s => {
-      const m = /\bis the ([a-z' ]+?) itself\b/i.exec(s);
-      const word = m?.[1]?.toLowerCase() ?? '';
-      return Boolean(m) && PLACE_NAME_RE.test(word) && !listHeld.some(n => n?.name && (n.name.toLowerCase().includes(word) || word.includes(n.name.toLowerCase())));
-    };
-    if (sentenceParts(out).some(unheldClaim)) {
-      out = replaceLastQuestion(out.replace(/[^.!?\n]*\bis the [a-z' ]+? itself[.!?]?/gi, s => (unheldClaim(s) ? 'That is a description of a place. No place is held for it yet.' : s)), PLACE_QUESTION);
-      fixes.push('unheld_place_claim');
-    }
-    if (DISAMBIG_Q_RE.test(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('disambiguation'); }
-    const once = oneLast(out);
-    if (once !== out) { fixes.push('one_question'); out = once; }
-    // A sentence left ending on a joining word loses it (loop 7: "are noted, but." when the model stopped short of a save status).
-    // Only after a comma: "not saved yet." and "I think so." end on such words and stay.
-    const joined = out.replace(/,\s*(?:but|and|so|yet|though|or)\s*([.!?])(?=\s|$)/gi, '$1');
-    if (joined !== out) { fixes.push('dangling_join'); out = joined; }
-    // A dispatched question inside a reply that already says something keeps the reply under the word cap (loop 8: 163 words): the
-    // dispatch's recap of the story goes first, then its detail sentence; the "I picture" guess and the question stay.
-    const capped = capDispatch(out);
-    if (capped !== out) { fixes.push('dispatch_cap'); out = capped; }
-    const rows = view.slice(view.indexOf(userEntry));
-    const calls = new Map(rows.flatMap(e => e.tool_calls || []).map(c => [c.id, c.function || {}]));
-    const nameOf = e => calls.get(e.tool_call_id)?.name ?? e.name;
-    const worked = rows.some(e => landedRow(e) && (nameOf(e) === 'skill' || !readOnlyCall(nameOf(e), calls.get(e.tool_call_id)?.arguments)));
-    const started = dropStartClaims(out, worked);
-    if (started !== out) { fixes.push('start_claim'); out = started; }
-    // What the turn backs (N48, N51): a save write that landed (a refused fill did not), a cover hold that landed, and the making a projects call stored.
-    const doneRows = rows.filter(landedRow);
-    const argsOf = e => calls.get(e.tool_call_id)?.arguments;
-    // A write is a note, a fill write, a cover hold, a making, create or rename, a source or a graph build (N51); a skill load or a read is not a save.
-    const wrote = doneRows.some(e => isSaveWrite(nameOf(e), argsOf(e)));
-    const coverHeld = doneRows.some(e => isCoverHold(nameOf(e), argsOf(e)));
-    const madeNow = doneRows.map(e => madeHere(nameOf(e), argsOf(e), project)).filter(m => MAKING.includes(m)).at(-1) ?? null;
-    const soft = dropSoftSaves(out, { wrote, coverHeld });
-    if (soft !== out) { fixes.push('soft_save'); out = soft; }
-    // A plain save claim ("The look is saved.") is dropped unless a save landed in this turn or an earlier stored turn saved the same name (N51).
-    const earlier = savedArgs(view.slice(0, Math.max(0, view.indexOf(userEntry))));
-    const unbacked = dropSentences(out, s => unbackedSave(s, { wrote, earlier }));
-    if (unbacked !== out) { fixes.push('unbacked_save'); out = lastQuestion(unbacked) ? unbacked : [unbacked, await questionFor()].filter(Boolean).join('\n\n'); }
-    const built = await buildAskFix(out);
-    if (built !== null && built !== out) { fixes.push('build_ask'); out = built; }
-    const failed = dropFailedChecks(out);
-    if (failed !== out) { fixes.push('failed_check'); out = failed; }
-    const unverified = dropVerifyTalk(out, notice ? '' : String(userEntry?.display ?? userEntry?.content ?? ''));
-    if (unverified !== out) { fixes.push('verify_talk'); out = lastQuestion(unverified) ? unverified : [unverified.trim(), await questionFor()].filter(Boolean).join('\n\n'); }
-    const linkless = dropReplyLinks(out);
-    if (linkless !== out) { fixes.push('reply_link'); out = linkless; }
-    const internal = dropInternalWrites(out);
-    if (internal !== out) { fixes.push('internal_write'); out = internal; }
-    if (isInternalQuestion(lastQuestion(out))) { out = replaceLastQuestion(out, await questionFor()); fixes.push('internal_question'); }
-    let heldNotes = [];
-    try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
-    // N58 (B16, B14, B20): a making question is not asked once the person named the form, and a "still needs" sentence about an answered topic
-    // is dropped. A reply left with no question after a drop gets the next gap question.
-    const answered = answeredTopics(view, heldNotes, await scriptText());
-    // N59 (B14): a notice turn asks the making question only once Complete is seen (the same rule as the person's turn, read from the notices).
-    const beforeComplete = Boolean(notice) && !completeSeenNow() && !MAKING.includes(state.making);
-    const askedForm = (!notice && answered.form) || beforeComplete ? dropSentences(out, s => s.includes('?') && MAKING_ASK_RE.test(s)) : out;
-    const stillNeeds = dropSentences(askedForm, s => STILL_NEEDS_RE.test(s) && !s.includes('?') && questionTopics(s, heldNotes).length > 0 && isAnsweredQuestion(s, view, heldNotes));
-    const settled = stillNeeds !== out ? stillNeeds : askedForm;
-    if (settled !== out) {
-      fixes.push(settled === stillNeeds ? 'still_needs' : 'form_asked');
-      out = lastQuestion(settled) ? settled : [settled.trim(), await questionFor()].filter(Boolean).join('\n\n');
-    }
-    // The stated form (N48, #14): the person names the form and a making write succeeded, so the reply opens with its acknowledgement, and
-    // its last question is not a pick between names the person never used (the making-phase forward question instead).
-    const personText = notice ? '' : String(userEntry.content ?? '');
-    const named = namedMaking(personText);
-    if (named && madeNow) {
-      // The reply already says the form when it says "a storyboard it is" or "we're making a storyboard": no second acknowledgement.
-      const saysForm = new RegExp(`\\b((a|an) ${madeNow} it is|${madeNow} it is|(we['’]re|we are) making (a |an )?${madeNow})\\b`, 'i');
-      if (!saysForm.test(out) && out.trim()) { out = `A ${madeNow} it is. ${out.trim()}`; fixes.push('form_ack'); }
-      const known = new Set([personText, ...(Array.isArray(heldNotes) ? heldNotes : []).map(n => n?.name ?? '')].join(' ').toLowerCase().split(/[^\p{L}']+/u).filter(Boolean));
-      if (isNamePick(lastQuestion(out), known)) {
-        const phase = forwardState({ held: heldNotes, entries: view, making: madeNow }).phases.find(p => p.open && !p.accepted && p.ready);
-        out = replaceLastQuestion(out, phase?.question ?? FORWARD_QUESTION[madeNow]);
-        fixes.push('form_pick');
-      }
-    }
-    // N62 (T16): a question about the form ("could it be a comic?") is answered. While the form is unanswered, the reply acknowledges it ("A comic
-    // works.") and asks the making question as a choice; once the making is set, it says what we are making and asks the next gap.
-    let formAsked = false;
-    if (!notice && named && !madeNow && sentencesOfInput(personText).some(isFormQuestion)) {
-      const making = MAKING.includes(state.making) ? state.making : null;
-      if (making) { out = `We're making a ${making}.\n\n${await questionFor()}`; fixes.push('form_answer'); }
-      else if (!answered.form) { const [a, b] = MAKING.filter(f => f !== named); out = `A ${named} works.\n\nShall we make it a ${named}, or a ${a} or a ${b}?`; fixes.push('form_answer'); formAsked = true; }
-    }
-    // One question per turn (N55): a part's question is taken out when an earlier part of this turn already asks. The later checks below then
-    // read the turn's final question (none here), so none of them adds a question back.
-    if (asked && sentenceParts(out).some(p => isInterrogative(p) && p.trim())) { out = dropSentences(out, s => isInterrogative(s)); fixes.push('turn_question'); }
-    // A bullet list the previous two replies already showed is dropped (N48, observation); a question is asked when the list was the reply's last part.
-    const prior = view.filter(e => e?.role === 'assistant' && String(e.content ?? '').trim()).slice(-2).map(e => e.content);
-    // N69: the canonical pass reads the question rules only; a list was checked by the part that showed it.
-    const bulleted = path === 'canonical' ? out : dropRepeatedBullets(out, prior);
-    if (bulleted !== out) { fixes.push('repeat_bullets'); out = lastQuestion(bulleted) ? bulleted : [bulleted, asked ? null : await questionFor()].filter(Boolean).join('\n\n'); }
-    // N66 (B1): a bullet list whose topic does not match its question is dropped (a mood list under "Which place...?"); the one-question pass after it moves the question last.
-    const onTopic = path === 'canonical' ? out : dropOffTopicLists(out, listHeld);
-    if (onTopic !== out) { fixes.push('list_topic'); out = onTopic; }
-    const lastQ = () => questionKey(lastQuestion(out));
-    // N60 (e1): a yes that started cast looks or the places stores that step's inner question, whatever the reply asked. A reply that asks
-    // another step's forward question is left to the forward order below (N47 A12: the places gap comes first). The storyboard keeps its own
-    // rule: its forward question is the one replaced.
-    // N64: a yes that starts the places asks the place question only while the places are open (an answered place is not asked again).
-    // N69: the canonical pass does not restart a step: the part that answered the yes already chose its question.
-    const innerNow = path !== 'canonical' && startStep && !(startStep === 'world' && answered.place) ? innerQuestion(startStep, heldNotes) : null;
-    const ownForward = Boolean(startStep) && forwardTexts(startStep).some(q => questionKey(q) === lastQ());
-    // A tool-call message with no text is not a reply, so nothing is forced onto it.
-    const forcedInner = Boolean(innerNow) && out.trim() !== '' && (startStep === 'cast_looks' || startStep === 'world') && (ownForward || !forwardStep(out));
-    const startedQ = forcedInner ? questionKey(innerNow) : null;
-    if (innerNow && (forcedInner || ownForward) && lastQ() !== questionKey(innerNow)) {
-      out = replaceLastQuestion(out, innerNow);
-      fixes.push('accepted_step');
-      log({ event: 'accepted_step', turn_id: turnId, path, step: startStep });
-    }
-    // A storyboard question waits for the open gaps (N56, A6, B14): the form when the making is not set or the reply says it is not saved, then the
-    // cast looks, then the places. It runs before the forward order below, so the form is asked before the cast looks.
-    // The form choice written above (N62) names a storyboard too: it is the making question, not a storyboard question.
-    if (!formAsked && isStoryboardQ(lastQuestion(out))) {
-      const gap = storyGap(out, madeNow ?? state.making, forwardState({ held: heldNotes, entries: view, making: state.making }).phases);
-      if (gap) { out = replaceLastQuestion(out, gap === 'form' ? MAKING_QUESTION : innerQuestion(gap, heldNotes)); fixes.push('storyboard_gap'); }
-    }
-    // N69 (L30-A8, A9, B13): while a gap is open, a production step question is not asked. The earliest open gap is asked instead (the cast looks,
-    // then the places). A place described again with no held place gets the plain place question (A8), before the forward order.
-    // No held place: a place answered by a settled pair alone is still asked again when the person repeats the description.
-    const heldPlace = (heldNotes ?? []).some(n => n?.name && (isPlaceName(n.name) || Object.keys(n.fields ?? {}).some(k => PLACE_KEY_RE.test(k))));
-    const placeAgain = !notice && !heldPlace && repeatsPlaceAsk(view, userEntry);
-    if (placeAgain) { out = replaceLastQuestion(out, PLACE_QUESTION); fixes.push('place_again'); }
-    else if ((!answered.place || !answered.look || answered.lookless.length > 0) && OPEN_STEP_Q_RE.test(lastQuestion(out))) {
-      const castOpen = answered.lookless.length > 0 || !answered.look;
-      const gap = castOpen ? innerQuestion('cast_looks', heldNotes) : !answered.place ? PLACE_QUESTION : null;
-      if (gap) { out = replaceLastQuestion(out, gap); fixes.push('open_gap'); }
-    }
-    // N71 (L31-A8): a reply that offers one face to confirm asks for that confirmation ("Is that Evan?"), never another question.
-    const faceName = /\bone face to confirm\b/i.test(out) ? /\*\*([A-Z][^*]{0,40})\*\*/.exec(out)?.[1]?.trim() ?? null : null;
-    if (faceName && !/^(is that|shall we go with) /i.test(lastQuestion(out))) {
-      out = replaceLastQuestion(out, `Is that ${faceName}?`);
-      fixes.push('face_confirm');
-    }
-    const step = placeAgain ? null : forwardStep(out) ??(lastQ() === questionKey(OPENING_QUESTION) ? 'storyboard' : null);
-    if (step && FORWARD_ORDER.indexOf(step) > 0) {
-      const phases = forwardState({ held: heldNotes, entries: view, making: state.making }).phases;
-      const earlier = FORWARD_ORDER.slice(0, FORWARD_ORDER.indexOf(step)).find(s => {
-        const p = phases.find(x => x.step === s);
-        return !p.accepted && (p.open || (s === 'world' && NO_PLACES_RE.test(out)));
-      });
-      if (earlier) { out = replaceLastQuestion(out, innerQuestion(earlier, heldNotes)); fixes.push('forward_order'); }
-    }
-    // N58 (B11, B2, B10): a last question on a topic the person already answered is replaced by the next gap question, and so is one on the same
-    // open topic as the previous reply's last question (compared by topic, not only by text).
-    // A yes that started a step (N59, O5): its inner question follows the forward question on the same topic, so it is not a repeat.
-    // N63 (B12, B15): a generic change gate ("What would you like to change or add next?") is replaced by the next named gap, never by a generic one.
-    // N64 (item 6, CN63 B20): the change question is a generic gate once the person has answered it (a deferral, or the question was already
-    // asked), and once the form is set (item 1): the concrete step replaces it. Right after Verifying, before a form, it may still appear once.
-    const gate = lastQuestion(out);
-    const changeAgain = gate === CHANGE_QUESTION && (MAKING.includes(state.making) || view.some(e => e?.role === 'assistant' && String(e.content ?? '').includes(CHANGE_QUESTION)));
-    if (gate && (GENERIC_GATE_RE.test(gate) || (gate === CHANGE_QUESTION && (deferred || changeAgain)))) {
-      // N65 (B11): no named gap left means a concrete story question, never the generic gate as the whole reply.
-      const gap = [await repeatFreeQuestion(), await questionFor()].find(q => q && !GENERIC_GATE_RE.test(q) && q !== CHANGE_QUESTION)
-        ?? GENERIC_QUESTIONS.find(q => !assistantText(view).includes(q)) ?? GENERIC_QUESTIONS[0];
-      if (gap) { out = replaceLastQuestion(out, gap); fixes.push('generic_gate'); }
-    }
-    // N64 (item 1): once the form is set, the open opening question is replaced by the concrete step: the start question, then the moments. The
-    // storyboard's forward question keeps its wording (the N45 yes-to-step contract reads it), and a step that started on this yes keeps its inner
-    // question (N45); the step is the first one this chat has not asked.
-    const lastAsk = lastQuestion(out);
-    // N69: the topic repeat is checked by the part that asked (N40); the canonical pass keeps the question that part chose.
-    if (!placeAgain && lastAsk && !forwardStep(out) && !isConfirm(lastAsk) && questionKey(lastAsk) !== startedQ && isAnsweredQuestion(lastAsk, view, heldNotes)) {
-      out = replaceLastQuestion(out, await repeatFreeQuestion());
-      fixes.push('answered_question');
-    } else if (path !== 'canonical' && !placeAgain && lastAsk && !startStep && !isConfirm(lastAsk) && sameTopic(lastAsk, prevAsk(view), heldNotes) && questionKey(lastAsk) !== questionKey(prevAsk(view))) {
-      out = replaceLastQuestion(out, await repeatFreeQuestion());
-      fixes.push('topic_repeat');
-    }
-    // N65 (items 1-4): with the form set and every gap answered, the question is the next production step. The reply's question is replaced when
-    // it is a production or fixed question; a "your call" proposes the first open step; a yes to a two-way pick starts its first name.
-    const gapsOpen = !answered.place || !answered.look || answered.lookless.length > 0;
-    if (MAKING.includes(state.making) && !gapsOpen) {
-      const scenesNow = await scriptText();
-      const next = productionSteps({ making: state.making, held: heldNotes, entries: view, script: scenesNow })[0];
-      const formed = fixFormWords(out, state.making);
-      if (formed !== out) { fixes.push('form_words'); out = formed; }
-      const prevQ = prevAsk(view.slice(0, Math.max(0, view.indexOf(userEntry))));
-      const pickMatch = !notice && isYes(personText) ? MOMENT_Q_RE.exec(prevQ) : null;
-      const pickName = pickMatch ? sceneIn(pickMatch[1], productionScenes(heldNotes, scenesNow)) : null;
-      // A "your call" proposes the next open scene step (N71: never a review step).
-      const deferName = next.name;
-      if (pickName) {
-        const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
-        out = [`Starting with ${pickName}.`, lead, next.question].filter(Boolean).join(' ');
-        fixes.push('pick_start');
-      } else if (!notice && isDeferral(personText) && deferName) {
-        const lead = dropSentences(out, s => isInterrogative(s) || PROPOSE_RE.test(s)).trim();
-        out = [lead, `I'd go with ${deferName}. Shall we go with ${deferName}?`].filter(Boolean).join(' ');
-        fixes.push('production_proposal');
-      } else if (PRODUCTION_Q_RE.test(lastQuestion(out)) && lastQuestion(out) !== next.question && !(lastQuestion(out) === FORWARD_QUESTION[state.making] && !acceptedSteps(view).includes('storyboard'))) {
-        out = replaceLastQuestion(out, next.question);
-        fixes.push('production_step');
-      }
-    }
-    const last = endingOf(view);
-    if (last && lastQ() && lastQ() === last && lastQ() !== startedQ) {
-      out = replaceLastQuestion(out, await nextQuestion());
-      fixes.push('repeat_guard');
-      log({ event: 'repeat_guard', turn_id: turnId, path });
-    }
-    // The last check of the one-question rule (N56): the steps above may have added or moved a question.
-    const oneEnd = oneLast(out);
-    if (oneEnd !== out) { fixes.push('one_question'); out = oneEnd; }
-    // The fragment rule runs last (N59, B16): after every drop and rewrite above, including the save-phrase rewrites of the final reply, a sentence
-    // cut short is dropped whole. Questions are never fragments, so the closing question stays.
-    const whole = dropFragments(out);
-    if (whole !== out) { fixes.push('fragment'); out = whole; }
-    // A dispatched question swapped in above keeps the reply under the word cap too.
-    const cappedEnd = capDispatch(out);
-    if (cappedEnd !== out) { fixes.push('dispatch_cap'); out = cappedEnd; }
-    return { text: out, fixes };
-  };
+  // The reply is stored as the model wrote it (EJ Q3, Rule-No-Code-Checks): no code rewrites, drops or moves its sentences or questions.
+  const guardReply = async text => ({ text: String(text ?? ''), fixes: [] });
   // Every assistant reply of this turn is stored here: the guard runs on its text, the page is swapped from `shown` (what the page holds for
   // it, '' when none) to the guarded text, and the reply is persisted. The forward field of a finished reply is stored with it.
   const storeReply = async (entry, { path, shown = '' }) => {
     const { text, fixes } = await guardReply(entry.content ?? '', path);
     // A tool-call message with no text is not a reply: nothing is logged for it.
     if (String(entry.content ?? '').trim()) log({ event: 'reply_guard', turn_id: turnId, path, fixes });
-    if (fixes.includes('repeat_guard')) await safeRecord({ kind: 'repeat_question_fix', ok: true });
-    if (fixes.includes('accepted_step')) await safeRecord({ kind: 'accepted_step_fix', ok: true });
     if (text !== shown) { if (shown.trim()) send('replace', { from: shown, text }); else if (text) send('text', { delta: text }); }
     // The reply that says folded steps carries their notice keys (N53); transcript() does not show them.
     const noticeKeys = [...new Set(folds.map(f => f.noticeKey).filter(Boolean))];
@@ -2654,10 +2323,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   const standInReply = async (lead, path) => {
     lead = landedTells() || lead;
-    const question = await nextQuestion();
-    // A stand-in after a question this turn already stored (N55) says only its step lines: the stored question stays the turn's one question.
+    // The streamed text as it was, else the plain lead; the folded build steps' lines follow. No question is added by code (EJ Q3).
     const steps = carried.concat(takeFoldedNow());
-    const reply = withStepLines(turnAsked() ? '' : localQuestion(localWords(partial.trim() || lead), question), steps);
+    const reply = withStepLines(partial.trim() || lead, steps);
     const unsaved = text.trim() && !(await claimCtx(reply)).wrote ? text.trim() : '';
     // The stand-in replaces what the page shows: the text streamed in this call, else the text the timed-out call streamed.
     if (partial.trim()) await keepSuperseded();
@@ -2667,128 +2335,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   // Whether a write tool was called in this turn (a call that did not run still counts as an attempt): the save-news check reads it (N41).
   const writeAttempted = () => entries.slice(entries.indexOf(userEntry)).some(e => (e.tool_calls || []).some(c => !readOnlyCall(c.function?.name, c.function?.arguments)));
-  const fixReply = async r => {
-    // A step folded in while this turn ran is read before the fixes, so a fix that asks for the reply's own step lines sees it (N40).
-    carried.push(...takeFoldedNow());
-    // The build-time question fix (N51b) runs first, so the one-question rule below sees the gap question, not the approval question.
-    const built = await buildAskFix(r.text ?? '');
-    if (built !== null && built !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: built }); r.text = built; }
-    // After a yes, the step's own forward question is not asked again: a reply that repeats it has that question taken out.
-    if (yesStep) {
-      const cut = dropForward(r.text ?? '', yesStep);
-      if (cut !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: cut }); r.text = cut; }
-    }
-    // A deferral (N41: "your call", "suggest one"): when the reply proposes one option, its final question is the confirm of that option
-    // ("Shall we go with the diner?"), so the open question is never asked again. No model call.
-    // The person's deferral answered a yes/no proposal (N49): that proposal is accepted, so a reply that asks it again (the same question, or a
-    // save confirm) is replaced by the next question. The N41 confirm rewrite below does not apply to it.
-    if (askedYesNo) {
-      const again = lastQuestion(r.text ?? '');
-      if (again && isYesNoAsk(again) && (questionKey(again) === questionKey(askedYesNo) || /\bsave\b/i.test(again))) {
-        const kept = replaceLastQuestion(r.text ?? '', await questionFor());
-        await safeRecord({ kind: 'deferred_yes_fix', ok: true });
-        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-      }
-    }
-    const subject = deferred && !askedYesNo ? proposalSubject(proposalOf(r.text ?? '') ?? '') : null;
-    const confirm = subject ? `Shall we go with ${subject}?` : null;
-    const kept = confirm ? replaceLastQuestion(r.text ?? '', confirm) : (r.text ?? '');
-    const confirmed = kept !== (r.text ?? '');
-    if (confirmed) { deferConfirm = confirm; await safeRecord({ kind: 'proposal_confirm_fix', ok: true }); send('replace', { from: r.text ?? '', text: kept }); r.text = kept; }
-    // A passive answer (N37): a reply that asks the question it was handed back again asks to confirm its proposal instead. No model call.
-    // N60 (a1, b1): the option is named ("I'd go with X. Shall we go with X?"), never "that".
-    const optionCtx = async reply => ({ held: await heldOf(), reply, script: await scriptText(), said: entries.filter(e => e?.role === 'user' && !e.notice).map(e => String(e.display ?? e.content ?? '')) });
-    if (!confirmed && passive && questionKey(lastQuestion(r.text ?? '')) === questionKey(passive)) {
-      const option = deferralOption(passive, await optionCtx(r.text ?? ''));
-      if (option) {
-        deferConfirm = `Shall we go with ${option}?`;
-        const kept = replaceLastQuestion(r.text ?? '', `I'd go with ${option}. ${deferConfirm}`);
-        await safeRecord({ kind: 'passive_repeat_fix', ok: true });
-        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-      }
-    }
-    // A deferral with no proposal (N58, B21 "your call" stall; N59, B11b, B20b, STALL-B19): the reply's last question becomes the proposal of the
-    // open topic ("I'd go with X. Shall we go with X?"), which the person can confirm. No model call.
-    if (deferred && !askedYesNo && passive && !proposalOf(r.text ?? '')) {
-      const option = deferralOption(passive, await optionCtx(r.text ?? ''));
-      if (option) {
-        deferConfirm = `Shall we go with ${option}?`;
-        const kept = replaceLastQuestion(r.text ?? '', `I'd go with ${option}. ${deferConfirm}`);
-        await safeRecord({ kind: 'proposal_add_fix', ok: true });
-        send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-      }
-    }
-    // A fallback question the chat already asked is not asked again (N35): it is taken out, and the next gap question follows when none is left.
-    // A verbatim repeat of the previous reply is the repeat guard's case (N25), so it is left as it is here.
-    const prevSaid = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
-    const verbatim = Boolean(prevSaid) && sameReply(r.text ?? '', prevSaid.content);
-    const repeat = verbatim ? (r.text ?? '') : dropAskedFallback(r.text ?? '', entries);
-    if (repeat !== (r.text ?? '')) {
-      const kept = repeat.includes('?') ? repeat : [repeat.trim(), await questionFor()].filter(Boolean).join('\n\n');
-      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-    }
-    // A final question about a topic the person already answered (N39; a yes to a proposal counts) is replaced by the next gap question. No model call.
-    // A verbatim repeat of the previous reply is the repeat guard's case (N25), as above.
-    const asking = [...(r.text ?? '').matchAll(/[^.!?\n]*\?/g)].at(-1);
-    if (asking && !verbatim && !isConfirm(asking[0]) && isAnsweredQuestion(asking[0], entries, await heldOf(), await scriptText())) {
-      const kept = [(r.text ?? '').slice(0, asking.index).trim(), await questionFor()].filter(Boolean).join('\n\n');
-      await safeRecord({ kind: 'answered_repeat_fix', ok: true });
-      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-    }
-    await fixStale(r);
-    // The last-line safety: a repeated sentence is dropped before the other checks, so the page swaps the whole reply once.
-    const deduped = dedupeSentences(r.text ?? '');
-    if (deduped !== (r.text ?? '')) { send('replace', { from: r.text ?? '', text: deduped }); r.text = deduped; }
-    // A save that was never tried is not news (N41): "nothing from that pass was saved" goes when no write call was made in the turn.
-    const unattempted = dropUnattemptedSaves(r.text ?? '', writeAttempted());
-    if (unattempted !== (r.text ?? '')) { await safeRecord({ kind: 'unattempted_save_fix', ok: true }); send('replace', { from: r.text ?? '', text: unattempted }); r.text = unattempted; }
-    // The making is asked once (N29): with the making stored, the model's own question about it is taken out; if no question is left, the gap question follows.
-    const unmade = dropMakingAsk(r.text ?? '', state.making);
-    if (unmade !== (r.text ?? '')) {
-      const kept = unmade.includes('?') ? unmade : [unmade.trim(), await questionFor()].filter(Boolean).join('\n\n');
-      await safeRecord({ kind: 'making_guard', ok: true });
-      send('replace', { from: r.text ?? '', text: kept }); r.text = kept;
-    }
-    const reply = r.text ?? '';
-    if (!questionGuard || signal?.aborted) return;
-    const cctx = await claimCtx(reply);
-    // "You said / chose / confirmed ..." is backed only by an answer or a held note in this chat (N28).
-    let held = [];
-    try { held = await store.readHeld(user, project); } catch { held = []; }
-    const saidCtx = { held, pairs: settledPairs(entries) };
-    const flags = { words: WORDS_RE.test(reply), question: !oneQuestion(reply), consistent: contradicts(reply), invented: inventedClaim(reply, heardOf(entries)) !== null, claim: unsavedClaim(reply, cctx), said: unsaidClaim(reply, saidCtx) };
-    // A note claim with no note that worked is fixed locally, with no rewrite call (N39).
-    const noted = unbackedNote(reply, cctx);
-    const flagged = Object.values(flags).some(Boolean);
-    // The local story fixes (N40: talk sentences, ready claims, a save both said and not said) need no model call, so a reply that only has them is still fixed.
-    const lctx = { savedEver: cctx.savedEver, completeSeen: cctx.completeSeen };
-    const story = t => localSaves(localReady(localWords(t), lctx), lctx);
-    if (!flagged && !noted && story(reply) === reply) return;
-    let text = reply, rewritten = null;
-    if (flagged && reply.trim() && DEADLINE_MS - elapsed() >= REWRITE_MS) {
-      const facts = entries.slice(entries.indexOf(userEntry)).filter(e => e.role === 'tool').map(e => String(e.content ?? '')).join('\n').slice(0, 4000);
-      rewritten = await rewrite(combinedFix(flags) + ((flags.consistent || flags.claim || flags.said) ? '\n\nTool results this turn:\n' + facts : ''), reply);
-      if (rewritten) text = rewritten;
-    }
-    // A rewrite is kept only when it still passes the one-question rule (when that was flagged); otherwise the reply's own text is fixed locally.
-    const fixedQuestion = Boolean(rewritten) && oneQuestion(rewritten);
-    if (rewritten && (fixedQuestion || !flags.question)) text = rewritten;
-    else text = reply;
-    text = localSaid(localClaims(localNotes(story(text), cctx), cctx), saidCtx);
-    if (!oneQuestion(text)) text = localQuestion(text, await questionFor());
-    if (noted) await safeRecord({ kind: 'note_guard', ok: true });
-    if (flags.words) await safeRecord({ kind: 'words_guard', ok: Boolean(rewritten) });
-    if (flags.claim) await safeRecord({ kind: 'claim_guard', ok: Boolean(rewritten) });
-    if (flags.said) await safeRecord({ kind: 'said_guard', ok: Boolean(rewritten) });
-    if (flags.consistent) await safeRecord({ kind: 'consistency_guard', ok: Boolean(rewritten) });
-    if (flags.question) await safeRecord({ kind: 'question_guard', ok: fixedQuestion, ...(fixedQuestion ? {} : { fallback: true }) });
-    if (text === reply) return;
-    // The page swaps the streamed text for the fixed one; an empty reply has nothing to swap, so the text is added as new text.
-    if (reply.trim()) send('replace', { from: reply, text });
-    else send('text', { delta: text });
-    r.text = text;
-  };
-  // The steps folded into this turn (read now too, for a step that came in after the last call) start the final reply (N25).
   const stepLead = async r => {
     carried.push(...takeFoldedNow());
     const text = withStepLines(r.text, carried);
@@ -2796,20 +2342,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if ((r.text ?? '').trim()) send('replace', { from: r.text, text }); else send('text', { delta: text });
     r.text = text;
   };
-  // A final reply that repeats the previous stored reply (stored less than REPEAT_WINDOW_MS ago) is withdrawn from the page and the store (N25).
-  // Its place: "Got it." and the gap question for a person message that is still unanswered; nothing for a notice. Returns true when withdrawn.
-  const repeatGuard = async r => {
-    const reply = r.text ?? '';
-    const prev = [...stored].reverse().find(e => e?.role === 'assistant' && !e.interrupted && String(e.content ?? '').trim());
-    if (!reply.trim() || !prev || !(Date.now() - Date.parse(prev.at) < REPEAT_WINDOW_MS) || !sameReply(reply, prev.content)) return false;
-    // After a question this turn already stored (N55) the ack is the step lines only, so "Got it." does not repeat the question.
-    const ack = !notice && String(text ?? '').trim() ? withStepLines(turnAsked() ? '' : `${TIMEOUT_LEAD} ${await questionFor()}`, carried) : '';
-    send('replace', { from: reply, text: ack });
-    await safeRecord({ kind: 'repeat_guard', ack: Boolean(ack) });
-    r.text = ack;
-    return true;
-  };
-  // The stored row of a tool result: the body shortened, defanged and wrapped; the structured data kept when small.
   const toolRow = (c, res) => {
     const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
     const data = dataObject(res.data);
@@ -2821,7 +2353,6 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   if (notice?.step === OPEN_STEP) {
     const started = Date.now();
     // The gap question is read in parallel (it reads the graph): it is only the fallback when the model gives no reply in time.
-    const gapAsk = stockGap().catch(() => NEXT_QUESTION);
     // The facts the opening message is written from: the stage, the form, the settled topics, the steps not started and the chat so far.
     const heldNow = await heldOf(), scriptNow = await scriptText();
     const a = answeredTopics(entries, heldNow, scriptNow);
@@ -2858,8 +2389,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
     const streamed = String(r?.text ?? '').trim() ? r.text : partial;
     // With no rundown in time, the fallback is the gap question, dispatched into story-made options when dispatch is on (never the bare stock question).
-    const fallbackAsk = streamed.trim() ? '' : await dispatchOf(await gapAsk).catch(() => NEXT_QUESTION);
-    const text = streamed.trim() ? streamed : [NOTICE_LEAD.open, fallbackAsk].join(fallbackAsk.includes('\n') ? '\n\n' : ' ');
+    const text = streamed.trim() ? streamed : NOTICE_LEAD.open;
     // The opening message is stored as written: the interview reply guards (one question, no lists) are not for it.
     if (!streamed.trim()) send('text', { delta: text });
     await persist({ role: 'assistant', content: text, open: true, at: new Date().toISOString() });
@@ -2893,16 +2423,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // EJ loop: the model's closing beat (its "I picture ..." suggestion and the question about it) is kept, not the question alone:
     // "Does that feel close to how you imagine her?" with its suggestion dropped pointed at nothing.
     const said = r ? noticeBeat(r.text) : '';
-    const usable = Boolean(said) && oneQuestion(said) && !WORDS_RE.test(said) && dropMakingAsk(said, state.making) === said;
-    const question = usable ? said : makingDue() ? MAKING_QUESTION : await questionFor();
+    // The model's own words, as it wrote them (EJ Q3); with none, the Studio's step lines alone.
+    const question = said;
     // The build steps are said in build order (N54); any other step (a background result) follows them.
     const stepRank = s => (NOTICE_STEPS.includes(s) ? NOTICE_STEPS.indexOf(s) : NOTICE_STEPS.length);
     const lead = [...new Set([notice.step, ...carried])].sort((a, b) => stepRank(a) - stepRank(b)).map(s => NOTICE_LEAD[s]).filter(Boolean);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     // A kept beat that already opens with the step's words ("Your story is complete: ...") is not preceded by the same line again.
     const opener = s => String(s ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
-    const shown = lead.filter(l => !(question === said && opener(said) === opener(l)));
-    await storeReply({ role: 'assistant', content: [...shown, question].join(question.includes('\n') ? '\n\n' : ' '), at: new Date().toISOString() }, { path: 'notice' });
+    const shown = lead.filter(l => !(question && opener(said) === opener(l)));
+    await storeReply({ role: 'assistant', content: [...shown, question].filter(Boolean).join(question.includes('\n') ? '\n\n' : ' '), at: new Date().toISOString() }, { path: 'notice' });
     return finish();
   }
 
@@ -2911,8 +2441,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The tool work is bounded by rounds and by time: past either, no new model call, and the final no-tools call writes the reply.
     if (timeUp || toolRounds >= maxToolRounds || outOfTime()) { timeUp = true; break; }
     const started = Date.now();
-    const guard = guardNext ? [{ role: 'system', content: guardNext }] : [];
-    guardNext = null;
+    const guard = [];
     let r;
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
     const call = timed(toolWaitMs);
@@ -2939,72 +2468,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
-    // Only the turn's final message asks. A message that also calls tools is shown before the turn ends, so its "?" becomes a statement now.
-    // The words guard runs here too (N28): a line before a tool call is shown and stored before the final reply, so it is fixed now.
-    if (questionGuard && calls.length && WORDS_RE.test(r.text ?? '')) {
-      const fixed = localWords(r.text);
-      send('replace', { from: r.text, text: fixed });
-      r.text = fixed;
-      await safeRecord({ kind: 'words_guard', ok: true, intermediate: true });
-    }
-    // N56: its questions are dropped (not swapped to statements); the final message asks the turn's one question.
-    if (questionGuard && calls.length && sentenceParts(r.text).some(p => isInterrogative(p) && p.trim())) {
-      const plain = dropSentences(r.text, s => isInterrogative(s));
-      send('replace', { from: r.text, text: plain });
-      r.text = plain;
-      await safeRecord({ kind: 'question_guard', ok: true, intermediate: true });
-    }
-    // A final reply can trigger one guard call (promise, unchecked correction, failed tool). Such a reply is not the last one: the guard's retry is.
-    const reply = r.text || '';
-    const promiseNow = !toolUsed && !guarded && PROMISE_RE.test(reply);
-    const checkNow = correctionOpen && !checkGuarded;
-    const failNow = lastFailed && !failGuarded && (PROMISE_RE.test(reply) || CLAIM_RE.test(reply));
-    const staleNow = !calls.length && !staleGuarded && APPROVE_TELL_RE.test(reply) && await buildRunning(ctx, project);
-    // A text-only reply that a guard retry follows is superseded by the retry: it is withdrawn from the page, so the person never
-    // sees two replies in one message (N20). The retry's reply is the one fixed, stored and shown.
-    const retry = !calls.length && (promiseNow || checkNow || failNow || staleNow);
-    const last = !calls.length && !retry;
-    // An empty final message is not fixed here: the turn's last call below writes the reply from the tool results, then fixes it.
-    if (questionGuard && last && r.text?.trim()) await fixReply(r);
-    // The final reply starts with the folded steps' lines, and a repeat of the previous reply is withdrawn (N25).
-    let repeated = false;
-    if (last && r.text?.trim()) { await stepLead(r); repeated = await repeatGuard(r); }
-    if (repeated) withdrawn = true;
-    if (retry && reply.trim()) send('replace', { from: reply, text: '' });
-    // The page withdrew a superseded reply, so the store does not keep it either: a reload shows what the person saw.
-    if (!retry && (!repeated || r.text)) r.text = await storeReply({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() }, { path: 'loop', shown: r.text || '' });
-    lastText = retry ? '' : (r.text || '');
-    if (!calls.length) {
-      // A promise of a story change with no tool call in the whole turn: one more call, with the guard message, then stop.
-      if (promiseNow) {
-        guarded = true;
-        guardNext = PROMISE_GUARD;
-        await safeRecord({ kind: 'promise_guard' });
-        continue;
-      }
-      // A correction was sent but its name was not looked up in the graph: one more call to check, then stop.
-      if (checkNow) {
-        checkGuarded = true;
-        guardNext = CHECK_GUARD;
-        await safeRecord({ kind: 'check_guard' });
-        continue;
-      }
-      // The last tool call failed and the reply claims a change anyway: one more call to fix it or say what was not saved.
-      if (failNow) {
-        failGuarded = true;
-        guardNext = FAIL_GUARD;
-        await safeRecord({ kind: 'fail_guard' });
-        continue;
-      }
-      // The reply tells the person to press Approve while the build is already running: one more call without that line.
-      if (staleNow) {
-        staleGuarded = true;
-        guardNext = STALE_APPROVE_GUARD;
-        await safeRecord({ kind: 'stale_approve_guard' });
-        continue;
-      }
-      break;
-    }
+    const last = !calls.length;
+    // The final reply starts with the folded build steps' lines (Studio notices, not a change to the model's words).
+    if (last && r.text?.trim()) await stepLead(r);
+    r.text = await storeReply({ role: 'assistant', content: r.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } : {}), at: new Date().toISOString() }, { path: 'loop', shown: r.text || '' });
+    lastText = r.text || '';
+    if (!calls.length) break;
     toolUsed = true;
     // A round that only loads guides (read_skill, skill) is instant and does no work: it does not use up a tool round (loop 7: a guide read
     // twice left no round for the cover itself). The turn's deadline still bounds every round.
@@ -3061,14 +2530,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const { row, clean, data } = toolRow(c, res);
       const landed = landedRow(row);
       log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: landed ? 'ok' : 'failed', ms: Date.now() - toolStarted });
-      lastFailed = !landed;
       if (landed && (isSaveWrite(c.name, c.args) || c.name === 'workspace' || c.name === 'states')) {
         try { await ctx?.invalidateStoryCache?.(project); } catch { /* non-blocking cache invalidation */ }
       }
       if (landed && cardTool(c.name, res.data)) cardShown = true;
       if (landed && c.name === 'fill_fields' && Array.isArray(dataObject(res.data)?.explore) && dataObject(res.data).explore.length) sketchesShown = true;
-      if (c.name === 'graph_find') correctionOpen = false;
-      if (c.name === 'graph_note' && isCorrectionNote(c.args)) correctionOpen = true;
       // A making stored in this turn is the choice from here on: the NOW line and the fallback question read it (N28).
       const made = landed ? madeHere(c.name, c.args, project) : null;
       if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
@@ -3078,7 +2544,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     }
   }
   // A turn never ends empty: when the loop ran out of turns or time, or the last model message had no text, one more call with no tools writes the reply.
-  if (!failed && !signal?.aborted && !withdrawn && (timeUp || turn >= maxTurns || !lastText.trim())) {
+  if (!failed && !signal?.aborted && (timeUp || turn >= maxTurns || !lastText.trim())) {
     const started = Date.now();
     let r;
     const call = timed(DEADLINE_MS);
@@ -3102,11 +2568,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     // The context load of each call (EJ loop): prompt tokens and how many of them the provider served from its cache.
     log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
-    await fixReply(r);
     await stepLead(r);
-    const repeated = await repeatGuard(r);
     await keepSuperseded();
-    if (!repeated || r.text) r.text = await storeReply({ role: 'assistant', content: r.text || '', at: new Date().toISOString() }, { path: 'final', shown: r.text || '' });
+    r.text = await storeReply({ role: 'assistant', content: r.text || '', at: new Date().toISOString() }, { path: 'final', shown: r.text || '' });
   }
   return finish();
 }
