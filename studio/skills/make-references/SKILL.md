@@ -18,28 +18,26 @@ Runs the reference pipeline in the locked order: confirm the chosen states, coun
 - Not for one kind of picture when the person names it (use the cast, location or prop skill); not for storyboard frames (`build-storyboard`).
 
 ## Inputs
-Entry `makeReferences({ ctx, project_id, scope, nodes, exclude, confirmed_states, step })` in `index.mjs`, descriptor `MAKE_REFERENCES`:
+Entry `makeReferences({ ctx, project_id, scope, nodes, exclude, confirmed_states })` in `index.mjs`, descriptor `MAKE_REFERENCES`:
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`. Required.
 - `scope`: `all` (every reference the graph needs) or `chosen` (only `nodes`). Required.
 - `nodes`: node ids (cast, location or prop), 1 to 200, unique. Required with `scope: chosen`; refused with `scope: all`.
-- `exclude`: item keys to leave out, as the estimate lists them. Only with `scope: chosen`.
+- `exclude`: item keys to leave out, as the approval card lists them. Only with `scope: chosen`.
 - `confirmed_states`: state ids the person chose in `suggest-states`, 1 to 50. Confirmed first when given.
-- `step`: `estimate` (default) or `request`.
 - Kind filters (cast only, location only) are not in the chat wave tool. The chat passes node ids for that.
 
 ## Outputs
 - `steps`: the states confirm result, when `confirmed_states` was given. Otherwise empty.
-- `wave`: the wave card. With `estimate`: `items`, `estimate_credits`, `state`, nothing written. With `request`: the card with `approve`, which the person presses on the chat.
+- `wave`: the wave card. The card with `approve`: `items`, `estimate_credits`, `state`. The person presses Approve on the chat; nothing is written before that.
 - After approval (Morpheus Wire): each item is generated, checked, stored unmarked, dissected where it is a sheet or a grid, linked to its node with its role, and streamed to the graph. The person then walks all results in one list with one total; rejected items are redone alone.
 
 ## How to run it
 ```
-makeReferences({ ctx, project_id: 'project_julie', scope: 'all' })                       // estimate of everything missing
+makeReferences({ ctx, project_id: 'project_julie', scope: 'all' })                       // approval card for everything missing
 makeReferences({ ctx, project_id: 'project_julie', scope: 'chosen', nodes: ['julie'],
-                 confirmed_states: ['julie_wet_hair'] })                                  // confirm, then estimate
-makeReferences({ ctx, project_id: 'project_julie', scope: 'all', step: 'request' })       // the one approval card
+                 confirmed_states: ['julie_wet_hair'] })                                  // confirm, then approval card
 ```
-The entry calls `states` (`action: 'confirm'`) when states are given, then `wave` (`action: 'estimate' | 'request_approval'`, `wave: 'references'`, with `include` as `<node>:` prefixes when scope is chosen).
+The entry calls `states` (`action: 'confirm'`) when states are given, then `wave` (`action: 'request_approval'`, `wave: 'references'`, with `include` as `<node>:` prefixes when scope is chosen).
 
 The walk of the finished wave is `reviewReferences({ ctx, project_id, wave_id, action, decisions })`, descriptor `REVIEW_REFERENCES`. It calls the chat tool `review`:
 ```
@@ -69,7 +67,7 @@ Failure rules (MEDIA_LOCKED §2): a provider failure falls back to the route's f
 - The director board is never part of the pipeline's output (see build-storyboard).
 
 ## Errors and what they mean
-- `invalid_request`: the entry refused the input: `scope: chosen` without `nodes`; `nodes` or `exclude` with `scope: all`; a duplicate; an empty `confirmed_states`; an unknown `step` or `scope`.
+- `invalid_request`: the entry refused the input: `scope: chosen` without `nodes`; `nodes` or `exclude` with `scope: all`; a duplicate; an empty `confirmed_states`; an unknown `scope`.
 - `project_id_required: open a project or pass project_id`: no project given and none open.
 - `invalid_arguments`: a chat tool refused its arguments. Also what a failing `states` confirm returns; the wave is then not priced.
 - `GRAPH_NOT_MATURE`: from `states`, the graph is not complete. Confirm is refused.
@@ -79,7 +77,7 @@ Failure rules (MEDIA_LOCKED §2): a provider failure falls back to the route's f
 - Known gap: the locked rule "after story and style are confirmed" is not enforced by code. No code raises `style_not_confirmed`. The chat must ask before it calls this skill.
 
 ## Proof
-pending live proof. No run exists yet. The proof is one full pass on a test project: one estimate, one approval, the walk of all results, one rejected item redone alone.
+pending live proof. No run exists yet. The proof is one full pass on a test project: one approval request, the walk of all results, one rejected item redone alone.
 
 ## Conversation-driven operation
 For the chat agent. The person hears "pictures" and "references", never waves, routes, tiers or ids.
@@ -92,12 +90,13 @@ For the chat agent. The person hears "pictures" and "references", never waves, r
 
 **The call**
 - If the person has chosen states: pass them as `confirmed_states`.
-- Always estimate first: `makeReferences({ project_id, scope, nodes?, confirmed_states?, step: 'estimate' })`. Read the total out.
-- When the person agrees: the same call with `step: 'request'`. The card shows on the chat for the person's Approve.
+- Send the approval request: `makeReferences({ project_id, scope, nodes?, confirmed_states? })`. The card shows the total; read it out.
+- The card shows on the chat for the person's Approve.
 - If the story or the style is not confirmed yet, ask first; do not run the pipeline.
 
 **What to tell the user**
-- Estimate: "The references would cost about <estimate_credits> credits for <n> pictures. Want me to send it for your approval?"
+- Request: "The references are ready for your approval: <n> pictures, about <estimate_credits> credits."
+
 - After request: "Approve the card to start. Nothing is made until you do."
 - Progress: stay quiet until the state changes.
 - Done: "The pictures are ready. Walk through them, and tell me which to redo."

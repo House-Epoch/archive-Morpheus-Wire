@@ -10,31 +10,28 @@ relatedTo: [make-references, generate-cast-references, generate-location-referen
 # build-storyboard
 
 ## What it does
-Turns up to six consecutive time points into storyboard frames: one frame per time point, 5 seconds each. The frames are made in one Nano Banana 2.1 edit of a 3x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is an internal input to video and is never shown, previewed, linked, downloaded or named to the person. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an estimate or an approval request. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame. Approving the storyboard is not in chat yet: it needs the person's own approval card, which is not built.
+Turns up to six consecutive time points into storyboard frames: one frame per time point, 5 seconds each. The frames are made in one Nano Banana 2.1 edit of a 3x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is an internal input to video and is never shown, previewed, linked, downloaded or named to the person. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an approval request, whose card shows the price. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame. Approving the storyboard is not in chat yet: it needs the person's own approval card, which is not built.
 
 ## When to use it
 - The reference pictures the scenes need are done (`make-references`, or the cast and location skills).
 - The person asks for the storyboard of a scene, up to six time points at a time.
-- Not for a single picture (generate_image in the chat), not for references (`make-references`), and not for the final video itself.
+- Not for a single picture, not for references (`make-references`), and not for the final video itself.
 
 ## Inputs
-Entry `buildStoryboard({ ctx, project_id, time_points, step })` in `index.mjs`, descriptor `BUILD_STORYBOARD`:
+Entry `buildStoryboard({ ctx, project_id, time_points })` in `index.mjs`, descriptor `BUILD_STORYBOARD`:
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`. Required.
 - `time_points`: array of time point ids (`time_point_` followed by letters, digits or underscores), 1 to 6, unique, in story order. Required.
-- `step`: `estimate` (default) or `request`.
 - The project shape (aspect ratio) is the project's (16:9 boards); single frames and video follow the project shape.
 
 ## Outputs
-- `estimate`: the wave card for `storyboards`: the frames (`items`), `estimate_credits`, `state`. Writes nothing.
-- `request`: the same card with `approve`. The person approves the frames, not a board.
+- The wave card for `storyboards` with `approve`: the frames (`items`), `estimate_credits`, `state`. The person approves the frames, not a board.
 - After approval, each frame is stored unmarked and linked to its time point with role `frame`. The composed board is kept inside the service and is not returned by any tool.
 
 ## How to run it
 ```
-buildStoryboard({ ctx, project_id: 'project_julie', time_points: ['time_point_0001', 'time_point_0002'] })                // estimate
-buildStoryboard({ ctx, project_id: 'project_julie', time_points: ['time_point_0001', 'time_point_0002'], step: 'request' }) // approval card
+buildStoryboard({ ctx, project_id: 'project_julie', time_points: ['time_point_0001', 'time_point_0002'] })                // approval card
 ```
-The entry calls the chat tool `wave` with `{ action: 'estimate' | 'request_approval', wave: 'storyboards', include: ['time_point_0001:', ...] }`. The item key format for storyboard frames (`<time point>:`) is INFERRED from the reference items; confirm it on the first live estimate.
+The entry calls the chat tool `wave` with `{ action: 'request_approval', wave: 'storyboards', include: ['time_point_0001:', ...] }`. The item key format for storyboard frames (`<time point>:`) is INFERRED from the reference items; confirm it on the first live card.
 
 ## What runs inside
 Routes per MEDIA_LOCKED §7 and §8.
@@ -75,11 +72,11 @@ For the chat agent. The person hears about frames, never about boards, layouts o
 - Not this skill: the references the frames use (make-references), a single picture, or the final video.
 
 **The call**
-- Estimate first: `buildStoryboard({ project_id, time_points, step: 'estimate' })` through the chat `wave` tool. The time point ids come from `graph_window`. If the scene has more than six time points, split it into parts of six and say so.
-- When the person agrees: the same call with `step: 'request'`. The frames card then shows on the chat.
+- Send the approval request: `buildStoryboard({ project_id, time_points })` through the chat `wave` tool. The card shows the frames and the price. The time point ids come from `graph_window`. If the scene has more than six time points, split it into parts of six and say so.
+- The frames card then shows on the chat for the person's Approve.
 
 **What to tell the user**
-- Estimate: "The storyboard for the bar scene is six frames, about <estimate_credits> credits. Want me to send the frames for your approval?"
+- Request: "The storyboard for the bar scene is six frames, about <estimate_credits> credits. The card is ready for your approval."
 - After request: "Approve the frames card to start. Nothing is made until you do."
 - Done: "The storyboard frames are ready. Look them over, and tell me which frame to redo."
 - Review: read the frames with `reviewStoryboard` `results` and tell the person the list and the total. Record keep or redo per frame with `submit`; only rejected frames are redone, as one wave they approve. The storyboard is not approved in chat, so video and final output wait for the person's own approval, which is not built yet. Never say a frame is kept, redone or approved before the review call returns ok.

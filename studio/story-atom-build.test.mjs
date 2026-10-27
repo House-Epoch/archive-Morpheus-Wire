@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
+
+const P = 'project_julie_opening';
+
+test('offersBuild: only a Story Atom that lists story_atom_pregraph_start runs the build itself', () => {
+  assert.equal(offersBuild([{ name: 'story_atom_run' }, { name: 'story_atom_pregraph_start' }]), true);
+  assert.equal(offersBuild([{ name: 'story_atom_run' }]), false);
+  assert.equal(offersBuild(undefined), false);
+});
+
+test('runStoryAtomBuild: starts the build by project, polls story_atom_run, reports each new job, and returns Story Atom\'s result', async () => {
+  const calls = [], events = [];
+  const polls = [
+    { run: 'run_1', status: 'running', job: 'stage1', done: false },
+    { run: 'run_1', status: 'running', job: 'stage1', done: false },
+    { run: 'run_1', status: 'running', job: 'binding', done: false },
+    { run: 'run_1', status: 'done', job: 'binding', done: true, graph_status: 'satisfied', result: { done: true, time_points: 168, flagged: 0 } },
+  ];
+  const call = async (name, args) => {
+    calls.push([name, args]);
+    return name === 'story_atom_pregraph_start' ? { project_id: P, run: 'run_1', status: 'running', done: false } : polls.shift();
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async () => undefined });
+  assert.deepEqual(calls[0], ['story_atom_pregraph_start', { project_id: P }]);
+  assert.ok(calls.slice(1).every(([n, a]) => n === 'story_atom_run' && a.run === 'run_1'));
+  assert.deepEqual(events.map(e => e.type + (e.job ? ':' + e.job : '')), ['build_started', 'build_job:stage1', 'build_job:binding', 'mvg']);
+  assert.deepEqual(result, { done: true, time_points: 168, flagged: 0, graph_status: 'satisfied', run: 'run_1' });
+});
+
+test('runStoryAtomBuild: a failed run throws Story Atom\'s error; a stop ends the polling', async () => {
+  const failing = async name => (name === 'story_atom_pregraph_start' ? { run: 'run_2' } : { run: 'run_2', status: 'failed', error: { message: 'NO_SOURCE' } });
+  await assert.rejects(() => runStoryAtomBuild({ call: failing, project: P, sleep: async () => undefined }), /NO_SOURCE/);
+  const stop = new AbortController();
+  const running = async name => (name === 'story_atom_pregraph_start' ? { run: 'run_3' } : (stop.abort(), { run: 'run_3', status: 'running' }));
+  const { result } = await runStoryAtomBuild({ call: running, project: P, signal: stop.signal, sleep: async () => undefined });
+  assert.deepEqual(result, { done: false, stopped: true, run: 'run_3' });
+});

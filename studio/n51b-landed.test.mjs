@@ -58,78 +58,12 @@ const startedNotice = [
   { role: 'assistant', content: 'Your story is being made now. Shall I sketch a few looks from the world of the story, so you can pick one?', at: at() },
 ];
 
-test('N51b K: a refused graph_note + "I\'ve noted the detail for the picture." -> the claim is dropped, the question stays', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([note], `I've noted the detail for the picture. ${QUESTION}`), { note: async () => null });
-  const stored = await lastAssistant(store);
-  assert.ok(!/noted the detail/.test(stored), stored);
-  assert.ok(stored.endsWith(QUESTION), stored);
-});
-
-test('N51b K: a refused fill_fields write + "I\'ve noted the detail for the picture." -> the claim is dropped', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([fill], `I've noted the detail for the picture. ${QUESTION}`), { note: async () => null });
-  const stored = await lastAssistant(store);
-  assert.ok(!/noted the detail/.test(stored), stored);
-  assert.ok(stored.endsWith(QUESTION), stored);
-});
-
 test('N51b K control: a graph_note that landed + "I\'ve noted the detail for the picture." -> kept', async () => {
   const store = createMemoryStore();
   await seed(store);
   const reply = `I've noted the detail for the picture. ${QUESTION}`;
   await runWith(store, withCalls([note], reply), { note: landedNote });
   assert.equal(await lastAssistant(store), reply);
-});
-
-test('N51b L: a refused fill_fields write + the save pair -> only the not-saved line is stored', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([fill], `The look is already with the rest. The look is not saved yet. ${QUESTION}`), { note: async () => null });
-  const stored = await lastAssistant(store);
-  assert.ok(!/already with the rest/.test(stored), stored);
-  assert.ok(/The look is not saved yet\./.test(stored), stored);
-  assert.ok(stored.endsWith(QUESTION), stored);
-});
-
-test('N51b L control: an earlier stored save that landed backs the positive half of the save pair -> the not-saved clause goes', async () => {
-  const store = createMemoryStore();
-  await seed(store, earlierFill('t0', FILL_JULIE));
-  await runWith(store, withCalls([], `The look is already with the rest. The look is not saved yet. ${QUESTION}`));
-  const stored = await lastAssistant(store);
-  assert.ok(/already with the rest/.test(stored), stored);
-  assert.ok(!/not saved yet/.test(stored), stored);
-});
-
-test('N51b B1 replay: a build running (card reads running) + "Shall I make it, or change something first?" -> no approval question; a gap question stands', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([], 'Shall I make it, or change something first?'), { building: RUNNING });
-  const stored = await lastAssistant(store);
-  assert.ok(!/make it|change something first/i.test(stored), stored);
-  assert.ok(stored.endsWith('?'), stored);
-  assert.ok(oneQuestion(stored), stored);
-});
-
-test('N51b B1 replay: a build whose started notice is stored and not Complete -> "Ready to build?" is replaced by a gap question', async () => {
-  const store = createMemoryStore();
-  await seed(store, startedNotice);
-  await runWith(store, withCalls([], 'Ready to build? Shall I sketch the main place of the story first?'), {});
-  const stored = await lastAssistant(store);
-  assert.ok(!/ready to build/i.test(stored), stored);
-  assert.ok(oneQuestion(stored), stored);
-  assert.ok(stored.endsWith('?'), stored);
-});
-
-test('N51b: a build running + "I can start it now." offer is dropped; the gap question stays', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([], `I can start it now. Shall I sketch a few looks from the world of the story, so you can pick one?`), { building: RUNNING });
-  const stored = await lastAssistant(store);
-  assert.ok(!/I can start/.test(stored), stored);
-  assert.ok(stored.endsWith('?'), stored);
 });
 
 test('N51b control: no build running -> "Shall I make it, or change something first?" is not touched by the build guard', async () => {

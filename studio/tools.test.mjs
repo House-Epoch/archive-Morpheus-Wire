@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -147,7 +147,7 @@ test('build_graph: text builds into the open project while it has no story; a st
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
   const wave = TOOLS.find(t => t.name === 'wave');
-  assert.deepEqual(wave.params.properties.action.enum, ['estimate', 'request_approval', 'read']);
+  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read']);
   assert.ok(!('idempotency_key' in wave.params.properties));
   const ctx = stubCtx();
   for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);
@@ -157,6 +157,18 @@ test('wave: no approve action; request_approval injects the idempotency key', as
   assert.equal(r.ok, true);
   assert.deepEqual(ctx.calls[0], ['morpheus', 'request_wave_approval', { wave: 'output', workspace_id: 'ws_1', project_id: P, idempotency_key: 'studio_fixed' }]);
   assert.ok(!('approval_url' in r.data));
+});
+
+test('wave: a call without workspace_id goes out with the active workspace (conversation first, else the project current one)', async () => {
+  const conv = stubCtx({ conversationId: 'conv_1', workspaceId: 'ws_conv' });
+  assert.equal((await runTool(conv, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output' }))).ok, true);
+  assert.deepEqual(conv.calls.at(-1), ['morpheus', 'request_wave_approval', { wave: 'output', project_id: P, workspace_id: 'ws_conv', idempotency_key: 'studio_fixed' }]);
+  const proj = stubCtx();
+  const open = proj.sa;
+  proj.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'open'
+    ? (proj.calls.push(['sa', name, args]), ok({ project_id: args.project_id, current_workspace_id: 'ws_current' })) : open(name, args));
+  assert.equal((await runTool(proj, 'wave', JSON.stringify({ action: 'read', wave_id: WAVE }))).ok, true);
+  assert.deepEqual(proj.calls.at(-1), ['morpheus', 'read_wave', { wave_id: WAVE, project_id: P, workspace_id: 'ws_current' }]);
 });
 
 test('wave: request_approval returns a compact card binding for the chat card, never a ticket', async () => {
@@ -172,48 +184,6 @@ test('wave: request_approval returns a compact card binding for the chat card, n
   assert.ok(!/ticket/i.test(JSON.stringify(r.data)));
   const read = await runTool(ctx, 'wave', JSON.stringify({ action: 'read', wave_id: approve.wave_id, workspace_id: 'ws_1' }));
   assert.deepEqual(read.data.approve, approve);
-});
-
-test('generate_image only creates a pending request: no hold, no submit, no approval reachable', async () => {
-  const requests = [];
-  const ctx = stubCtx({ async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; } });
-  const r = await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium' }));
-  assert.equal(r.ok, true);
-  assert.equal(r.data.status, 'awaiting_approval');
-  assert.match(r.data.note, /Approve/);
-  assert.deepEqual(requests, [{ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium', project_id: P }]);
-  assert.deepEqual(ctx.calls.map(c => c.slice(0, 2)), [['sa', 'story_atom_projects']], 'the only service call is a read of the project shape: no hold, no submit');
-  for (const bad of [{ prompt: 'x', resolution: '4k' }, { prompt: 'x', quality: 'max' }, { prompt: '' }, { prompt: 'x', approve: true }, { prompt: 'x', reference_media_ids: ['nope'] }]) {
-    assert.equal((await runTool(ctx, 'generate_image', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
-  }
-  assert.equal(requests.length, 1);
-  for (const t of TOOLS) assert.ok(!/approve|press/i.test(t.name), t.name);
-});
-
-test('generate_image takes the active workspace shape when none is given; a given shape wins; no shape = no key', async () => {
-  const requests = [], seen = [];
-  let wsShape = '4:5';
-  const ctx = stubCtx({
-    async sa(name, args) {
-      seen.push([name, args]);
-      if (name === 'story_atom_projects') return ok({ project_id: P, current_workspace_id: 'workspace_social' });
-      if (name === 'story_atom_workspace') return ok({ id: 'workspace_social', aspect_ratio: wsShape });
-      return ok({});
-    },
-    async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; },
-  });
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a tall street at night' }));
-  assert.deepEqual(requests.at(-1), { prompt: 'a tall street at night', project_id: P, aspect_ratio: '3:4' }, '4:5 is not an image shape: nearest is 3:4');
-  assert.deepEqual(seen.map(([n]) => n), ['story_atom_projects', 'story_atom_workspace']);
-  wsShape = '9:16';
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
-  assert.equal(requests.at(-1).aspect_ratio, '9:16');
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x', aspect_ratio: '1:1' }));
-  assert.equal(requests.at(-1).aspect_ratio, '1:1', 'an explicit shape wins');
-  assert.equal(seen.filter(([n]) => n === 'story_atom_projects').length, 2, 'an explicit shape skips the lookup');
-  wsShape = null;
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
-  assert.equal('aspect_ratio' in requests.at(-1), false, 'no shape set: the image default applies');
 });
 
 test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
@@ -288,14 +258,19 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(two[0].opened_at, null);
 });
 
-test('skills: registry and slices', () => {
-  assert.ok(SKILLS['story-atom'] && SKILLS['story-atom-loop'] && SKILLS['story-atom-add-source'] && SKILLS['morpheus-agents']);
-  assert.ok(Object.keys(SKILLS).every(n => !n.includes('_')));
-  assert.ok(!Object.values(SKILLS).some(f => f.replaceAll('\\', '/').includes('/prompts/')));
-  const a = readSkillFile('story-atom', 0, 100);
+test('skills: each guide is read through its own service tool, never a file', async () => {
+  assert.deepEqual(Object.keys(SKILLS), ['story-atom', 'morpheus-agents', 'morpheus-skills']);
+  const text = 'x'.repeat(250);
+  const ctx = stubCtx({ async sa(name, args) { ctx.calls.push(['sa', name, args]); return ok({ text }); } });
+  const a = await readSkill(ctx, 'story-atom', 0, 100);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_skill', {}]);
   assert.equal(a.content.length, 100);
-  assert.ok(a.next_offset === 100 && a.total_characters > 100);
-  assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
+  assert.ok(a.next_offset === 100 && a.total_characters === 250);
+  await readSkill(ctx, 'morpheus-skills', 0, 500, 'generate_references');
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'get_skill', { name: 'generate_references', offset: 0, length: 500 }]);
+  await readSkill(ctx, 'morpheus-agents');
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'get_agent_policy', { offset: 0, length: 8000 }]);
+  await assert.rejects(() => readSkill(ctx, 'nope'), /skill_unavailable/);
 });
 
 test('attached script: the helper returns the stored text byte-for-byte; none attached, or another person\'s, fails', async () => {
@@ -308,37 +283,6 @@ test('attached script: the helper returns the stored text byte-for-byte; none at
   assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { project_id: P, text: script }); // the open, empty project
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
   await assert.rejects(attachedSource(other), { message: 'no_attached_script' }); // another person's attachment is not visible
-});
-
-test('image_status reads the person\'s own job: media_id once done, media_error when not stored, nothing before', async () => {
-  const id = 'img_' + 'a'.repeat(32);
-  const reads = [];
-  const jobs = {
-    [id]: { image_id: id, status: 'done', media_id: 'media_' + 'b'.repeat(32), media_error: null, error: null },
-  };
-  const ctx = stubCtx({ async imageStatus(image_id) { reads.push(image_id); if (!jobs[image_id]) throw Object.assign(new Error('not_found'), { status: 404 }); return jobs[image_id]; } });
-  const done = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(done.ok, true);
-  assert.equal(done.data.status, 'done');
-  assert.equal(done.data.media_id, 'media_' + 'b'.repeat(32));
-  assert.match(done.data.note, /Linkable/);
-  assert.deepEqual(reads, [id]);
-
-  jobs[id] = { image_id: id, status: 'done', media_id: null, media_error: 'media_upload_unavailable', error: null };
-  const refused = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(refused.data.media_error, 'media_upload_unavailable');
-  assert.equal(refused.data.media_id, null);
-
-  jobs[id] = { image_id: id, status: 'running', media_id: null, media_error: null, error: null };
-  const running = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(running.data.status, 'running');
-  assert.match(running.data.note, /Check again/);
-
-  const other = await runTool(ctx, 'image_status', JSON.stringify({ image_id: 'img_' + 'c'.repeat(32) }));
-  assert.equal(other.ok, false, 'a job that is not the person\'s is not found');
-  for (const bad of [{ image_id: 'media_' + 'a'.repeat(32) }, { image_id: 'img_xyz' }, {}, { image_id: id, status: 'done' }]) {
-    assert.equal((await runTool(ctx, 'image_status', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
-  }
 });
 
 test('states tool: every action is forwarded to story_atom_states for the open project, with only the fields the person gave', async () => {
@@ -522,4 +466,38 @@ test('the picture list names the records each picture is currently on, never a s
     : { media: nodes[a.node] ?? [] } }) };
   const on = await linkedOn(ctx, 'project_x');
   assert.deepEqual(Object.fromEntries(on), { media_a: ['Ada (reference)'], media_b: ['the bakery (icon)'] });
+});
+
+test('media link: a picked sketch on a cast member or place is imported by Morpheus Wire as its base; on a prop it is a plain link', async () => {
+  const PICKED = 'media_' + 'c'.repeat(32);
+  const ctx = stubCtx({ exploreMedia: async () => ({ media_id: PICKED }) });
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'character_mei', role: 'reference' }));
+  assert.equal(r.ok, true);
+  const imported = ctx.calls.find(c => c[0] === 'morpheus' && c[1] === 'import_exploration_image');
+  assert.deepEqual({ ...imported[2], idempotency_key: undefined }, { project_id: P, node: 'character_mei', kind: 'cast', media_id: PICKED, selected_by_person: true, idempotency_key: undefined });
+  assert.ok(!ctx.calls.some(c => c[1] === 'link_node_media'));
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'location_shed', role: 'reference' }));
+  assert.equal(ctx.calls.filter(c => c[1] === 'import_exploration_image').at(-1)[2].kind, 'location');
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'prop_orchid', role: 'reference' }));
+  assert.equal(ctx.calls.at(-1)[1], 'link_node_media');  // A Morpheus Wire without the import tool yet (not deployed): the picked sketch is linked as before.
+  const old = stubCtx({ exploreMedia: async () => ({ media_id: PICKED }) });
+  const morpheus = old.morpheus;
+  old.morpheus = async (native, args) => (native === 'import_exploration_image'
+    ? Promise.reject(Object.assign(new Error('import_exploration_image is not available'), { status: 502 })) : morpheus(native, args));
+  assert.equal((await runTool(old, 'media', JSON.stringify({ action: 'link', explore_id: 'ex_0123456789ab', node: 'character_mei', role: 'reference' }))).ok, true);
+  assert.equal(old.calls.at(-1)[1], 'link_node_media');
+});
+
+test('media list: director board rows never reach the person; a frame row is kept', async () => {
+  const board = 'media_' + 'a'.repeat(32), frame = 'media_' + 'c'.repeat(32);
+  const ctx = stubCtx({ async morpheus(native) {
+    if (native === 'list_media') return ok({ media: [
+      { media_id: board, role: 'board', status: 'ready' },
+      { media_id: frame, role: 'frame', status: 'ready' },
+    ] });
+    return ok({});
+  } });
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
 });

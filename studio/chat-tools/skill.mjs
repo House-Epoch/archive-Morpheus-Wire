@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { obj } from '../tool-helpers.mjs';
 
 export const SKILL_NAMES = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
-  'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
+  'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
+  'review-references', 'review-storyboard'];
 
 // The six picture skills: the entry function in their index.mjs, and the existing tool they run through while the folder is missing.
 const PICTURE = {
@@ -19,8 +20,13 @@ const PICTURE = {
   'suggest-states': { fn: 'suggestStates', use: 'states' },
   'build-storyboard': { fn: 'buildStoryboard', use: 'wave storyboards' },
 };
-// What the skill tool can run: the six picture skills, and graph-edit (its entry in skills/graph-edit/index.mjs).
-const RUNNABLE = { ...PICTURE, 'graph-edit': { fn: 'graphEdit' } };
+// What the skill tool can run: the six picture skills, graph-edit (its entry in skills/graph-edit/index.mjs), and the review of a
+// finished wave (the entries beside make-references and build-storyboard; `dir` is the folder that holds them).
+const RUNNABLE = {
+  ...PICTURE, 'graph-edit': { fn: 'graphEdit' },
+  'review-references': { fn: 'reviewReferences', dir: 'make-references' },
+  'review-storyboard': { fn: 'reviewStoryboard', dir: 'build-storyboard' },
+};
 export const STEPS_CAP = 6000;
 
 /** A note or SKILL.md text without its YAML frontmatter, with CRLF normalized and trailing spaces removed. */
@@ -60,7 +66,7 @@ const notYet = name => ({ available: false, use: PICTURE[name]?.use ?? null, tel
 export function skillTool(dirs) {
   return {
     name: 'skill',
-    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills and graph-edit.',
+    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills, graph-edit, review-references, review-storyboard.',
     params: obj({
       action: { type: 'string', enum: ['load', 'run'] },
       name: { type: 'string', maxLength: 60 },
@@ -76,7 +82,7 @@ export function skillTool(dirs) {
       }
       const spec = RUNNABLE[name];
       if (!spec) throw new Error('not_runnable');
-      const file = path.join(dirs.skillsDir, name, 'index.mjs');
+      const file = path.join(dirs.skillsDir, spec.dir ?? name, 'index.mjs');
       if (!existsSync(file)) return notYet(name);
       const mod = await import(pathToFileURL(file).href);
       if (typeof mod[spec.fn] !== 'function') throw new Error('no_entry');

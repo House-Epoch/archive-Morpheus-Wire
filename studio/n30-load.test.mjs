@@ -38,7 +38,7 @@ test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build sta
     const list = names(phase);
     // EJ order: the workspace (what we make, scope, shape) is set first, even while the story builds.
     for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
-    for (const n of ['media', 'wave', 'states', 'generate_image', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
+    for (const n of ['media', 'wave', 'states', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
   }
   assert.ok(names('UNFINISHED').includes('build_graph'), 'a cut-off graph resumes with build_graph');
   assert.ok(!names('GRAPH_BUILD').includes('build_graph'));
@@ -47,7 +47,7 @@ test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build sta
 test('toolsFor: COVER and a finished graph send every tool except the build tools', () => {
   for (const phase of ['COVER', 'FINISHED']) {
     const list = names(phase);
-    for (const n of ['media', 'wave', 'states', 'workspace', 'generate_image', 'cover', 'fill_fields', 'graph_window', 'graph_flags']) assert.ok(list.includes(n), phase + ' ' + n);
+    for (const n of ['media', 'wave', 'states', 'workspace', 'cover', 'fill_fields', 'graph_window', 'graph_flags']) assert.ok(list.includes(n), phase + ' ' + n);
     assert.ok(!list.includes('build_graph') && !list.includes('build_graph_status'), phase);
   }
 });
@@ -57,10 +57,10 @@ test('toolsFor: an unknown phase, or no phase, sends every model tool', () => {
   assert.deepEqual(toolsFor('SOMETHING_ELSE').map(t => t.name), modelTools().map(t => t.function.name));
 });
 
-test('toolsFor: review stays hidden, and every phase keeps graph_note, graph_find, projects, skill and read_skill', () => {
+test('toolsFor: review reaches the model once the graph is finished, and every phase keeps graph_note, graph_find, projects, skill and read_skill', () => {
+  for (const phase of [null, 'FINISHED', 'COVER']) assert.ok(names(phase).includes('review'), String(phase));
   for (const phase of [null, 'STORY', 'UNFINISHED', 'GRAPH_WAIT', 'GRAPH_BUILD', 'FINISHED', 'COVER']) {
     const list = names(phase);
-    assert.ok(!list.includes('review'), String(phase));
     for (const n of ANY) assert.ok(list.includes(n), String(phase) + ' ' + n);
   }
 });

@@ -72,50 +72,6 @@ test('a folded step is given no line, so a reply that already says it is not dou
   assert.equal(stored.match(/\bstep is done\b/gi).length, 1, 'no step line is added in front');
 });
 
-test('a final reply that repeats the previous reply (stored under 90 s ago) is withdrawn; the person gets "Got it." and the gap question', async () => {
-  const store = createMemoryStore();
-  const prev = 'Got it. Shall I sketch the main place of the story first?';
-  await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: new Date().toISOString() }]);
-  const ctx = mkCtx(store);
-  await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
-  const texts = await assistantTexts(store);
-  assert.equal(texts.length, 2, 'one new stored reply: the acknowledgement');
-  assert.ok(texts[1].startsWith('Got it. '), texts[1]);
-  assert.notEqual(texts[1], prev);
-  assert.ok(oneQuestion(texts[1]), texts[1]);
-});
-
-test('a repeat in a notice turn drops only the question (N40): no step line, the next gap question, and the turn stores it', async () => {
-  const store = createMemoryStore();
-  const prev = 'Got it. Shall I sketch the main place of the story first?';
-  await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: new Date().toISOString() }]);
-  const ctx = mkCtx(store);
-  await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:verifying', step: 'verifying' }, store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
-  const texts = await assistantTexts(store);
-  assert.equal(texts.length, 2);
-  assert.equal(texts[1], 'Shall I sketch the place the story keeps returning to?');
-  assert.ok(oneQuestion(texts[1]), texts[1]);
-  // The notice is still answered once: its key is stored, so a repeat of it is skipped with no new reply.
-  const again = await runChatTurn({ person, project: P, text: '', notice: { key: 'run_7:verifying', step: 'verifying' }, store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
-  assert.equal(again.skipped, true);
-  assert.equal((await assistantTexts(store)).length, 2);
-});
-
-test('a repeat stored more than 90 s ago is not withdrawn', async () => {
-  const store = createMemoryStore();
-  const prev = 'Got it. Shall I sketch the main place of the story first?';
-  const old = new Date(Date.now() - REPEAT_WINDOW_MS - 1000).toISOString();
-  await store.appendChat('u1', P, [{ role: 'assistant', content: prev, at: old }]);
-  const ctx = mkCtx(store);
-  await runChatTurn({ person, project: P, text: 'Yes, go ahead.', store, ctx, callModel: reply(prev), model: 'm', questionGuard: true });
-  // N45: the repeat is not withdrawn (it is older than the window), but its last question is the same as the previous reply's, so the store
-  // guard stores the next question in its place.
-  const [first, second] = await assistantTexts(store);
-  assert.equal(first, prev);
-  assert.ok(second.startsWith('Got it. '), second);
-  assert.doesNotMatch(second, /Shall I sketch the main place of the story first\?$/, second);
-});
-
 test('B5/B7 pair (runs/nd-9.md): a notice that folds into a running notice turn is answered by that turn, one reply in all', async () => {
   const store = createMemoryStore();
   const ctx = mkCtx(store);

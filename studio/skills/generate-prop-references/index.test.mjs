@@ -15,15 +15,15 @@ test('descriptor names the skill, requires project and props, and is marked lowe
   assert.match(PROP_REFERENCES.description, /state/i);
 });
 
-test('estimate maps to the wave tool, references, prefixed by prop node', async () => {
+test('the wave tool gets the approval request for references, prefixed by prop node', async () => {
   const s = stub();
   await generatePropReferences({ ctx: {}, run: s.run, project_id: PROJECT, props: ['letter', 'knife'] });
-  assert.deepEqual(s.calls, [['wave', { action: 'estimate', project_id: PROJECT, wave: 'references', include: ['letter:', 'knife:'] }]]);
+  assert.deepEqual(s.calls, [['wave', { action: 'request_approval', project_id: PROJECT, wave: 'references', include: ['letter:', 'knife:'] }]]);
 });
 
-test('step request asks for approval of the same wave', async () => {
+test('the approval request is for the same wave', async () => {
   const s = stub();
-  await generatePropReferences({ ctx: {}, run: s.run, project_id: PROJECT, props: ['letter'], step: 'request' });
+  await generatePropReferences({ ctx: {}, run: s.run, project_id: PROJECT, props: ['letter'] });
   assert.equal(s.calls[0][1].action, 'request_approval');
 });
 

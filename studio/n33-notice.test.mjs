@@ -24,33 +24,6 @@ const slow = (ms, text = 'Which look fits Julie?') => async ({ signal }) => new 
 });
 const toolEntries = async store => (await store.readChat('u1', P)).filter(e => e.role === 'tool' || e.tool_calls);
 
-test('a notice turn with a 20 s model: not done before 10 s, done at 10 s with the step line and the gap question, no tool call', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  try {
-    const store = createMemoryStore();
-    const seen = [];
-    const callModel = async opts => { seen.push(opts.tools); return slow(20000)(opts); };
-    let done = false;
-    const run = runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'learning' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true })
-      .then(() => { done = true; });
-    await flush();
-    mock.timers.tick(NOTICE_MS - 1);
-    await flush();
-    assert.equal(done, false, 'the notice turn is not over before 10 s');
-    mock.timers.tick(1);
-    await run;
-    assert.equal(seen.length, 1, 'one model call');
-    assert.deepEqual(seen[0], [], 'no tools offered to the model');
-    assert.equal((await toolEntries(store)).length, 0, 'no tool call stored');
-    const [last] = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').slice(-1);
-    // EJ: the learning step has no line (never announced); the reply is the gap question alone.
-    assert.equal(last.content, PLACE_QUESTION, last.content);
-    assert.equal(oneQuestion(last.content), true);
-  } finally {
-    mock.timers.reset();
-  }
-});
-
 test('a notice turn with a fast model uses the model\'s own question, with no step line', async () => {
   const store = createMemoryStore();
   const callModel = async () => ({ text: 'Learning is done, your story is taking shape. Shall I sketch Julie in her green coat first?', calls: [], usage: {} });
@@ -60,14 +33,6 @@ test('a notice turn with a fast model uses the model\'s own question, with no st
   assert.equal(last.content, 'Shall I sketch Julie in her green coat first?');
   assert.doesNotMatch(last.content, /\b(step|learning)\b[^?]*\bdone\b/i);
   assert.equal((await toolEntries(store)).length, 0);
-});
-
-test('a notice turn that answers in time but asks nothing: the gap question follows the step line', async () => {
-  const store = createMemoryStore();
-  const callModel = async () => ({ text: 'Your story is complete.', calls: [], usage: {} });
-  await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
-  const [last] = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').slice(-1);
-  assert.equal(last.content, `Your story is complete. ${MAKING_QUESTION}`);
 });
 
 test('a person message queued behind a 20 s notice turn starts by 10 s', async () => {

@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
+import { TOOLS, listMerged, unwrap } from './tools.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -46,6 +46,7 @@ import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
+import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
@@ -62,9 +63,9 @@ const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
-// whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
-const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STUDIO_SA_DEV_TOKENLESS === '1' ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216') : env.MORPHEUS_SDK_ORIGIN };
-for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'MORPHEUS_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+// whose open_workspace carries the Graph Navigator's data (Story Atom's SDK; MORPHEUS_SDK_ORIGIN is the older name of its setting). The chat uses sa and mw; the views read sdk too.
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STUDIO_SA_DEV_TOKENLESS === '1' ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216') : (env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN) };
+for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
 // Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
 const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
 if (SA_TOKENLESS) {
@@ -442,13 +443,20 @@ function launchPregraph(person, state) {
     persistEventsSoon(state);
   };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
+  // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
+  // the Studio's engine copy runs as before (deleted under B7 once it is).
+  const build = async () => {
+    state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
+    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
+    return preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) });
+  };
+  build()
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       invalidateStoryCache(state.project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
-      if (state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
+      if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
     })
@@ -611,10 +619,6 @@ const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREG
   pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
-}));
-// Proof only (directive 61, no UI): the Investigator's flags in and out, its queue and its timeline. Read only.
-app.get('/studio-api/investigator/:project', route(async (req, res) => {
-  res.json(skillOps.investigatorStatus(await personFor(req), req.params.project));
 }));
 app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   res.json(await skillOps.graphNoteStatus(await personFor(req), req.params.project));
@@ -794,7 +798,7 @@ function createLateToolNotices(runtime) {
     store: runtime.store, busy: runtime.busy, gate: runtime.gate, admit: options => admitTurn(options), stopPattern: STOP_OR_PAUSE_RE,
     run: (item, notice, admission) => runChatTurn({
       person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
-      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL, questionGuard: true,
+      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
       dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
       arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
@@ -814,6 +818,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
     ...skillToolCtx(skillOps, person),
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
+    // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
+    saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
     startPregraph: async args => {
       const input = args.project_id === undefined ? { name: args.name, text: args.text }
@@ -826,16 +832,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     resumeProject: project => resumeRun(person, project, { approved: false }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
-    readSkill: async (name, offset, length) => {
-      try { return readSkillFile(name, offset, length); }
-      catch (error) {
-        if (error.message !== 'skill_unavailable') throw error;
-        return unwrap(await (await mcp(person, 'sdk')).call('get_skill', { name, offset, length }));
-      }
-    },
     idempotencyKey: () => 'studio_' + randomUUID(),
-    requestImage: args => images.request(person.id, args, { person }),
-    imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
     // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
     exploreMedia: async id => {
@@ -844,8 +841,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
       return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
     },
-    // The style reference sheet (create-cover styleRef): a sketch's bytes, a stored picture's bytes (its Morpheus delivery link, read
-    // here, never by the chat), and the composed sheet stored back in Morpheus Wire: { media_id }.
+    // The style reference sheet (create-cover styleRef, composed by Morpheus Wire): a picked sketch's bytes.
     exploreBytes: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });
       return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
@@ -854,7 +850,6 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
-    uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
     storyContext: () => getProjectStoryContext(person, project),
     invalidateStoryCache: () => invalidateStoryCache(project),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
@@ -1010,7 +1005,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
           return typeof val === 'function' ? val.bind(currentStore) : val;
         },
       }),
-      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true,
+      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
       dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
       arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),

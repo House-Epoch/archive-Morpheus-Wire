@@ -46,7 +46,7 @@ if ($Dev) {
   $env:STORY_ATOM_ORIGIN = 'http://localhost:3216'
   # The Graph view's live feed (open_workspace) comes from the SDK, which the local Story Atom serves at /internal/sdk/mcp.
   # Left on the cloud SDK it answers 401 and a finished story shows no graph.
-  $env:MORPHEUS_SDK_ORIGIN = 'http://localhost:3216'
+  $env:STORY_ATOM_SDK_ORIGIN = 'http://localhost:3216'
   $env:STUDIO_SA_DEV_TOKENLESS = '1'
   $env:STUDIO_DEV_NO_AUTH = '1'
   $env:VITE_STUDIO_DEV_NO_AUTH = '1'
@@ -64,7 +64,7 @@ Stop-Port 3911
 function Export-Env([string[]]$names) {
   ($names | Where-Object { [Environment]::GetEnvironmentVariable($_) } | ForEach-Object { "set `"$_=$([Environment]::GetEnvironmentVariable($_))`" && " }) -join ''
 }
-$apiEnv = Export-Env @('STUDIO_PORT', 'STUDIO_STORE', 'FILE_DIR', 'STUDIO_HOMEPAGE_ORIGIN', 'STAGE2_SA_ROOT', 'STORY_ATOM_ORIGIN', 'MORPHEUS_SDK_ORIGIN',
+$apiEnv = Export-Env @('STUDIO_PORT', 'STUDIO_STORE', 'FILE_DIR', 'STUDIO_HOMEPAGE_ORIGIN', 'STAGE2_SA_ROOT', 'STORY_ATOM_ORIGIN', 'STORY_ATOM_SDK_ORIGIN',
   'MORPHEUS_CLOUD_ORIGIN', 'STUDIO_SA_DEV_TOKENLESS', 'STUDIO_DEV_NO_AUTH', 'STUDIO_CONVERSATIONS_ENABLED')
 $apiCmd = "cmd.exe /c `"${apiEnv}node --env-file=.env studio/server.mjs 1>>`"$root\.data-loop\studio.out.log`" 2>>`"$root\.data-loop\studio.err.log`"`""
 Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $apiCmd; CurrentDirectory = $root } | Out-Null

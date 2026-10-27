@@ -40,9 +40,20 @@ test('the skill tool is in the model tools: closed schema, description under 260
   assert.equal(TOOLS[0].name, 'skill');
 });
 
-test('the thirteen skill names are the contract names, in phase order', () => {
+test('the skill names are the thirteen contract names in phase order, then the two reviews of a finished wave', () => {
   assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
-    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard']);
+    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
+    'review-references', 'review-storyboard']);
+});
+
+test('load review-references / review-storyboard on the real folder: their steps, with keep or redo and the person\'s own Approve', async () => {
+  for (const name of ['review-references', 'review-storyboard']) {
+    const r = await TOOLS[0].handler({}, { action: 'load', name });
+    assert.match(r.steps, /action: "results"/);
+    assert.match(r.steps, /"keep" \| "redo"/);
+    assert.match(r.steps, /Never approve it yourself/);
+    assert.ok(r.steps.length <= STEPS_CAP);
+  }
 });
 
 test('load on the real folders: the chat-skills note for pre-graph, frontmatter stripped, under the cap', async () => {
@@ -152,6 +163,20 @@ test('run: a folder without its entry function is no_entry', async () => {
 test('run: any name that is not one of the six picture skills is not_runnable', async () => {
   await assert.rejects(() => TOOLS[0].handler({}, { action: 'run', name: 'pre-graph', input: {} }), /not_runnable/);
   await assert.rejects(() => TOOLS[0].handler({}, { action: 'run', name: 'story-first', input: {} }), /not_runnable/);
+});
+
+test('run review-references / review-storyboard: reach the review entry beside make-references / build-storyboard', async () => {
+  await withTree({
+    'skills/make-references/index.mjs': 'export async function reviewReferences(args) { return { refs: args }; }\n',
+    'skills/build-storyboard/index.mjs': 'export async function reviewStoryboard(args) { return { board: args }; }\n',
+  }, async dir => {
+    const h = handlerFor({ chatSkillsDir: dir, skillsDir: path.join(dir, 'skills') });
+    const refs = await h(ctxObj, { action: 'run', name: 'review-references', input: { action: 'results', wave_id: 'w' } });
+    assert.equal(refs.refs.ctx, ctxObj);
+    assert.equal(refs.refs.action, 'results');
+    const board = await h(ctxObj, { action: 'run', name: 'review-storyboard', input: { action: 'submit' } });
+    assert.equal(board.board.action, 'submit');
+  });
 });
 
 test('load graph-edit on the real folder: its steps (when to use it, conversation-driven operation), under the cap', async () => {

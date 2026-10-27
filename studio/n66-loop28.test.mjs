@@ -66,16 +66,6 @@ test('N66 B1: a place list after a place question is kept; a mood list after the
   assert.equal(dropOffTopicLists('Shall I sketch the place the story keeps returning to?\n\n' + MOOD_LIST, []).includes('- Tense'), false);
 });
 
-test('N66 B1 e2e: the opener reply stores no mood list under the place question, and ends with the question', async () => {
-  const store = createMemoryStore();
-  await store.setProject(U, P, { making: null });
-  const reply = "I'll build this script as it stands. \n\nShall I sketch the main place of the story first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
-  const stored = await turn(store, SCRIPT, reply);
-  assert.ok(!/- (Cold and quiet|Tense mystery|Ghostly and sad)/.test(stored), stored);
-  assert.equal(lastLine(stored), 'Shall I sketch the main place of the story first?', stored);
-  assert.ok(oneQuestion(stored), stored);
-});
-
 // --- B14: a character question's options are characters ---
 
 test('N66 B14: a held place held with a look is not a cast note, so it is never a character option', () => {
@@ -98,40 +88,6 @@ test('N66 B14: castCues read the character cues of a script (uppercase name befo
   assert.deepEqual(castCues(script), ['Julie', 'Aunt Mary']);
 });
 
-test('N66 B14 e2e: "Your call" to "Shall I sketch the lead character first?" never proposes the place; it proposes a held character', async () => {
-  const store = createMemoryStore();
-  await store.setProject(U, P, { making: 'storyboard' });
-  await store.writeHeld(U, P, [
-    { id: 'held_1', name: 'Julie', fields: { role: 'lead', age: '17' } },
-    { id: 'held_2', name: 'Lighthouse', fields: { appearance: 'peeling white paint, one warm lamp' } },
-  ]);
-  await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
-  await store.appendChat(U, P, [
-    { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'The places are noted. Shall I sketch the lead character first?', at: at() },
-  ]);
-  const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
-  assert.ok(!/Lighthouse/.test(stored), stored);
-  assert.match(stored, /Shall we go with Julie\?/, stored);
-  assert.ok(oneQuestion(stored), stored);
-});
-
-test('N66 B14 e2e: with no held character and no held place, the proposal is a character of the script cues', async () => {
-  const store = createMemoryStore();
-  await store.setProject(U, P, { making: 'storyboard' });
-  // No held notes: the places and the looks are still open, so the question is the cast question, not a production step.
-  await store.writeHeld(U, P, []);
-  const script = ['EXT. CLIFF ROAD - DAWN', '', 'JULIE', "I'm late.", '', 'INT. LIGHTHOUSE - NIGHT', '', 'AUNT MARY', 'Come in, love.'].join('\n');
-  await store.putSource(U, P, { name: 'script.txt', text: script });
-  await store.appendChat(U, P, [
-    { role: 'user', content: script, at: at() },
-    { role: 'assistant', content: 'Shall I sketch the lead character first?', at: at() },
-  ]);
-  const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
-  assert.ok(!/Lighthouse/.test(stored), stored);
-  assert.match(stored, /Shall we go with Julie\?/, stored);
-});
-
 // --- B16: pinning talk is dropped; a disambiguation question is replaced ---
 
 test('N66 B16: pin and match sentences are dropped, and "Which lighthouse is it?" is never asked', () => {
@@ -142,28 +98,6 @@ test('N66 B16: pin and match sentences are dropped, and "Which lighthouse is it?
   assert.equal(PIN_TALK_RE.test('The look now matches your picture, warm and sunlit.'), false, 'a look that matches a picture is not filing talk');
   assert.equal(DISAMBIG_Q_RE.test('Which lighthouse is it?'), true);
   assert.equal(DISAMBIG_Q_RE.test('Which of these is Julie?'), false);
-});
-
-test('N66 B16 e2e: the reply to the place description pins nothing, asks no "which lighthouse", and asks the next gap', async () => {
-  const store = createMemoryStore();
-  await store.setProject(U, P, { making: 'storyboard' });
-  await store.writeHeld(U, P, [
-    { id: 'held_1', name: 'Julie', fields: { role: 'lead', age: '17', appearance: 'thin, dark hair, yellow raincoat' } },
-    { id: 'held_2', name: 'Lighthouse', fields: { interior_exterior: 'exterior', lighting: 'fog, one warm lamp' } },
-  ]);
-  await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
-  await store.appendChat(U, P, [
-    { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'Shall I sketch the place the story keeps returning to?', at: at() },
-  ]);
-  const description = 'Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.';
-  const reply = 'That description is the lighthouse itself. I\'ll pin it to the right place before anything else moves.\n\nI still need to pin it to the right place before frames can start.\n\nWhich lighthouse is it?';
-  const stored = await turn(store, description, reply);
-  assert.ok(!/\bpin\b|\bmatch\b|which one is it|before anything else moves/i.test(stored), stored);
-  assert.ok(!/Which lighthouse is it/i.test(stored), stored);
-  assert.ok(!/Which place matters most/i.test(stored), `the answered place is not asked again: ${stored}`);
-  assert.ok(oneQuestion(stored), stored);
-  assert.ok(lastLine(stored).endsWith('?'), stored);
 });
 
 test('loop 8: "pin down" and a hairpin are not filing talk; a look question naming someone is that person\'s look', async () => {

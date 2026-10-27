@@ -14,20 +14,20 @@ const PROJECT = 'project_julie';
 test('descriptor names the skill and requires project and cast', () => {
   assert.equal(CAST_REFERENCES.name, 'generate-cast-references');
   assert.deepEqual(CAST_REFERENCES.input_schema.required, ['project_id', 'cast']);
-  assert.deepEqual(CAST_REFERENCES.input_schema.properties.step.enum, ['estimate', 'request']);
+  assert.equal(CAST_REFERENCES.input_schema.properties.step, undefined);
   assert.equal(CAST_REFERENCES.input_schema.additionalProperties, false);
 });
 
-test('estimate is the default: the wave tool is asked for references of the chosen cast, by node prefix', async () => {
+test('the wave tool is asked for approval of references for the chosen cast, by node prefix', async () => {
   const s = stub();
   const out = await generateCastReferences({ ctx: {}, run: s.run, project_id: PROJECT, cast: ['julie', 'rosa'] });
-  assert.deepEqual(s.calls, [['wave', { action: 'estimate', project_id: PROJECT, wave: 'references', include: ['julie:', 'rosa:'] }]]);
+  assert.deepEqual(s.calls, [['wave', { action: 'request_approval', project_id: PROJECT, wave: 'references', include: ['julie:', 'rosa:'] }]]);
   assert.deepEqual(out, { wave: 'references', state: 'pending_approval' });
 });
 
-test('step request sends the wave for approval, never generating directly', async () => {
+test('the wave is sent for approval, never generating directly', async () => {
   const s = stub();
-  await generateCastReferences({ ctx: {}, run: s.run, project_id: PROJECT, cast: ['julie'], step: 'request' });
+  await generateCastReferences({ ctx: {}, run: s.run, project_id: PROJECT, cast: ['julie'] });
   assert.equal(s.calls[0][0], 'wave');
   assert.equal(s.calls[0][1].action, 'request_approval');
   assert.ok(!s.calls.some(([name]) => /execute|prepare_provider|generate_image/.test(name)));
@@ -61,7 +61,7 @@ test('a refused wave call keeps the tool error as the code', async () => {
 });
 
 test('waveArgs: no nodes means no include (the wave scope), and exclude is passed through only when given', () => {
-  assert.deepEqual(waveArgs({ project_id: PROJECT, wave: 'references' }), { action: 'estimate', project_id: PROJECT, wave: 'references' });
-  assert.deepEqual(waveArgs({ project_id: PROJECT, wave: 'references', step: 'request', nodes: ['julie'], exclude: ['julie:back'] }),
+  assert.deepEqual(waveArgs({ project_id: PROJECT, wave: 'references' }), { action: 'request_approval', project_id: PROJECT, wave: 'references' });
+  assert.deepEqual(waveArgs({ project_id: PROJECT, wave: 'references', nodes: ['julie'], exclude: ['julie:back'] }),
     { action: 'request_approval', project_id: PROJECT, wave: 'references', include: ['julie:'], exclude: ['julie:back'] });
 });

@@ -1,6 +1,6 @@
 ---
 name: generate-prop-references
-description: Makes the reference pictures of chosen props: an isolated 1:1 base from text, and for props with states one state grid cut into equal cells. Lowest priority; cheap and fast. Estimate first; the person approves before anything is made.
+description: Makes the reference pictures of chosen props: an isolated 1:1 base from text, and for props with states one state grid cut into equal cells. Lowest priority; cheap and fast. The person approves on the card, which shows the price, before anything is made.
 type: skill
 status: built
 tags: [studio, media, references, props, seedream, locked]
@@ -10,7 +10,7 @@ relatedTo: [make-references, generate-cast-references, generate-location-referen
 # generate-prop-references
 
 ## What it does
-Makes the base picture of each chosen prop: one isolated 1:1 image, made from text only (no template, no style image). For a prop with states it also makes a state grid: one edit of that base, with the state changes listed in cell order, cut by the program into equal cells. The entry maps the chosen props onto the chat `wave` tool, wave `references`, as an estimate or an approval request.
+Makes the base picture of each chosen prop: one isolated 1:1 image, made from text only (no template, no style image). For a prop with states it also makes a state grid: one edit of that base, with the state changes listed in cell order, cut by the program into equal cells. The entry maps the chosen props onto the chat `wave` tool, wave `references`, as an approval request (its card shows the price).
 
 ## When to use it
 - The graph has props and the person wants their pictures, alone or inside `make-references`.
@@ -18,23 +18,20 @@ Makes the base picture of each chosen prop: one isolated 1:1 image, made from te
 - Not for characters or locations. Props are the lowest priority of the media work: they are built last and run only when the person asks.
 
 ## Inputs
-Entry `generatePropReferences({ ctx, project_id, props, step })` in `index.mjs`, descriptor `PROP_REFERENCES`:
+Entry `generatePropReferences({ ctx, project_id, props })` in `index.mjs`, descriptor `PROP_REFERENCES`:
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`. Required.
 - `props`: array of prop node ids, 1 to 50, unique. Required.
-- `step`: `estimate` (default) or `request`.
 - The prop slice and the style line are read by Morpheus Wire. The chosen states of each prop come from `suggest-states`.
 
 ## Outputs
-- `estimate`: the wave card (`wave: "references"`, `state`, `estimate_credits`, `items`). Writes nothing.
-- `request`: the same card with `approve`. Nothing is generated before the person presses Approve.
+- The wave card (`wave: "references"`, `state`, `estimate_credits`, `items`, `approve`). Nothing is generated before the person presses Approve.
 - After approval: the base is stored unmarked and is the prop's icon. A state grid is stored as one picture; the program cuts it into equal cells, cell 1 is the base, and each following cell is one chosen state in order.
 
 ## How to run it
 ```
-generatePropReferences({ ctx, project_id: 'project_julie', props: ['letter'] })                  // estimate
-generatePropReferences({ ctx, project_id: 'project_julie', props: ['letter'], step: 'request' }) // approval card
+generatePropReferences({ ctx, project_id: 'project_julie', props: ['letter'] })                  // approval card
 ```
-The entry calls the chat tool `wave` with `{ action: 'estimate' | 'request_approval', wave: 'references', include: ['letter:'] }`.
+The entry calls the chat tool `wave` with `{ action: 'request_approval', wave: 'references', include: ['letter:'] }`.
 
 ## What runs inside
 Routes per MEDIA_LOCKED §5 and §8.
@@ -69,11 +66,11 @@ For the chat agent. The person never sees the grid layout, the routes or the nod
 - "The letter gets torn and folded" (a state for a prop): suggest-states first, then this skill.
 
 **The call**
-- Estimate first: `generatePropReferences({ project_id, props, step: 'estimate' })` through the chat `wave` tool. The prop ids come from `graph_find`.
-- After the person agrees to the price: the same call with `step: 'request'`.
+- Send the approval request: `generatePropReferences({ project_id, props })` through the chat `wave` tool. The prop ids come from `graph_find`. The card shows the price.
+- The card then shows on the chat for the person's Approve.
 
 **What to tell the user**
-- Estimate: "The pictures for the letter would cost about <estimate_credits> credits. Want me to send it for your approval?"
+- Request: "The pictures for the letter are ready for your approval. The card shows the price."
 - After request: "Approve the card to start. Nothing is made until you do."
 - Done: "The pictures for the letter are ready."
 - Stopped: "One picture did not pass its checks. I've flagged it for a look."

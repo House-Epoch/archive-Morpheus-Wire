@@ -3,59 +3,32 @@
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
 // pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args), imageStatus(id), graphNote, addSource }
+//          idempotencyKey(), graphNote, addSource }
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
+import { describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
-const rootOf = (envName, rel, altRels = []) => {
-  if (envName) return path.resolve(envName);
-  for (const r of [rel, ...altRels]) {
-    const p = fileURLToPath(new URL(r, import.meta.url));
-    if (existsSync(p)) return p;
-  }
-  return fileURLToPath(new URL(rel, import.meta.url));
+// The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+export const SKILLS = {
+  'story-atom': ['sa', 'story_atom_skill'],
+  'morpheus-agents': ['morpheus', 'get_agent_policy'],
+  'morpheus-skills': ['morpheus', 'get_skill'],
 };
-const SA_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_SA, '../../../storyatom/storyatom-cloud-mcp/skill/', ['../../storyatom-cloud-mcp/skill/', '../../../../storyatom-cloud-mcp/skill/']);
-const MW_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_MW, '../../morpheus-cloud-mcp/');
 
-function discoverSkills() {
-  const out = {
-    'story-atom': path.join(SA_ROOT, 'SKILL.md'),
-    'story-atom-loop': path.join(SA_ROOT, 'LOOP.md'),
-    'story-atom-add-source': path.join(SA_ROOT, 'ADD-SOURCE.md'),
-    'morpheus-agents': path.join(MW_ROOT, 'AGENTS.md'),
-  };
-  let dirs = [];
-  try { dirs = readdirSync(path.join(MW_ROOT, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort(); } catch { /* no skills folder */ }
-  // Hyphen directories first, so a colliding underscore draft takes the '-draft' suffix.
-  dirs.sort((a, b) => Number(a.includes('_')) - Number(b.includes('_')) || a.localeCompare(b));
-  for (const dir of dirs) {
-    const file = path.join(MW_ROOT, 'skills', dir, 'SKILL.md');
-    if (!existsSync(file)) continue;
-    const base = dir.replace(/_/g, '-');
-    // The composed director board is internal only (board-exposure.test.mjs): its skills never reach the chat.
-    if (/\bdirector\b|\bboards?\b/.test(base.replace(/-/g, ' '))) continue;
-    out[base in out ? base + '-draft' : base] = file;
-  }
-  return out;
-}
-export const SKILLS = discoverSkills();
-
-/** One slice of a skill file: { name, content, offset, total_characters, next_offset|null }. */
-export function readSkillFile(name, offset = 0, length = 8000) {
-  const file = Object.hasOwn(SKILLS, name) ? SKILLS[name] : null;
-  let text;
-  try { if (!file) throw new Error('unknown'); text = readFileSync(file, 'utf8'); } catch { throw new Error('skill_unavailable'); }
+/** One slice of a guide, read through its service: { name, content, offset, total_characters, next_offset|null }. */
+export async function readSkill(ctx, name, offset = 0, length = 8000, skill) {
+  if (!Object.hasOwn(SKILLS, name)) throw new Error('skill_unavailable');
   const from = Math.max(0, Math.floor(Number(offset) || 0));
   const size = Math.min(12000, Math.max(1, Math.floor(Number(length) || 8000)));
+  const [service, tool] = SKILLS[name];
+  // Morpheus Wire pages its own guides (get_skill without a skill name is its catalog).
+  if (service === 'morpheus') return { name, ...(await mw(ctx, tool, clean({ name: skill, offset: from, length: size }))) };
+  const got = await sa(ctx, tool, {});
+  const text = typeof got === 'string' ? got : String(got?.text ?? got?.skill ?? JSON.stringify(got));
   const end = Math.min(text.length, from + size);
   return { name, content: text.slice(from, end), offset: from, total_characters: text.length, next_offset: end < text.length ? end : null };
 }
@@ -136,22 +109,13 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // The shapes a person can pick for a workspace (Story Atom WORKSPACE aspect_ratio).
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
-// Image shapes GPT Image takes: a workspace shape it lacks uses the nearest one (4:5 -> 3:4).
-const IMAGE_SHAPE = { '4:5': '3:4' };
 
-/** The active workspace's shape for images, or null when the project has no workspace or no shape set. */
-async function workspaceImageShape(ctx, project_id) {
-  if (ctx.conversationId) {
-    if (project_id !== ctx.project) throw new Error('conversation_project_mismatch');
-    if (!ctx.workspaceId) return null;
-    const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ctx.workspaceId });
-    return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
-  }
-  const project = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
-  if (!project.current_workspace_id) return null;
-  const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: project.current_workspace_id });
-  return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
+/** The workspace a call is about: the conversation's own, else the project's current one, else undefined. */
+async function activeWorkspaceId(ctx, project_id) {
+  if (ctx.conversationId) return ctx.workspaceId || undefined;
+  return (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id || undefined;
 }
+
 
 /**
  * The wave's item prefixes ("<node>:") for what the chat named: an item key or record id as it is, a name looked up among the story's
@@ -276,6 +240,12 @@ export function linkKey(project, node, media_id, role, time_point) {
   return 'link_' + createHash('sha256').update([project, node, media_id, role, time_point ?? ''].join('|')).digest('hex').slice(0, 24);
 }
 
+/** A media row of the director board (internal to the studio): its role or kind names the board or a director. */
+export function isDirectorRow(m) {
+  const role = String(m?.role ?? ''), kind = String(m?.kind ?? '');
+  return role === 'board' || /director/i.test(role) || /director/i.test(kind);
+}
+
 // Morpheus rejects time point sub-ids (time_point_NNNN_KK), so they are refused here before any call.
 function timePointId(id) {
   if (TIME_POINT_SUB_ID.test(id)) throw new Error('time_point_sub_id_not_supported');
@@ -332,7 +302,8 @@ async function ownIcon(ctx, project_id, who) {
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
-  if (!a.media_id && a.explore_id !== undefined) {
+  const explored = !a.media_id && a.explore_id !== undefined;
+  if (explored) {
     if (!EXPLORE_ID.test(String(a.explore_id))) throw new Error('explore_id_invalid');
     if (typeof ctx.exploreMedia !== 'function') throw new Error('explore_link_unavailable');
     const media_id = (await ctx.exploreMedia(a.explore_id))?.media_id;
@@ -347,7 +318,7 @@ async function linkMedia(ctx, a) {
   // named (live: node "media_style", not a node id, was refused and the look never set).
   if (a.role === 'style_ref') return pictureTo(ctx, project_id, { name: 'the story look', media_id: a.media_id, role: 'style_ref' });
   // By name (no node id yet): before the story is ready the picture waits and lands then; once ready it is linked now.
-  if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon' });
+  if (!a.node && typeof a.name === 'string' && a.name.trim()) return pictureTo(ctx, project_id, { name: a.name, media_id: a.media_id, role: a.role ?? 'icon', explored });
   if (!a.node) throw new Error('node_required');
   if (!a.role) throw new Error('role_required');
   if (a.time_point !== undefined) timePointId(a.time_point);
@@ -365,6 +336,11 @@ async function linkMedia(ctx, a) {
     const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
     if (refusal) return refusal;
     if (checked) safety = 'clean';
+  }
+  // A picked sketch on a cast member or place is imported by Morpheus Wire as its base (EJ Q1), as when linked by name (pictureTo).
+  if (explored && !time_point) {
+    const imported = await importExploration(ctx, project_id, a.node, a.media_id, safety === 'clean');
+    if (imported) { describeOnto(ctx, project_id, { id: a.node }, a.media_id); return imported; }
   }
   // A reference or sheet on a story record is what the record is drawn from, as when linked by name (pictureTo): its base, so the words
   // later read from it never make it stale (loop 8: a cast reference linked by id went out of date when its own description was written).
@@ -481,32 +457,25 @@ const BASE_TOOLS = [
       // answered twice with another upload). The names come from the chat's own attachment notes.
       const listed = await mw(ctx, 'list_media', args);
       if (!Array.isArray(listed?.media)) return listed;
+      // The director board is internal: its rows never reach the person (a row with role board, or any director role or kind).
+      const shown = listed.media.filter(m => !isDirectorRow(m));
       const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
-      return { ...listed, media: listed.media.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
+      return { ...listed, media: shown.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },
   },
   {
     name: 'wave',
-    description: 'Estimate a wave, request approval, or read it. They approve on the card; never you.',
-    params: obj({ action: { type: 'string', enum: ['estimate', 'request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Request approval for a wave, or read it. They approve on the card; never you.',
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
     async handler(ctx, a) {
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
-      // A wave named only by moments of the story is the storyboards wave (loop 8: the chat left the wave out for "the storyboard of
-      // the opening", got the references wave and 0 items). A storyboard item is keyed by its board's FIRST moment
-      // ("<time point>:storyboard:..."), so each named moment becomes the prefix of the board that holds it: the latest board start at
-      // or before it (blind audit: a later moment of a board matched nothing).
-      const MOMENT = /^time_point_\d+$/;
-      const moments = Array.isArray(a.include) && a.include.length && a.include.every(k => MOMENT.test(String(k)));
-      if (moments && (a.wave ?? 'storyboards') === 'storyboards' && action !== 'read') {
-        args.wave = 'storyboards';
-        const all = await mw(ctx, 'estimate_wave', { ...args, include: undefined, exclude: undefined }).catch(() => null);
-        const starts = [...new Set((all?.items ?? []).map(it => String(it?.key ?? '').split(':')[0]).filter(k => MOMENT.test(k)))].sort();
-        const boardOf = m => starts.filter(s => s <= m).at(-1) ?? m;
-        args.include = [...new Set(a.include.map(m => boardOf(String(m)) + ':'))];
-        if (Array.isArray(a.exclude)) args.exclude = a.exclude.map(k => (MOMENT.test(String(k)) ? boardOf(String(k)) + ':' : k));
+      // Morpheus Wire media takes every wave call per workspace (it refuses one without): a call with no id is about the active one.
+      if (!args.workspace_id) {
+        const ws = await activeWorkspaceId(ctx, args.project_id);
+        if (ws) args.workspace_id = ws;
       }
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
@@ -526,7 +495,6 @@ const BASE_TOOLS = [
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
       }
-      if (action === 'estimate') return mw(ctx, 'estimate_wave', args);
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
     },
@@ -536,8 +504,8 @@ const BASE_TOOLS = [
     description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
-      decisions: { type: 'array', maxItems: 500, description: 'submit: one decision per item, each once.',
-        items: obj({ item: { type: 'string', minLength: 1, maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
+      decisions: { type: 'array', maxItems: 500,
+        items: obj({ item: { type: 'string', maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
     async handler(ctx, a) {
       const project_id = needProject(ctx, a);
       if (!a.wave_id) throw new Error('wave_id_required');
@@ -554,35 +522,10 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Load a procedure guide before using it. Load only what the task needs.',
-    params: obj({ name: SKILL_NAME_SCHEMA(), offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 1, maximum: 12000 } }, ['name']),
-    handler: (ctx, a) => ctx.readSkill(a.name, a.offset, a.length),
-  },
-  {
-    name: 'generate_image',
-    description: 'One image from a prompt and optional references; nothing is spent until Approve. Then link it to its scene.',
-    params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
-      aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
-      resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
-      reference_media_ids: { type: 'array', items: { type: 'string', pattern: '^media_[0-9a-f]{32}$' }, maxItems: 4 } }, ['prompt']),
-    async handler(ctx, a) {
-      const project_id = needProject(ctx, a);
-      const aspect_ratio = a.aspect_ratio ?? await workspaceImageShape(ctx, project_id);
-      const v = await ctx.requestImage({ ...a, project_id, ...(aspect_ratio ? { aspect_ratio } : {}) });
-      return { image_id: v.image_id, status: v.status, estimate_credits: v.estimate_credits, resolution: v.resolution, quality: v.quality,
-        note: 'Waiting for the person to press Approve on the image card. Nothing is made or spent until they do; you cannot approve.' };
-    },
-  },
-  {
-    name: 'image_status',
-    description: 'An approved image: status, then its media_id to link (media_error: why it is missing).',
-    params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
-    async handler(ctx, a) {
-      const v = await ctx.imageStatus(a.image_id);
-      return { image_id: v.image_id, status: v.status, media_id: v.media_id, media_error: v.media_error, error: v.error,
-        note: v.status === 'done' ? (v.media_id ? 'Linkable: pass media_id to the media tool with the scene or element the person meant.' : 'Done, but not stored in Morpheus Wire: nothing to link yet.')
-          : v.status === 'awaiting_approval' ? 'Not approved yet. Only the person can approve it on the card.' : 'Not finished yet. Check again later.' };
-    },
+    description: 'Story Atom and Morpheus Wire guides. Studio skills (generate-cast-references, build-storyboard...) load with the skill tool.',
+    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills: a morpheus_ name from its list (none lists them).' },
+      offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
+    handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
   },
   {
     name: 'states',
@@ -606,17 +549,19 @@ export function mergeToolLists(base, skill) {
   return [...base.filter(t => !names.has(t.name)), ...skill];
 }
 export const TOOLS = mergeToolLists(BASE_TOOLS, CHAT_SKILL_TOOLS);
-function SKILL_NAME_SCHEMA() {
-  const names = Object.keys(SKILLS);
-  return names.length ? { type: 'string', enum: names } : { type: 'string', maxLength: 80 };
-}
+function SKILL_NAME_SCHEMA() { return { type: 'string', enum: Object.keys(SKILLS) }; }
 
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 
 /** Function-tool format (the OpenAI caller flattens it for the Responses API). */
-// Hidden from the model list until the chat caps have room (Luna ruling 15:08: caps stay); still reachable through runTool for the media skills.
-export const MODEL_HIDDEN = new Set(['review']);
-export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
+// Tools kept out of the model list (none today: review is the chat's own walk of a finished wave, EJ run NK-20261026).
+export const MODEL_HIDDEN = new Set([]);
+// The size limits of the arguments (lengths, counts, ranges) stay in each tool's own check (validateArgs) and are left out of what the
+// model is sent, so the tool list stays within the chat cap (12,500): a call past a limit comes back with the limit named.
+const SIZE_KEYS = new Set(['maxLength', 'minLength', 'maxItems', 'minItems', 'minimum', 'maximum']);
+const withoutSizes = schema => JSON.parse(JSON.stringify(schema), (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).filter(([key]) => !SIZE_KEYS.has(key))) : v));
+export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: withoutSizes(t.params) } }));
 
 // The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)
 // sends every model tool. The phase keys are the ones chat.mjs phaseKey returns. runTool still runs any tool by name.

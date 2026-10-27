@@ -64,8 +64,7 @@ The steps the chat follows are in `COVER_STEPS` (`studio/skills/create-cover/ind
 - `hold`: one overview read when no build runs, then one write of the held list for the person and project.
 - `held` and `progress`: reads of the held list and of the graph names. `progress` keeps the names it has reported, per project, in memory (bounded).
 - `match`: one search per kind (characters, locations, props), then one `fill_fields` write per matched held answer. Each write is one Graph Note correction; the Graph Note loop does the rest.
-- `set`: one search for the style node, then two `link_node_media` calls (roles `cover` and `style_ref`), the same call the media tool makes.
-- Image making (generate_image) is separate: it runs only after the person presses Approve on the card.
+- `set`: the cover goes to Story Atom (`story_atom_projects` cover); when no look is set yet, the picture is also linked as the look (`style_ref`).
 
 ## Rules it keeps
 - Hold only while a build runs or before any graph exists. Never write while a build runs; never start a second build of the same source.
@@ -101,7 +100,7 @@ Pending: lead live proof, round chat-interview. Tests use fakes only (`studio/ch
 2. Each answer the person confirms: `fill_fields write` (graph is built) or `cover hold` (build running).
 3. While a build runs: `cover progress` after each few answers; ask one question about a new name.
 4. After the build: `cover match`. Ask about each `ask` item one at a time, then `cover match` with `choices`.
-5. The cover picture: `generate_image` on the agreed prompt, the person presses Approve, then `cover set` with its media id.
+5. The cover picture: `cover sketch` for low-quality gpt-image-2 options from the agreed look; the person picks one; `cover set` with its `explore_id`. No other image path.
 6. Ask first: a name with candidates is written only after the person answers the ask in a new message. A choice in the same turn as the ask is refused (`ask_first`): ask, then match again with their answer.
 7. The story's look waits for its node: the media style node grows after the build, so until it exists the look stays held (`waiting`) and is never reported as saved.
 

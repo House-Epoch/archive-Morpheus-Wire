@@ -10,7 +10,7 @@ export const COVER_STEPS = [
   '4. Ask about the main characters one at a time, with the character checklist of fill-media-fields (age, look, outfit, marks). If the person gives a picture, that is the identity reference: ask nothing more about identity.',
   '5. Ask which props and places should be on the cover.',
   '6. Write each answer as soon as the person confirms it (fill_fields write). While the graph builds, hold it instead (cover hold).',
-  '7. Draft the cover prompt from the answers and show it in plain words. On a yes, make the picture with generate_image; the person presses Approve. When they like it, cover set with its media_id.',
+  '7. Draft the cover prompt from the answers and show it in plain words. On a yes, sketch cover options (cover sketch); the person picks one, and cover set with its explore_id makes it the cover.',
   '8. Done when: cover approved, style line and style reference set, main cast described. Then move on to the cast looks.',
   'During a build: ask the same questions from the script, hold every answer, ask one targeted question when progress shows a new name, never write, never start another build. When the build is done: cover match first, ask about any ambiguous name, then continue.',
   'Never say ids, levels, tool or field names. Background work stays silent.',

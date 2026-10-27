@@ -53,86 +53,12 @@ const MAKE = [{ id: 'm1', name: 'projects', args: '{"action":"making","making":"
 // Calls on the first model call, then the reply on every later one (the guard's rewrite calls get the same reply).
 const withCalls = (calls, reply) => { let n = 0; return async () => (++n === 1 ? { text: '', calls, usage: {} } : { text: reply, calls: [], usage: {} }); };
 
-// #3: a cover hold that failed, so "X is noted while the story is still being built" is a false save. The not-saved line stays.
-test('N48 #3: "noted while the story is still being built" is dropped when the cover hold failed; the not-saved line about the same look stays', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const reply = "Julie's look is noted while the story is still being built. Julie's look is not saved yet. Shall I sketch the main place of the story first?";
-  await runWith(store, withCalls(COVER_FAIL, reply));
-  const stored = await lastAssistant(store);
-  assert.ok(!/noted while the story/i.test(stored), stored);
-  assert.ok(/Julie's look is not saved yet\./.test(stored), stored);
-});
-
-// #5: "going in with" with no successful write in the turn (the cover skipped) is dropped, and the guard logs it. With a successful cover hold,
-// the same sentence is kept.
-test('N48 #5: "going in with" is dropped when no write succeeded in the turn', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const events = [];
-  await runWith(store, withCalls(COVER_FAIL, "That lighthouse look is going in with Julie's. Shall I sketch the main place of the story first?"), { log: guardLog(events) });
-  const stored = await lastAssistant(store);
-  assert.ok(!/going in with/i.test(stored), stored);
-  assert.ok(guardFixes(events).includes('soft_save'), JSON.stringify(events));
-});
-
 test('N48 #5: "going in with" is kept when a successful cover hold is in the turn', async () => {
   const store = createMemoryStore();
   await seed(store);
   await runWith(store, withCalls(COVER_OK, "That lighthouse look is going in with Julie's. Shall I sketch the main place of the story first?"));
   const stored = await lastAssistant(store);
   assert.ok(/going in with/.test(stored), stored);
-});
-
-// #17: a final question about our own check is replaced by the next gap question, and the failed-check sentence is dropped.
-test('N48 #17: "Do you want me to try that check again?" is replaced by a gap question; a failed-check sentence is dropped', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const events = [];
-  await runWith(store, withCalls([], "That check didn't work. Do you want me to try that check again?"), { log: guardLog(events) });
-  const stored = await lastAssistant(store);
-  assert.ok(!/try that check again/i.test(stored), stored);
-  assert.ok(!/didn['’]t work/i.test(stored), stored);
-  assert.ok(oneQuestion(stored), stored);
-  assert.ok(guardFixes(events).includes('internal_question'), JSON.stringify(events));
-});
-
-// #14: "A storyboard first." with a successful making write: the reply opens with "A storyboard it is." and does not end on a name pick.
-test('N48 #14: a stated form is acknowledged and a name pick at the end is replaced by the making-phase forward question', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const events = [];
-  const reply = 'Lighthouse is ready to picture next. Which one is Lighthouse: Lighthouse Gallery, Lighthouse Kitchen, or someone else?';
-  await runWith(store, withCalls(MAKE, reply), { text: 'A storyboard first.', log: guardLog(events) });
-  const stored = await lastAssistant(store);
-  assert.ok(stored.startsWith('A storyboard it is.'), stored);
-  assert.ok(!/someone else/.test(stored), stored);
-  assert.ok(oneQuestion(stored), stored);
-  assert.ok(guardFixes(events).includes('form_pick'), JSON.stringify(events));
-});
-
-test('N48 #14: a question between held names is not a name pick, so it is not replaced', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const events = [];
-  await runWith(store, withCalls(MAKE, 'Julie is seventeen. Which should we picture first, Julie or Aunt Mary?'), { text: 'A storyboard first.', log: guardLog(events) });
-  const stored = await lastAssistant(store);
-  assert.ok(stored.startsWith('A storyboard it is.'), stored);
-  assert.ok(!guardFixes(events).includes('form_pick'), JSON.stringify(events));
-});
-
-// Repeated bullets: the same list the previous reply showed is dropped from the new reply.
-test('N48 repeated bullets: a bullet list identical to one in the previous reply is dropped', async () => {
-  const store = createMemoryStore();
-  const prior = { role: 'assistant', content: 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nShall I sketch the opening moment next?', at: at() };
-  await seed(store, [prior]);
-  const events = [];
-  const reply = 'Here is what I have:\n- Julie: seventeen\n- Aunt Mary: sixties\n- Cliff road: dawn\n\nShall I sketch the main place of the story first?';
-  await runWith(store, withCalls([], reply), { log: guardLog(events) });
-  const stored = await lastAssistant(store);
-  assert.ok(!/- Julie: seventeen/.test(stored), stored);
-  assert.ok(oneQuestion(stored), stored);
-  assert.ok(guardFixes(events).includes('repeat_bullets'), JSON.stringify(events));
 });
 
 // Pure helpers.

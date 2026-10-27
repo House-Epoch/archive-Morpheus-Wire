@@ -1,6 +1,6 @@
 ---
 name: generate-cast-references
-description: Makes the base reference sheet of each chosen cast member, cell by cell (seven single pictures placed into the cast guide and cut into exact pieces; the portrait is the thumbnail). Estimate first; the person approves the wave before anything is made.
+description: Makes the base reference sheet of each chosen cast member, cell by cell (seven single pictures placed into the cast guide and cut into exact pieces; the portrait is the thumbnail). The person approves the wave on its card, which shows the price, before anything is made.
 type: skill
 status: built
 tags: [studio, media, references, cast, cells, gpt-image, locked]
@@ -14,7 +14,7 @@ THE CAST REFERENCE BUILD (EJ 2026-10-26, proven live in loop 8). Each chosen cas
 pictures, one per cell of the cast guide (Morpheus Wire `assets/guides/cast-guide-2048x1152.png`, 3 px lines), each at its cell's shape.
 Code places them into the guide and cuts those same cells, so every piece is exact every time, whatever the model draws. The portrait
 piece is the node's thumbnail; the other pieces are its details; the whole sheet is never shown. The entry maps the chosen cast onto the
-chat `wave` tool, wave `references`, as an estimate or as an approval request.
+chat `wave` tool, wave `references`, as an approval request (its card shows the price).
 
 Why cells: four whole-sheet edits on the stand-in image model (loop 8) never held the guide's lines, so the cut crossed cells. One picture
 per cell cannot move a line.
@@ -25,23 +25,20 @@ per cell cannot move a line.
 - Not for locations or props (`generate-location-references`, `generate-prop-references`), and not for new wardrobe or condition looks (`suggest-states`, then the states route).
 
 ## Inputs
-Entry `generateCastReferences({ ctx, project_id, cast, step })` in `index.mjs`, descriptor `CAST_REFERENCES`:
+Entry `generateCastReferences({ ctx, project_id, cast })` in `index.mjs`, descriptor `CAST_REFERENCES`:
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`, an existing project. Required.
 - `cast`: array of graph node ids (lowercase snake, like `julie`), 1 to 50, unique. Required.
-- `step`: `estimate` (default) or `request`.
 - No other fields. The cast fields (name, appearance, age, wardrobe, notable mark), the project style line, the style reference and the person's approved portrait are read from the graph by Morpheus Wire, not passed in.
 
 ## Outputs
-- `estimate`: the wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`). One item per person, `<node> · cast cells`, 0.7 credits (seven pictures at 0.1). Writes nothing.
-- `request`: the same card with `approve`. The person presses Approve on the card. Nothing is generated before that.
+- The wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`, `approve`). One item per person, `<node> · cast cells`, 0.7 credits (seven pictures at 0.1). The person presses Approve on the card. Nothing is generated before that.
 - After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are internal working files.
 
 ## How to run it
 ```
-generateCastReferences({ ctx, project_id: 'project_julie', cast: ['julie'] })              // estimate
-generateCastReferences({ ctx, project_id: 'project_julie', cast: ['julie'], step: 'request' })  // approval card
+generateCastReferences({ ctx, project_id: 'project_julie', cast: ['julie'] })              // approval card
 ```
-The entry calls the chat tool `wave` (`studio/tools.mjs`) with `{ action: 'estimate' | 'request_approval', wave: 'references', include: ['julie:'] }`. Each chosen node becomes the prefix `<node>:`, which selects all of that node's items.
+The entry calls the chat tool `wave` (`studio/tools.mjs`) with `{ action: 'request_approval', wave: 'references', include: ['julie:'] }`. Each chosen node becomes the prefix `<node>:`, which selects all of that node's items.
 
 ## What runs inside
 Morpheus Wire `src/core/compose/cast-cells.js` (route `cast_cells`, a code route, not a provider job):
@@ -53,7 +50,7 @@ Morpheus Wire `src/core/compose/cast-cells.js` (route `cast_cells`, a code route
 6. **Place and cut:** each picture is fitted to its cell (cover, centered) and placed into the guide; the sheet is cut at the same cells (computed from the guide's own lines, Morpheus Wire `guides.js`), so each piece is exactly its picture.
 7. **Age variants and states** (later steps) keep their own routes: an edit of the identity's sheet (Nano Banana 2.1).
 
-Estimate and approval are the only steps this skill touches. Steps 1 to 6 run in Morpheus Wire after approval.
+The approval request is the only step this skill touches. Steps 1 to 6 run in Morpheus Wire after approval.
 
 ## Rules it keeps
 - Nothing is generated before the person approves the wave (one approval; a rejected item is redone alone).
@@ -92,11 +89,11 @@ For the chat agent. The person never sees the route, the job or the node ids.
 - A photo attached for a cast member: link it to that member first (media tool, role `reference`), then run this skill. Not this skill: new wardrobe or condition looks (suggest-states), locations or props.
 
 **The call**
-- Estimate first: `generateCastReferences({ project_id, cast, step: 'estimate' })` through the chat `wave` tool. The cast node ids come from `graph_find`.
-- When the person agrees to the price: the same call with `step: 'request'`. The card then shows on the chat for the person's Approve.
+- Send the approval request: `generateCastReferences({ project_id, cast })` through the chat `wave` tool. The cast node ids come from `graph_find`. The card shows the price.
+- The card then shows on the chat for the person's Approve.
 
 **What to tell the user** (plain words; no ids, no route names, no file names)
-- Estimate: "The reference sheet for Julie would cost <estimate_credits> credits, read from the estimate." Then send the card at once: the person asked for it.
+- Request: "The reference sheet for Julie is ready for your approval; the card shows the price." Then send the card at once: the person asked for it.
 - After request: "Approve the card to start. Nothing is made until you do."
 - Done (later, from the walk of results): "The sheets for Julie are ready. Check each one, and tell me which to redo."
 - Stopped: "One sheet did not pass its checks. I've flagged it for a look."
