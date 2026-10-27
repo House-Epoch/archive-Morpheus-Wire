@@ -6,7 +6,8 @@ import { fixture, users } from './helpers.js';
 export const mcpService = { role: 'mcp', name: 'morpheus-cloud-mcp', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'open', ui: null };
 
 // Real SQL in PGlite; only Supabase Auth identity and Storage signing are fixtures.
-export function makeRepo(db) {
+// scripts/dev-local.mjs passes its own auth and storage (on-disk bytes, local signed URLs); tests use the fixtures.
+export function makeRepo(db, { auth, storage } = {}) {
   const specs = {
     mwcp_media_gateway: a => ['select public.mwcp_media_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
@@ -36,7 +37,7 @@ export function makeRepo(db) {
         return { data, error: null };
       } catch (error) { return { data: null, error }; }
     },
-    auth: {
+    auth: auth || {
       getUser: async jwt => (jwt === 'session-0'
         ? { data: { user: { id: '00000000-0000-4000-8000-000000000000', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { user_id: users[0] } } }, error: null }
         : { data: { user: null }, error: Error('fixture identity denied') }),
@@ -54,7 +55,7 @@ export function makeRepo(db) {
       };
       return builder;
     },
-    storage: {
+    storage: storage || {
       from: () => ({
         createSignedUploadUrl: async path => ({ data: { token: 'upload-token', signedUrl: signed('upload/' + path) }, error: null }),
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),

@@ -6,8 +6,11 @@ import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-she
 import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
+// The cut each link was made with (the guide it was cut by): a sheet cut again by a changed guide links its new pieces.
+const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), storyboard: 'g' + GUIDES.storyboard_grid.sha256.slice(0, 8) };
 import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
+import { GUIDES } from './guides.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -15,8 +18,8 @@ import { boardInputOrder } from '../prompts/presets.js';
 const fail = (m, status = 400) => Object.assign(Error(m), { status });
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to,
-// stamped in memory and never stored: the bytes generation would receive.
+// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to:
+// its stored tagged copy (store both, EJ 2026-10-26; links.js generationCopy), the bytes generation receives.
 export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
   ctx.assemblySignal?.throwIfAborted();
   const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id) : null;
@@ -127,7 +130,7 @@ export async function composeBoardSheets(ctx, p) {
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.prop = s.cut;
   }
-  // One-shot board inputs (spec 165): template (the layout sheet), then cast, location, props. The style is a sentence in
+  // One-shot board inputs (spec 165): the cell guide (layout sheet), then location, cast, props (EJ 2026-10-26). The style is a sentence in
   // the prompt (style_sentence), never an image.
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
     location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_line: p.style_line });
@@ -177,8 +180,8 @@ export async function dissectAfterIngest(ctx, job, file) {
   if (d.kind === 'turnaround') {
     // identity.media / state.media: sheet · front · back · icon · eyes · head (profile left · profile right · back of head, or
     // mark), the same lines for states (04). Icon on a graph node = base icon: a state sheet's icon is only its state_icon.
-    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it at dispatch
-    // only, never stored (Nik, round 2; r4). The strip has no piece tag: it stays linked as the director board's source
+    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it when it is
+    // linked and stored beside it (store both, EJ 2026-10-26). The strip has no piece tag: it stays linked as the director board's source
     // (internal), and at dispatch it takes the node's own name.
     const state = a.role === 'state';
     const who = a.label || nameOf(a.node);
@@ -187,7 +190,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const id = await storeDerived(ctx, project_id, { bytes: parts[name], filename: name + '.png', kind: 'morpheus.turnaround_crop/v1', of_media_id: file.media_id, details: { crop: name } });
       const { role, slot } = turnaroundLink(name, state, a.slot || job.spec.route);
       const piece = PIECE_TAG[name] ? { label: who + ' · ' + PIECE_TAG[name] } : {};
-      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + name);
+      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + CUT.turnaround + '-' + name);
       out.media.push({ crop: name, media_id: id });
     }
   } else if (d.kind === 'prop_grid') {
@@ -209,7 +212,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const problems = f.problems ?? [];
       const id = await storeDerived(ctx, project_id, { bytes: f.original, filename: 'frame_' + (i + 1) + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: i + 1, time_point: tp.time_point, problems } });
       await link(id, { node: tp.time_point, role: 'frame', slot: 'storyboard_frame', time_point: tp.time_point, association_meta: { cell: i + 1, board_node: a.node ?? null, grid_media_id: file.media_id, problems } },
-        'dissect-' + job.job_id + '-frame-' + (i + 1));
+        'dissect-' + job.job_id + '-' + CUT.storyboard + '-frame-' + (i + 1));
       out.media.push({ time_point: tp.time_point, media_id: id });
       boardFrames.push({ ...tp, media_id: id });
     }

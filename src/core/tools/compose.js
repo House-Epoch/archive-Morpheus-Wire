@@ -14,8 +14,9 @@ const name = z.string().trim().min(1).max(100);
 const timePoints = z.array(timePoint).max(600);
 const castImages = z.object({ front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), back_of_head: mediaId.optional(),
   eyes: mediaId.optional(), mark: mediaId.optional(), rest: z.array(mediaId).max(4).optional() }).strict();
-// A time point's graph details as read from Story Atom (TIME POINT form): entity ids, never source text.
+// A time point's graph details as read from Story Atom (TIME POINT form): entity ids, plus its verbatim source (`source`) for the cell guide.
 const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional(), time_of_day: z.string().max(60).optional(),
+  source: z.string().max(4000).optional(),
   cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();
 const boardText = z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
   dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict();
@@ -38,9 +39,9 @@ export const composeTools = [
   {
     ...write, name: 'compose_board_sheets', title: 'Build storyboard inputs',
     description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
-      '(each cell only that time point\'s graph details, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
+      '(the cell guide: each cell its number, that time point\'s graph details and its verbatim source, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
       'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
-      'plus generation_inputs media ids in the one-shot order (layout sheet as template → cast → location → prop); the STYLE LINE is a sentence in the prompt, not an image (style_sentence) ' +
+      'plus generation_inputs media ids in the one-shot order (layout sheet as the cell guide → location → cast → prop); the STYLE LINE is a sentence in the prompt, not an image (style_sentence) ' +
       'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,

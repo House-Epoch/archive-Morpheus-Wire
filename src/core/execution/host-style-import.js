@@ -99,7 +99,7 @@ async function storeChosenStyle(ctx, p) {
     media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });
   }
   if (media.status !== 'ready' || media.variant !== 'clean' || media.sha256 !== file.sha256) throw fail('style_import_not_ready', 409);
-  // The STYLE REFERENCE ONLY copy is stamped for generation when the style is used, never stored (spec:11).
+  // The STYLE REFERENCE ONLY copy is stamped when the style is linked and stored beside it, never shown (store both, EJ 2026-10-26).
   return {
     data: { project_id: p.project_id, workspace_id: p.workspace_id, media_id: media.media_id,
       status: 'ready', mime_type: media.mime_type, sha256: media.sha256, width: file.width, height: file.height,
@@ -116,6 +116,6 @@ export const styleImportTool = {
   name: 'import_style_reference', title: 'Import chosen style reference', bucket: 'media_drive',
   scope: ['projects:write', 'media:write'], mutation: true, openWorld: true, render: 'json',
   fileParams: ['file'], input: importStyleInput,
-  description: 'Import the style-trial image the person has already chosen. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image (its STYLE REFERENCE ONLY copy is made for generation, never stored); returns the media id and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
+  description: 'Import the style-trial image the person has already chosen. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image (its STYLE REFERENCE ONLY copy for generation is kept private, never shown); returns the media id and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
   run: importStyleReference,
 };

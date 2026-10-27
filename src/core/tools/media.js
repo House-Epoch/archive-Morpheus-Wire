@@ -2,7 +2,7 @@ import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
 import { checkImage } from '../execution/provider-output.js';
-import { boardInternal, isBoardLink, isInternalMedia } from '../board-policy.js';
+import { boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
@@ -12,6 +12,11 @@ const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
 export async function readyMedia(ctx, project_id, media_id) {
   const media = await gate(ctx, 'media_capability', { project_id, media_id });
   if (isInternalMedia(media)) throw boardInternal();
+  // A whole cast sheet is never delivered as one image: the person gets its pieces (EJ 2026-10-26).
+  if (media.job_id) {
+    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id: media.job_id }).catch(() => null);
+    if (SHEET_ROUTES.has(job?.spec?.route)) throw boardInternal();
+  }
   if (media.status !== 'ready') throw Object.assign(Error('media_not_ready'), { status: 409 });
   if (media.variant !== 'clean') throw Object.assign(Error('not_found'), { status: 404 });
   return media;
@@ -127,7 +132,7 @@ export const mediaTools = [
     name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
-      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference is given its name-tagged copy for generation at dispatch, never stored. ' +
+      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
       if (p.role === 'board') throw boardInternal();
@@ -149,7 +154,7 @@ export const mediaTools = [
       const data = await gate(ctx, 'node_links', p);
       // Links to internal media are left out too, whatever role they carry.
       const internal = new Set(data.media.filter(isInternalMedia).map(m => m.media_id));
-      const links = data.links.filter(l => !isBoardLink(l) && !internal.has(l.media_id));
+      const links = data.links.filter(l => !isHiddenLink(l) && !internal.has(l.media_id));
       const { media, previews } = await signed(ctx, data.media.filter(m => links.some(l => l.media_id === m.media_id)));
       return { data: { ...data, links, media }, meta: { 'mw/previews': previews, previews }, summary: plural(links.length, 'media link') + ' on ' + p.node + '.' };
     },

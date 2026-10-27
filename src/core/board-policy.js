@@ -20,6 +20,14 @@ export const isInternalMedia = media => media?.metadata?.internal === true || BO
 // A node link is a board link when it carries the board role or the director board slot.
 export const isBoardLink = link => link?.role === BOARD_ROLE || link?.slot === BOARD_SLOT;
 
+// A whole cast sheet (EJ 2026-10-26) is a working file too: the person sees its pieces (the portrait crop is the node's thumbnail,
+// the rest are its details), never the sheet as one image. It stays a Morpheus Wire link, the parent an age variant edits.
+export const SHEET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'cast_state']));
+// The whole sheet is linked in its route's own slot (cast_turnaround, or cast_state for a state sheet); its crops are <slot>_<piece>.
+export const isWholeSheetLink = link => ['sheet', 'state'].includes(link?.role) && SHEET_ROUTES.has(link?.slot);
+// Every link a person or Story Atom never sees: board links and whole sheets.
+export const isHiddenLink = link => isBoardLink(link) || isWholeSheetLink(link);
+
 // Asked for directly: the coded refusal (PUBLIC_ERRORS in app.js passes the code to the caller). It carries the same status as
 // a missing item (404), so a caller cannot tell an internal board from an absent id by status.
 export const boardInternal = () => Object.assign(Error('board_internal'), { status: 404, category: 'invalid_input', code: 'board_internal' });

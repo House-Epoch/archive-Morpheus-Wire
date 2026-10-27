@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
+    "predev:local": "npm run build",
+    "dev:local": "node scripts/dev-local.mjs",
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
     "test": "node --test tests/*.test.js",

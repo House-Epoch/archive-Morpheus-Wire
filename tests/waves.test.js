@@ -37,7 +37,8 @@ test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a c
   assert.equal(price('media_style_sample'), null);
   // Every route has a price; no old model names remain in the table.
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
-  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
+  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'gpt_image_2_5_openai', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
+  assert.deepEqual([price('cast_cells').model, price('cast_cells').credits], ['gpt_image_2_5_openai', 0.7]);
 });
 
 test('required_media of one workspace: estimate, APPROVE through Story Atom, then jobs admitted per item without a ceiling', async t => {
@@ -50,8 +51,9 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
     { node: 'character_julie', slot: 'mystery_slot', kind: 'cast' },
   ]);
   const est = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' })));
-  assert.deepEqual(est.items.map(i => i.key), ['character_julie:cast_turnaround', 'location_kitchen:location_draft', 'prop_locket:prop_grid']);
-  assert.equal(est.estimate_credits, 3);
+  // A person's sheet is the seven-picture cast_cells item (0.7); the place draft and prop grid stay provider routes (1 each).
+  assert.deepEqual(est.items.map(i => i.key), ['character_julie:cast_cells', 'location_kitchen:location_draft', 'prop_locket:prop_grid']);
+  assert.equal(est.estimate_credits, 2.7);
   assert.deepEqual(est.unrouted, [{ node: 'character_julie', slot: 'mystery_slot', reason: 'no_route' }]);
   assert.equal(est.ceiling_credits, undefined, 'no ceiling (01 rule 5)');
   const sbs = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards' })));
@@ -63,10 +65,10 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
 
   const req = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-0001' })));
   assert.match(req.wave_id, /^wave_[0-9a-f]{32}$/);
-  assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 3]);
+  assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 2.7]);
   assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'project_id', 'wave_id', 'workspace_id']);
-  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
-  const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'character_julie:cast_turnaround', spec: spec(), ...extra });
+  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'location_draft', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
+  const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'location_kitchen:location_draft', spec: spec(), ...extra });
   await assert.rejects(prepare('wave-job-0000'), /WAVE_NOT_APPROVED/);
   // A chat yes is not approval: there is no MCP approval tool. The APPROVE press arrives from Story Atom.
   assert.equal((await internal('/internal/approve', req.approve, 'not-a-user')).status, 400);
@@ -76,7 +78,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   assert.equal(approved.state, 'approved');
   // Admitted at once, on the item's route and model; at most max_jobs that were not cancelled before dispatch.
   const j1 = await prepare('wave-job-0001');
-  assert.deepEqual([j1.state, j1.workspace_id, j1.output_key], ['approved', WS, WS + ':character_julie_cast_turnaround']);
+  assert.deepEqual([j1.state, j1.workspace_id, j1.output_key], ['approved', WS, WS + ':location_kitchen_location_draft']);
   await assert.rejects(prepare('wave-job-0002', { spec: spec('soul_2') }), /WAVE_ITEM_MISMATCH/);
   await assert.rejects(prepare('wave-job-0003', { item_key: 'character_julie:prop_grid' }), /WAVE_ITEM_UNKNOWN/);
   const j2 = await prepare('wave-job-0004', { spec: { ...spec(), tool_description: 'retry' } });
