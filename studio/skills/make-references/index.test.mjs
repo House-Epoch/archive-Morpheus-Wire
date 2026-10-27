@@ -19,17 +19,17 @@ test('descriptor names the pipeline and requires project and scope', () => {
   assert.deepEqual(MAKE_REFERENCES.input_schema.properties.scope.enum, ['all', 'chosen']);
 });
 
-test('scope all, no states: one estimate of the references wave, with no include', async () => {
+test('scope all, no states: one approval request for the references wave, with no include', async () => {
   const s = stub();
   const out = await makeReferences({ ctx: {}, run: s.run, project_id: PROJECT, scope: 'all' });
-  assert.deepEqual(s.calls, [['wave', { action: 'estimate', project_id: PROJECT, wave: 'references' }]]);
+  assert.deepEqual(s.calls, [['wave', { action: 'request_approval', project_id: PROJECT, wave: 'references' }]]);
   assert.deepEqual(out.steps, []);
   assert.equal(out.wave.state, 'pending_approval');
 });
 
 test('confirmed states run first, then the one wave; chosen nodes become prefixes', async () => {
   const s = stub();
-  const out = await makeReferences({ ctx: {}, run: s.run, project_id: PROJECT, scope: 'chosen', nodes: ['julie', 'house'], confirmed_states: ['julie_wet_hair'], step: 'request' });
+  const out = await makeReferences({ ctx: {}, run: s.run, project_id: PROJECT, scope: 'chosen', nodes: ['julie', 'house'], confirmed_states: ['julie_wet_hair'] });
   assert.deepEqual(s.calls.map(([n, a]) => [n, a.action]), [['states', 'confirm'], ['wave', 'request_approval']]);
   assert.deepEqual(s.calls[0][1], { project_id: PROJECT, action: 'confirm', states: ['julie_wet_hair'] });
   assert.deepEqual(s.calls[1][1].include, ['julie:', 'house:']);

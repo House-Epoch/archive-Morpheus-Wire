@@ -147,7 +147,7 @@ test('build_graph: text builds into the open project while it has no story; a st
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
   const wave = TOOLS.find(t => t.name === 'wave');
-  assert.deepEqual(wave.params.properties.action.enum, ['estimate', 'request_approval', 'read']);
+  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read']);
   assert.ok(!('idempotency_key' in wave.params.properties));
   const ctx = stubCtx();
   for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);
@@ -161,8 +161,8 @@ test('wave: no approve action; request_approval injects the idempotency key', as
 
 test('wave: a call without workspace_id goes out with the active workspace (conversation first, else the project current one)', async () => {
   const conv = stubCtx({ conversationId: 'conv_1', workspaceId: 'ws_conv' });
-  assert.equal((await runTool(conv, 'wave', JSON.stringify({ action: 'estimate', wave: 'output' }))).ok, true);
-  assert.deepEqual(conv.calls.at(-1), ['morpheus', 'estimate_wave', { wave: 'output', project_id: P, workspace_id: 'ws_conv' }]);
+  assert.equal((await runTool(conv, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output' }))).ok, true);
+  assert.deepEqual(conv.calls.at(-1), ['morpheus', 'request_wave_approval', { wave: 'output', project_id: P, workspace_id: 'ws_conv', idempotency_key: 'studio_fixed' }]);
   const proj = stubCtx();
   const open = proj.sa;
   proj.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'open'
@@ -539,4 +539,18 @@ test('the picture list names the records each picture is currently on, never a s
     : { media: nodes[a.node] ?? [] } }) };
   const on = await linkedOn(ctx, 'project_x');
   assert.deepEqual(Object.fromEntries(on), { media_a: ['Ada (reference)'], media_b: ['the bakery (icon)'] });
+});
+
+test('media list: director board rows never reach the person; a frame row is kept', async () => {
+  const board = 'media_' + 'a'.repeat(32), frame = 'media_' + 'c'.repeat(32);
+  const ctx = stubCtx({ async morpheus(native) {
+    if (native === 'list_media') return ok({ media: [
+      { media_id: board, role: 'board', status: 'ready' },
+      { media_id: frame, role: 'frame', status: 'ready' },
+    ] });
+    return ok({});
+  } });
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
 });

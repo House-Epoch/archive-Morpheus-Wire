@@ -5,7 +5,7 @@ import { FORBIDDEN } from './tools.mjs';
 export const CALL_ALLOW = Object.freeze({
   sa: Object.freeze(['story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_flags']),
   mw: Object.freeze([]),
-  sdk: Object.freeze(['open_workspace', 'get_project_state', 'list_media', 'list_node_media', 'get_media_delivery']),
+  sdk: Object.freeze(['open_workspace', 'get_project_state', 'get_media_delivery']),
 });
 
 const NEVER = new Set([

@@ -255,6 +255,12 @@ export function linkKey(project, node, media_id, role, time_point) {
   return 'link_' + createHash('sha256').update([project, node, media_id, role, time_point ?? ''].join('|')).digest('hex').slice(0, 24);
 }
 
+/** A media row of the director board (internal to the studio): its role or kind names the board or a director. */
+export function isDirectorRow(m) {
+  const role = String(m?.role ?? ''), kind = String(m?.kind ?? '');
+  return role === 'board' || /director/i.test(role) || /director/i.test(kind);
+}
+
 // Morpheus rejects time point sub-ids (time_point_NNNN_KK), so they are refused here before any call.
 function timePointId(id) {
   if (TIME_POINT_SUB_ID.test(id)) throw new Error('time_point_sub_id_not_supported');
@@ -460,14 +466,16 @@ const BASE_TOOLS = [
       // answered twice with another upload). The names come from the chat's own attachment notes.
       const listed = await mw(ctx, 'list_media', args);
       if (!Array.isArray(listed?.media)) return listed;
+      // The director board is internal: its rows never reach the person (a row with role board, or any director role or kind).
+      const shown = listed.media.filter(m => !isDirectorRow(m));
       const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
-      return { ...listed, media: listed.media.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
+      return { ...listed, media: shown.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },
   },
   {
     name: 'wave',
-    description: 'Estimate a wave, request approval, or read it. They approve on the card; never you.',
-    params: obj({ action: { type: 'string', enum: ['estimate', 'request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Request approval for a wave, or read it. They approve on the card; never you.',
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
     async handler(ctx, a) {
@@ -477,20 +485,6 @@ const BASE_TOOLS = [
       if (!args.workspace_id) {
         const ws = await activeWorkspaceId(ctx, args.project_id);
         if (ws) args.workspace_id = ws;
-      }
-      // A wave named only by moments of the story is the storyboards wave (loop 8: the chat left the wave out for "the storyboard of
-      // the opening", got the references wave and 0 items). A storyboard item is keyed by its board's FIRST moment
-      // ("<time point>:storyboard:..."), so each named moment becomes the prefix of the board that holds it: the latest board start at
-      // or before it (blind audit: a later moment of a board matched nothing).
-      const MOMENT = /^time_point_\d+$/;
-      const moments = Array.isArray(a.include) && a.include.length && a.include.every(k => MOMENT.test(String(k)));
-      if (moments && (a.wave ?? 'storyboards') === 'storyboards' && action !== 'read') {
-        args.wave = 'storyboards';
-        const all = await mw(ctx, 'estimate_wave', { ...args, include: undefined, exclude: undefined }).catch(() => null);
-        const starts = [...new Set((all?.items ?? []).map(it => String(it?.key ?? '').split(':')[0]).filter(k => MOMENT.test(k)))].sort();
-        const boardOf = m => starts.filter(s => s <= m).at(-1) ?? m;
-        args.include = [...new Set(a.include.map(m => boardOf(String(m)) + ':'))];
-        if (Array.isArray(a.exclude)) args.exclude = a.exclude.map(k => (MOMENT.test(String(k)) ? boardOf(String(k)) + ':' : k));
       }
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
@@ -510,7 +504,6 @@ const BASE_TOOLS = [
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
       }
-      if (action === 'estimate') return mw(ctx, 'estimate_wave', args);
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
     },

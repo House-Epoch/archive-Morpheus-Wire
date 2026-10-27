@@ -332,11 +332,11 @@ test('wave: a call with no wave name is the references wave, its names become re
     },
     morpheus: async (native, args) => { sent.push([native, args]); return ok({ items: [], estimate_credits: 0 }); },
   };
-  const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
   assert.match(JSON.stringify(first.data), /confirms the story/);
   assert.equal(sent.length, 0);
   confirmed = true;
-  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].wave, 'references');
   assert.deepEqual(sent[0][1].include, ['character_ada:']);

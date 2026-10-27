@@ -1,6 +1,6 @@
 ---
 name: generate-location-references
-description: Makes the reference pictures of chosen locations, a top-down dollhouse (16:9), a perspective icon (1:1) and a final top-down (16:9), each built from the location and everything it contains. Estimate first; the person approves before anything is made.
+description: Makes the reference pictures of chosen locations, a top-down dollhouse (16:9), a perspective icon (1:1) and a final top-down (16:9), each built from the location and everything it contains. The person approves on the card, which shows the price, before anything is made.
 type: skill
 status: built
 tags: [studio, media, references, location, dollhouse, locked]
@@ -10,7 +10,7 @@ relatedTo: [make-references, generate-cast-references, generate-prop-references,
 # generate-location-references
 
 ## What it does
-Makes the three reference pictures of each chosen location: a top-down dollhouse draft (step 1), a perspective view at eye level that becomes the location's icon (step 2), and a final top-down (step 3). Every step is built from the location's own story slice: its description, sub-locations, props, fixtures and layout. People are stripped from the slice. The entry maps the chosen locations onto the chat `wave` tool, wave `references`, as an estimate or an approval request.
+Makes the three reference pictures of each chosen location: a top-down dollhouse draft (step 1), a perspective view at eye level that becomes the location's icon (step 2), and a final top-down (step 3). Every step is built from the location's own story slice: its description, sub-locations, props, fixtures and layout. People are stripped from the slice. The entry maps the chosen locations onto the chat `wave` tool, wave `references`, as an approval request (its card shows the price).
 
 ## When to use it
 - The graph has locations and the person wants their pictures, alone or inside `make-references`.
@@ -18,24 +18,21 @@ Makes the three reference pictures of each chosen location: a top-down dollhouse
 - Not for cast or props, and not for a time-of-day change (time of day is not a state; the top-down is not regenerated for lighting).
 
 ## Inputs
-Entry `generateLocationReferences({ ctx, project_id, locations, step })` in `index.mjs`, descriptor `LOCATION_REFERENCES`:
+Entry `generateLocationReferences({ ctx, project_id, locations })` in `index.mjs`, descriptor `LOCATION_REFERENCES`:
 - `project_id`: string, `^project_[a-z0-9_]{1,160}$`. Required.
 - `locations`: array of location node ids, 1 to 50, unique. Required. A sub-location id is allowed.
-- `step`: `estimate` (default) or `request`.
 - The style line and the slice are read from the project and the graph by Morpheus Wire. The `[LIGHTING]` value is not specified in MEDIA_LOCKED (open item: where it comes from).
 
 ## Outputs
-- `estimate`: the wave card (`wave: "references"`, `state`, `estimate_credits`, `items`). Writes nothing.
-- `request`: the same card with `approve`. Nothing is generated before the person presses Approve.
+- The wave card (`wave: "references"`, `state`, `estimate_credits`, `items`, `approve`). Nothing is generated before the person presses Approve.
 - After approval, each output is stored unmarked and linked to its location with a role: `topdown_draft` (step 1), `icon` (step 2), `topdown` (step 3), each pinned to the parent where it is a sub-location.
 - Sub-locations: no top-down of their own. They get their own step 2 perspective (input: the parent's step 1 and the sub-location slice) and are listed in the parent's contents.
 
 ## How to run it
 ```
-generateLocationReferences({ ctx, project_id: 'project_julie', locations: ['house'] })                  // estimate
-generateLocationReferences({ ctx, project_id: 'project_julie', locations: ['house'], step: 'request' }) // approval card
+generateLocationReferences({ ctx, project_id: 'project_julie', locations: ['house'] })                  // approval card
 ```
-The entry calls the chat tool `wave` with `{ action: 'estimate' | 'request_approval', wave: 'references', include: ['house:'] }`.
+The entry calls the chat tool `wave` with `{ action: 'request_approval', wave: 'references', include: ['house:'] }`.
 
 ## What runs inside
 Routes per MEDIA_LOCKED §4 and §8. Each step's prompt is the verbatim text from the Story House location node (168:2299, 168:2304, 168:2309; parameters 422:2381).
@@ -84,11 +81,11 @@ For the chat agent. The person never sees the steps, the model names or the node
 - Not this skill: characters (generate-cast-references), props (generate-prop-references), or a change in lighting or time of day, which is not a new picture.
 
 **The call**
-- Estimate first: `generateLocationReferences({ project_id, locations, step: 'estimate' })` through the chat `wave` tool. The location ids come from `graph_find`.
-- After the person agrees to the price: the same call with `step: 'request'`. The card then shows on the chat.
+- Send the approval request: `generateLocationReferences({ project_id, locations })` through the chat `wave` tool. The location ids come from `graph_find`. The card shows the price.
+- The card then shows on the chat for the person's Approve.
 
 **What to tell the user**
-- Estimate: "The pictures for the house would cost about <estimate_credits> credits. Want me to send it for your approval?"
+- Request: "The pictures for the house are ready for your approval. The card shows the price."
 - After request: "Approve the card to start. Nothing is made until you do."
 - Done: "The pictures for the house are ready. Check the final top-down, and tell me if you want to keep the first draft instead."
 - Stopped: "One picture did not pass its checks. I've flagged it for a look."

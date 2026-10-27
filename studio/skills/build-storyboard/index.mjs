@@ -1,27 +1,26 @@
 // Skill: build-storyboard (MEDIA_LOCKED §7). The director board is INTERNAL ONLY: it is composed by Morpheus Wire, is never shown, previewed,
 // linked or downloadable, and never named to the person. The person sees storyboard FRAMES (one time point = one frame = 5 s). This entry
-// maps the chosen time points onto the chat wave tool, wave "storyboards": estimate (frames x price) or request_approval (the frames card).
+// maps the chosen time points onto the chat wave tool, wave "storyboards": request_approval (the frames card, with its price).
 // The one-shot six-frame edit (Nano Banana 2.1) and the internal composition run in Morpheus Wire after approval.
 // The person's review of the frames is reviewStoryboard: results reads the frames as one list, submit keeps or redoes each frame.
 // Approving the storyboard is not in chat: it needs the person's own approval card, which is not built yet.
-import { STEP, TIME_POINT, WAVE_ID, DECISION, NODE, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs } from '../media-calls.mjs';
+import { TIME_POINT, WAVE_ID, DECISION, NODE, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
 
 /** What the chat agent is told about the skill. */
 export const BUILD_STORYBOARD = {
   name: 'build-storyboard',
-  description: 'Prepares the storyboard frames for up to six consecutive time points (one frame each, 5 seconds each, so a clip of at most 30 seconds). Step estimate shows the frames and the price; step request asks the person to approve the frames. Speaks of frames only.',
+  description: 'Prepares the storyboard frames for up to six consecutive time points (one frame each, 5 seconds each, so a clip of at most 30 seconds). The person approves the frames on the card, which shows the price. Speaks of frames only.',
   input_schema: {
     type: 'object',
     properties: {
       project_id: { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$', description: 'An existing Story Atom project.' },
       time_points: { type: 'array', items: TIME_POINT, description: 'Time point ids, 1 to 6, in story order, one frame each.' },
-      step: STEP,
     },
     required: ['project_id', 'time_points'],
     additionalProperties: false,
   },
-  output: 'The wave card from the wave tool, for wave "storyboards": { wave_id, workspace_id, wave, state, estimate_credits, items, approve? }. Items are storyboard frames. estimate writes nothing; request_approval returns the card the person approves.',
+  output: 'The wave card from the wave tool, for wave "storyboards": { wave_id, workspace_id, wave, state, estimate_credits, items, approve? }. Items are storyboard frames. The card the person approves shows the price.',
 };
 
 /**
@@ -31,7 +30,7 @@ export const BUILD_STORYBOARD = {
 export async function buildStoryboard({ ctx, run = runTool, ...input } = {}) {
   const a = checkInput(BUILD_STORYBOARD.input_schema, input);
   checkList('time_points', a.time_points, { min: 1, max: 6 });
-  return callTool(ctx, 'wave', waveArgs({ project_id: a.project_id, wave: 'storyboards', step: a.step ?? 'estimate', nodes: a.time_points }), run);
+  return callTool(ctx, 'wave', waveArgs({ project_id: a.project_id, wave: 'storyboards', nodes: a.time_points }), run);
 }
 
 /** What the chat agent is told about reviewing the storyboard frames. */

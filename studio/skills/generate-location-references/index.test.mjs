@@ -15,16 +15,16 @@ test('descriptor names the skill and requires project and locations', () => {
   assert.match(LOCATION_REFERENCES.description, /sub-location/i);
 });
 
-test('estimate maps to the wave tool, references, prefixed by location node', async () => {
+test('the wave tool gets the approval request for references, prefixed by location node', async () => {
   const s = stub();
   const out = await generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['bathroom', 'house'] });
-  assert.deepEqual(s.calls, [['wave', { action: 'estimate', project_id: PROJECT, wave: 'references', include: ['bathroom:', 'house:'] }]]);
+  assert.deepEqual(s.calls, [['wave', { action: 'request_approval', project_id: PROJECT, wave: 'references', include: ['bathroom:', 'house:'] }]]);
   assert.equal(out.state, 'pending_approval');
 });
 
-test('step request asks for approval of the same wave', async () => {
+test('the approval request is for the same wave', async () => {
   const s = stub();
-  await generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['house'], step: 'request' });
+  await generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['house'] });
   assert.equal(s.calls[0][1].action, 'request_approval');
   assert.equal(s.calls[0][1].wave, 'references');
 });

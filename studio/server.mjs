@@ -612,10 +612,6 @@ const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREG
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
-// Proof only (directive 61, no UI): the Investigator's flags in and out, its queue and its timeline. Read only.
-app.get('/studio-api/investigator/:project', route(async (req, res) => {
-  res.json(skillOps.investigatorStatus(await personFor(req), req.params.project));
-}));
 app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   res.json(await skillOps.graphNoteStatus(await personFor(req), req.params.project));
 }));

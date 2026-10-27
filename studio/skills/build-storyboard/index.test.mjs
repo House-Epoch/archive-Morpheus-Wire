@@ -17,16 +17,16 @@ test('descriptor speaks of frames, never of a board, and allows at most six time
   assert.deepEqual(BUILD_STORYBOARD.input_schema.required, ['project_id', 'time_points']);
 });
 
-test('estimate maps to the wave tool for storyboards, one prefix per time point', async () => {
+test('the storyboard frames go to the wave tool for approval, one prefix per time point', async () => {
   const s = stub();
   const out = await buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS });
-  assert.deepEqual(s.calls, [['wave', { action: 'estimate', project_id: PROJECT, wave: 'storyboards', include: TPS.map(t => `${t}:`) }]]);
+  assert.deepEqual(s.calls, [['wave', { action: 'request_approval', project_id: PROJECT, wave: 'storyboards', include: TPS.map(t => `${t}:`) }]]);
   assert.equal(out.wave, 'storyboards');
 });
 
 test('step request asks for approval of the storyboard frames', async () => {
   const s = stub();
-  await buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS.slice(0, 1), step: 'request' });
+  await buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS.slice(0, 1) });
   assert.equal(s.calls[0][1].action, 'request_approval');
   assert.equal(s.calls[0][1].wave, 'storyboards');
 });
