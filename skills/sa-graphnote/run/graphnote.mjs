@@ -23,7 +23,7 @@ const noteLineOf = (note, origin) => `graph_note (${note.kind}, ${origin.surface
 
 async function ask(config, { callType, tier1, tier2 = '', body, format }) {
   const { out } = await tieredCall(config.callModel ?? callModel, { callType, tier1, tier2, tier3: JSON.stringify(body), format,
-    model: config.repairModel, effort: config.graphNoteEffort ?? 'medium', maxTokens: config.repairMaxTokens, config });
+    model: config.repairModel, effort: config.graphNoteEffort ?? 'low', maxTokens: config.repairMaxTokens, config });
   return answerOf(out.text);
 }
 

@@ -123,8 +123,9 @@ export async function identityFields(store, project_id, nodeId) {
   const own = Number(n.fields?.age);
   const age = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own) ? own : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance));
   const owners = new Set([n.id, base?.id].filter(Boolean));
-  const wardrobe = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
+  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
     .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
+  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? null;
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
   return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark };
 }

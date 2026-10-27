@@ -511,7 +511,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     : (ctx.bucketGraph && listNodes.length)
       ? contextBlock(context) + fullListBlock(ctx.bucketGraph, listNodes) + '\n\nEVIDENCE (verbatim time-point slices loaded for each listed node; decide directly from this evidence):\n' + JSON.stringify(body?.nodes ?? []) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
       : contextBlock(context) + JSON.stringify(body);
-  const effort = config.bindingEffort ?? config.repairEffort ?? 'high';
+  const effort = config.bindingEffort ?? config.repairEffort ?? 'low';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
   let fields = usageFields(null, callType, tier1, tier2);
