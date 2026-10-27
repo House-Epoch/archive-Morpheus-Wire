@@ -105,21 +105,32 @@ Run these 5 stages in order in the native browser window (`http://localhost:5911
 
 ---
 
-## 5. The 6-Axis Scorecard & Closed-Loop Self-Healing Cycle
+## 5. The Mandatory Every-Turn Dual Inspection Protocol & 7-Axis Scorecard
 
-After every stage (or whenever a turn misbehaves), run:
+After **every single turn** in the browser (not only at the end of a stage), you MUST run both the **CLI Inspection** and the **Visual Media Content Inspection**:
+
 ```bash
 node --env-file=.env handoff/scripts/harness.mjs inspect <project_id> 4
 node --env-file=.env handoff/scripts/harness.mjs score <project_id>
 ```
 
-### The 6 Automated Scorecard Axes (`harness.mjs score`)
+### A. Mandatory Visual Media Content Inspection (Every Turn That Produces or References Media)
+Whenever a turn generates or displays an `<ExploreCard>` (`ex_*`) or media card (`media_*`):
+1. Read `[3] VISUAL MEDIA INSPECTION MANIFEST` in `harness.mjs inspect <project_id> 4`:
+   - Verify `HTTP 200 (image/png)`, byte size `> 10 KB`, and `/presented ack=true`.
+   - Read the exact `OpenAI Prompt:` string sent to `gpt-image-2`. Confirm it includes the story's **Era/Period and Setting** (`Story world & setting: Era/Period: Ming Dynasty... Story settings: Lu Xian Pavilion...`).
+2. **Open and visually inspect both the browser screenshot AND the local `.png` file path** printed by `harness.mjs inspect`:
+   - Confirm the visual depiction matches the story's era, setting, and character description (e.g., traditional Ming Dynasty attire and architecture for *The Orchid's Gambit*—**never** modern blue jeans, T-shirts, or contemporary apartments).
+   - If an image shows anachronistic modern clothes or ignores the story's world, mark it **FAIL** immediately and fix the context pipeline (`getProjectStoryContext` in `studio/server.mjs` -> `resolveExploreWorldContext` in `studio/chat-tools/fill-fields.mjs`).
+
+### B. The 7 Automated Scorecard Axes (`harness.mjs score`)
 1. **`ui_clean_language`:** Zero leaked IDs (`project_`, `ex_`, `media_`, `inbox_`), tool names (`fill_fields`, `story_atom_`), or internal words (`story graph`, `node`, `pipeline`, `board`) in assistant replies.
 2. **`guided_momentum`:** Every assistant reply ends with a clear guiding question or next-step invitation (zero dead-end replies).
-3. **`graph_skill_execution`:** StoryAtom graph holds populated characters/locations/props, and every positive save claim in prose is backed by an `ok=true` write tool call (`fill_fields` `write`, `graph_note`, `patch`) in that same turn.
-4. **`explorative_images_health`:** Every `ex_*` sketch ID referenced in the conversation resolves to `HTTP 200 image/png` (`> 10 KB`) and `fill_fields(explore)` succeeds without error.
-5. **`workspace_and_media_tasks`:** Uploaded attachments receive valid `media_id`s (zero `upload_reserve_failed`), and workspace/media tool calls succeed when reached.
-6. **`turn_latency_and_guards`:** Zero `"ran out of time"` timeout fallbacks across all assistant turns.
+3. **`story_knowledge_and_cache`:** Story context cache (`/studio-api/story-context/:project`) holds active world/era/setting summary, source word count, and graph node counts, and `recacheCount` increments immediately on writes (`fill_fields(write)`, `graph_note`, `add_source`, `startPregraph`, `workspace`).
+4. **`graph_skill_execution`:** StoryAtom graph holds populated characters/locations/props, and every positive save claim in prose is backed by an `ok=true` write tool call (`fill_fields` `write`, `graph_note`, `patch`) in that same turn.
+5. **`explorative_images_health`:** Every `ex_*` sketch ID referenced in the conversation resolves to `HTTP 200 image/png` (`> 10 KB`), `/presented` returns `200 OK`, and `fill_fields(explore)` succeeds with era/setting-grounded prompts.
+6. **`workspace_and_media_tasks`:** Uploaded attachments receive valid `media_id`s (zero `upload_reserve_failed`), and workspace/media tool calls succeed when reached.
+7. **`turn_latency_and_guards`:** Zero `"ran out of time"` timeout fallbacks across all assistant turns.
 
 ### The 9-Step Fix-and-Verify Cycle
 1. **Spot** the first failing stage (`G1`–`G5`) or scenario (`S0`–`S11`) in the browser or `harness.mjs score`.

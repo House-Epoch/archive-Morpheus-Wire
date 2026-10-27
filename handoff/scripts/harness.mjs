@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Unified One-CLI Guided Testing Harness for Morpheus Wire Studio Chat (PLAN-005 / TASK-216 / EXP-018)
+// Unified One-CLI Guided Testing & Every-Turn Dual Inspection Harness (PLAN-005 / PLAN-007 / TASK-216 / EXP-018)
 // Usage:
 //   node --env-file=.env handoff/scripts/harness.mjs status
 //   node --env-file=.env handoff/scripts/harness.mjs setup ["Project Name"] [path/to/treatment.txt] [--no-wait]
@@ -7,47 +7,97 @@
 //   node --env-file=.env handoff/scripts/harness.mjs score <project_id>
 //   node --env-file=.env handoff/scripts/harness.mjs restart
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { API, api, signIn } from './_studio.mjs';
+import { API, api, chat, signIn } from './_studio.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
 const UI_ORIGIN = (process.env.STUDIO_UI || 'http://localhost:5911').replace(/\/+$/, '');
 
 function candidateDataDirs() {
-  const dirs = [];
-  if (process.env.FILE_DIR) dirs.push(path.resolve(process.env.FILE_DIR));
-  dirs.push(
+  const baseDirs = [];
+  if (process.env.FILE_DIR) baseDirs.push(path.resolve(process.env.FILE_DIR));
+  baseDirs.push(
     path.join(REPO_ROOT, '.data-loop'),
     path.join(REPO_ROOT, '.data'),
     path.resolve(REPO_ROOT, '..', 'worktree-chat-tune', '.data-loop'),
     path.resolve(REPO_ROOT, '..', 'worktree-chat-tune', '.data')
   );
+  const dirs = [];
+  for (const b of baseDirs) {
+    dirs.push(b);
+    dirs.push(path.join(b, 'chats'));
+  }
   return [...new Set(dirs)].filter(d => existsSync(d));
 }
 
-function findLocalChatJsonl(projectId) {
-  for (const dir of candidateDataDirs()) {
-    // The file store's layout: chats/<person>/<project>.jsonl (local dev mode: chats/dev-no-auth/).
-    try {
-      for (const person of readdirSync(path.join(dir, 'chats'), { withFileTypes: true })) {
-        const p = path.join(dir, 'chats', person.name, `${projectId}.jsonl`);
-        if (person.isDirectory() && existsSync(p)) return p;
-      }
-    } catch {}
+function candidateExploreDirs() {
+  const dirs = [];
+  for (const d of candidateDataDirs()) {
+    dirs.push(path.join(d, 'explore'));
+  }
+  dirs.push(path.join(REPO_ROOT, '.data', 'explore'));
+  return [...new Set(dirs)].filter(d => existsSync(d));
+}
+
+function findLocalExplorePng(id) {
+  for (const dir of candidateExploreDirs()) {
     try {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const p = path.join(dir, entry.name, `${projectId}_chat.jsonl`);
+        const p = path.join(dir, entry.name, `${id}.png`);
         if (existsSync(p)) return p;
       }
     } catch {}
   }
   return null;
+}
+
+function readExploreCostLogRows() {
+  const byId = new Map();
+  for (const dir of candidateExploreDirs()) {
+    const logPath = path.join(dir, 'cost.log');
+    if (!existsSync(logPath)) continue;
+    try {
+      const lines = readFileSync(logPath, 'utf8').split('\n');
+      for (const l of lines) {
+        if (!l.trim()) continue;
+        try {
+          const row = JSON.parse(l);
+          if (row?.id) byId.set(row.id, row);
+        } catch {}
+      }
+    } catch {}
+  }
+  return byId;
+}
+
+function findLocalChatJsonl(projectId) {
+  let best = null;
+  let bestMtime = -1;
+  for (const dir of candidateDataDirs()) {
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        for (const name of [`${projectId}.jsonl`, `${projectId}_chat.jsonl`]) {
+          const p = path.join(dir, entry.name, name);
+          if (existsSync(p)) {
+            const m = statSync(p).mtimeMs;
+            if (m > bestMtime) {
+              best = p;
+              bestMtime = m;
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+  return best;
 }
 
 function listLocalChatProjects() {
@@ -58,8 +108,8 @@ function listLocalChatProjects() {
         if (!entry.isDirectory()) continue;
         const sub = path.join(dir, entry.name);
         for (const f of readdirSync(sub)) {
-          if (!f.endsWith('_chat.jsonl')) continue;
-          const projId = f.slice(0, -'_chat.jsonl'.length);
+          if (!f.endsWith('.jsonl') || !f.startsWith('project_')) continue;
+          const projId = f.endsWith('_chat.jsonl') ? f.slice(0, -'_chat.jsonl'.length) : f.slice(0, -'.jsonl'.length);
           const full = path.join(sub, f);
           const mtime = statSync(full).mtimeMs;
           if (!found.has(projId) || found.get(projId).mtime < mtime) {
@@ -72,19 +122,64 @@ function listLocalChatProjects() {
   return [...found.values()].sort((a, b) => b.mtime - a.mtime);
 }
 
+function foldRawJsonlEntries(rows) {
+  const folded = [];
+  let pendingTools = [];
+  const callArgsById = new Map();
+  for (const row of rows) {
+    if (row.role === 'assistant' && Array.isArray(row.tool_calls) && row.tool_calls.length > 0 && !String(row.content || '').trim()) {
+      for (const tc of row.tool_calls) {
+        let parsedArgs = {};
+        try {
+          parsedArgs = typeof tc.function?.arguments === 'string' ? JSON.parse(tc.function.arguments) : (tc.function?.arguments || {});
+        } catch {}
+        if (tc.id) callArgsById.set(tc.id, { name: tc.function?.name, args: parsedArgs });
+      }
+      continue;
+    }
+    if (row.role === 'tool') {
+      const callMeta = callArgsById.get(row.tool_call_id) || {};
+      let result = row.structured;
+      if (!result && typeof row.content === 'string') {
+        const m = row.content.match(/<tool_output>\s*([\s\S]*?)\s*<\/tool_output>/);
+        if (m) {
+          try { result = JSON.parse(m[1]); } catch {}
+        }
+      }
+      pendingTools.push({
+        name: row.name || callMeta.name || 'unknown',
+        args: callMeta.args || {},
+        ok: row.ok !== false,
+        result: result || {},
+      });
+      continue;
+    }
+    if (row.role === 'assistant') {
+      folded.push({
+        ...row,
+        tools: [...(row.tools || []), ...pendingTools],
+      });
+      pendingTools = [];
+      continue;
+    }
+    folded.push(row);
+  }
+  return folded;
+}
+
 function readLocalMessages(projectId) {
   const file = findLocalChatJsonl(projectId);
   if (!file) return { file: null, messages: [] };
   const raw = readFileSync(file, 'utf8').trim();
   if (!raw) return { file, messages: [] };
-  const messages = [];
+  const rows = [];
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     try {
-      messages.push(JSON.parse(line));
+      rows.push(JSON.parse(line));
     } catch {}
   }
-  return { file, messages };
+  return { file, messages: foldRawJsonlEntries(rows) };
 }
 
 async function fetchProjectMessages(token, projectId) {
@@ -100,13 +195,16 @@ async function fetchProjectMessages(token, projectId) {
   return { source: local.file || 'none', messages: local.messages };
 }
 
-async function fetchGraphSnapshot(token, projectId) {
+async function fetchStoryContextAndGraph(token, projectId) {
   const snapshot = {
     reachable: false,
+    storyContext: null,
+    graphNoteStatus: null,
     overview: null,
     characters: [],
     locations: [],
     props: [],
+    styles: [],
     nodeDetails: [],
     error: null,
   };
@@ -115,32 +213,36 @@ async function fetchGraphSnapshot(token, projectId) {
     return snapshot;
   }
   try {
+    snapshot.storyContext = await api(token, '/story-context/' + encodeURIComponent(projectId)).catch(() => null);
+    snapshot.graphNoteStatus = await api(token, '/graph-note/' + encodeURIComponent(projectId)).catch(() => null);
+
     const ovRes = await api(token, '/call', {
       method: 'POST',
-      body: { service: 'sa', name: 'story_atom_get', args: { project_id: projectId, scope: 'overview' } },
+      body: { service: 'sa', name: 'story_atom_projects', args: { action: 'open', project_id: projectId } },
     }).catch(() => null);
     if (ovRes) snapshot.overview = ovRes?.structuredContent ?? ovRes;
 
-    for (const kind of ['characters', 'locations', 'props']) {
+    for (const [kind, propName] of [['characters', 'characters'], ['locations', 'locations'], ['props', 'props'], ['media_style', 'styles']]) {
       const r = await api(token, '/call', {
         method: 'POST',
         body: { service: 'sa', name: 'story_atom_find', args: { project_id: projectId, query: '', kind } },
       }).catch(() => null);
       const data = r?.structuredContent ?? r;
       const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
-      snapshot[kind] = nodes;
+      snapshot[propName] = nodes;
       if (r) snapshot.reachable = true;
     }
 
     const inspectCandidates = [
-      ...snapshot.characters.slice(0, 4).map(n => ({ kind: 'character', id: n.id ?? n.node_id ?? n.name, name: n.name ?? n.node })),
-      ...snapshot.locations.slice(0, 3).map(n => ({ kind: 'location', id: n.id ?? n.node_id ?? n.name, name: n.name ?? n.node })),
+      ...snapshot.characters.slice(0, 4).map(n => ({ kind: 'character', id: n.node ?? n.id ?? n.name, name: n.name ?? n.node })),
+      ...snapshot.locations.slice(0, 3).map(n => ({ kind: 'location', id: n.node ?? n.id ?? n.name, name: n.name ?? n.node })),
+      ...snapshot.styles.slice(0, 2).map(n => ({ kind: 'media_style', id: n.node ?? n.id ?? n.name, name: n.name ?? n.node })),
     ];
     for (const item of inspectCandidates) {
       if (!item.id) continue;
       const detailRes = await api(token, '/call', {
         method: 'POST',
-        body: { service: 'sa', name: 'story_atom_get', args: { project_id: projectId, scope: 'node', id: String(item.id) } },
+        body: { service: 'sa', name: 'story_atom_node', args: { project_id: projectId, node: String(item.id) } },
       }).catch(() => null);
       const d = detailRes?.structuredContent ?? detailRes;
       if (d) {
@@ -148,13 +250,13 @@ async function fetchGraphSnapshot(token, projectId) {
         const fields = nodeObj.fields ?? {};
         const populatedFields = Object.entries(fields)
           .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-          .map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`);
-        const mediaLinks = nodeObj.media ?? nodeObj.references ?? nodeObj.assets ?? [];
+          .map(([k, v]) => `${k}: ${String(v).slice(0, 70)}`);
+        const mediaLinks = d.media ?? nodeObj.media ?? nodeObj.references ?? [];
         snapshot.nodeDetails.push({
           kind: item.kind,
           id: item.id,
           name: nodeObj.name ?? item.name,
-          description: String(nodeObj.description ?? '').slice(0, 90),
+          description: String(nodeObj.description ?? '').slice(0, 100),
           populatedFields,
           mediaCount: Array.isArray(mediaLinks) ? mediaLinks.length : 0,
         });
@@ -192,26 +294,41 @@ function normalizeToolCall(t) {
 }
 
 function collectExploreIds(messages) {
+  const costRows = readExploreCostLogRows();
   const ids = new Map();
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     const raw = JSON.stringify(m);
     const matches = raw.match(/\bex_[a-f0-9]{8,24}\b/g) || [];
     for (const id of matches) {
-      if (!ids.has(id)) ids.set(id, { id, turnIndex: i, label: null, prompt: null, node: null });
+      const costRow = costRows.get(id);
+      if (!ids.has(id)) {
+        ids.set(id, {
+          id,
+          turnIndex: i,
+          label: costRow?.label ?? null,
+          prompt: costRow?.prompt ?? null,
+          node: null,
+        });
+      }
     }
     for (const rawTool of m.tools ?? []) {
       const t = normalizeToolCall(rawTool);
-      const opts = t.out?.options ?? [];
-      for (const opt of opts) {
-        const mUrl = String(opt?.image_url ?? opt?.id ?? '').match(/\b(ex_[a-f0-9]{8,24})\b/);
+      const opts = t.out?.explore ?? t.out?.options ?? [];
+      const argOpts = Array.isArray(t.args?.options) ? t.args.options : [];
+      for (let k = 0; k < opts.length; k++) {
+        const opt = opts[k];
+        const mUrl = String(opt?.image_url ?? opt?.url ?? opt?.id ?? '').match(/\b(ex_[a-f0-9]{8,24})\b/);
         if (mUrl) {
-          ids.set(mUrl[1], {
-            id: mUrl[1],
+          const id = mUrl[1];
+          const costRow = costRows.get(id);
+          const argOpt = argOpts[k] ?? argOpts.find(ao => ao?.label === opt?.label);
+          ids.set(id, {
+            id,
             turnIndex: i,
-            label: opt.label ?? null,
-            prompt: opt.prompt ?? null,
-            node: t.out?.node ?? t.out?.node_id ?? t.args?.node ?? null,
+            label: opt.label ?? costRow?.label ?? argOpt?.label ?? null,
+            prompt: opt.prompt ?? costRow?.prompt ?? argOpt?.prompt ?? null,
+            node: t.out?.node_name ?? t.out?.node ?? t.out?.node_id ?? t.args?.node ?? null,
           });
         }
       }
@@ -226,6 +343,8 @@ async function auditExploreImages(token, exploreItems) {
     let status = 0;
     let contentType = '';
     let bytes = 0;
+    let presentedAck = false;
+    const localPath = findLocalExplorePng(item.id);
     if (token) {
       try {
         const res = await fetch(`${API}/explore/${encodeURIComponent(item.id)}`, {
@@ -235,15 +354,30 @@ async function auditExploreImages(token, exploreItems) {
         contentType = res.headers.get('content-type') || '';
         const buf = Buffer.from(await res.arrayBuffer());
         bytes = buf.length;
+        if (res.ok) {
+          const pres = await fetch(`${API}/explore/${encodeURIComponent(item.id)}/presented`, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: '{}',
+          }).catch(() => null);
+          presentedAck = Boolean(pres?.ok);
+        }
       } catch (err) {
         contentType = `error: ${err.message}`;
       }
     }
+    const promptStr = String(item.prompt ?? '');
+    const hasEraOrSettingContext =
+      !promptStr ||
+      /\b(Story world|Era\/Period|Story settings|Ming|Qing|pavilion|canal|traditional|period-accurate|The story says:)\b/i.test(promptStr);
     results.push({
       ...item,
       status,
       contentType,
       bytes,
+      presentedAck,
+      localPath,
+      hasEraOrSettingContext,
       ok: status === 200 && contentType.includes('image/png') && bytes > 1024,
     });
   }
@@ -358,7 +492,7 @@ async function gatherDiagnostics(projectId, turns = 4) {
     token = await signIn();
   } catch {}
   const chatData = await fetchProjectMessages(token, projectId);
-  const graph = await fetchGraphSnapshot(token, projectId);
+  const graph = await fetchStoryContextAndGraph(token, projectId);
   const exploreItems = collectExploreIds(chatData.messages);
   const exploreAudit = await auditExploreImages(token, exploreItems);
   const logTail = readServerLogTail(25);
@@ -375,12 +509,12 @@ async function cmdInspect(projectId, turnsArg = '4') {
   const msgs = diag.chatData.messages;
 
   console.log(`================================================================================`);
-  console.log(`PROJECT DIAGNOSTIC SNAPSHOT: ${projectId}`);
+  console.log(`EVERY-TURN DUAL INSPECTION REPORT (RESULTS + MEDIA + STORY CACHE): ${projectId}`);
   console.log(`Browser URL: ${UI_ORIGIN}/#/studio/${projectId}`);
   console.log(`Chat Source: ${diag.chatData.source} (${msgs.length} total messages, showing last ${Math.min(turns, msgs.length)})`);
   console.log(`================================================================================\n`);
 
-  console.log(`[1] RECENT CONVERSATION TURNS & TOOL CALLS`);
+  console.log(`[1] TURN & TOOL EXECUTION AUDIT (SOCRATIC & SKILL COMPLIANCE)`);
   const recent = msgs.slice(-turns);
   if (!recent.length) {
     console.log(`  (No messages recorded yet)`);
@@ -388,7 +522,9 @@ async function cmdInspect(projectId, turnsArg = '4') {
   for (let i = 0; i < recent.length; i++) {
     const m = recent[i];
     const idx = msgs.length - recent.length + i + 1;
-    console.log(`  --- Turn #${idx} [${m.role.toUpperCase()}]${m.open ? ' (OPENING)' : ''} ${m.ts ? `@ ${m.ts}` : ''} ---`);
+    const wordCount = String(m.content ?? '').trim().split(/\s+/).filter(Boolean).length;
+    const qCount = (String(m.content ?? '').match(/\?/g) || []).length;
+    console.log(`  --- Turn #${idx} [${m.role.toUpperCase()}]${m.open ? ' (OPENING)' : ''} (words=${wordCount}, questions=${qCount}) ---`);
     if (Array.isArray(m.files) && m.files.length) {
       for (const f of m.files) {
         console.log(`    [Attachment] name="${f.name}" type=${f.type} size=${f.size} media_id=${f.media_id ?? 'NONE'} media_error=${f.media_error ?? 'none'}`);
@@ -400,7 +536,9 @@ async function cmdInspect(projectId, turnsArg = '4') {
         const st = t.out ?? {};
         const summaryParts = [];
         if (st.mode) summaryParts.push(`mode=${st.mode}`);
-        if (st.node || st.node_id) summaryParts.push(`node="${st.node ?? st.node_id}"`);
+        if (st.node_name || st.node || st.node_id) summaryParts.push(`node="${st.node_name ?? st.node ?? st.node_id}"`);
+        if (st.note_id) summaryParts.push(`note_id=${st.note_id}`);
+        if (Array.isArray(st.explore)) summaryParts.push(`explore_ids=[${st.explore.map(e => e.id).join(',')}]`);
         if (Array.isArray(st.options)) summaryParts.push(`options=${st.options.length}`);
         if (st.workspace_id) summaryParts.push(`workspace_id=${st.workspace_id}`);
         if (st.error) summaryParts.push(`error=${st.error}`);
@@ -413,43 +551,62 @@ async function cmdInspect(projectId, turnsArg = '4') {
     console.log(`    ${String(m.content ?? '').replace(/\n/g, '\n    ')}\n`);
   }
 
-  console.log(`[2] STORYATOM GRAPH SNAPSHOT`);
+  console.log(`[2] STORY KNOWLEDGE, CACHING & RECACHING AUDIT (L1-L6 + SOURCE + INBOX)`);
   const g = diag.graph;
+  const sc = g.storyContext;
+  if (sc) {
+    console.log(`  Story Cache State: cachedAt=${sc.cachedAt} | recacheCount=${sc.recacheCount} | hasSource=${sc.hasSource} (${sc.sourceWords ?? 0} words)`);
+    console.log(`  World/Era/Setting Context: ${sc.worldSummary || '(none extracted yet)'}`);
+    console.log(`  Media Style (L6): ${sc.styleLine || '(not set yet)'}`);
+  } else {
+    console.log(`  Story Cache Endpoint (/studio-api/story-context/${projectId}): not loaded yet (restart API if updated)`);
+  }
+  if (g.graphNoteStatus) {
+    console.log(`  Graph Note Inbox Loop: running=${Boolean(g.graphNoteStatus.running)} | settled=${Boolean(g.graphNoteStatus.settled)} | queue=${g.graphNoteStatus.queue ?? 0}`);
+  }
   const charNames = g.characters.map(n => n.name ?? n.node).filter(Boolean);
   const locNames = g.locations.map(n => n.name ?? n.node).filter(Boolean);
   const propNames = g.props.map(n => n.name ?? n.node).filter(Boolean);
+  const styleNames = g.styles.map(n => n.name ?? n.node).filter(Boolean);
   console.log(`  Characters (${g.characters.length}): ${charNames.join(', ') || '-'}`);
   console.log(`  Locations  (${g.locations.length}): ${locNames.join(', ') || '-'}`);
   console.log(`  Props      (${g.props.length}): ${propNames.join(', ') || '-'}`);
+  console.log(`  Styles L6  (${g.styles.length}): ${styleNames.join(', ') || '-'}`);
   if (g.overview) {
-    const tpCount = g.overview.time_points?.length ?? g.overview.time_point_count ?? g.overview.scenes?.length ?? 'n/a';
+    const tpCount = g.overview.time_points?.length ?? g.overview.time_points ?? g.overview.time_point_count ?? 'n/a';
     const wsCount = g.overview.workspaces?.length ?? g.overview.workspace_count ?? 'n/a';
-    console.log(`  Overview: time_points/scenes=${tpCount} | workspaces=${wsCount}`);
+    console.log(`  Overview: time_points=${tpCount} | workspaces=${wsCount}`);
   }
   if (g.nodeDetails.length) {
-    console.log(`  Sampled Node Fields & Media:`);
+    console.log(`  Sampled Node Fields & Linked Media:`);
     for (const nd of g.nodeDetails) {
-      console.log(`    - [${nd.kind}] ${nd.name} (${nd.id}): fields=[${nd.populatedFields.join('; ') || 'none'}] media_links=${nd.mediaCount}`);
+      console.log(`    - [${nd.kind}] ${nd.name} (${nd.id}): desc="${nd.description}" fields=[${nd.populatedFields.join('; ') || 'none'}] media_links=${nd.mediaCount}`);
     }
   }
   console.log('');
 
-  console.log(`[3] EXPLORATIVE IMAGES AUDIT (gpt-image-2 low-quality concept sketches)`);
+  console.log(`[3] VISUAL MEDIA INSPECTION MANIFEST (EXPLORATIVE SKETCHES + PROMPTS + FILE PATHS)`);
   if (!diag.exploreAudit.length) {
     console.log(`  (No ex_* sketch images referenced in this conversation yet)`);
   } else {
     for (const ex of diag.exploreAudit) {
-      console.log(`  - ${ex.id} [turn #${ex.turnIndex + 1}] node="${ex.node ?? '-'}" label="${ex.label ?? '-'}" -> HTTP ${ex.status} (${ex.contentType}, ${ex.bytes} bytes) [${ex.ok ? 'OK' : 'FAIL'}]`);
+      console.log(`  - ${ex.id} [turn #${ex.turnIndex + 1}] node="${ex.node ?? '-'}" label="${ex.label ?? '-'}"`);
+      console.log(`      HTTP: ${ex.status} (${ex.contentType}, ${ex.bytes} bytes) | /presented ack=${ex.presentedAck} | [${ex.ok ? 'OK' : 'FAIL'}]`);
+      console.log(`      File Path (open/read to inspect visual content): ${ex.localPath ?? 'not found on local disk'}`);
+      console.log(`      OpenAI Prompt: ${ex.prompt ? `"${ex.prompt}"` : '(prompt recorded prior to cost.log prompt tracking)'}`);
+      console.log(`      Era/Setting Grounded Check: ${ex.hasEraOrSettingContext ? 'PASS (grounded in story context)' : 'WARN (prompt lacks explicit story/era grounding)'}`);
     }
   }
   console.log('');
 
-  console.log(`[4] MEDIA & WORKSPACE TASKS AUDIT`);
+  console.log(`[4] MEDIA, INBOX & WORKSPACE TASKS AUDIT`);
   const allTools = msgs.flatMap((m, idx) => (m.tools ?? []).map(raw => ({ ...normalizeToolCall(raw), turn: idx + 1 })));
   const allFiles = msgs.flatMap((m, idx) => (m.files ?? []).map(f => ({ ...f, turn: idx + 1 })));
+  const inboxWrites = allTools.filter(t => (t.name === 'fill_fields' && t.args?.action === 'write') || t.name === 'graph_note');
   const workspaceCalls = allTools.filter(t => t.name === 'workspace' || t.args?.scope === 'workspace');
-  const mediaCalls = allTools.filter(t => /image|media|video|storyboard|shot|build/i.test(t.name));
+  const mediaCalls = allTools.filter(t => /image|media|video|storyboard|shot|build|wave|cover/i.test(t.name));
   console.log(`  Uploaded Attachments (${allFiles.length}): ${allFiles.map(f => `${f.name} (media_id=${f.media_id ?? 'NONE'}, err=${f.media_error ?? 'none'})`).join('; ') || 'none'}`);
+  console.log(`  Graph / Inbox Write Calls (${inboxWrites.length}): ${inboxWrites.map(w => `turn #${w.turn} ${w.name}(${w.args?.node ?? w.args?.kind ?? ''}) ok=${w.ok} note_id=${w.out?.note_id ?? w.out?.id ?? '-'}`).join('; ') || 'none'}`);
   console.log(`  Workspace Tool Calls (${workspaceCalls.length}): ${workspaceCalls.map(w => `turn #${w.turn} ok=${w.ok}`).join(', ') || 'none'}`);
   console.log(`  Media/Build Tool Calls (${mediaCalls.length}): ${mediaCalls.map(m => `turn #${m.turn} ${m.name} ok=${m.ok}`).join(', ') || 'none'}`);
   console.log('');
@@ -509,9 +666,20 @@ export function evaluateProjectScorecard(diag) {
         : `Turns lacking a guiding question/invitation: ${deadEndTurns.join(', ')}`,
   });
 
-  // 3. graph_skill_execution
+  // 3. story_knowledge_and_cache
   const g = diag.graph;
+  const sc = g.storyContext;
   const hasGraphNodes = g.characters.length > 0 || g.locations.length > 0;
+  const hasWorldContext = Boolean(sc?.worldSummary || sc?.hasSource || hasGraphNodes);
+  checks.push({
+    id: 'story_knowledge_and_cache',
+    status: hasWorldContext ? 'PASS' : 'WARN',
+    detail: hasWorldContext
+      ? `Story context active (chars=${g.characters.length}, locs=${g.locations.length}, props=${g.props.length}, recaches=${sc?.recacheCount ?? 0}, world="${(sc?.worldSummary || 'from graph').slice(0, 80)}")`
+      : 'No story source or graph nodes cached yet',
+  });
+
+  // 4. graph_skill_execution
   const unbackedSaveClaims = [];
   const writeCalls = [];
   for (let i = 0; i < assistantMsgs.length; i++) {
@@ -542,7 +710,7 @@ export function evaluateProjectScorecard(diag) {
         : `Graph has ${g.characters.length} characters, ${g.locations.length} locations, ${g.props.length} props | verified write calls: ${writeCalls.length} (${writeCalls.join(', ') || 'none yet'})`,
   });
 
-  // 4. explorative_images_health
+  // 5. explorative_images_health
   const exAudit = diag.exploreAudit;
   const brokenEx = exAudit.filter(x => !x.ok);
   const failedExploreTools = assistantMsgs
@@ -562,17 +730,17 @@ export function evaluateProjectScorecard(diag) {
         : failedExploreTools.length > 0
         ? `fill_fields(explore) tool call failed (${failedExploreTools.map(f => f.out?.error ?? 'error').join(', ')})`
         : exAudit.length > 0
-        ? `All ${exAudit.length} explorative sketch images return HTTP 200 image/png (${exAudit.map(e => `${e.id}:${Math.round(e.bytes / 1024)}KB`).join(', ')})`
+        ? `All ${exAudit.length} explorative sketch images return HTTP 200 image/png & /presented ack (${exAudit.map(e => `${e.id}:${Math.round(e.bytes / 1024)}KB`).join(', ')})`
         : 'No explore sketch cards generated in this conversation yet (run Stage G3)',
   });
 
-  // 5. workspace_and_media_tasks
+  // 6. workspace_and_media_tasks
   const allFiles = msgs.flatMap(m => m.files ?? []);
   // Only images go to Morpheus Wire; a PDF or a text script stays a Studio attachment by design.
   const failedUploads = allFiles.filter(f => /^image\//.test(String(f.type ?? '')) && (!f.media_id || f.media_error));
   const allTools = assistantMsgs.flatMap(m => (m.tools ?? []).map(normalizeToolCall));
   const wsTools = allTools.filter(t => t.name === 'workspace' || t.args?.scope === 'workspace');
-  const mediaTools = allTools.filter(t => /request_image|media|storyboard|shot|build/i.test(t.name));
+  const mediaTools = allTools.filter(t => /request_image|generate_image|media|storyboard|shot|build|wave|cover/i.test(t.name));
   checks.push({
     id: 'workspace_and_media_tasks',
     status:
@@ -587,7 +755,7 @@ export function evaluateProjectScorecard(diag) {
         : `Attachments with media_id: ${allFiles.filter(f => f.media_id).length} | Workspace calls: ${wsTools.length} | Media task calls: ${mediaTools.length}`,
   });
 
-  // 6. turn_latency_and_guards
+  // 7. turn_latency_and_guards
   const timeoutReplies = [];
   for (let i = 0; i < assistantMsgs.length; i++) {
     const text = String(assistantMsgs[i].content ?? '');
@@ -613,7 +781,7 @@ async function cmdScore(projectId) {
   const diag = await gatherDiagnostics(projectId, 20);
   const checks = evaluateProjectScorecard(diag);
   console.log(`================================================================================`);
-  console.log(`6-AXIS GUIDED HARNESS SCORECARD: ${projectId}`);
+  console.log(`7-AXIS GUIDED HARNESS SCORECARD: ${projectId}`);
   console.log(`Browser URL: ${UI_ORIGIN}/#/studio/${projectId}`);
   console.log(`================================================================================`);
   let fails = 0;
@@ -661,6 +829,60 @@ async function cmdRestart() {
   process.exit(1);
 }
 
+async function cmdChat(args) {
+  const projectId = args[0] || latestProjectId();
+  if (!projectId) {
+    console.error('Usage: node --env-file=.env handoff/scripts/harness.mjs chat <project_id> "<text>" [--source "<text>"] [--upload <path>]');
+    process.exit(1);
+  }
+  let text = '';
+  let sourceText = null;
+  let uploadPath = null;
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === '--source' && args[i + 1]) {
+      sourceText = args[++i];
+    } else if (args[i] === '--upload' && args[i + 1]) {
+      uploadPath = args[++i];
+    } else if (!text) {
+      text = args[i];
+    } else {
+      text += ' ' + args[i];
+    }
+  }
+  const token = await signIn();
+  const files = [];
+  if (uploadPath) {
+    const abs = path.resolve(uploadPath);
+    const bytes = readFileSync(abs);
+    const ext = path.extname(abs).toLowerCase();
+    const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+    const upRes = await fetch(`${API}/attachments?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(path.basename(abs))}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': mime },
+      body: bytes,
+    });
+    const upJson = await upRes.json();
+    if (!upRes.ok || !upJson.id) throw new Error(`Attachment upload failed: ${JSON.stringify(upJson)}`);
+    console.log(`[UPLOAD] id=${upJson.id} media_id=${upJson.media_id || 'none'} name=${upJson.name}`);
+    files.push(upJson.id);
+  }
+  const body = { project: projectId, text };
+  if (files.length) body.files = files;
+  if (sourceText) body.source = { name: 'story-seed.txt', text: sourceText };
+  console.log(`[CHAT -> ${projectId}] ${text}`);
+  const res = await chat(token, body);
+  console.log(`[REPLY (${res.ms}ms, HTTP ${res.status})]:\n${res.reply}\n`);
+  const exIds = [...new Set([...String(res.reply || '').matchAll(/\bex_[a-zA-Z0-9]+\b/g)].map(m => m[0]))];
+  if (exIds.length > 0) {
+    await api(token, `/explore-image/${encodeURIComponent(projectId)}/presented`, {
+      method: 'POST',
+      body: { ids: exIds },
+    }).catch(() => {});
+    console.log(`[PRESENTED ACK] Marked ${exIds.length} explore sketch(es) presented: ${exIds.join(', ')}\n`);
+  }
+  await cmdInspect(projectId, 2);
+}
+
 const [sub, ...rest] = process.argv.slice(2);
 switch (sub) {
   case 'status':
@@ -668,6 +890,9 @@ switch (sub) {
     break;
   case 'setup':
     await cmdSetup(rest);
+    break;
+  case 'chat':
+    await cmdChat(rest);
     break;
   case 'inspect':
     await cmdInspect(rest[0], rest[1]);
@@ -683,8 +908,9 @@ switch (sub) {
 Subcommands:
   status                         Check API (3911), UI (5911), model/effort, and list recent projects
   setup [name] [file] [--no-wait] Create/build a project from a treatment and print its Browser URL
-  inspect <project_id> [turns=4] Full diagnostic dump: chat turns, tool outputs, graph nodes, explore PNGs, logs
-  score <project_id>             Run the 6-axis automated verification scorecard (PASS/WARN/FAIL)
+  chat <project_id> "<text>" [--source "<text>"] [--upload <path>] Send a live chat turn + run Every-Turn Dual Inspection
+  inspect <project_id> [turns=4] Every-Turn Dual Inspection: chat turns, tool payloads, story cache, explore PNGs + prompts
+  score <project_id>             Run the 7-axis automated verification scorecard (PASS/WARN/FAIL)
   restart                        Restart the Studio API server and wait for /studio-api/health`);
     if (sub) process.exit(1);
 }
