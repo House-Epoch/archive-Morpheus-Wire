@@ -31,6 +31,8 @@ const KIND_FIELDS = {
     appearance: text('How they look as stated: age, hair, clothing, face, condition, marks.'),
     marks: texts('Lasting marks stated in the source (scar over left eye, tattoo).'),
     identity_of: ref(['characters'], 'The base identity this one is an age variant of; empty if none.'),
+    // THE SHEET FIELD (EJ 2026-10-26): filled by the system when the cast sheet is made; "skip" only when the person says so.
+    sheet: { ...text('The cast sheet: filled by the system when it is made. Write "skip" only when the person says this character needs no sheet; otherwise leave it.'), system: true },
   },
   locations: {
     interior_exterior: { type: 'enum', enum: ['interior', 'exterior'], description: 'Interior or exterior, when the text shows it.' },
@@ -250,7 +252,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     graph.nodes.set(id, node);
     if (parents || created) graph.parents.set(id, edges.map(e => e.parent_id));
     // rule 7: empty optional field = notice, never a failed write (born_from is pending, not empty, before the living stage)
-    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
+    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && !spec.system && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
     const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
     const empty = optional.filter(f => isEmpty(merged[f]));
     if (empty.length) {

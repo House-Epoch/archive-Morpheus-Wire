@@ -105,7 +105,10 @@ test('required_media is scoped to the workspace and lists only what is missing, 
   assert.ok(!pairs.some(p => p.startsWith('location_street')));   // not on this workspace's time points
   assert.deepEqual(items.at(-1).time_points, [tp(1), tp(2), tp(3)]);
   // a linked reference (upload or promoted) fills the slot
-  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(1), role: 'reference' });
+  // A plain portrait is the sheet's source, not the sheet: the character still needs its turnaround (EJ 2026-10-26).
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(9), role: 'reference', rebase: true });
+  assert.ok((await requiredMedia(store, project_id, 'workspace_trailer')).some(i => i.node === 'character_julie' && i.slot === 'cast_turnaround'));
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(1), role: 'reference', slot: 'cast_turnaround_front' });
   await linkMedia(store, { project_id, node: 'character_evan', media_id: media(2), role: 'reference', workspace_id: 'workspace_film_other' }).catch(e => assert.equal(e.message, 'NO_SUCH_WORKSPACE'));
   const after = (await requiredMedia(store, project_id, 'workspace_trailer')).map(i => `${i.node}:${i.slot}`);
   assert.ok(!after.includes('character_julie:cast_turnaround'));

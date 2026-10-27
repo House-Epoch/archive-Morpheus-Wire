@@ -34,8 +34,12 @@ export async function updateNode(store, { project_id, id, expected_version, patc
   if (edges) await writeEdges(store, project_id, id, edges);
   const why = reason || `changed to version ${node.version}`;
   const stale = await propagateStale(store, project_id, id, why);
-  // the node's own media (and the frames it is in) were made from the old version
-  await markMediaStale(store, project_id, [id], `${id}: ${why}`);
+  // the node's own media (and the frames it is in) were made from the old version; its base picture (a rebase link: the person's
+  // own reference, or a picture chosen as the new base) is what the node is drawn from, not drawn from it, so a detail edit keeps it.
+  // A media style's pictures (its style reference and the clean pick beside it) are the look itself: its style line is words read from
+  // them, so a change to the words never makes them stale (a new picture replaces them instead).
+  const lookPicture = l => node.kind === 'media_style' && (l.role === 'style_ref' || l.role === 'reference');
+  await markMediaStale(store, project_id, [id], `${id}: ${why}`, { keep: l => l.rebase === true || lookPicture(l) });
   return { node, stale };
 }
 

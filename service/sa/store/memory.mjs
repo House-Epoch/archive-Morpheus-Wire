@@ -38,9 +38,10 @@ const rowOrder = (S, specs) => (a, b) => {
 };
 
 // Optional change hook: onChange(table, keyString, beforeRow|null, afterRow|null), called synchronously per affected row.
-export function createMemoryStore({ onChange } = {}) {
+// identity: the last sh_observations id already used (a store reloaded from a file, see file.mjs, continues after it).
+export function createMemoryStore({ onChange, identity: lastIdentity = 0 } = {}) {
   const tables = new Map();
-  let identity = 0, nextPos = 0;
+  let identity = lastIdentity, nextPos = 0;
   // the table state: rows (keyString -> row), pos (keyString -> insertion order), idx (column set -> index)
   const stateOf = t => {
     keyCols(t);
@@ -287,6 +288,15 @@ export function createMemoryStore({ onChange } = {}) {
     // Clones of every raw row of the table, unfiltered (retired rows included).
     _rows(table) {
       return [...stateOf(table).rows.values()].map(r => clone(r));
+    },
+    // [keyString, row] of every raw row of the table in table order, by reference: the caller must not mutate them or
+    // write to the store while iterating.
+    _entries(table) {
+      return stateOf(table).rows.entries();
+    },
+    // The last sh_observations id handed out (the next insert without an id gets this + 1).
+    _identity() {
+      return identity;
     },
   };
 }

@@ -2,6 +2,7 @@
 // canonical nodes. This does not write graph truth or expose signed URLs in tool text.
 // Only short-lived private WebP thumbnail URLs returned by Morpheus are accepted.
 import {castIdentities} from '../sa/reads.mjs';
+import {isLoopbackUrl} from '../sa/dev-local.mjs';
 const IMAGE=/^image\/(?:webp|png|jpeg)$/;
 const isId=v=>typeof v==='string'&&/^[a-z][a-z0-9_]*$/.test(v);
 const number=v=>Number.isFinite(Number(v))?Number(v):null;
@@ -16,7 +17,10 @@ const pushUnique=(list,seen,item)=>{
 };
 const ratioOf=value=>{const [w,h]=String(value||'').split(':').map(Number);return w>0&&h>0?w/h:null;};
 
-export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},workspaces=[],nodeRows=[],timeRows=[]){
+// A preview URL the graph may show: Morpheus's https thumbnail; in tokenless local dev also one the local Morpheus serves on this
+// machine (http://localhost:<port>/...), so a linked picture shows on its node there too.
+export const previewUrlOk=(url,{localPreviews=false}={})=>typeof url==='string'&&(url.startsWith('https://')||(localPreviews&&isLoopbackUrl(url)&&url.startsWith('http://')));
+export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},workspaces=[],nodeRows=[],timeRows=[],{localPreviews=false}={}){
  const nodeById=new Map(graph.nodes.map(n=>[n.id,n]));
  const pointById=new Map(graph.timepoints.map(t=>[t.id,t]));
  const assets=new Map(media.filter(m=>m.status==='ready'&&m.variant!=='tagged'&&IMAGE.test(m.mime_type||'')).map(m=>[m.media_id,m]));
@@ -29,7 +33,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
    // the director board is INTERNAL (the video input): users see only frames, so a board never reaches a gallery, thumbnail or time point
    if(link.role==='board'||link.slot==='director_board')continue;
    const asset=assets.get(link.media_id),url=previews[link.media_id];
-   if(!asset||typeof url!=='string'||!url.startsWith('https://'))continue;
+   if(!asset||!previewUrlOk(url,{localPreviews}))continue;
    // The SDK only consumes Morpheus-signed image thumbnails, never arbitrary graph text.
    let target=link.time_point&&['frame','board','clip','comic_page'].includes(link.role)?link.time_point:link.node;
    if(link.role==='style_ref'&&workspaceById.has(target))target=workspaceById.get(target).media_style;

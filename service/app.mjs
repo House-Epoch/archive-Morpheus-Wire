@@ -1,7 +1,8 @@
 // STORY ATOM SERVICE - one HTTP handler over one store:
 //   POST /mcp                                      MCP (streamable HTTP, JSON responses); tools/call needs the shared token
 //   GET  /.well-known/oauth-protected-resource     points the connector at web-home, the OAuth surface (DEPLOYMENT v0.2)
-//   *    /internal/*                               private handoffs (SERVICE_TOKEN + X-User-Id), see sa/internal.mjs
+//   *    /internal/*                               private handoffs (SERVICE_TOKEN + X-User-Id), see sa/internal.mjs;
+//                                                  in a local dev-mode run the dev internal token instead (sa/dev-link.mjs)
 //   GET  /health
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
@@ -12,6 +13,8 @@ import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
+import { linkToken } from './sa/dev-link.mjs';
+import { devOpen, devRequestAllowed } from './sa/dev-local.mjs';
 
 const MAX_BODY = 1024 * 1024;
 const ERROR_STAGES = [
@@ -49,11 +52,21 @@ const readBody = req => new Promise(resolve => {
 });
 const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...cors, ...h }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
 
+// Local development (SA_DEV_USER set, no SERVICE_TOKEN) with no SA_PUBLIC_URL: the service names itself
+// http://localhost:<port>, so open_workspace issues a Graph stream on this port. Any other env is returned unchanged.
+export function withDevDefaults(env, port) {
+  if (!env.SA_DEV_USER || env.SERVICE_TOKEN || env.SA_PUBLIC_URL) return env;
+  return { ...env, SA_PUBLIC_URL: `http://localhost:${port}` };
+}
+
 /**
  * createApp({store, env, morpheus, deps, log}) → (req, res) handler.
- * env: SERVICE_TOKEN, SA_PUBLIC_URL, WEB_HOME_URL (the OAuth authorization server), SA_DEV_USER (local only).
+ * env: SERVICE_TOKEN, SA_PUBLIC_URL, WEB_HOME_URL (the OAuth authorization server), SA_DEV_USER and SA_DEV_INTERNAL_TOKEN (local only).
+ * The internal link (inbound /internal/*, outbound to MW_INTERNAL_URL) uses linkToken(env): SERVICE_TOKEN, or in a local
+ * dev-mode run the dev internal token (refused anywhere else, sa/dev-link.mjs).
  */
-export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: env.SERVICE_TOKEN }), deps = {}, log = rec => console.error(JSON.stringify(rec)) }) {
+export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: linkToken(env) }), deps = {}, log = rec => console.error(JSON.stringify(rec)) }) {
+  const internalToken = linkToken(env);
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
   const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
@@ -113,6 +126,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
 
   return async function handler(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
+    // Tokenless local dev answers this machine only (sa/dev-local.mjs); a hosted service never takes this path.
+    if (devOpen(env) && !devRequestAllowed(req)) return send(res, 403, { error: 'DEV_LOCAL_ONLY' });
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
       if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);
@@ -126,7 +141,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         const b = req.method === 'POST' ? await readBody(req) : { value: null };
         if (b.error) return send(res, 400, { error: 'invalid_request' });
         const headers = { authorization: req.headers.authorization, 'x-user-id': req.headers['x-user-id'] };
-        const out = await handleInternal({ store, serviceToken: env.SERVICE_TOKEN }, { method: req.method, path, headers, body: b.value });
+        const out = await handleInternal({ store, serviceToken: internalToken }, { method: req.method, path, headers, body: b.value });
         return send(res, out.status, out.body);
       }
       if (path === '/.well-known/oauth-protected-resource' || path === '/.well-known/oauth-protected-resource/mcp')
