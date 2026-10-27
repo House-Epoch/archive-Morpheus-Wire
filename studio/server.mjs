@@ -46,6 +46,7 @@ import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
+import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
 import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
@@ -442,13 +443,20 @@ function launchPregraph(person, state) {
     persistEventsSoon(state);
   };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
+  // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
+  // the Studio's engine copy runs as before (deleted under B7 once it is).
+  const build = async () => {
+    state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
+    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
+    return preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) });
+  };
+  build()
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
       invalidateStoryCache(state.project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
-      if (state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
+      if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
     })
