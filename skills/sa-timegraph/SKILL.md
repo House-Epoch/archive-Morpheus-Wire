@@ -1,0 +1,28 @@
+---
+name: sa-timegraph
+description: Story Atom Time Graph. Stage 1 of the graph build, run by Story Atom behind its own tool. Reads the cut source 4 time points per call and writes cast, wardrobe, locations, props, verbatim dialogue, action, time of day and owners.
+owner: story-atom
+plan: PLAN-009 B2 (Rule-Clear-Authority detail 3)
+---
+# sa-timegraph
+
+The Time Graph is a Story Atom function and a premier tool of this repo. Callers only call the tool.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `story_atom_timegraph_start {project_id}` | The Time Graph alone, as a background run (`kind: timegraph_build`). |
+| `story_atom_pregraph_start {project_id}` | The whole build: Time Graph, Graph Binding and the close-out (Nik's build tool, PR #41). Use this for a fresh project. |
+
+Both return `{project_id, run, status: "running", done: false}` at once (or `already_running: true` with the run already going: one engine run per project). Poll `story_atom_run {run}`: `completion_scope: "graph_workflow"`, `graph_status` (`running | satisfied | repair | blocked | stopped | unfinished | failed`), and when done `result` (`stage1_done`, `time_points`, `flagged`, `jobs`, `stage1`). After the Time Graph alone the graph is not done yet, so `graph_status` reads `unfinished` until Binding runs.
+
+## Execution
+
+- `run/index.mjs`: `startTimeGraphRun`, the tool's entry. It runs the engine in process through Story Atom's own tool handler as the requesting user (`service/sa/pregraph_runs.mjs` `startEngineRun`).
+- Engine code (shared with sa-graphbinding and sa-addsource, not copied): `pregraph/pregraph.mjs` (Stage 1, `runPregraph {stage1Only}`), `pregraph/windows.mjs`, `pregraph/time-graph-owners.mjs`, prompt `pregraph/skill/prompts/time_graph.md`, schema block `pregraph/skill/schema.mjs`.
+- Model: `PREGRAPH_STAGE1_MODEL` (default gpt-6-luna), effort `PREGRAPH_STAGE1_EFFORT` (low). See `pregraph/README.md`.
+
+## Rules
+
+Rule-No-Code-Checks: what the model returns is written as given; fix wrong results in `time_graph.md`. Rule-Clear-Authority: the Studio never runs this engine; it calls the tool.

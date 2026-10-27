@@ -7,6 +7,9 @@ import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploa
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { startPregraphRun } from './pregraph_runs.mjs';
+import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
+import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
+import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor } from './sources.mjs';
@@ -104,6 +107,17 @@ export const TOOLS = [
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_timegraph_start', annotations: WRITE,
+    description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_graphbinding_start', annotations: WRITE,
+    description: 'sa-graphbinding: run Graph Binding alone (name merge pre-binding, identities, places, time of day, mentions, owners) on a project whose Time Graph is written, as a background run. Poll story_atom_run {run}.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_addsource_build', annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
+    description: 'sa-addsource: add a source after the time point the person confirmed and build the graph for its new time points only (place reading, Time Graph, Binding), as one background run. Poll story_atom_run {run}; result.added_time_points lists the new time points.',
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps,
+      after_time_point: s('Time point id the person confirmed; the new time points land right after it. Omit to append at the end.'),
+      context: s('Optional context block for the scoped build: who and where, from the placement the person confirmed.') }, required: ['project_id'] } },
   { name: 'story_atom_graph_note_write', annotations: WRITE, inputSchema: GRAPH_NOTE_WRITE_INPUT,
     description: 'Graph note, path (a) DIRECT WRITE, for a small, simple note you can already express: give the note (the person’s words) and, when you can, the change as Story Atom forms (story_atom_change shape). The forms are written exactly as given and the note is kept as a notes line on every node in about. You choose this path; for anything moderate, larger or complex use story_atom_graph_note_inbox.' },
   { name: 'story_atom_graph_note_inbox', annotations: WRITE, inputSchema: GRAPH_NOTE_INBOX_INPUT,
@@ -203,6 +217,13 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_pregraph_start': {
       await owned();
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    }
+    case 'story_atom_timegraph_start': await owned(); return { project_id: a.project_id, ...(await startTimeGraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    case 'story_atom_graphbinding_start': await owned(); return { project_id: a.project_id, ...(await startGraphBindingRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    case 'story_atom_addsource_build': {
+      await owned();
+      await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before starting
+      return { project_id: a.project_id, ...(await startAddSourceBuild(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps })) };
     }
     case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
     case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
