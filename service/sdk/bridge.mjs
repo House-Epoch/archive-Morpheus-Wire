@@ -1,12 +1,13 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
-import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio} from './graph-media.mjs';
+import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
 import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
+import { linkToken } from '../sa/dev-link.mjs';
 import { ownedProject } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
 import { currentJob } from '../sa/pass.mjs';
@@ -43,6 +44,9 @@ const aliases = [
 ].map(t => ({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
 const error = code => Object.assign(new Error(code), { code });
+const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
+  +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
+  +'npx vite build --config vite.sdk.config.ts &amp;&amp; node sdk/build-html.mjs</code></p></body></html>';
 // Private carrier for already-formed MCP results. It cannot be supplied through JSON arguments.
 const DIRECT_RESULT=Symbol('sdk.direct_result');
 const jsonResult = out => {
@@ -54,13 +58,23 @@ const jsonResult = out => {
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
+  // The token Story Atom sends to Morpheus Wire's /internal/*: SERVICE_TOKEN, or the local dev internal token (sa/dev-link.mjs).
+  const mwToken=linkToken(env);
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
   // DEV MODE (same rule as app.mjs identify): a local SA_DEV_USER with no SERVICE_TOKEN. Only then may the stream be local http.
   const devMode=Boolean(env.SA_DEV_USER&&!env.SERVICE_TOKEN);
   const localHttp=devMode&&(env.SA_PUBLIC_URL?.startsWith('http://localhost:')||env.SA_PUBLIC_URL?.startsWith('http://127.0.0.1:'));
   const streamUrl=(env.SA_PUBLIC_URL?.startsWith('https://')||localHttp)?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
   const mediaCache=new Map();
-  const html = () => widget ??= deps.widgetHtml ?? readFileSync(new URL('../../dist/graph-widget.html',import.meta.url),'utf8');
+  const widgetFile=deps.widgetFile??new URL('../../dist/graph-widget.html',import.meta.url);
+  // The served widget is a build artifact (Dockerfile / CI). In dev mode a checkout without it still answers tools/list
+  // and resources/read, with a placeholder page; it is not cached, so a widget built while the service runs is served.
+  const html = () => {
+    if(widget!=null)return widget;
+    if(deps.widgetHtml!=null)return widget=deps.widgetHtml;
+    try{return widget=readFileSync(widgetFile,'utf8');}
+    catch(e){if(!devMode||e?.code!=='ENOENT')throw e;return DEV_WIDGET_PLACEHOLDER;}
+  };
   const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
   const widgetMeta = () => ({
     'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',
@@ -83,11 +97,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return legacy;
   }
   async function mediaRead(user,path,body,timeout=10000) {
-    if(!env.MW_INTERNAL_URL||!env.SERVICE_TOKEN)throw error('MORPHEUS_NOT_CONFIGURED');
+    if(!env.MW_INTERNAL_URL||!mwToken)throw error('MORPHEUS_NOT_CONFIGURED');
     let r;
     try {r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+path,{
       method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(timeout),
-      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json'},
+      headers:{authorization:'Bearer '+mwToken,'x-user-id':user,'content-type':'application/json'},
       ...(body?{body:JSON.stringify(body)}:{})});}
     catch {throw error('MORPHEUS_UNAVAILABLE');}
     if(!r.ok)throw error('MORPHEUS_READ_FAILED');
@@ -129,7 +143,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       }
       const media=cached.media;
       media_status='ready';media_count=media.media.length;
-      decorateGraphMedia(graph,media,workspaces,nodes,tps);
+      decorateGraphMedia(graph,media,workspaces,nodes,tps,{localPreviews:devMode});
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
     // the active workspace's shape applies even when media is unavailable (time points with no frame show it)
     // cast identities are graph facts, not media: they apply whether or not the media handoff answered
@@ -147,9 +161,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     }
     const checks={authentication:{status:'passed'},project_ownership:{status:'passed'},database:{status:'passed'},
       morpheus:{status:'untested'},media_delivery:{status:'untested'},graph_workflow:{status:'untested'},media_generation:{status:'untested'},widget_display:{status:'untested'}};
-    if(env.MW_INTERNAL_URL && env.SERVICE_TOKEN){
+    if(env.MW_INTERNAL_URL && mwToken){
       try {
-        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+env.SERVICE_TOKEN},signal:AbortSignal.timeout(5000)});
+        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+mwToken},signal:AbortSignal.timeout(5000)});
         const data=await r.json();
         checks.morpheus={status:r.ok&&data.status==='ok'?'passed':'failed',...(r.ok?{}:{code:'HANDOFF_REJECTED'})};
       } catch { checks.morpheus={status:'failed',code:'HANDOFF_UNREACHABLE'}; }
@@ -221,7 +235,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     const frames=state.frames.map((f,index)=>{
       const link=catalog.links.find(l=>l.media_id===f.media_id&&l.role==='frame'&&l.variant==='clean'&&l.workspace_id===state.workspace_id&&(l.time_point===f.time_point||l.node===f.time_point)&&l.is_current!==false&&!l.stale&&!l.is_stale);
       const url=link&&media.has(f.media_id)&&!f.stale?catalog.previews[f.media_id]:null;
-      return {...f,title:'Frame '+(index+1),ready:typeof url==='string'&&url.startsWith('https://'),...(typeof url==='string'&&url.startsWith('https://')?{url}:{})};
+      const ok=previewUrlOk(url,{localPreviews:devMode});
+      return {...f,title:'Frame '+(index+1),ready:ok,...(ok?{url}:{})};
     });
     const view={...state,frames,all_ready:frames.length>0&&frames.every(f=>f.ready),ticket_expires_at:new Date(t.expires_at).toISOString()};
     const publicState={...view,frames:frames.map(({url,...f})=>f)};

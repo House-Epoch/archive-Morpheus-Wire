@@ -19,6 +19,8 @@ const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
 const isCast = (t: string) => /(^|\.)(cast|character)$/i.test(t);
+// Cast and prop pictures sit in circles like their dots; places and time points keep the picture's own shape.
+const isRoundFrame = (t: string) => isCast(t) || /(^|\.)props?$/i.test(t);
 const BUB_CH = 28;
 const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L = s.length > CH * maxL ? s.slice(0, CH * maxL - 1) + '\u2026' : s; const lines = Math.min(maxL, Math.max(1, Math.ceil(L.length / CH))); return { L, w: Math.min(L.length, CH) * px + 16, h: lines * lh + 10 }; };
 interface N extends SimulationNodeDatum {
@@ -571,6 +573,8 @@ export class GraphNavigator {
     // storyboard frames retain their wide aspect instead of being cropped into circles.
     const spacing=this.W/Math.max(1,this.span);
     const base=n.type===TP?Math.min(66,Math.max(22,spacing*0.7)):Math.max(34,n.r*2);
+    // A pictured cast or prop point is shown larger than its plain dot, so the picture reads at a glance.
+    if(isRoundFrame(n.type)){const d=Math.max(44,Math.min(76,n.r*2.6));return {w:d,h:d};}
     const raw=n.thumbnail_ratio;
     const ratio=typeof raw==='number'&&Number.isFinite(raw)&&raw>0?Math.max(.44,Math.min(2.5,raw)):16/9;
     const maxHeight=n.type===TP?54:82;
@@ -654,10 +658,20 @@ export class GraphNavigator {
         const { w, h: height } = this.frameSize(n);
         frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
         frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
-        const radius=Math.min(8,height/5);
-        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         const selected = n === this.selected || n === this.hover;
         const color=hsl(h,nodeSat(n,act),act?62:42);
+        if (isRoundFrame(n.type)) {
+          // A circle crop; a portrait is cropped a little high so the face stays in it.
+          const tall = frame.texture!.height > frame.texture!.width;
+          frame.sprite.anchor.set(0.5, tall ? 0.4 : 0.5);
+          frame.mask.clear().circle(0, 0, w / 2).fill(0xffffff);
+          g.circle(x, y, w / 2).stroke({ width: 2.5, color, alpha: n.a });
+          if (selected) g.circle(x, y, w / 2 + 3).stroke({ width: 1.5, color: 0xffffff, alpha: n.a });
+          continue;
+        }
+        frame.sprite.anchor.set(0.5);
+        const radius=Math.min(8,height/5);
+        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         // Keep the canonical type color at all times. Selection adds a separate halo.
         g.roundRect(x-w/2,y-height/2,w,height,radius).stroke({width:2.5,color,alpha:n.a});
         if(selected)g.roundRect(x-w/2-3,y-height/2-3,w+6,height+6,radius+2).stroke({width:1.5,color:0xffffff,alpha:n.a});
@@ -689,72 +703,75 @@ export class GraphNavigator {
     this.drawLabels(nodes, focus, near);
   }
 
-  // labels: pick, then relax overlaps with a small box-collision solver; offsets spring back to 0
+  // Names are titles over their nodes (EJ 2026-10-25): each sits centred just above its node, never moved off it and never joined to it
+  // by a line. Every named node in view keeps its title unless it would overlap one already placed: the focus first, then the richest
+  // nodes (most connections), which also get the larger type. With a node in focus only it and its neighbours are titled.
   private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
     const k = this.world.scale.x;
-    const want: { n: N; s: string; pinned: boolean }[] = [];
-    if (this.anchored) for (const t of this.tps) if (t && t.act) want.push({ n: t, s: String(t.timeIndex! + 1), pinned: true });
-    const pick = new Set<N>();
-    if (focus) { if (!isDialogue(focus.type)) pick.add(focus); for (const id of near!) { const m = this.nodes.get(id)!; if (m.type !== TP && !isDialogue(m.type) && this.visible(m)) pick.add(m); } }
-    else for (const n of nodes.filter(n => n.type !== TP && !isDialogue(n.type) && n.act).sort((a, b) => b.r - a.r).slice(0, 16)) pick.add(n);
-    for (const n of pick) want.push({ n, s: n.label.length > 30 ? n.label.slice(0, 29) + '…' : n.label, pinned: false });
-
-    while (this.labelPool.length < want.length) {
+    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    // time point numbers, pinned under their points
+    const pins: { n: N; s: string }[] = [];
+    if (this.anchored) for (const t of this.tps) if (t && t.act) pins.push({ n: t, s: String(t.timeIndex! + 1) });
+    while (this.labelPool.length < pins.length) {
       const t = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 11, fill: 0xe4e8f4 }, resolution: 2 });
       t.anchor.set(0.5, 0.5); this.labels.addChild(t); this.labelPool.push(t);
     }
-    const items = want.map((w, i) => {
-      const t = this.labelPool[i]; if (t.text !== w.s) t.text = w.s; t.scale.set(1 / k);
-      const o = this.labOff.get(w.n.id) ?? { ox: 0, oy: 0 }; this.labOff.set(w.n.id, o);
-      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - (this.frameImages.get(w.n.id)?.texture ? this.frameSize(w.n).h / 2 : w.n.r) - 9 / k;
-      return { ...w, t, o, ax, ay, w: t.width + 10 / k, h: t.height + 4 / k };
+    this.labelPool.forEach((t, i) => {
+      const p = pins[i]; t.visible = !!p; if (!p) return;
+      if (t.text !== p.s) t.text = p.s; t.scale.set(1 / k);
+      const x = p.n.x!, y = p.n.y! + 20 / k;
+      t.position.set(x, y); t.alpha = .8;
+      boxes.push({ x, y, w: t.width + 10 / k, h: t.height + 4 / k });
     });
-    // feed label sizes back into node collision + frame bounds; re-arm collide when the labelled set changes
-    const labelled = new Set(items.filter(i => !i.pinned).map(i => i.n));
+    // the titles: who is named, in what order
+    const named = (n: N) => n.type !== TP && !isDialogue(n.type) && !!n.label;
+    const inView = (n: N) => { const sx = n.x! * k + this.world.x, sy = n.y! * k + this.world.y; return sx > -40 && sx < this.W + 40 && sy > -20 && sy < this.H + 20; };
+    const pick: N[] = [];
+    if (focus) { if (named(focus)) pick.push(focus); for (const id of near!) { const m = this.nodes.get(id); if (m && m !== focus && named(m) && this.visible(m)) pick.push(m); } }
+    else pick.push(...nodes.filter(n => named(n) && n.act));
+    const ranked = pick.filter(n => n === focus || inView(n)).sort((a, b) => Number(b === focus) - Number(a === focus) || b.r - a.r).slice(0, 160);
+    const top = Math.max(1, ...ranked.filter(n => n !== focus).map(n => n.r));
+    const titles: Map<string, Text> = ((this as any)._titleText ??= new Map());
+    const spare: Text[] = ((this as any)._titleFree ??= []);
+    const seen = new Set<string>();
+    const items = ranked.map(n => {
+      let t = titles.get(n.id);
+      if (!t) {
+        t = spare.pop() ?? new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 11, fill: 0xe4e8f4 }, resolution: 2 });
+        if (!t.parent) { t.anchor.set(0.5, 0.5); this.labels.addChild(t); }
+        titles.set(n.id, t);
+      }
+      seen.add(n.id);
+      const s = n.label.length > 30 ? n.label.slice(0, 29) + '…' : n.label;
+      const rank = n.r / top, fs = n === focus || rank > .6 ? 15 : rank > .3 ? 13 : 11;
+      if (t.text !== s) t.text = s;
+      if (t.style.fontSize !== fs) t.style.fontSize = fs;
+      t.scale.set(1 / k);
+      const w = t.width + 10 / k, h = t.height + 4 / k;
+      const x = n.x!, y = n.y! - (this.frameImages.get(n.id)?.texture ? this.frameSize(n).h / 2 : n.r) - h / 2 - 3 / k;
+      return { n, t, x, y, w, h };
+    });
+    for (const [id, t] of titles) if (!seen.has(id)) { t.visible = false; titles.delete(id); spare.push(t); }
+    // the layout keeps room for the same titles as before (the focus and its neighbours, else the 16 richest); the rest never move it
+    const fed = new Set((focus ? items : items.slice(0, 16)).map(i => i.n));
     let changed = false;
     for (const n of nodes) {
       if (isDialogue(n.type)) { const b = this.bb(n); if (n.lw !== b.w / 2) { n.lw = b.w / 2; n.lh = 0; changed = true; } continue; }
-      const it = labelled.has(n) ? items.find(i => i.n === n)! : null;
+      const it = fed.has(n) ? items.find(i => i.n === n)! : null;
       const lw = it ? it.w / 2 : 0, lh = it ? it.h + 9 : 0;
       if (Math.abs((n.lw ?? 0) - lw) > 4 || Math.abs((n.lh ?? 0) - lh) > 4) { n.lw = lw; n.lh = lh; changed = true; }
     }
     if (changed && (this.selected || !this.hover)) { this.refreshCollide(); this.reheat(0.12); }
-    // relax: push overlapping boxes apart (more iterations while something is focused)
-    // seed: focused neighbours' labels start pushed radially away from the focus so they fan out
-    if (focus) for (const it of items) if (!it.pinned && it.n !== focus && !(this.keepLayout&&this.stableIds.has(it.n.id)) && Math.hypot(it.o.ox, it.o.oy) < 1 / k) {
-      const dx = it.ax - focus.x!, dy = it.ay - focus.y!, d = Math.hypot(dx, dy) || 1; it.o.ox = dx / d * 24 / k; it.o.oy = dy / d * 24 / k;
+    // place: a title that would overlap one already placed is left out (the focus never is)
+    const lg = this.leaderG.clear(), pad = 3 / k;
+    for (const it of items) {
+      const clash = boxes.some(o => Math.abs(o.x - it.x) < (o.w + it.w) / 2 + pad && Math.abs(o.y - it.y) < (o.h + it.h) / 2 + pad);
+      if (clash && it.n !== focus) { it.t.visible = false; continue; }
+      boxes.push(it);
+      it.t.visible = true; it.t.position.set(it.x, it.y);
+      it.t.alpha = focus && it.n !== focus && !near!.has(it.n.id) ? .25 : 1;
+      lg.roundRect(it.x - it.w / 2, it.y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: focus ? .78 : .55 });
     }
-    const pad = (focus ? 8 : 4) / k, iters = focus ? 14 : 4;
-    for (let it = 0; it < iters; it++) {
-      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-        const A = items[i], B = items[j];
-        const dx = (B.ax + B.o.ox) - (A.ax + A.o.ox), dy = (B.ay + B.o.oy) - (A.ay + A.o.oy);
-        const ox = (A.w + B.w) / 2 + pad - Math.abs(dx), oy = (A.h + B.h) / 2 + pad - Math.abs(dy);
-        if (ox <= 0 || oy <= 0) continue;
-        const wa=A.pinned||A.n===focus||(this.keepLayout&&this.stableIds.has(A.n.id))?0:1,wb=B.pinned||B.n===focus||(this.keepLayout&&this.stableIds.has(B.n.id))?0:1;if(!wa&&!wb)continue;
-        const share = 0.9 / (wa + wb);
-        if (oy < ox * 1.6) { const s = (dy >= 0 ? 1 : -1) * oy * share; A.o.oy -= s * wa; B.o.oy += s * wb; }   // prefer vertical separation
-        else { const s = (dx >= 0 ? 1 : -1) * ox * share; A.o.ox -= s * wa; B.o.ox += s * wb; }
-      }
-    }
-    const spring = focus ? 0.995 : 0.82, lim = 420 / k;          // recondense when focus leaves
-    const lg = this.leaderG.clear();
-    this.labelPool.forEach((t, i) => {
-      const it = items[i]; t.visible = !!it; if (!it) return;
-      const relax=this.keepLayout&&this.stableIds.has(it.n.id)?1:spring;
-      it.o.ox = Math.max(-lim, Math.min(lim, it.o.ox * relax)); it.o.oy = Math.max(-lim, Math.min(lim, it.o.oy * relax));
-      // keep every label box inside the frame's safety margin
-      const SM = 12;
-      const cxL = Math.max(SM + it.w / 2, Math.min(this.W - SM - it.w / 2, it.ax + it.o.ox));
-      const cyL = Math.max(SM + it.h / 2, Math.min(this.H - SM - it.h / 2, it.ay + it.o.oy));
-      it.o.ox = cxL - it.ax; it.o.oy = cyL - it.ay;
-      const x = cxL, y = cyL, dim = focus && it.n !== focus && !near!.has(it.n.id);
-      t.position.set(x, y); t.alpha = dim ? .25 : it.pinned ? .8 : 1;
-      if (!it.pinned) {
-        if (Math.hypot(it.o.ox, it.o.oy) > 6 / k) lg.moveTo(it.n.x!, it.n.y!).lineTo(x, y + it.h / 2 - 2 / k).stroke({ width: 1 / k, color: 0x94a0c0, alpha: .35 });
-        if (focus) lg.roundRect(x - it.w / 2, y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: .78 });
-      }
-    });
     const pool: Text[] = ((this as any)._bubbleText ??= []);
     const dl = nodes.filter(n => isDialogue(n.type) && n.a > .15);
     while (pool.length < dl.length) {

@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore } from '../../service/sa/store/index.mjs';
+import { boardInputs, graphFields } from '../../service/sa/media-inputs.mjs';
+import { requiredMedia } from '../../service/sa/media.mjs';
+import { foldSameAs } from '../../service/sa/same-as.mjs';
+
+const same = target => ({ _semantic_relations: [{ relation: 'same_as', target, time_points: [] }] });
+
+// A note lands on a place's canonical record while the time points name its same_as twin (nested inside the board's place).
+async function seed() {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_same_as', W = 'workspace_main';
+  const tp = n => 'time_point_000' + n;
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_mill', kind: 'locations', name: 'the mill', fields: {} },
+    { id: 'location_loft', kind: 'locations', name: 'loft', description: null, fields: { appearance: 'A low beamed loft with sacks along one wall.', contents: ['sacks'] } },
+    { id: 'location_grain_loft', kind: 'locations', name: 'grain loft', fields: { parent: 'location_mill', ...same('location_loft') } },
+    { id: 'character_ora', kind: 'characters', name: 'Ora', fields: {} },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  const rows = [
+    { id: tp(1), order: 1, text: 'Ora climbs up.', location: 'location_mill', cast: ['character_ora'], props: [] },
+    { id: tp(2), order: 2, text: 'Ora counts the sacks.', location: 'location_grain_loft', cast: ['character_ora'], props: [] },
+  ];
+  for (const r of rows) await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], ...r });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Main', output: 'film', time_points: rows.map(r => r.id), media: {} });
+  return { store, P, W, tp };
+}
+
+test('same_as fold: members fill the canonical, ids point at it, a self parent is dropped, loops stop', () => {
+  const nodes = [
+    { id: 'a', kind: 'locations', fields: { appearance: 'kept' } },
+    { id: 'b', kind: 'locations', description: 'from b', fields: { parent: 'p', appearance: 'ignored', ...same('a') }, media: [{ link_id: 'l1' }] },
+    { id: 'p', kind: 'locations', fields: {} },
+    { id: 'x', kind: 'locations', fields: same('y') }, { id: 'y', kind: 'locations', fields: same('x') },
+    { id: 'z', kind: 'props', fields: same('a') },
+  ];
+  const { nodes: out, timePoints, canonOf } = foldSameAs(nodes, [{ id: 't', location: 'b', cast: [], props: [] }]);
+  const a = out.find(n => n.id === 'a');
+  assert.equal(a.description, 'from b');
+  assert.equal(a.fields.appearance, 'kept', 'the canonical keeps its own values');
+  assert.equal(a.fields.parent, 'p', 'a member fills what the canonical leaves empty');
+  assert.deepEqual(a.media, [{ link_id: 'l1' }]);
+  assert.ok(!out.some(n => n.id === 'b'));
+  assert.equal(timePoints[0].location, 'a');
+  assert.equal(canonOf('z'), 'z', 'same_as never crosses kinds');
+  assert.ok(['x', 'y'].includes(canonOf('x')) && canonOf('x') === canonOf('y'), 'a loop folds into one node');
+});
+
+test('same_as media reads: the twin a time point names carries the canonical notes; the place is one sub-location, billed once', async () => {
+  const { store, P, W, tp } = await seed();
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(2) });
+  assert.equal(b.time_points[1].location, 'location_loft');
+  assert.equal(b.time_points[1].parent_location, 'location_mill');
+  assert.deepEqual(b.location.sublocations, [{ node: 'location_loft', connections: 1 }]);
+
+  const slice = await graphFields(store, { project_id: P, workspace_id: W, node: 'location_mill' });
+  assert.deepEqual(slice.location.sub_locations.map(s => [s.node, s.appearance]), [['location_loft', 'A low beamed loft with sacks along one wall.']]);
+  const twin = await graphFields(store, { project_id: P, workspace_id: W, node: 'location_grain_loft' });
+  assert.equal(twin.location.node, 'location_loft', 'a member asked for reads as its canonical');
+
+  const subs = (await requiredMedia(store, P, W)).filter(i => i.slot === 'sublocation');
+  assert.deepEqual(subs.map(i => i.node), ['location_loft']);
+  const tops = (await requiredMedia(store, P, W)).filter(i => i.slot === 'location_draft');
+  assert.deepEqual(tops.map(i => i.node), ['location_mill'], 'the canonical takes its member parent, so it is never a top-level place');
+});
