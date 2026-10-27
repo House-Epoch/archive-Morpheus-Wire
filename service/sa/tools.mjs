@@ -7,6 +7,7 @@ import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploa
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { startPregraphRun } from './pregraph_runs.mjs';
+import { setCover } from './cover.mjs';
 import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
 import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
 import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
@@ -125,8 +126,10 @@ export const TOOLS = [
   { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
     description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
-      'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
+      'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
+      'cover: write the project cover straight into Story Atom (the explore pick from the chat; no media service hop): cover {media_id} or {url (https), mime?}. Returns cover_media_id.',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story', 'cover'] }, name: s('Name for create.'), project_id: project,
+      cover: { type: 'object', description: 'For cover: the picked image, by media_id or by its https url.', properties: { media_id: s('A media id of the picked image.'), url: s('https URL of the picked image.'), mime: s('Optional image type, e.g. image/png.') } } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
     description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
     inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
@@ -280,6 +283,7 @@ export async function callTool(ctx, user, name, a = {}) {
         const p = await markStoryConfirmed(store, user, a.project_id);
         return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };
       }
+      if (a.action === 'cover') { await owned(); return setCover(store, a.project_id, a.cover); }
       fail('UNKNOWN_ACTION');
     }
     case 'story_atom_workspace': {
