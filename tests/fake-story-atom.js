@@ -17,7 +17,7 @@ export const hashPayload = ({ press_id, ...body }) => createHash('sha256').updat
 export const SERVICE_TOKEN = 'test-service-token-0123456789abcdef0123456789';
 export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   // graph: the graph fields Story Atom answers with (style_ref and the story confirmed by default; set style_ref null to refuse references, story_confirmed false to refuse the story gate).
-  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), links: [], flags: [], frames: [], calls: [],
+  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), workspaces: new Map(), links: [], flags: [], frames: [], calls: [],
     graph: { style_ref: 'media_style_0001', story_confirmed: true } };
   const app = express();
   app.use(express.json());
@@ -42,6 +42,8 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   });
   const key = req => req.get('x-user-id') + ':' + req.body.project_id + ':' + req.body.workspace_id;
   app.post('/internal/required_media', (req, res) => res.json({ items: state.required.get(key(req)) || [] }));
+  // workspaces: project_id -> [{ workspace_id, name }]; a project not set answers 404 like a Story Atom without the endpoint.
+  app.post('/internal/project_workspaces', (req, res) => state.workspaces.has(req.body.project_id) ? res.json({ workspaces: state.workspaces.get(req.body.project_id) }) : res.status(404).json({ error: 'not_found' }));
   app.post('/internal/stale_set', (req, res) => res.json({ items: state.stale.get(key(req)) || [] }));
   app.post('/internal/graph_fields', (_req, res) => res.json(state.graph));
   // The board holding a time point (cast with their sheet field); a board no test set has no cast.

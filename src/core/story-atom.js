@@ -149,6 +149,9 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     graphFields: (user, body) => call('/internal/graph_fields', body, user),
     // One storyboard's inputs: the board holding a time point, its cells (verbatim source first), location, cast and props.
     boardInputs: (user, body) => call('/internal/board_inputs', body, user),
+    // The workspaces of a project (graceful chat intake, intake.js): [{ workspace_id, name }]. Requested from Story Atom
+    // (HANDOFF on the Graceful chat intake card); until it answers, a call without workspace_id is refused plainly.
+    projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),
