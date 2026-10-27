@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
+import { TOOLS, listMerged, unwrap } from './tools.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -826,13 +826,6 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     resumeProject: project => resumeRun(person, project, { approved: false }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
-    readSkill: async (name, offset, length) => {
-      try { return readSkillFile(name, offset, length); }
-      catch (error) {
-        if (error.message !== 'skill_unavailable') throw error;
-        return unwrap(await (await mcp(person, 'sdk')).call('get_skill', { name, offset, length }));
-      }
-    },
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),

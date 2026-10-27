@@ -3,11 +3,8 @@
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
 // pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args), imageStatus(id), graphNote, addSource }
+//          idempotencyKey(), requestImage(args), imageStatus(id), graphNote, addSource }
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { describeOnto, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
@@ -15,47 +12,23 @@ import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
-const rootOf = (envName, rel, altRels = []) => {
-  if (envName) return path.resolve(envName);
-  for (const r of [rel, ...altRels]) {
-    const p = fileURLToPath(new URL(r, import.meta.url));
-    if (existsSync(p)) return p;
-  }
-  return fileURLToPath(new URL(rel, import.meta.url));
+// The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+export const SKILLS = {
+  'story-atom': ['sa', 'story_atom_skill'],
+  'morpheus-agents': ['morpheus', 'get_agent_policy'],
+  'morpheus-skills': ['morpheus', 'get_skill'],
 };
-const SA_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_SA, '../../../storyatom/storyatom-cloud-mcp/skill/', ['../../storyatom-cloud-mcp/skill/', '../../../../storyatom-cloud-mcp/skill/']);
-const MW_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_MW, '../../morpheus-cloud-mcp/');
 
-function discoverSkills() {
-  const out = {
-    'story-atom': path.join(SA_ROOT, 'SKILL.md'),
-    'story-atom-loop': path.join(SA_ROOT, 'LOOP.md'),
-    'story-atom-add-source': path.join(SA_ROOT, 'ADD-SOURCE.md'),
-    'morpheus-agents': path.join(MW_ROOT, 'AGENTS.md'),
-  };
-  let dirs = [];
-  try { dirs = readdirSync(path.join(MW_ROOT, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort(); } catch { /* no skills folder */ }
-  // Hyphen directories first, so a colliding underscore draft takes the '-draft' suffix.
-  dirs.sort((a, b) => Number(a.includes('_')) - Number(b.includes('_')) || a.localeCompare(b));
-  for (const dir of dirs) {
-    const file = path.join(MW_ROOT, 'skills', dir, 'SKILL.md');
-    if (!existsSync(file)) continue;
-    const base = dir.replace(/_/g, '-');
-    // The composed director board is internal only (board-exposure.test.mjs): its skills never reach the chat.
-    if (/\bdirector\b|\bboards?\b/.test(base.replace(/-/g, ' '))) continue;
-    out[base in out ? base + '-draft' : base] = file;
-  }
-  return out;
-}
-export const SKILLS = discoverSkills();
-
-/** One slice of a skill file: { name, content, offset, total_characters, next_offset|null }. */
-export function readSkillFile(name, offset = 0, length = 8000) {
-  const file = Object.hasOwn(SKILLS, name) ? SKILLS[name] : null;
-  let text;
-  try { if (!file) throw new Error('unknown'); text = readFileSync(file, 'utf8'); } catch { throw new Error('skill_unavailable'); }
+/** One slice of a guide, read through its service: { name, content, offset, total_characters, next_offset|null }. */
+export async function readSkill(ctx, name, offset = 0, length = 8000, skill) {
+  if (!Object.hasOwn(SKILLS, name)) throw new Error('skill_unavailable');
   const from = Math.max(0, Math.floor(Number(offset) || 0));
   const size = Math.min(12000, Math.max(1, Math.floor(Number(length) || 8000)));
+  const [service, tool] = SKILLS[name];
+  // Morpheus Wire pages its own guides (get_skill without a skill name is its catalog).
+  if (service === 'morpheus') return { name, ...(await mw(ctx, tool, clean({ name: skill, offset: from, length: size }))) };
+  const got = await sa(ctx, tool, {});
+  const text = typeof got === 'string' ? got : String(got?.text ?? got?.skill ?? JSON.stringify(got));
   const end = Math.min(text.length, from + size);
   return { name, content: text.slice(from, end), offset: from, total_characters: text.length, next_offset: end < text.length ? end : null };
 }
@@ -566,8 +539,9 @@ const BASE_TOOLS = [
   {
     name: 'read_skill',
     description: 'Load a procedure guide before using it. Load only what the task needs.',
-    params: obj({ name: SKILL_NAME_SCHEMA(), offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 1, maximum: 12000 } }, ['name']),
-    handler: (ctx, a) => ctx.readSkill(a.name, a.offset, a.length),
+    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'For morpheus-skills; none lists them.' },
+      offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
+    handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
   },
   {
     name: 'generate_image',
@@ -617,10 +591,7 @@ export function mergeToolLists(base, skill) {
   return [...base.filter(t => !names.has(t.name)), ...skill];
 }
 export const TOOLS = mergeToolLists(BASE_TOOLS, CHAT_SKILL_TOOLS);
-function SKILL_NAME_SCHEMA() {
-  const names = Object.keys(SKILLS);
-  return names.length ? { type: 'string', enum: names } : { type: 'string', maxLength: 80 };
-}
+function SKILL_NAME_SCHEMA() { return { type: 'string', enum: Object.keys(SKILLS) }; }
 
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 

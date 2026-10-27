@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -300,14 +300,19 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(two[0].opened_at, null);
 });
 
-test('skills: registry and slices', () => {
-  assert.ok(SKILLS['story-atom'] && SKILLS['story-atom-loop'] && SKILLS['story-atom-add-source'] && SKILLS['morpheus-agents']);
-  assert.ok(Object.keys(SKILLS).every(n => !n.includes('_')));
-  assert.ok(!Object.values(SKILLS).some(f => f.replaceAll('\\', '/').includes('/prompts/')));
-  const a = readSkillFile('story-atom', 0, 100);
+test('skills: each guide is read through its own service tool, never a file', async () => {
+  assert.deepEqual(Object.keys(SKILLS), ['story-atom', 'morpheus-agents', 'morpheus-skills']);
+  const text = 'x'.repeat(250);
+  const ctx = stubCtx({ async sa(name, args) { ctx.calls.push(['sa', name, args]); return ok({ text }); } });
+  const a = await readSkill(ctx, 'story-atom', 0, 100);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_skill', {}]);
   assert.equal(a.content.length, 100);
-  assert.ok(a.next_offset === 100 && a.total_characters > 100);
-  assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
+  assert.ok(a.next_offset === 100 && a.total_characters === 250);
+  await readSkill(ctx, 'morpheus-skills', 0, 500, 'generate_references');
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'get_skill', { name: 'generate_references', offset: 0, length: 500 }]);
+  await readSkill(ctx, 'morpheus-agents');
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'get_agent_policy', { offset: 0, length: 8000 }]);
+  await assert.rejects(() => readSkill(ctx, 'nope'), /skill_unavailable/);
 });
 
 test('attached script: the helper returns the stored text byte-for-byte; none attached, or another person\'s, fails', async () => {
