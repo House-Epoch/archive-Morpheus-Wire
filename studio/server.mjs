@@ -299,7 +299,19 @@ const SAMPLES = env.STUDIO_SAMPLES_DIR ? path.resolve(env.STUDIO_SAMPLES_DIR) : 
 const pregraphs = new Map();
 // Runs spend the operator's provider budget: only allowlisted people (STUDIO_PREGRAPH_USERS, emails), one active run
 // each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
-const PREGRAPH_USERS = new Set(String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+const DEFAULT_PREGRAPH_USERS = [
+  'nikoles@houseepoch.com',
+  'nikoles@housepoch.com',
+  'thrivingnik@gmail.com',
+  'earljarred@gmail.com',
+  'ashleyrico333@gmail.com',
+  'tester@houseepoch.com',
+  'mw-studio-dev-test@example.com',
+];
+const PREGRAPH_USERS = new Set([
+  ...DEFAULT_PREGRAPH_USERS,
+  ...String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
+]);
 if (DEV_NO_AUTH) PREGRAPH_USERS.add(DEV_PERSON.email);
 const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
 // Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
