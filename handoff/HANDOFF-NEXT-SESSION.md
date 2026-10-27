@@ -6,7 +6,7 @@ Written 2026-10-26 for a fresh-context agent. Read this file first, then the sou
 
 ```text
 You are continuing the Morpheus Wire Studio work for EJ. Read, in order:
-1. C:\Users\earlj\Documents\Developer Portal\Repos\morpheuswire-homepage-pr8\handoff\HANDOFF-NEXT-SESSION.md (this plan; its rules are binding)
+1. C:\Users\earlj\Documents\Developer Portal\Repos\morpheuswire\cloud-studio\handoff\HANDOFF-NEXT-SESSION.md (this plan; its rules are binding)
 2. C:\Users\earlj\Documents\Developer Portal\business-vault\Projects\MorpheusWire\media-spec\MEDIA_LOCKED.md, Media-Mechanics.md, Plans\PLAN-007-Production-Board-Arc-and-Story-Mutation.md, Plans\RUBRIC-Socratic-Chat-Evaluation.md
 3. handoff\runs\RUN-LOG.md (Loop 8 rows)
 Goal: chat-guided operations through the project, and execution of the media as defined in the plans. Drive the Studio only through the page (Playwright on http://localhost:5911) as a non-technical user; the CLI is for logs, fixes, tests and restarts. Check the stack (§4), then work §8 in order. Spending only through the page's Approve card. Stop at the storyboard; no video. Commit and push each success to the EJ-submit branches in §5.
@@ -52,16 +52,18 @@ What "storyboard" means (EJ): one Nano Banana 2.1 generation per board of up to 
 
 ## 4. Stack
 
-| Service | Address | Start |
+The local repos live in the umbrella checkout `C:\Users\earlj\Documents\Developer Portal\Repos\morpheuswire\` (`cloud-studio`, `story-atom`, `morpheus-media`), each on `main`. Start, restart or stop the whole stack from the umbrella (PLAN-009 A4): `powershell -ExecutionPolicy Bypass -File scripts\dev-stack.ps1 [-Restart|-Stop]`. It starts each repo with its own command, in order, and waits for each port.
+
+| Service | Address | Start (own command; the umbrella runs these in order) |
 |---|---|---|
-| Studio page (Vite) | **http://localhost:5911** (IPv6 loopback only; `127.0.0.1:5911` does not answer) | `handoff/scripts/start-studio.ps1 -Dev` |
-| Studio API | port 3911, through the page at `/studio-api` | `start-studio.ps1 api -Dev` |
-| Story Atom | http://127.0.0.1:3216 | `STUDIO_RESTART_SA=1` with `start-studio.ps1`; manual start needs `SA_DEV_STORE_FILE`, `SA_DEV_INTERNAL_TOKEN_FILE` (`morpheus-cloud-mcp-main/.dev-local/story-atom-link.token`), `MW_INTERNAL_URL=http://127.0.0.1:3217`, `SA_DEV_USER=user_ejdev`, `SA_PORT=3216`, then `node service/server.mjs` |
-| Morpheus Wire | http://127.0.0.1:3217 (`/dev/status`) | in `morpheus-cloud-mcp-main`: `node --env-file=<homepage>/.env scripts/dev-local.mjs` with `DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token`; logs in `.dev-local/dev.log` |
+| Morpheus Wire media | http://127.0.0.1:3217 (`/dev/status`) | in `morpheus-media`: `node --env-file-if-exists=.env scripts/dev-local.mjs` with `DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token`; keys in `morpheus-media/.env`; logs in `.dev-local/dev.log` |
+| Story Atom | http://127.0.0.1:3216 | in `story-atom`: `node service/server.mjs` with `SA_DEV_USER=user_ejdev`, `SA_PORT=3216`, `SA_DEV_STORE_FILE=story-atom-data/dev-store.jsonl`, `SA_DEV_INTERNAL_TOKEN_FILE` (`morpheus-media/.dev-local/story-atom-link.token`), `MW_INTERNAL_URL=http://127.0.0.1:3217`; logs in `story-atom-data/sa.out.log` |
+| Studio API | port 3911, through the page at `/studio-api` | in `cloud-studio`: `handoff/scripts/start-studio.ps1 api -Dev` (restart the API only) |
+| Studio page (Vite) | **http://localhost:5911** (IPv6 loopback only; `127.0.0.1:5911` does not answer) | in `cloud-studio`: `handoff/scripts/start-studio.ps1 -Dev` (API + page; waits for 3216 and 3217) |
 
 - Internal reads (for checking, never for driving): `POST {SA}/internal/board_inputs`, `/internal/required_media`, `/internal/graph_fields` with `Authorization: Bearer <link token>` and `X-User-Id: user_ejdev`.
 - Morpheus Wire tool calls for catch-up only: JSON-RPC `tools/call` to `http://127.0.0.1:3217/mcp`.
-- Stored media: `morpheus-cloud-mcp-main/.dev-local/storage/<project>/<media_id>/output_0.png` (+ `.chat-preview.webp`).
+- Stored media: `morpheus-media/.dev-local/storage/<project>/<media_id>/output_0.png` (+ `.chat-preview.webp`).
 - Stored chat: `.data-loop/chats/dev-no-auth/<project>.jsonl`; turn log `.data-loop/studio.err.log`.
 
 ### Browser
@@ -69,11 +71,13 @@ The Claude app's built-in browser pane stopped drawing frames (black screen in E
 
 ## 5. Branches (all clean and pushed at handoff)
 
-| Repo | Branch | PR | Head |
+Baseline (PLAN-009 Phase A, 2026-10-26): every repo works from `main`; each change is its own PR into that repo's `main`, then the umbrella gets a pin bump.
+
+| Repo (umbrella folder) | Branch | Merged in | Head at baseline |
 |---|---|---|---|
-| `Repos/morpheuswire-homepage-pr8` | `EJ-submit/socratic-studio-loop` | #10 | see `git log -1` (handoff commit) |
-| `Repos/morpheus-cloud-mcp-main` | `EJ-submit/local-dev-server` | #26 | 3cf1218 |
-| `Repos/storyatom-cloud-mcp-main` | `EJ-submit/dev-store-persist` | #38 | 558cd5e |
+| `Repos/morpheuswire/cloud-studio` | `main` | #16 (Studio working branch), #11, #17 | see `git log -1` |
+| `Repos/morpheuswire/morpheus-media` | `main` | #26 (local dev server), #27 | 44a2087 |
+| `Repos/morpheuswire/story-atom` | `main` | #38 (dev store), #39, #42 | 078ed18 |
 
 Known test baselines: homepage has 10 old pregraph failures; Morpheus Wire has 3 old failures (native render, host audio, repo-renames path with a space). Anything beyond those is new.
 
