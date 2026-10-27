@@ -1,3 +1,11 @@
+> ## MANDATORY RULE: CLEAR AUTHORITY, one owner per job, never intertwined (EJ, 2026-10-26)
+> - **Story Atom (`storyatom-cloud-mcp`) owns and runs the story engine:** the graph, the source cut, the Time Graph, the name merge pre-binding, binding, every graph prompt, the build.
+> - **Morpheus Wire (`morpheus-cloud-mcp`) makes the media from that graph.** It reads Story Atom's graph and never writes the story.
+> - **Homepage (Cloud Studio, `morpheuswire-homepage`) owns the chat agent integration, nothing more.** It calls Story Atom and Morpheus Wire through their tools; it holds no engine and no media code.
+> - **Never intertwined.** No repo imports, copies or reads another repo's code or files; they meet only through the owner's tools and APIs. Work lands only in the repo that owns it. Wiring the repos into each other breaks things the same way code validators around the LLM do.
+>
+> Full rule: business-vault `Projects/MorpheusWire/Rule-Clear-Authority.md`.
+
 > ## MANDATORY RULE: no code checks on LLM output (EJ, 2026-10-26)
 > Applies to every agent and every change in Story Atom and Morpheus Wire. Read it before writing any code that touches an LLM call or a graph write.
 > - **The graph is purely semantic.** Every merge, edge, parent and owner is a meaning the LLM decided. Code never computes, infers, adds, splits or removes a relation.
