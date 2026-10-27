@@ -162,23 +162,79 @@ test('node lookup: "vendor" finds "a vendor" when the node read by the given nam
   const out = await tool.handler(ctx, { action: 'check', node: 'vendor' });
   assert.equal(out.node_name, 'a vendor');
   assert.equal(out.type, 'cast');
-  assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor' });
+  // The fillable kinds are searched by name (a whole-story search lists actions first).
+  assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor', kind: 'characters' });
 });
 
 test('explore passes the options and returns id and label only, with the fixed tell', async () => {
   const options = [{ label: 'Early 30s', prompt: 'a woman in her early 30s' }, { label: 'Mid 30s', prompt: 'a woman in her mid 30s' }];
   const ctx = fakeCtx({ explore: [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }] });
   const out = await tool.handler(ctx, { action: 'explore', options });
-  assert.deepEqual(ctx.calls[0], ['explore', options]);
+  // The chat's options are kept in order and words; each prompt also carries the story's world rule (none built here).
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(sent.map(o => o.label), options.map(o => o.label));
+  for (const [i, o] of sent.entries()) {
+    assert.ok(o.prompt.startsWith(options[i].prompt), o.prompt);
+    assert.match(o.prompt, /true to this world and its period; nothing modern unless the story is set now\./);
+  }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
-  assert.match(out.tell, /^Here are quick examples\. They are only for choosing, not final pictures\./);
-  assert.match(out.tell, /The images show on a card by themselves; never write links, image addresses or ids\./);
+  assert.match(out.tell, /^Here are quick examples\. The images show on a card by themselves; never write links, image addresses or ids\./);
+  // EJ: a picked sketch goes on its story card at once, through the media link with its explore_id.
+  assert.match(out.tell, /One the person picks goes on its story card at once: media link, explore_id, role icon\./);
+  assert.doesNotMatch(out.tell, /only for choosing/);
 });
 
-test('explore: limit, unavailable and failed give a plain tell with the options in words and no explore array', async () => {
+test('explore: a name alone sketches from what the story says (no options needed, nothing invented)', async () => {
+  const ctx = fakeCtx({ n: lena() });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(sent.map(o => o.label), ['Full figure', 'Portrait', 'In the story']);
+  for (const o of sent) {
+    assert.match(o.prompt, /^Lena Voss, a character\./);
+    assert.match(o.prompt, /The story says: /);
+    assert.match(o.prompt, /invent no extra traits/);
+  }
+  assert.equal(out.node_name, 'Lena Voss');
+  assert.equal(out.type, 'cast');
+  assert.ok(Array.isArray(out.explore));
+});
+
+test('explore: with no options and no name it asks for who to sketch', async () => {
+  await assert.rejects(tool.handler(fakeCtx(), { action: 'explore' }), /node_required/);
+});
+
+test('explore: when the graph is not built yet, a character name still sketches plain options without failing', async () => {
+  const ctx = fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Ada' });
+  assert.equal(out.node_name, 'Ada');
+  assert.equal(out.type, 'cast');
+  assert.ok(Array.isArray(out.explore) && out.explore.length >= 1);
+});
+
+test('explore: injects project story era and setting context into sketch prompts so historical characters never drift into modern clothes', async () => {
+  const base = fakeCtx({ n: node('characters', 'Mei', { appearance: 'sixteen, watchful' }) });
+  const ctx = {
+    ...base,
+    async storyContext() {
+      return {
+        promptContext: 'Era/Period: Ming Dynasty (period-accurate attire and architecture, no modern jeans or contemporary clothing). Story settings: Lu Xian Pavilion, Flower Shop, Canal',
+      };
+    },
+  };
+  await tool.handler(ctx, { action: 'explore', node: 'Mei' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.equal(sent.length, 3);
+  for (const o of sent) {
+    assert.match(o.prompt, /Ming Dynasty/);
+    assert.match(o.prompt, /Lu Xian Pavilion/);
+    assert.match(o.prompt, /no modern jeans/);
+  }
+});
+
+test('explore: unavailable and failed give a plain tell with the options in words and no explore array', async () => {
   const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
-  for (const code of ['explore_limit', 'explore_unavailable', 'explore_failed']) {
+  for (const code of ['explore_unavailable', 'explore_failed']) {
     const err = Object.assign(new Error(code), { code });
     const out = await tool.handler(fakeCtx({ explore: err }), { action: 'explore', options });
     assert.equal('explore' in out, false, code);
@@ -450,4 +506,198 @@ test('the steps tell the chat about the checklist, separate ages, the picture ru
   assert.match(FILL_STEPS, /has_image true/);
   assert.match(FILL_STEPS, /If write says building, do not write again/);
   assert.ok(FILL_STEPS.length < 1200, String(FILL_STEPS.length));
+});
+
+// EJ loop (Gate B): a sketch from the node alone drew a modern person in jeans, in grey pencil, for a period story. Every sketch now
+// carries the story's own world (setting, world, culture) and the chosen look, read from the built story.
+test('explore: every sketch carries the story world and the chosen look; with no look it asks for a color concept frame', async () => {
+  const { storyWorld, sketchContext, forgetWorld } = await import('./fill-fields.mjs');
+  const kinds = { setting: 'node_setting', world: 'node_world', culture: 'node_culture', media_style: 'node_style' };
+  const reads = {
+    node_setting: { node: { node: 'node_setting', kind: 'setting', description: 'A walled harbour town of rope walks and tide mills.' } },
+    node_world: { node: { node: 'node_world', kind: 'world', description: 'Sailing ships, oil lamps and hand-set type.' } },
+    node_culture: { node: { node: 'node_culture', kind: 'culture', description: 'Guild apprentices wear leather aprons.' } },
+    node_style: { node: { node: 'node_style', kind: 'media_style', fields: { style_line: 'weathered live-action period drama', tone: 'brooding' } } },
+  };
+  const ctx = { project: 'project_world', calls: [], async sa(name, args) {
+    this.calls.push([name, args]);
+    if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind in kinds ? [{ node: kinds[args.kind], kind: args.kind, name: args.kind }] : [] } };
+    return reads[args.node] ? { structuredContent: reads[args.node] } : { structuredContent: { node: { node: args.node, kind: 'characters', name: 'Wren', fields: {} } } };
+  }, async explore(options) { this.calls.push(['explore', options]); return [{ id: 'ex_1', label: options[0].label }]; } };
+  forgetWorld('project_world');
+  const w = await storyWorld(ctx, 'project_world');
+  assert.equal(w.world, 'A walled harbour town of rope walks and tide mills. Sailing ships, oil lamps and hand-set type. Guild apprentices wear leather aprons.');
+  assert.equal(w.look, 'weathered live-action period drama; brooding');
+  await tool.handler(ctx, { action: 'explore', node: 'Wren' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) {
+    assert.match(o.prompt, /The story's world: A walled harbour town/);
+    assert.match(o.prompt, /The chosen look: weathered live-action period drama; brooding\./);
+    assert.doesNotMatch(o.prompt, /pencil|sketch/i);
+  }
+  assert.match(sketchContext({}), /^Render as a rough color concept frame of a film still, not a pencil drawing\./);
+  forgetWorld('project_world');
+});
+
+test('explore: held mid-build details join the sketch, and the result says what the sketches were drawn from', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const held = [{ id: 'held_1', name: 'Lena Voss', fields: { wardrobe: 'a moss-green rain cape' } }];
+  const ctx = { ...fakeCtx({ n: lena() }), store: { readHeld: async () => held } };
+  const out = await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) assert.match(o.prompt, /moss-green rain cape/);
+  assert.deepEqual(out.drawn_from.saved_details.sort(), ['appearance', 'wardrobe']);
+  assert.doesNotMatch(out.tell, /no saved details/);
+  const bare = await tool.handler({ ...fakeCtx({ n: node('characters', 'Ash', {}) }), store: { readHeld: async () => [] } }, { action: 'explore', node: 'Ash' });
+  assert.deepEqual(bare.drawn_from.saved_details, []);
+  assert.match(bare.tell, /They carry no saved details for this one yet: save what the person said, then sketch again\./);
+  forgetWorld(P);
+});
+
+// EJ loop (Gate 3, live): "Ada" was refused as ambiguous (the whole-story search lists actions first) and "hair" as an invalid field.
+test('write: a lead found by name among the fillable kinds, everyday words mapped to their fields', async () => {
+  const { plainFields } = await import('./fill-fields.mjs');
+  assert.deepEqual(plainFields('cast', [['hair', 'long and loose, a red ribbon'], ['face', 'freckled'], ['clothing', 'a faded jacket'], ['age', '16']]),
+    [['appearance', 'long and loose, a red ribbon; freckled'], ['wardrobe', 'a faded jacket'], ['age', '16']]);
+  assert.deepEqual(plainFields('location', [['light', 'paper lanterns']]), [['lighting', 'paper lanterns']]);
+  assert.deepEqual(plainFields('cast', [['nonsense', 'x']]), [['nonsense', 'x']]);
+  const ash = node('characters', 'Ash', {});
+  const ctx = fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] }, byId: { [ash.structuredContent?.node?.node ?? 'character_ash']: ash } });
+  const calls = [];
+  ctx.sa = async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'story_atom_find' && args.kind === 'characters') return { structuredContent: { nodes: [{ node: 'character_ash', kind: 'characters', name: 'Ash' }] } };
+    if (name === 'story_atom_find' && args.kind === 'locations') return { structuredContent: { nodes: [{ node: 'location_ash_s_room', kind: 'locations', name: "Ash's room" }] } };
+    if (name === 'story_atom_find') return { structuredContent: { nodes: [] } };
+    if (args.node === 'character_ash') return ash;
+    return { isError: true, content: [{ type: 'text', text: 'not found' }] };
+  };
+  const out = await tool.handler(ctx, { action: 'write', node: 'Ash', fields: { hair: 'cropped grey' } });
+  assert.ok(calls.some(([n, a]) => n === 'story_atom_find' && a.kind === 'characters'), JSON.stringify(calls));
+  assert.notEqual(out?.error, 'node_ambiguous');
+});
+
+test('explore before the build: a held story look steers the sketch at once', async () => {
+  const { forgetWorld, storyWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const held = [{ id: 'held_1', name: 'the story look', fields: { style_line: 'grainy live-action western', tone: 'dusty and quiet' } }];
+  const ctx = { ...fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] } }), store: { readHeld: async () => held } };
+  assert.equal((await storyWorld(ctx, P)).look, 'grainy live-action western; dusty and quiet');
+  await tool.handler(ctx, { action: 'explore', node: 'Rider' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  for (const o of sent) assert.match(o.prompt, /The chosen look: grainy live-action western; dusty and quiet\./);
+  forgetWorld(P);
+});
+
+test('explore: "the story look" sketches the look itself (key frame, character and place in it), never a character found loosely', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const ctx = fakeCtx({ n: lena(), find: { structuredContent: { nodes: [] } } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'the story look' });
+  assert.equal(out.type, 'style');
+  assert.equal(out.node_name, 'the story look');
+  // The style trial's four test scenes (morpheus-media-style), never the story's own characters or places.
+  const trial = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.deepEqual(trial.map(o => o.label), ['Wide exterior', 'Interior', 'A person at work', 'Two people', 'Night light', 'Close detail']);
+  for (const o of trial) assert.match(o.prompt, /not (a character|characters|a named place) of the story/);
+  forgetWorld(P);
+});
+
+test('explore before the build: the world read from the story text (ctx.preWorld) is in every sketch', async () => {
+  const { forgetWorld } = await import('./fill-fields.mjs');
+  forgetWorld(P);
+  const ctx = { ...fakeCtx({ n: { isError: true, content: [{ type: 'text', text: 'not found' }] }, find: { structuredContent: { nodes: [] } } }), preWorld: 'A walled harbour town of the age of sail.' };
+  await tool.handler(ctx, { action: 'explore', node: 'the story look' });
+  for (const o of ctx.calls.find(c => c[0] === 'explore')[1]) assert.match(o.prompt, /The story's world: A walled harbour town of the age of sail\./);
+  forgetWorld(P);
+});
+
+test('explore takes candidate looks written as { name, description } and adds no save-first note to a look', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const sent = [];
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    sa: async (name) => (name === 'story_atom_find' ? { nodes: [] } : {}),
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  const r = await tool.handler(ctx, { action: 'explore', node: 'the story look', options: [{ name: 'Soft ink', description: 'muted ink-wash textures' }, { name: 'Bright fable', description: 'saturated storybook colour' }] });
+  assert.deepEqual(r.explore.map(e => e.label), ['Soft ink', 'Bright fable']);
+  assert.match(sent[0].prompt, /^muted ink-wash textures/);
+  assert.doesNotMatch(r.tell, /save what the person said/);
+});
+
+test('explore after the look: refused until the style reference is set, then drawn with the style sheet and the subject picture as inputs', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  let styled = false;
+  const sent = [];
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    mediaBytes: async () => PNG,
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: styled ? [{ role: 'style_ref', media_id: STYLE }] : [] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_hero', kind: 'characters', name: 'Hero', fields: { appearance: 'tall, grey coat' } }, media: [{ role: 'icon', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  const no = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
+  assert.equal(no.ready, false);
+  assert.equal(sent.length, 0, 'nothing drawn before the look');
+  styled = true;
+  const yes = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
+  assert.ok(yes.explore.length > 0);
+  assert.ok(sent.every(o => o.references.length === 2 && o.references[0].type === 'image/png'), 'style sheet and subject picture');
+  assert.match(sent[0].prompt, /The first image is the style reference only/);
+  assert.match(sent[0].prompt, /The second image is Hero's own picture/);
+});
+
+test('an age in words counts with "aged" or "years old", never a number word alone; clothes count as an outfit', async () => {
+  const { ageIn } = await import('./fill-fields.mjs');
+  assert.equal(ageIn('Aged sixteen; wearing a green wool coat'), 'Aged sixteen');
+  assert.equal(ageIn('a forty-two-year-old merchant'), 'forty-two-year-old');
+  assert.equal(ageIn('two people walk in'), null);
+});
+
+test('a character is sketched as the man or woman the story shows: a word in its look, else the pronouns of its mentions', async () => {
+  const { personOf, sketchOptions } = await import('./fill-fields.mjs');
+  const tom = { name: 'Tom', description: '', fields: { appearance: 'Lean baker, simple indigo work robe.', notes: 'absorbs mention "He" at time_point_0005\nabsorbs mention "his" at time_point_0006\nabsorbs mention "you" at time_point_0075' } };
+  assert.equal(personOf(tom), 'man');
+  assert.equal(personOf({ fields: { appearance: 'From the picture: young adult woman, brown hair in a plait' } }), 'woman');
+  assert.equal(personOf({ fields: { appearance: 'Lean baker' } }), null, 'unknown when the story does not say');
+  assert.match(sketchOptions(tom, 'cast')[0].prompt, /^Tom, a man\. /);
+  assert.doesNotMatch(sketchOptions(tom, 'cast')[0].prompt, /absorbs mention/, 'the notes themselves never reach the prompt');
+});
+
+test('explore: a minor character\'s own picture is used only when the safety look finds nothing suggestive', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  const sent = [];
+  let verdict = 'SUGGESTIVE';
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    mediaBytes: async () => PNG,
+    describePicture: async (_id, kind) => (kind === 'safety' ? verdict : ''),
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: [{ role: 'style_ref', media_id: STYLE }] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance: 'Aged fourteen, plain grey dress.' } }, media: [{ role: 'reference', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
+  };
+  await tool.handler(ctx, { action: 'explore', node: 'character_kid' });
+  assert.ok(sent.length > 0 && sent.every(o => o.references.length === 1), 'the style reference only');
+  assert.doesNotMatch(sent[0].prompt, /second image/);
+  sent.length = 0;
+  verdict = 'CLEAN';
+  await tool.handler(ctx, { action: 'explore', node: 'character_kid' });
+  assert.ok(sent.every(o => o.references.length === 2), 'a clean picture is used');
 });

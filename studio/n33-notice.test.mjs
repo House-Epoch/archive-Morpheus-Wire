@@ -1,5 +1,5 @@
 // N33: a build notice's turn is light and fast. One model call, no tools, ends by NOTICE_MS (10 s); its reply is the step's plain line
-// and one question. A person message queued behind it starts by about 10 s, not after a 20 s model call.
+// (none for the build steps, which are never announced) and one question. A person message queued behind it starts by about 10 s, not after a 20 s model call.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAKING_QUESTION, NOTICE_MS, NOTICE_WAIT_MS, PLACE_QUESTION, noticeOf, oneQuestion, runChatTurn, turnGate } from './chat.mjs';
@@ -43,19 +43,22 @@ test('a notice turn with a 20 s model: not done before 10 s, done at 10 s with t
     assert.deepEqual(seen[0], [], 'no tools offered to the model');
     assert.equal((await toolEntries(store)).length, 0, 'no tool call stored');
     const [last] = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').slice(-1);
-    assert.equal(last.content, `The first step is done. ${PLACE_QUESTION}`, last.content);
+    // EJ: the learning step has no line (never announced); the reply is the gap question alone.
+    assert.equal(last.content, PLACE_QUESTION, last.content);
     assert.equal(oneQuestion(last.content), true);
   } finally {
     mock.timers.reset();
   }
 });
 
-test('a notice turn with a fast model uses the model\'s own question, after the step line', async () => {
+test('a notice turn with a fast model uses the model\'s own question, with no step line', async () => {
   const store = createMemoryStore();
-  const callModel = async () => ({ text: 'Learning is done, your story is taking shape. What look do you want for Julie?', calls: [], usage: {} });
+  const callModel = async () => ({ text: 'Learning is done, your story is taking shape. Shall I sketch Julie in her green coat first?', calls: [], usage: {} });
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'learning' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
   const [last] = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').slice(-1);
-  assert.equal(last.content, 'The first step is done. What look do you want for Julie?');
+  // The model's step report is left out with the build-progress sentence; no step line is added.
+  assert.equal(last.content, 'Shall I sketch Julie in her green coat first?');
+  assert.doesNotMatch(last.content, /\b(step|learning)\b[^?]*\bdone\b/i);
   assert.equal((await toolEntries(store)).length, 0);
 });
 

@@ -15,7 +15,7 @@ const mkCtx = store => ({
   morpheus: async () => ok({}), startPregraph: async () => ({ run_id: 'pg_1', project_id: P, status: 'awaiting_approval' }),
   pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k',
 });
-const SAID = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Which place should we picture first?';
+const SAID = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Shall I sketch the main place of the story first?';
 // A response as the server sees it: a stream that can close, and counts of what was written to it.
 const fakeRes = () => {
   const res = new EventEmitter();
@@ -43,7 +43,7 @@ test('N44 a page that closes mid-turn: the turn completes, the stored reply is t
     onText('Julie climbs the cliff road with the bread, fog coming in off the sea. ');
     res.emit('close');
     writesAtClose = res.writes.length;
-    onText('Which place should we picture first?');
+    onText('Shall I sketch the main place of the story first?');
     return { text: SAID, calls: [], usage: {} };
   };
   const result = await turn(store, { callModel, signal, send });

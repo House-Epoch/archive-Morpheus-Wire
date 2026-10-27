@@ -16,7 +16,7 @@ const note = (id, name, fields) => ({ id, name, fields, text: '', at: at() });
 const FEEL_Q = 'Your story is being made now. Which of those is closest to the feel you want?';
 const FEEL_ANS = 'Grainy 90s film, cold blue, a quiet mystery with dread underneath.';
 const JULIE = () => note('held_1', 'Julie', { role: 'lead', age: '17', look: 'thin, dark hair in a wet ponytail, yellow raincoat over a grey hoodie' });
-const HIST_PLACE = () => [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nWhich place should we picture first?')];
+const HIST_PLACE = () => [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nShall I sketch the main place of the story first?')];
 
 // One person turn on a store seeded with the history and held notes; returns the bubble of the turn (what the page shows for it).
 async function turn({ history = [], held = [], text, reply, making = null }) {
@@ -52,14 +52,14 @@ const outsideQuotes = text => String(text).replace(/"[^"\n]*"/g, '');
 
 test('N62 T20: a quoted question inside a statement stays, and the reply question after it stays', async () => {
   // The previous reply did not ask the place question, so the repeat guard (N58) does not touch the reply's last question.
-  const bubble = await turn({ history: [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.')], held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, "who are you?" Which place should we picture first?' });
-  assert.equal(bubble, 'Julie asked, "who are you?" Which place should we picture first?');
+  const bubble = await turn({ history: [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.')], held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, "who are you?" Shall I sketch the main place of the story first?' });
+  assert.equal(bubble, 'Julie asked, "who are you?" Shall I sketch the main place of the story first?');
   assert.ok(oneQuestion(bubble));
 });
 
 test('N62 T20 (CN61 probe history): the quoted question stays a statement; the turn ends with its one own question', async () => {
   // The previous reply asked the place question, so the repeat guard swaps the repeated question for the next gap question.
-  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, "who are you?" Which place should we picture first?' });
+  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, "who are you?" Shall I sketch the main place of the story first?' });
   assert.ok(bubble.startsWith('Julie asked, "who are you?"'), bubble);
   assert.equal(outsideQuotes(bubble).match(/\?/g)?.length ?? 0, 1, bubble);
   assert.ok(/\?["'”’*_)\s]*$/.test(bubble.trim()), bubble);
@@ -75,15 +75,15 @@ test('N62 T20: a reply whose only "?" is inside a quote has no question, so the 
 });
 
 test('N62 T21: a quoted question at the end is dialogue, not the question; no empty quote pair is left', async () => {
-  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie’s look is noted. "Which place should we picture first?"' });
+  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie’s look is noted. "Shall I sketch the main place of the story first?"' });
   assert.ok(!bubble.includes('""'), bubble);
-  assert.ok(!bubble.includes('Which place should we picture first?'), bubble);
+  assert.ok(!bubble.includes('Shall I sketch the main place of the story first?'), bubble);
   assert.equal(questionMarks(bubble), 1, bubble);
   assert.ok(/\?["'”’*_)\s]*$/.test(bubble.trim()), bubble);
 });
 
 test('N62 T21: after a drop, an empty quote pair and doubled spaces are removed', () => {
-  assert.equal(lastQuestionOnly('He said ""  and left. Who is she? Which place should we picture first?'), 'He said and left. Which place should we picture first?');
+  assert.equal(lastQuestionOnly('He said ""  and left. Who is she? Shall I sketch the main place of the story first?'), 'He said and left. Shall I sketch the main place of the story first?');
 });
 
 test('N62 T16: a form question, unanswered, is answered with the choice of making', async () => {

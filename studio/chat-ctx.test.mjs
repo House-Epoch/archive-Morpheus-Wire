@@ -142,9 +142,12 @@ test('activeBuildOf: the live run of one person (awaiting approval or running), 
   assert.equal(activeBuildOf(runs(), 'u3'), null);
 });
 
-test('activeBuildOf: an awaiting-approval run counts as a build', () => {
-  const m = new Map([['pg_wait', { id: 'pg_wait', user: 'u1', project: P, status: 'awaiting_approval', source_hash: 'h', requested: '2026-10-24T11:00:00.000Z' }]]);
+test('activeBuildOf: an awaiting-approval run counts as a build while its Approve can still launch it', () => {
+  const m = new Map([['pg_wait', { id: 'pg_wait', user: 'u1', project: P, status: 'awaiting_approval', source_hash: 'h', requested: '2026-10-24T11:00:00.000Z', launch: () => undefined }]]);
   assert.equal(activeBuildOf(m, 'u1').status, 'awaiting_approval');
+  // Restored after a restart (no launch): no press can start it, so it holds no build (build-facts.test.mjs).
+  delete m.get('pg_wait').launch;
+  assert.equal(activeBuildOf(m, 'u1'), null);
 });
 
 test('buildsOf: one user runs for one project, newest first, with no source or handles', () => {

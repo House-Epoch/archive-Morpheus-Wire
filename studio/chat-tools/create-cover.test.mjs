@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -53,10 +54,11 @@ const mary = N('character_mary', 'characters', 'Mary', {}, { time_points: 1 });
 const auntMary = N('character_aunt_mary', 'characters', 'Aunt Mary', {}, { time_points: 3 });
 const style = N('media_style_look', 'media_style', 'Look', {});
 
-test('the cover tool is one closed schema with the six actions and a short description', () => {
+test('the cover tool is one closed schema with its seven actions and a short description', () => {
   assert.equal(tool.params.type, 'object');
   assert.equal(tool.params.additionalProperties, false);
-  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'set']);
+  // EJ checkpoint 1: style_ref sets the picked sketch as the story's style reference.
+  assert.deepEqual(tool.params.properties.action.enum, ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref']);
   assert.ok(tool.description.length < 260, String(tool.description.length));
   const json = JSON.stringify({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.params } });
   assert.ok(json.length <= 750, 'cover tool JSON is ' + json.length);
@@ -81,8 +83,10 @@ test('plan after the build: needs and the main cast come from the graph and the 
   assert.ok(r.needs.includes('style (look, palette, rendering)'));
   assert.ok(r.needs.includes('genre and tone'));
   assert.ok(r.needs.includes("Julie's age, outfit and any marks"));
-  assert.ok(r.needs.includes('notable props and places'));
-  assert.match(r.tell, /^The cover still needs: /);
+  // EJ: the cover waits for the cast's looks and a main place; with no place in the graph, "a main place" is a need.
+  assert.ok(r.needs.includes('a main place'));
+  assert.equal(r.ready, false);
+  assert.match(r.tell, /^Before the cover: /);
   assert.equal(JSON.stringify(r).includes('character_julie'), false, 'no ids in the result text');
 });
 
@@ -105,11 +109,15 @@ test('hold while a build runs: appended as a held note with the contract shape',
   assert.equal(ctx.notes.length, 0, 'nothing is written mid-build');
 });
 
-test('hold after the graph exists and no build runs: refused with write_now, nothing held', async () => {
+test('hold after the graph exists and no build runs: written now on the node of that name, nothing held', async () => {
   const ctx = fakeCtx({ graph: [julie], overview: { time_points: 5 } });
   const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { age: 'mid 30s' } });
-  assert.deepEqual(r, { held: false, write_now: true, tell: null });
+  assert.equal(r.written, true);
+  assert.equal(r.node_name, 'Julie');
   assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+  // No node of that name: the chat is told to write it itself.
+  const none = await run(ctx, { action: 'hold', name: 'Nobody Here', fields: { age: '40' } });
+  assert.deepEqual(none, { held: false, write_now: true, tell: null });
 });
 
 test('hold before any graph exists is allowed without a build', async () => {
@@ -118,9 +126,14 @@ test('hold before any graph exists is allowed without a build', async () => {
   assert.equal(r.held, true);
 });
 
-test('hold refuses fields that fill_fields does not know, and empty holds', async () => {
+test('hold keeps a word with no field as note text (never refused), and refuses empty holds', async () => {
   const ctx = fakeCtx({ build: { project: P, status: 'running' } });
-  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { hair: 'red' } }), /invalid_field/);
+  // "hair" is an everyday name for appearance now (EJ loop); a word with no field is kept as note text (EJ loop 7).
+  const kept = await run(ctx, { action: 'hold', name: 'Julie', fields: { favourite_song: 'red' } });
+  assert.equal(kept.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'favourite song: red');
+  await assert.doesNotReject(run(ctx, { action: 'hold', name: 'Julie', fields: { hair: 'red' } }));
+  await assert.doesNotReject(run(ctx, { action: 'hold', fields: { visual_style: 'grainy live action', mood: 'tense' } }));
   await assert.rejects(run(ctx, { action: 'hold', name: 'Julie' }), /nothing_to_hold/);
   await assert.rejects(run(ctx, { action: 'hold', fields: { age: 'x' } }), /name_required/);
 });
@@ -382,7 +395,11 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(m.waiting, [{ id: 'held_1', name: 'the story look', reason: 'no_style_node_yet' }]);
   assert.deepEqual(m.written, []);
   assert.deepEqual(m.ask, []);
-  assert.equal(ctx.notes.length, 0);
+  // EJ checkpoint 1: the build makes no look node, so the look is sent once as a story note (Graph Note files its node).
+  assert.equal(ctx.notes.length, 1);
+  assert.match(JSON.stringify(ctx.notes[0]), /The story's look, its media style: style line: grainy 90s film, cold colours\./);
+  await run(ctx, { action: 'match' });
+  assert.equal(ctx.notes.length, 1, 'sent once, not on every match');
   assert.equal(m.tell, 'The story\'s look is noted, not saved yet; it waits for your story to be ready.');
   assert.doesNotMatch(m.tell, /graph|held|\d/i);
   assert.doesNotMatch(m.tell, /Saved/);
@@ -394,10 +411,15 @@ test('the story\'s look with no media style node yet: held, not asked, not writt
   assert.deepEqual(later.waiting, []);
 });
 
-test('hold errors name the right fields, so a wrong call corrects itself', async () => {
+test('hold with no name still asks for one; a name inside a key is that name; an unknown field under a name is kept as text', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
-  await assert.rejects(run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } }), /name_required/);
-  await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } }), /invalid_field: julie_look\. Fields: cast: appearance, age/);
+  await assert.rejects(run(ctx, { action: 'hold', fields: { appearance: 'seventeen' } }), /name_required/);
+  const r = await run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } });
+  assert.equal(r.held, true);
+  assert.deepEqual((await ctx.store.readHeld('u1', P)).at(-1).fields, { appearance: 'seventeen' });
+  const t = await run(ctx, { action: 'hold', name: 'Julie', fields: { mood_today: 'quiet' } });
+  assert.equal(t.held, true);
+  assert.equal((await ctx.store.readHeld('u1', P)).at(-1).text, 'mood today: quiet');
 });
 
 test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Aunt Mary', async () => {
@@ -410,10 +432,12 @@ test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Au
   assert.equal(ctx.notes.length, 0);
 });
 
-test('hold refuses the story look mixed with a character in one note, and says how to split it', async () => {
+test('hold splits the story look from a character in one note: the look part to the story look', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
-  await assert.rejects(run(ctx, { action: 'hold', name: 'style and looks', fields: { style_line: 'grainy 90s', wardrobe: 'yellow raincoat' } }), /split_hold: hold the story look alone/);
-  assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+  const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { style_line: 'grainy 90s', wardrobe: 'yellow raincoat' } });
+  assert.equal(r.held, true);
+  const notes = await ctx.store.readHeld('u1', P);
+  assert.deepEqual(notes.map(n => [n.name, n.fields]), [['the story look', { style_line: 'grainy 90s' }], ['Julie', { wardrobe: 'yellow raincoat' }]]);
 });
 
 test('hold accepts the field names the model uses: outfit, mark, inside, and style for the story look', async () => {
@@ -445,4 +469,346 @@ test('hold: a story-look note named "the story look" takes the look alias too', 
   await run(ctx, { action: 'hold', name: 'the story look', fields: { look: 'grainy, warm palette' } });
   const [note] = await ctx.store.readHeld('u1', P);
   assert.deepEqual(note.fields, { style_line: 'grainy, warm palette' });
+});
+
+// EJ checkpoint 1: the picked sketch becomes the story's style reference: held while the story builds, linked by match after.
+test('style_ref: held with the story look during the build, linked to the look node by match after', async () => {
+  const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running', source_hash: 'h' } });
+  const uploads = [];
+  ctx.exploreMedia = async id => { uploads.push(id); return { media_id: 'media_' + 'a'.repeat(32) }; };
+  await assert.rejects(run(ctx, { action: 'style_ref', explore_id: 'nope' }), /picture_required/);
+  const held = await run(ctx, { action: 'style_ref', explore_id: 'ex_0123456789ab' });
+  assert.equal(held.held, true);
+  assert.deepEqual(uploads, ['ex_0123456789ab']);
+  const [note] = await ctx.store.readHeld('u1', P);
+  assert.equal(note.name, 'the story look');
+  assert.equal(note.style_ref, 'media_' + 'a'.repeat(32));
+});
+
+// EJ: a picture held by name while the story built (a picked sketch, no details) lands on the node of exactly that name once it is ready.
+test('match: a held picture-only note is linked as the icon of the node with exactly its name, and the note is dropped', async () => {
+  const ada = N('character_ada', 'characters', 'Ada', {});
+  const terrace = N('location_ada_terrace', 'locations', "Ada's terrace", {});
+  const ctx = fakeCtx({ graph: [ada, terrace] });
+  const MEDIA = 'media_' + 'b'.repeat(32);
+  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Ada', fields: {}, text: '', pictures: [{ media_id: MEDIA, role: 'icon' }], at: '2026-10-24T10:00:00.000Z' }]);
+  // Both nodes are candidates for "Ada"; a picture-only note says nothing of its kind, so the exact name wins and nothing is asked.
+  assert.deepEqual(candidatesFor([ada, terrace].map(n => ({ id: n.node, name: n.name, kind: n.kind })), 'Ada').map(c => c.name), ['Ada', "Ada's terrace"]);
+  const r = await run(ctx, { action: 'match' });
+  assert.deepEqual(r.written, [{ name: 'Ada', node_name: 'Ada', note_id: 'held_1' }]);
+  assert.deepEqual(r.ask, []);
+  assert.deepEqual(r.failed, []);
+  assert.equal(ctx.links.length, 1, 'one link');
+  const [native, args] = ctx.links[0];
+  assert.equal(native, 'link_node_media');
+  // The person's picture is the node's base (rebase), so a later detail edit keeps it.
+  const key = 'link_' + createHash('sha256').update([P, 'character_ada', MEDIA, 'icon:base', ''].join('|')).digest('hex').slice(0, 24);
+  assert.deepEqual(args, { project_id: P, media_id: MEDIA, node: 'character_ada', role: 'icon', rebase: true, idempotency_key: key });
+  assert.equal(ctx.notes.length, 0, 'no details held: no graph note');
+  assert.deepEqual(await ctx.store.readHeld('u1', P), []);
+});
+
+// EJ: a picture the person gives can be the look too. A built story has no look node (the build makes none), so one is filed through
+// Story Atom's forms, the picture is linked to it as the style reference through Morpheus (which checks the picture is the person's),
+// and the workspace is pointed at it. "the story look" by name goes the same way.
+test('style_ref: a given picture on a built story with no look node files the look node and links the picture to it', async () => {
+  const ctx = fakeCtx({ overview: { current_workspace_id: 'workspace_film', time_points: 10 } });
+  const sa = ctx.sa.bind(ctx);
+  ctx.sa = async (name, args) => {
+    if (name === 'story_atom_change') { ctx.calls.push(['sa', name, args]); ctx.graph.push(N('media_style_the_story_look', 'media_style', 'The story look', {})); return { structuredContent: { written: 1 } }; }
+    if (name === 'story_atom_workspace') { ctx.calls.push(['sa', name, args]); return { structuredContent: { id: args.workspace_id } }; }
+    return sa(name, args);
+  };
+  const MEDIA = 'media_' + 'c'.repeat(32);
+  const r = await run(ctx, { action: 'style_ref', media_id: MEDIA, fields: { style_line: 'warm sunlit film photograph, grain, deep indigo and red' } });
+  assert.equal(r.linked, true);
+  const change = ctx.calls.find(([, name]) => name === 'story_atom_change');
+  assert.deepEqual(change[2].forms.media_style[0], { name: 'The story look', style_line: 'warm sunlit film photograph, grain, deep indigo and red', description: 'warm sunlit film photograph, grain, deep indigo and red' });
+  // The picture goes through Morpheus's link (its ownership check), never written raw into Story Atom.
+  assert.equal(ctx.links.length, 1);
+  assert.equal(ctx.links[0][0], 'link_node_media');
+  assert.equal(ctx.links[0][1].node, 'media_style_the_story_look');
+  assert.equal(ctx.links[0][1].role, 'style_ref');
+  assert.equal(ctx.links[0][1].media_id, MEDIA);
+  const ws = ctx.calls.filter(([, name]) => name === 'story_atom_workspace').map(([, , args]) => args);
+  assert.deepEqual(ws, [{ project_id: P, action: 'style', workspace_id: 'workspace_film', media_style: 'media_style_the_story_look' }]);
+  assert.equal(ws.some(args => 'style_ref' in args), false, 'no raw media id written to the workspace');
+  // By name: "the story look" is the style reference, not a node picture (the look node now exists, so it is linked again, keyed).
+  const { pictureTo } = await import('./create-cover.mjs');
+  const again = await pictureTo(ctx, P, { name: 'the story look', media_id: MEDIA, role: 'icon' });
+  assert.equal(again.linked, true);
+  assert.equal(ctx.links.every(([, args]) => args.role === 'style_ref'), true);
+});
+
+// EJ loop 7: on a built story the look's tone and genre (sent in groups) were held and refused. They are written to the look node now.
+test('hold on a built story: grouped look fields are flattened and written to the look node at once', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const writes = [];
+  const fillTool = (await import('./fill-fields.mjs')).TOOLS.find(t => t.name === 'fill_fields');
+  const orig = fillTool.handler;
+  fillTool.handler = async (c, args) => { writes.push(args); return { accepted: true }; };
+  try {
+    const r = await run(ctx, { action: 'hold', name: 'the story look', fields: { style: { genre: 'seaside mystery', genre_and_tone: 'wistful, quietly tense' } } });
+    assert.equal(r.written, true);
+    assert.deepEqual(writes, [{ action: 'write', node: 'media_style_the_story_look', fields: { style_line: 'genre: seaside mystery; tone: wistful, quietly tense' }, project_id: P }]);
+    assert.deepEqual(await ctx.store.readHeld('u1', P), [], 'nothing held');
+  } finally { fillTool.handler = orig; }
+});
+
+test('plan: the look counts as set from the look node (its style reference picture or style line), genre and tone from it too', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { genre: 'seaside mystery', tone: 'wistful' });
+  look.media = [{ role: 'style_ref', media_id: 'media_' + 'e'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.needs.includes('style (look, palette, rendering)'), false);
+  assert.equal(r.needs.includes('genre and tone'), false);
+  const bare = fakeCtx({ graph: [], overview: { time_points: 5 } });
+  const r2 = await run(bare, { action: 'plan' });
+  assert.equal(r2.needs.includes('style (look, palette, rendering)'), true);
+});
+
+// EJ loop 7, the live call: a built story, the look's genre and tone with a detail that fits no field. The look is written, the detail
+// goes to the story's notes inbox, and nothing is refused.
+test('hold on a built story: look fields written, an unknown detail noted for the story, nothing refused', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 5 } });
+  const fillTool = (await import('./fill-fields.mjs')).TOOLS.find(t => t.name === 'fill_fields');
+  const orig = fillTool.handler;
+  fillTool.handler = async () => ({ accepted: true });
+  try {
+    const r = await run(ctx, { action: 'hold', name: 'The Story', fields: { genre: 'seaside mystery', tone: 'quietly tense', main_place: 'the lighthouse across the bay' } });
+    assert.equal(r.written, true);
+    assert.equal(r.noted, true);
+    assert.deepEqual(ctx.notes, [{ text: 'The Story: main place: the lighthouse across the bay', kind: 'note' }]);
+  } finally { fillTool.handler = orig; }
+});
+
+test('plan: with the look set and the cast pictured, the cover is ready and the references come with it (the look first)', async () => {
+  const STYLE = 'media_' + '1'.repeat(32), ADA = 'media_' + '2'.repeat(32), PLACE = 'media_' + '3'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: STYLE }];
+  const hero = N('character_hero', 'characters', 'Hero', {}, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: ADA }];
+  const place = N('location_hall', 'locations', 'Hall', {}, { time_points: 5 });
+  place.media = [{ role: 'reference', media_id: PLACE }];
+  const ctx = fakeCtx({ graph: [look, hero, place], overview: { time_points: 9 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.ready, true);
+  assert.deepEqual(r.references, [STYLE, ADA, PLACE]);
+  assert.match(r.tell, /^Ready for cover options: cover sketch now/);
+  assert.deepEqual(r.cover_place, { name: 'Hall', looks: '' });
+});
+
+test('cover sketch: portrait options from the locked look, cast and place; refused with what is missing until then', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];
+  const hero = N('character_hero', 'characters', 'Hero', { appearance: 'tall, grey coat' }, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
+  const hall = N('location_hall', 'locations', 'Hall', { description: 'a lantern-lit hall' }, { time_points: 5 });
+  const sent = [];
+  const ctx = fakeCtx({ graph: [look, hero, hall], overview: { time_points: 9 } });
+  ctx.explore = async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
+  const r = await run(ctx, { action: 'sketch' });
+  assert.equal(r.explore.length, sent.length);
+  assert.ok(sent.every(o => o.size === '1024x1536'), 'portrait');
+  assert.match(sent[0].prompt, /Hero \(tall, grey coat\)/);
+  assert.match(sent[0].prompt, /Hall \(a lantern-lit hall\)/);
+  assert.match(sent[0].prompt, /no text or lettering/);
+  const bare = fakeCtx({ graph: [look, N('character_x', 'characters', 'X', {}, { time_points: 3 })], overview: { time_points: 3 } });
+  bare.explore = async () => { throw new Error('not called'); };
+  const no = await run(bare, { action: 'sketch' });
+  assert.equal(no.ready, false);
+  assert.match(no.tell, /^Before cover options: /);
+});
+
+test('cover set from a picked option keeps the person\'s style picture as the look', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  ctx.exploreMedia = async () => ({ media_id: 'media_' + '9'.repeat(32) });
+  const r = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
+  assert.deepEqual(r.roles, ['cover']);
+  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover']);
+});
+
+test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
+  const uploads = [];
+  ctx.exploreMedia = async () => ({ media_id: CLEAN });
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async (bytes, name, key) => { uploads.push({ size: bytes.length, name, key }); return { media_id: SHEET }; };
+  await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_00000000000' + i, label: 'cell ' + i })) } }]);
+  const r = await run(ctx, { action: 'style_ref', explore_id: 'ex_000000000001' });
+  assert.equal(r.linked, true);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].name, 'style-reference.png');
+  const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
+  assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
+});
+
+// EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
+// (loop 7: the line read from style.png marked the new sheet stale, and the replaced picture of Ada came back as the look).
+test('style_ref: the sheet and the clean pick are linked as plain links, never a rebase (it would mark the other look pictures stale)', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const CLEAN = 'media_' + 'a'.repeat(32), SHEET = 'media_' + 'b'.repeat(32);
+  ctx.mediaBytes = async () => png;
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async () => ({ media_id: SHEET });
+  await run(ctx, { action: 'style_ref', media_id: CLEAN });
+  const links = ctx.links.map(([, a]) => a);
+  assert.deepEqual(links.map(a => [a.role, a.media_id, a.rebase]), [['style_ref', SHEET, undefined], ['reference', CLEAN, undefined]]);
+  const key = 'link_' + createHash('sha256').update([P, look.node, CLEAN, 'reference', ''].join('|')).digest('hex').slice(0, 24);
+  assert.equal(links[1].idempotency_key, key);
+});
+
+test('the look picture is the newest link not replaced: a stale newer one beats an older current one, a replaced one never counts', async () => {
+  const OLD = 'media_' + '1'.repeat(32), NEW = 'media_' + '2'.repeat(32), SHEET = 'media_' + '3'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'Warm film photograph.' });
+  look.media = [
+    { role: 'style_ref', media_id: 'media_' + '4'.repeat(32), superseded: true },
+    { role: 'reference', media_id: OLD },
+    { role: 'style_ref', media_id: SHEET, stale: true },
+    { role: 'reference', media_id: NEW, stale: true },
+  ];
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  const r = await run(ctx, { action: 'plan' });
+  assert.equal(r.references[0], SHEET, 'the newest style reference, stale or not');
+  // style_ref with no picture named remakes the sheet from the look's own clean picture: the newest reference, not the older one.
+  const seen = [];
+  ctx.mediaBytes = async id => { seen.push(id); return null; };
+  ctx.exploreBytes = async () => null;
+  ctx.uploadPicture = async () => null;
+  await run(ctx, { action: 'style_ref' });
+  assert.deepEqual(seen, [NEW]);
+  assert.equal(ctx.links.at(-1)[1].media_id, NEW);
+});
+
+// EJ: a picture on a character, place or prop is kept in words too, so the story can be redrawn from text and the chat knows the look.
+test('a picture linked to a character is read into words on its record once, in the background', async () => {
+  const ada = N('character_nora', 'characters', 'Nora', { appearance: 'Aged sixteen, a green wool coat.' });
+  const ctx = fakeCtx({ graph: [ada], overview: { time_points: 4 } });
+  const MEDIA = 'media_' + 'e'.repeat(32);
+  const asked = [];
+  let done;
+  const landed = new Promise(r => { done = r; });
+  ctx.describePicture = async (id, kind) => { if (kind === 'safety') return 'CLEAN'; asked.push([id, kind]); setTimeout(done, 0); return 'A slight young woman, brown hair in a plait. Green wool coat.'; };
+  const { pictureTo } = await import('./create-cover.mjs');
+  const r = await pictureTo(ctx, P, { name: 'Nora', media_id: MEDIA, role: 'icon' });
+  assert.equal(r.linked, true);
+  await landed;
+  await new Promise(r2 => setTimeout(r2, 5));
+  assert.deepEqual(asked, [[MEDIA, 'cast']]);
+  assert.equal(ctx.notes.length, 1);
+  assert.match(ctx.notes[0].text, /Nora's appearance is now: "Aged sixteen, a green wool coat\. From the picture: A slight young woman, brown hair in a plait, Green wool coat\."/);
+  // The same picture again is not read twice; a state (another look) is never read into the base words.
+  await pictureTo(ctx, P, { name: 'Nora', media_id: MEDIA, role: 'icon' });
+  await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + 'f'.repeat(32), role: 'state' });
+  await new Promise(r2 => setTimeout(r2, 5));
+  assert.equal(asked.length, 1);
+});
+
+test('plan reads a picture already on a place into words when its record has none', async () => {
+  const mill = N('location_mill', 'locations', 'Harbour House', {}, { count: 3 });
+  mill.media = [{ role: 'icon', media_id: 'media_' + '7'.repeat(32) }];
+  const ctx = fakeCtx({ graph: [mill], overview: { time_points: 4 } });
+  const asked = [];
+  ctx.describePicture = async (id, kind) => { asked.push([id, kind]); return 'An old stone mill over a stream at dusk.'; };
+  await run(ctx, { action: 'plan' });
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(asked, [['media_' + '7'.repeat(32), 'location']]);
+  assert.match(ctx.notes.at(-1).text, /Harbour House's description is now: "From the picture: An old stone mill over a stream at dusk\."/);
+});
+
+test('hold on a built story: how a place looks (appearance) is written as the place\'s description', async () => {
+  const garden = N('location_garden', 'locations', 'garden', {});
+  const ctx = fakeCtx({ graph: [garden], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'hold', name: 'garden', fields: { appearance: 'Tin buckets of daisies beside the shed, warm afternoon light.' } });
+  assert.equal(r.written, true);
+  assert.equal(r.node_name, 'garden');
+  assert.match(ctx.notes.at(-1).text, /garden's description is now: "Tin buckets of daisies beside the shed, warm afternoon light\."/);
+});
+
+test('hold with names inside the keys ("garden_appearance", "Ada_visible_marks"): each saved on its own record', async () => {
+  const garden = N('location_garden', 'locations', 'garden', {});
+  const ada = N('character_ada', 'characters', 'Ada', { appearance: 'Aged sixteen, wearing a green wool coat.' });
+  const ctx = fakeCtx({ graph: [garden, ada], overview: { time_points: 5 } });
+  const r = await run(ctx, { action: 'hold', name: 'garden and Ada', fields: { garden_appearance: 'Tin buckets of daisies beside the shed.', Ada_visible_marks: 'No marks.' } });
+  assert.equal(r.written, true);
+  assert.deepEqual(r.parts.map(p => p.node_name), ['garden', 'Ada']);
+  const texts = ctx.notes.map(n => n.text).join('\n');
+  assert.match(texts, /garden's description is now: "Tin buckets of daisies beside the shed\."/);
+  assert.match(texts, /Ada's appearance is now: "Aged sixteen, wearing a green wool coat, no visible marks\."/);
+  assert.doesNotMatch(texts, /has a no marks/i);
+});
+
+test('a picture read onto a character keeps the person\'s stated age: the picture\'s estimate is dropped', async () => {
+  const ada = N('character_nora', 'characters', 'Nora', { appearance: 'Aged sixteen, wearing a green wool coat.' });
+  const ctx = fakeCtx({ graph: [ada], overview: { time_points: 4 } });
+  let done;
+  const landed = new Promise(r => { done = r; });
+  ctx.describePicture = async (id, kind) => { if (kind === 'safety') return 'CLEAN'; setTimeout(done, 0); return 'about 22 years old, slight build, brown hair in a plait, no visible marks'; };
+  const { pictureTo } = await import('./create-cover.mjs');
+  await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + 'd'.repeat(32), role: 'reference' });
+  await landed;
+  await new Promise(r => setTimeout(r, 5));
+  assert.match(ctx.notes.at(-1).text, /"Aged sixteen, wearing a green wool coat\. From the picture: slight build, brown hair in a plait, no visible marks\."/);
+});
+
+test('references wait for the graph notes: a cast member with no look, age or outfit, or a place with no words, is a need', async () => {
+  const { referencesNeeds } = await import('./create-cover.mjs');
+  const tom = N('character_tom', 'characters', 'Tom', {}, { count: 9 });
+  const ada = N('character_ada', 'characters', 'Ada', { appearance: 'Aged sixteen, slight, brown hair in a plait, wearing a deep-blue robe.' }, { count: 12 });
+  const shop = N('location_tom_s_shop', 'locations', "Tom's shop", {}, { count: 5 });
+  const ctx = fakeCtx({ graph: [tom, ada, shop], overview: { time_points: 5 } });
+  const needs = await referencesNeeds(ctx, P, ['character_tom', 'character_ada', 'location_tom_s_shop']);
+  assert.equal(needs[0], "Tom's look, age and outfit");
+  assert.ok(!needs.some(n => n.startsWith('Ada')), 'Ada has her look, age and outfit');
+  assert.equal(needs.at(-1), "how Tom's shop looks");
+});
+
+test('style_ref: several sketches of the same trial linked as the look at once make one sheet, not one each', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3 } });
+  let uploads = 0;
+  ctx.exploreMedia = async id => ({ media_id: 'media_' + id.slice(-1).repeat(32) });
+  ctx.exploreBytes = async () => png;
+  ctx.uploadPicture = async () => { uploads++; return { media_id: 'media_' + 'f'.repeat(32) }; };
+  await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_0000000000a' + i, label: 'cell ' + i })) } }]);
+  const out = await Promise.all([1, 2, 3, 4, 5, 6].map(i => run(ctx, { action: 'style_ref', explore_id: 'ex_0000000000a' + i })));
+  assert.equal(uploads, 1);
+  assert.ok(out.every(r => r.linked === true));
+});
+
+test('a minor character takes a picture only when the safety look finds nothing suggestive; an adult needs no look', async () => {
+  const { pictureTo } = await import('./create-cover.mjs');
+  const kid = N('character_nora', 'characters', 'Nora', { appearance: 'Aged fifteen, plain grey dress.' });
+  const adult = N('character_ines', 'characters', 'Ines', { appearance: 'A woman in her forties.' });
+  const ctx = fakeCtx({ graph: [kid, adult], overview: { time_points: 4 } });
+  const seen = [];
+  let verdict = 'SUGGESTIVE';
+  ctx.describePicture = async (id, kind) => { seen.push([id, kind]); return kind === 'safety' ? verdict : ''; };
+  const refused = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '1'.repeat(32), role: 'reference' });
+  assert.equal(refused.linked, false);
+  assert.equal(refused.refused, 'minor_picture');
+  assert.equal(ctx.links.length, 0, 'nothing linked');
+  verdict = 'CLEAN';
+  const ok = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '2'.repeat(32), role: 'reference' });
+  assert.equal(ok.linked, true);
+  await pictureTo(ctx, P, { name: 'Ines', media_id: 'media_' + '3'.repeat(32), role: 'reference' });
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal(seen.some(([id, kind]) => id === 'media_' + '3'.repeat(32) && kind === 'safety'), false, 'an adult is not checked');
+  // No way to look at the picture: a minor's picture is not linked.
+  delete ctx.describePicture;
+  const unchecked = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '4'.repeat(32), role: 'reference' });
+  assert.equal(unchecked.linked, false);
 });

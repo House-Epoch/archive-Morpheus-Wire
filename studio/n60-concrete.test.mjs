@@ -52,8 +52,8 @@ async function turn({ history = [], held = [], script = null, text = '', model =
     lastUser: all[idx],
   };
 }
-const PLACE_HIST = () => [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nWhich place should we picture first?')];
-const CLIFF_REPLY = 'The cliff path is the first place we see.\n\nWhich place should we picture first?';
+const PLACE_HIST = () => [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nShall I sketch the main place of the story first?')];
+const CLIFF_REPLY = 'The cliff path is the first place we see.\n\nShall I sketch the main place of the story first?';
 
 test('a1: a deferral to the place question names the held place and confirms it', async () => {
   const r = await turn({ history: PLACE_HIST(), held: [JULIE(), CLIFF(), LIGHT()], text: DEFER, model: [{ text: CLIFF_REPLY }] });
@@ -79,24 +79,24 @@ test('b1x: the reply asks a different place question; the proposal still names t
 });
 
 test('b2: a deferral to the cast question with no cast held names the first name in the reply', async () => {
-  const history = [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nWho should we picture first?')];
-  const r = await turn({ history, held: [], text: DEFER, model: [{ text: 'Julie is the one we follow.\n\nWho should we picture first?' }] });
+  const history = [A(FEEL_Q), Uq(FEEL_ANS), A('Got it.\n\nShall I sketch the lead character first?')];
+  const r = await turn({ history, held: [], text: DEFER, model: [{ text: 'Julie is the one we follow.\n\nShall I sketch the lead character first?' }] });
   assert.ok(r.stored.includes("I'd go with Julie."), r.stored);
   assert.ok(r.stored.trimEnd().endsWith('Shall we go with Julie?'), r.stored);
 });
 
 test('e1: a yes that started the places stores the place question, whatever the model asked', async () => {
   const history = [A(FEEL_Q), Uq(FEEL_ANS), A(`Julie's look is noted.\n\n${WORLD_FORWARD}`)];
-  const r = await turn({ history, held: [JULIE()], text: 'Yes, go ahead.', model: [{ text: 'Got it.\n\nWhat should the opening moment feel like?' }] });
+  const r = await turn({ history, held: [JULIE()], text: 'Yes, go ahead.', model: [{ text: 'Got it.\n\nShall I sketch the opening moment next?' }] });
   assert.equal(r.lastUser.accepted, 'world', 'the yes starts the places step');
   assert.equal(lastQ(r.stored), PLACE_QUESTION, r.stored);
 });
 
 test('g1: "as is." and "as it is." after 3+ words are complete; real fragments are still dropped', () => {
   assert.ok(dropFragments('Keep the lamp as is.').includes('Keep the lamp as is.'));
-  assert.ok(dropFragments('Let us keep the house as it is.\n\nWhich place should we picture first?').includes('Let us keep the house as it is.'));
-  assert.ok(!dropFragments('The storyboard choice is.\n\nWhich place should we picture first?').includes('The storyboard choice is.'));
-  assert.ok(!dropFragments('Saved to the.\n\nWhich place should we picture first?').includes('Saved to the.'));
+  assert.ok(dropFragments('Let us keep the house as it is.\n\nShall I sketch the main place of the story first?').includes('Let us keep the house as it is.'));
+  assert.ok(!dropFragments('The storyboard choice is.\n\nShall I sketch the main place of the story first?').includes('The storyboard choice is.'));
+  assert.ok(!dropFragments('Saved to the.\n\nShall I sketch the main place of the story first?').includes('Saved to the.'));
 });
 
 test('deferralOption: a held place wins, then the script\'s scene heading, then the reply, then the first name', () => {

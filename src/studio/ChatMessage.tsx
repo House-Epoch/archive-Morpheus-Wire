@@ -126,9 +126,14 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
   const answer = (s: ChatSegment, i: number) => (
     <div key={i} className={'st-answer' + (lastText > 0 && segments.slice(0, i).some(x => typeof x.text === 'string' && x.text.trim()) ? ' is-after-lead' : '')}><AssistantText text={s.text ?? ''} projectId={projectId} projectName={projectName} /></div>
   );
+  // EJ: a message with a card (a build, a spend wave, an image or sketches) shows the card first and the reply after it, as its own
+  // block, so the reply's question sits under the form it is about instead of above it and out of view.
+  const cardFirst = lastText >= 0 && (hasCard || m.tools.some(t => Array.isArray(t.structured?.explore) || (t.name === 'build_graph' && typeof t.structured?.run_id === 'string')));
+  const after = cardFirst && segments[lastText]?.text?.trim() ? segments[lastText] : null;
   return (
     <>
       {segments.map((s, i) => {
+        if (after && i === lastText) return null;
         if (fold) {
           if (i === firstFold) {
             return (
@@ -159,6 +164,7 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
           : answer(s, i);
       })}
       {children}
+      {after ? <div className="st-answer is-after-card" data-testid="chat-answer-after-card"><AssistantText text={after.text ?? ''} projectId={projectId} projectName={projectName} /></div> : null}
       {finished && answerText ? <CopyReply text={answerText} bare /> : null}
     </>
   );

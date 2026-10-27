@@ -1,7 +1,7 @@
 // Build notices (N1): the card's Approve and each green ticker step reach the chat as a hidden turn, answered once per run and step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAKING_QUESTION, NOTICE_STEPS, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
+import { MAKING_QUESTION, NOTICE_STEPS, PLACE_QUESTION, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
 import { personTurns as coverTurns } from './chat-tools/create-cover.mjs';
 import { personTurns as graphEditTurns } from './skills/graph-edit/index.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -37,7 +37,10 @@ test('a notice turn: the model reads the Studio line, the reply ends in one ques
   await runChatTurn({ person, project: P, text: '', notice, store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
   const last = seen[0].at(-1);
   assert.equal(last.role, 'user');
-  assert.match(last.content, /^\[Build notice, from the Studio, not the person\] The Learning step is done/);
+  // EJ: the build step is never announced; the Studio line has the model choose the first gap and propose one named option for it.
+  assert.match(last.content, /^\[Build notice, from the Studio, not the person\] The build moved on; the progress bar shows it, so never mention steps\./);
+  assert.match(last.content, /propose one named option from the story for it, then ask only whether to go ahead or change it\./);
+  assert.doesNotMatch(last.content, /The Learning step is done/);
   const entries = await store.readChat('u1', P);
   assert.equal(entries[0].role, 'user');
   assert.equal(entries[0].notice, true);
@@ -48,12 +51,12 @@ test('a notice turn: the model reads the Studio line, the reply ends in one ques
   assert.match(ui[0].content, /\?$/);
 });
 
-test('the started notice asks an interview question, not the media type', async () => {
+test('the started notice proposes a look from the story, not the media type', async () => {
   const store = createMemoryStore();
   const seen = [];
-  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build has started. What should the look and style feel like?', calls: [], usage: {} }; };
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build has started. Shall I sketch a few looks from the world of the story, so you can pick one?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'started' }), store, ctx: mkCtx(store), callModel, model: 'm' });
-  assert.match(seen[0].at(-1).content, /look and style/);
+  assert.match(seen[0].at(-1).content, /propose one look from the world of the story \(or one main character's look\) and ask if it feels right\./);
   assert.doesNotMatch(seen[0].at(-1).content, /media type/);
 });
 
@@ -62,11 +65,15 @@ test('the complete notice asks what we are making: a comic, a storyboard or a vi
   const seen = [];
   const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build is complete. What are we making: a comic, a storyboard or a video?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm' });
-  assert.match(seen[0].at(-1).content, /what are we making, a comic, a storyboard or a video\?/);
+  // EJ loop (gate 1): it also names who and where the story is about and suggests the next step; the making question stays.
+  // EJ: finished products only; a storyboard is a later production step, never offered first.
+  assert.match(seen[0].at(-1).content, /if what we are making is not chosen, ask one question with two options listed above it: a video or a comic\./);
+  assert.match(seen[0].at(-1).content, /names who and where the story is about, only from names already in this chat or its facts/);
 });
 
 // N33: a notice turn makes one model call. Its statement is left out; the reply is the step line and one question (the gap question).
-test('a notice reply with no question: one model call, the step line and the gap question, one question in all', async () => {
+// EJ: the verifying step has no line, so the reply is the gap question alone.
+test('a notice reply with no question: one model call, no step line, the gap question, one question in all', async () => {
   const store = createMemoryStore();
   let calls = 0;
   const callModel = async () => { calls++; return { text: 'Verifying is done.', calls: [], usage: {} }; };
@@ -74,7 +81,8 @@ test('a notice reply with no question: one model call, the step line and the gap
   const entries = await store.readChat('u1', P);
   assert.equal(calls, 1, 'one model call, no rewrite');
   assert.equal(entries.at(-1).role, 'assistant');
-  assert.ok(entries.at(-1).content.startsWith('The third step is done. '), entries.at(-1).content);
+  assert.equal(entries.at(-1).content, PLACE_QUESTION, entries.at(-1).content);
+  assert.doesNotMatch(entries.at(-1).content, /\b(step|verifying)\b[^?]*\bdone\b/i);
   assert.equal(oneQuestion(entries.at(-1).content), true, entries.at(-1).content);
 });
 
@@ -146,4 +154,22 @@ test('two identical notices 1 s apart: the second is dropped before any model ca
   assert.equal(again.skipped, true);
   assert.equal(calls, 1, 'the model was called once for the two notices');
   assert.equal((await store.readChat('u1', P)).length, after, 'the repeat appended nothing');
+});
+
+// EJ loop: the notice reply kept only the model's question, so "Does that feel close to how you imagine her?" pointed at nothing.
+test('a notice reply keeps the suggestion its question leans on, without restating the build step', async () => {
+  const { noticeBeat } = await import('./chat.mjs');
+  assert.equal(noticeBeat('Your story is being made now. I picture her at a rain-streaked window, ink on her fingers. Does that feel close to how you imagine her?'),
+    'I picture her at a rain-streaked window, ink on her fingers. Does that feel close to how you imagine her?');
+  assert.equal(noticeBeat('The first step is done. Shall I sketch a few looks from the world of the story, so you can pick one?'), 'Shall I sketch a few looks from the world of the story, so you can pick one?');
+  assert.equal(noticeBeat('No question here.'), '');
+  const long = 'I picture ' + 'a very long description '.repeat(20) + '. Does that fit?';
+  assert.equal(noticeBeat(long), 'Does that fit?');
+});
+
+test('a complete notice keeps its warm line naming who and where, and the option lines above its question', async () => {
+  const { noticeBeat } = await import('./chat.mjs');
+  const text = 'Your story is complete: Ada and Bo, the lighthouse and the harbour town, are all in place.\n\n- A comic\n- A storyboard\n- A video\n\nWhat are we making?';
+  assert.equal(noticeBeat(text), 'Your story is complete: Ada and Bo, the lighthouse and the harbour town, are all in place.\n\n- A comic\n- A storyboard\n- A video\n\nWhat are we making?');
+  assert.equal(noticeBeat('The second step is done. Shall I sketch the main place of the story first?'), 'Shall I sketch the main place of the story first?');
 });

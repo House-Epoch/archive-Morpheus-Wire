@@ -26,7 +26,7 @@ const HELD = [
 ];
 // No place notes: the places are still open (A12).
 const HELD_NO_PLACES = HELD.slice(0, 2);
-const CAST_INNER = 'Who should we picture first, Julie or Aunt Mary?';
+const CAST_INNER = 'Shall I sketch our characters, starting with Julie, then Aunt Mary?';
 const at = () => new Date().toISOString();
 const lastQ = text => String(text).split(/(?<=[.!?])\s+/).filter(s => s.endsWith('?')).pop() ?? '';
 const assistantOf = async store => (await store.readChat(U, P)).filter(e => e.role === 'assistant');
@@ -102,7 +102,7 @@ test('N47 A12 replay: "No places are on file to picture yet. Shall we start the 
 test('N47 A13 replay: "Starting the storyboard." is dropped when no tool did the work; "not started yet" is kept then', async () => {
   const store = createMemoryStore();
   await seed(store, HELD_NO_PLACES);
-  const reply = 'Starting the storyboard. The storyboard is not started yet. Which moment should we picture first?';
+  const reply = 'Starting the storyboard. The storyboard is not started yet. Shall I sketch the first key moment next?';
   const events = [];
   await runWith(store, async () => ({ text: reply, calls: [], usage: {} }), { log: e => events.push(e) });
   const stored = await lastAssistant(store);
@@ -114,7 +114,7 @@ test('N47 A13 replay: "Starting the storyboard." is dropped when no tool did the
 test('N47 A13 replay: "Starting the storyboard." is kept when a tool that does the work succeeded in the turn, and the "not started" line is dropped', async () => {
   const store = createMemoryStore();
   await seed(store, HELD_NO_PLACES);
-  const reply = 'Starting the storyboard. The storyboard is not started yet. Which moment should we picture first?';
+  const reply = 'Starting the storyboard. The storyboard is not started yet. Shall I sketch the first key moment next?';
   let n = 0;
   // A successful skill load is the work of the step (the storyboard's skill): its claim stands, and so does the sentence that follows it.
   const LOAD = [{ id: 'c2', name: 'skill', args: '{"action":"load","name":"build-storyboard"}' }];

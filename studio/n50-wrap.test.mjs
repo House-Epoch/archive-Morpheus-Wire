@@ -8,7 +8,7 @@ const DEFER = "Your call - suggest one and I'll confirm.";
 const askedAfter = content => passiveQuestion(DEFER, [{ role: 'assistant', content }]);
 
 test('N50: a question wrapped across a line break is the whole question', () => {
-  assert.equal(askedAfter('Julie is seventeen.\n\nWhich place\nshould we picture first?'), 'Which place should we picture first?');
+  assert.equal(askedAfter('Julie is seventeen.\n\nShall I sketch the main place\nof the story first?'), 'Shall I sketch the main place of the story first?');
 });
 
 test('N50: a yes/no proposal wrapped across a line break is still a yes/no ask', () => {
@@ -21,8 +21,8 @@ test('N50: a yes/no proposal wrapped across a line break is still a yes/no ask',
 test('N50: a line ending a sentence breaks, so the question on the next line is the question', () => {
   assert.equal(askedAfter('Got it.\nShall we pin down how each main character looks next?'), 'Shall we pin down how each main character looks next?');
   assert.equal(askedAfter('Which one?\nAnd why?'), 'And why?');
-  assert.equal(askedAfter('He said "fine."\nWhich place should we picture first?'), 'Which place should we picture first?');
-  assert.equal(askedAfter('The pick is (see below.)\nWhich place should we picture first?'), 'Which place should we picture first?');
+  assert.equal(askedAfter('He said "fine."\nShall I sketch the main place of the story first?'), 'Shall I sketch the main place of the story first?');
+  assert.equal(askedAfter('The pick is (see below.)\nShall I sketch the main place of the story first?'), 'Shall I sketch the main place of the story first?');
 });
 
 test('N50: a line that ends with a colon breaks before the question', () => {
@@ -40,5 +40,5 @@ test('N50: the N49 bullet case still returns only the question under the list', 
 });
 
 test('N50: a blank line always ends the question before it', () => {
-  assert.equal(askedAfter('Which place\n\nshould we picture first?'), 'should we picture first?');
+  assert.equal(askedAfter('Shall I sketch the main place\n\nof the story first?'), 'of the story first?');
 });

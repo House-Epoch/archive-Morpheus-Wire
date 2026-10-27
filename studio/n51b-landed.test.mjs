@@ -12,7 +12,7 @@ const ok = data => ({ structuredContent: data, content: [] });
 const julie = { id: 'n1', node: 'n1', name: 'Julie', kind: 'character', fields: {} };
 const FILL_JULIE = JSON.stringify({ action: 'write', node: 'Julie', fields: { appearance: 'seventeen, thin' } });
 const NOTE = JSON.stringify({ action: 'note', text: 'Julie is seventeen.' });
-const QUESTION = 'Which place should we picture first?';
+const QUESTION = 'Shall I sketch the main place of the story first?';
 const at = () => new Date().toISOString();
 
 // note: null is a write the graph refused (the tool returns accepted false, with no throw).
@@ -55,7 +55,7 @@ const note = { id: 'g1', name: 'graph_note', args: NOTE };
 const RUNNING = { project: P, status: 'running' };
 const startedNotice = [
   { role: 'user', notice: true, notice_key: 'r1:started', content: 'The build has started.', at: at() },
-  { role: 'assistant', content: 'Your story is being made now. Which look should the pictures have?', at: at() },
+  { role: 'assistant', content: 'Your story is being made now. Shall I sketch a few looks from the world of the story, so you can pick one?', at: at() },
 ];
 
 test('N51b K: a refused graph_note + "I\'ve noted the detail for the picture." -> the claim is dropped, the question stays', async () => {
@@ -116,7 +116,7 @@ test('N51b B1 replay: a build running (card reads running) + "Shall I make it, o
 test('N51b B1 replay: a build whose started notice is stored and not Complete -> "Ready to build?" is replaced by a gap question', async () => {
   const store = createMemoryStore();
   await seed(store, startedNotice);
-  await runWith(store, withCalls([], 'Ready to build? Which place should we picture first?'), {});
+  await runWith(store, withCalls([], 'Ready to build? Shall I sketch the main place of the story first?'), {});
   const stored = await lastAssistant(store);
   assert.ok(!/ready to build/i.test(stored), stored);
   assert.ok(oneQuestion(stored), stored);
@@ -126,7 +126,7 @@ test('N51b B1 replay: a build whose started notice is stored and not Complete ->
 test('N51b: a build running + "I can start it now." offer is dropped; the gap question stays', async () => {
   const store = createMemoryStore();
   await seed(store);
-  await runWith(store, withCalls([], `I can start it now. Which look should the pictures have?`), { building: RUNNING });
+  await runWith(store, withCalls([], `I can start it now. Shall I sketch a few looks from the world of the story, so you can pick one?`), { building: RUNNING });
   const stored = await lastAssistant(store);
   assert.ok(!/I can start/.test(stored), stored);
   assert.ok(stored.endsWith('?'), stored);

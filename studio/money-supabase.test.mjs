@@ -80,15 +80,15 @@ test('explore: bytes round-trip, owner-only read, and the daily cap counts today
   assert.equal(await store.usedToday('u1'), 2);
 });
 
-test('explore: the same daily cap as the file backend (24 a day, in-flight calls count)', async () => {
+test('explore: no daily cap on the Supabase backend either (Nik 2026-10-25); every image is still recorded', async () => {
   const store = createSupabaseExploreStore({ rest: createFakeRest() });
   const { fetchImpl } = explorer();
-  for (let i = 0; i < 6; i++) await makeExploreImages({ person: 'capped', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, store });
-  await assert.rejects(makeExploreImages({ person: 'capped', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, store }), { code: 'explore_limit' });
-  const other = await makeExploreImages({ person: 'someone-else', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, store });
-  assert.equal(other.length, 1);
+  for (let i = 0; i < 7; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, store });
+  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, store });
+  assert.equal(more.length, 1);
+  assert.equal(await store.usedToday('heavy'), 29);
   const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, store })));
-  assert.equal(results.filter(r => r.status === 'fulfilled').length, 6);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 7);
 });
 
 test('images: request, approve, done, and bytes served from the Supabase store with the real wallet', async () => {

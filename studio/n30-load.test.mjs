@@ -28,14 +28,17 @@ function fixture40() {
 test('toolsFor: STORY sends the story tools, the build start, and the any-phase tools only', () => {
   const list = names('STORY');
   for (const n of ['add_source', 'build_graph', 'build_graph_status', ...ANY]) assert.ok(list.includes(n), n);
-  for (const n of ['cover', 'fill_fields', 'media', 'wave', 'states', 'generate_image']) assert.ok(!list.includes(n), n);
+  // TASK-216: fill_fields is in STORY too, for its explore sketches while the story is still an idea (references first, then sketches).
+  assert.ok(list.includes('fill_fields'), 'fill_fields');
+  for (const n of ['cover', 'media', 'wave', 'states', 'generate_image']) assert.ok(!list.includes(n), n);
 });
 
 test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build start is not sent', () => {
   for (const phase of ['GRAPH_WAIT', 'GRAPH_BUILD', 'UNFINISHED']) {
     const list = names(phase);
-    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
-    for (const n of ['media', 'wave', 'states', 'workspace', 'generate_image', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
+    // EJ order: the workspace (what we make, scope, shape) is set first, even while the story builds.
+    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
+    for (const n of ['media', 'wave', 'states', 'generate_image', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
   }
   assert.ok(names('UNFINISHED').includes('build_graph'), 'a cut-off graph resumes with build_graph');
   assert.ok(!names('GRAPH_BUILD').includes('build_graph'));

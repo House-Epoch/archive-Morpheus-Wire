@@ -69,7 +69,7 @@ export async function turnContent(text, files = []) {
   for (const f of files) {
     if (f.kind === 'image') {
       images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
-      if (f.media_id) notes.push(`[Attached image "${f.name}" is in Morpheus Wire as ${f.media_id}. Use that media_id to link it to a story node.]`);
+      if (f.media_id) notes.push(`[Attached image "${f.name}" is in Morpheus Wire as ${f.media_id}. Link it to its character or place at once (media link with that media_id and the name; before the story is ready it waits and lands then).]`);
       else if (f.media_error) notes.push(`[Attached image "${f.name}" is held by the Studio. It is not in Morpheus Wire (${f.media_error}), so it cannot be linked to a story node yet.]`);
     } else if (TEXT_KINDS.has(f.kind)) {
       notes.push(documentNote(f));

@@ -74,8 +74,10 @@ export const TOOLS = [
       kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
       id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
       project_id: PID_NOTE,
-    }, ['action']),
+    }, []),
     async handler(ctx, a) {
+      // A note sent with its words and no action is a note (loop 8: the person's details were refused for a missing action).
+      if (a.action === undefined && typeof a.text === 'string' && a.text.trim()) a = { ...a, action: 'note' };
       if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');
       const project = needProject(ctx, a);
       if (a.action === 'status') return progress(await ctx.graphNote.status(project));

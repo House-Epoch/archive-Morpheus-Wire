@@ -13,9 +13,26 @@ const withStores = async fn => {
 };
 // The three backends share these tests: the file store (dev), the in-memory store, and the Supabase store over the in-memory db.
 const BACKENDS = ['file', 'memory', 'supabase'];
+// The migrated Supabase schema seeds one legacy conversation for each user/project.
+// Model that row in the fake DB so these tests exercise the migrated-schema path.
+const createMigratedMemoryDb = () => {
+  const db = createMemoryDb();
+  return {
+    ...db,
+    async select(table, where, options) {
+      const rows = await db.select(table, where, options);
+      if (table !== 'studio_conversations' || where?.id !== 'conversation_legacy' || rows.length) return rows;
+      return [{
+        id: 'conversation_legacy', user_id: where.user_id, project_id: where.project_id,
+        workspace_id: null, title: 'Legacy conversation', output: null, aspect_ratio: null,
+        runtime_seconds: null, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+      }];
+    },
+  };
+};
 const withBackend = async (kind, fn) => {
   if (kind === 'file') return withStores(fn);
-  return fn(kind === 'memory' ? createMemoryStore() : createSupabaseStore({ db: createMemoryDb() }));
+  return fn(kind === 'memory' ? createMemoryStore() : createSupabaseStore({ db: createMigratedMemoryDb() }));
 };
 
 for (const kind of BACKENDS) {

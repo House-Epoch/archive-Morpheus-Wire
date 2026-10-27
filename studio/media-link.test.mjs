@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { CALL_ALLOW, callAllowed } from './allow.mjs';
 import { FORBIDDEN, LINK_ROLES, TOOLS, linkKey, runTool } from './tools.mjs';
 import { mediaTools } from './media.mjs';
+import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
 const N = 'node_story_atom_7';
@@ -18,7 +19,11 @@ function chatCtx() {
     calls,
     ctx: {
       person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'studio_fixed',
-      async sa() { throw new Error('sa must not be called by link'); },
+      // link reads only the target record (the safety check of a picture on a person); this one is a place.
+      async sa(name, args) {
+        if (name === 'story_atom_node') return ok({ node: { id: args.node, kind: 'locations', name: 'A place', fields: {} } });
+        throw new Error('sa must not be called by link except to read the target');
+      },
       async morpheus(native, args) { calls.push([native, args]); return ok({ linked: true }); },
     },
   };
@@ -111,9 +116,10 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
   assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
-  assert.match(media.params.properties.role.description, /icon = the base picture, shown in its dot \(never a state\)/);
-  assert.match(media.params.properties.role.description, /frame = a storyboard frame of a time point/);
-  assert.match(media.description, /never ids/);
+  assert.match(media.params.properties.role.description, /icon = base picture, in its dot \(never a state\)/);
+  assert.match(media.params.properties.role.description, /state = another look\./);
+  assert.match(media.params.properties.role.description, /frame = a time point frame\./);
+  assert.match(media.description, /Never say ids\./);
 });
 
 test('link: node and workspace_id accept live-schema ids; node pattern rejects capitals and spaces', async () => {
@@ -191,7 +197,7 @@ test('wiring: chat link goes to the SDK tool morpheus_link_node_media when the S
   assert.equal(log.length, 1);
   assert.equal(log[0][0], 'sdk');
   assert.equal(log[0][1], 'morpheus_link_node_media');
-  assert.equal(log[0][2].idempotency_key, linkKey(P, N, MEDIA, 'sheet', undefined));
+  assert.equal(log[0][2].idempotency_key, linkKey(P, N, MEDIA, 'sheet:base', undefined), 'a sheet on a story record is its base');
 });
 
 test('wiring: falls back to Morpheus Wire native link_node_media when the SDK does not list it', async () => {
@@ -205,10 +211,154 @@ test('wiring: falls back to Morpheus Wire native link_node_media when the SDK do
   assert.equal(log[0][1], 'link_node_media');
 });
 
+// EJ: any picture the person picks goes to the story. A picked sketch (explore_id) is stored in Morpheus Wire first, then linked.
+const EXPLORE = 'ex_0123456789ab';
+test('link with explore_id: the sketch is uploaded through ctx.exploreMedia, then linked with the uploaded media id', async () => {
+  const { ctx, calls } = chatCtx();
+  const uploads = [];
+  ctx.exploreMedia = async id => { uploads.push(id); return { media_id: MEDIA }; };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', explore_id: EXPLORE, node: N, role: 'icon' }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(uploads, [EXPLORE], 'one upload, of the picked sketch');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], ['link_node_media', { project_id: P, media_id: MEDIA, node: N, role: 'icon', idempotency_key: linkKey(P, N, MEDIA, 'icon', undefined) }]);
+  // A bad id, no upload path, or an upload with no media id: refused with a coded error, and nothing is linked.
+  const link = (c, explore_id = EXPLORE) => runTool(c, 'media', JSON.stringify({ action: 'link', explore_id, node: N, role: 'icon' }));
+  assert.deepEqual(await link(ctx, 'ex_nope'), { ok: false, data: { error: 'explore_id_invalid' } });
+  assert.deepEqual(await link({ ...ctx, exploreMedia: undefined }), { ok: false, data: { error: 'explore_link_unavailable' } });
+  assert.deepEqual(await link({ ...ctx, exploreMedia: async () => ({}) }), { ok: false, data: { error: 'explore_upload_failed' } });
+  assert.equal(calls.length, 1);
+});
+
+test('link by name while the story builds: the picture is held under its name (pictures), returns held, and links nothing yet', async () => {
+  const { ctx, calls } = chatCtx();
+  ctx.store = createMemoryStore();
+  ctx.activeBuild = async () => ({ run_id: 'pg_1', project: P, status: 'running' });
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, name: 'Julie', role: 'icon' }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.held, true);
+  assert.match(r.data.tell, /noted for Julie/);
+  assert.equal(calls.length, 0, 'nothing reaches Morpheus while the story builds');
+  const [note, ...rest] = await ctx.store.readHeld('u1', P);
+  assert.equal(rest.length, 0);
+  assert.equal(note.name, 'Julie');
+  assert.deepEqual(note.fields, {});
+  assert.deepEqual(note.pictures, [{ media_id: MEDIA, role: 'icon' }]);
+  // The same picture again (any case, role defaulting to icon) stays one picture on the one note.
+  await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, name: 'julie' }));
+  const again = await ctx.store.readHeld('u1', P);
+  assert.equal(again.length, 1);
+  assert.deepEqual(again[0].pictures, [{ media_id: MEDIA, role: 'icon' }]);
+});
+
 test('allowlist: link_node_media is NOT on the page /studio-api/call route, and is not forbidden on the chat path', () => {
   assert.equal(callAllowed('sdk', 'link_node_media'), false);
   assert.equal(callAllowed('sdk', 'morpheus_link_node_media'), false);
   assert.equal(CALL_ALLOW.sdk.includes('link_node_media'), false);
   assert.equal(FORBIDDEN.has('link_node_media'), false);
   assert.equal(FORBIDDEN.has('morpheus_link_node_media'), false);
+});
+
+test('link: a style reference goes to the story look node whatever node the chat named', async () => {
+  const links = [], sas = [];
+  const MEDIA_S = 'media_' + 'd'.repeat(32);
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' }, conversationId: null,
+    activeBuild: () => null,
+    store: { readHeld: async () => [], writeHeld: async () => {} },
+    sa: async (name, args) => {
+      sas.push([name, args]);
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_projects') return { structuredContent: { current_workspace_id: 'workspace_film', time_points: 4 } };
+      return { structuredContent: {} };
+    },
+    morpheus: async (name, args) => { links.push([name, args]); return { structuredContent: { ok: true } }; },
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA_S, node: 'media_style', role: 'style_ref' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  assert.equal(links.length, 1);
+  assert.equal(links[0][1].node, 'media_style_look');
+  assert.equal(links[0][1].role, 'style_ref');
+  assert.equal(links[0][1].workspace_id, 'workspace_film');
+});
+
+test('media list: each picture the person attached carries its file name', async () => {
+  const A = 'media_' + 'a'.repeat(32), B = 'media_' + 'b'.repeat(32);
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' },
+    store: { readChat: async () => [{ role: 'user', content: 'this is the look', files: [{ id: 'att_0000000000000001', name: 'look.png', kind: 'image', media_id: A }] }] },
+    morpheus: async () => ({ structuredContent: { media: [{ media_id: A, width: 10 }, { media_id: B, width: 20 }] } }),
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  const media = (r.data.media ?? r.data.structuredContent?.media);
+  assert.equal(media.find(m => m.media_id === A).name, 'look.png');
+  assert.equal(media.find(m => m.media_id === B).name, undefined);
+});
+
+test('link: any role onto a minor character is checked first, and a record that cannot be read is never linked', async () => {
+  const linked = [];
+  const base = { person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k', morpheus: async (n, a) => { linked.push(a); return ok({ linked: true }); } };
+  const minor = { ...base, describePicture: async (_id, kind) => (kind === 'safety' ? 'SUGGESTIVE' : ''),
+    sa: async name => (name === 'story_atom_node' ? ok({ node: { id: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance: 'Aged twelve.' } } }) : ok({})) };
+  const r = await runTool(minor, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'cover' }));
+  assert.equal((r.data?.structuredContent ?? r.data)?.refused, 'minor_picture', JSON.stringify(r.data));
+  const unreadable = { ...base, sa: async () => { throw new Error('down'); } };
+  const u = await runTool(unreadable, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'icon' }));
+  assert.equal((u.data?.structuredContent ?? u.data)?.refused, 'unchecked', JSON.stringify(u.data));
+  assert.equal(linked.length, 0);
+});
+
+test('link: a minor character\'s picture that passed the safety look carries the mark Morpheus Wire needs for image 3; an adult\'s carries none', async () => {
+  const linked = [];
+  const ctxFor = appearance => ({ person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k', describePicture: async (_id, kind) => (kind === 'safety' ? 'CLEAN' : ''),
+    morpheus: async (n, a) => { linked.push(a); return ok({ linked: true }); },
+    sa: async name => (name === 'story_atom_node' ? ok({ node: { id: 'character_kid', kind: 'characters', name: 'Kid', fields: { appearance } } }) : ok({})) });
+  await runTool(ctxFor('Aged twelve.'), 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'reference' }));
+  await runTool(ctxFor('A woman of forty.'), 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'character_kid', role: 'reference' }));
+  assert.deepEqual(linked.map(a => a.association_meta), [{ safety: 'clean' }, undefined]);
+});
+
+test('wave: a call with no wave name is the references wave, its names become record ids, and an unconfirmed story is asked first', async () => {
+  const sent = [];
+  let confirmed = false;
+  const ctx = {
+    person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k',
+    sa: async (name, args) => {
+      if (name === 'story_atom_projects') return ok({ story_confirmed: confirmed });
+      if (name === 'story_atom_find') return ok({ nodes: args.kind === 'characters' && /ada/i.test(args.query) ? [{ node: 'character_ada', name: 'Ada', kind: 'characters' }] : [] });
+      if (name === 'story_atom_node') return ok({ node: { id: args.node, kind: 'characters', name: 'Ada', fields: { appearance: 'A woman of thirty in a grey coat.', age: '30', wardrobe: 'grey coat' } } });
+      return ok({});
+    },
+    morpheus: async (native, args) => { sent.push([native, args]); return ok({ items: [], estimate_credits: 0 }); },
+  };
+  const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  assert.match(JSON.stringify(first.data), /confirms the story/);
+  assert.equal(sent.length, 0);
+  confirmed = true;
+  await runTool(ctx, 'wave', JSON.stringify({ action: 'estimate', include: ['Ada'] }));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].wave, 'references');
+  assert.deepEqual(sent[0][1].include, ['character_ada:']);
+});
+
+test('link: a reference with no picture named is the record\'s own icon', async () => {
+  const sent = [];
+  const ICON = 'media_' + 'c'.repeat(32);
+  const ctx = {
+    person: { id: 'u1' }, project: P, store: null, idempotencyKey: () => 'k',
+    describePicture: async (_id, kind) => (kind === 'safety' ? 'CLEAN' : ''),
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return ok({ nodes: args.kind === 'characters' ? [{ node: 'character_ada', name: 'Ada', kind: 'characters' }] : [] });
+      if (name === 'story_atom_node') return ok({ node: { id: 'character_ada', node: 'character_ada', kind: 'characters', name: 'Ada', fields: { appearance: 'A woman of thirty.' } }, media: [{ role: 'icon', media_id: ICON }] });
+      if (name === 'story_atom_projects') return ok({ time_points: 4 });
+      return ok({});
+    },
+    activeBuild: () => null,
+    morpheus: async (native, args) => { sent.push([native, args]); return ok({ linked: true }); },
+  };
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', name: 'Ada', role: 'reference' }));
+  assert.equal(r.ok, true, JSON.stringify(r.data));
+  assert.equal(sent.at(-1)[1].media_id, ICON);
+  assert.equal(sent.at(-1)[1].role, 'reference');
 });

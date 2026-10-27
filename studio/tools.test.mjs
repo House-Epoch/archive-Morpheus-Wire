@@ -465,3 +465,61 @@ test('review tool: the model sees the review in plain words, and its description
   assert.doesNotMatch(tool.function.description, /director/i);
   assert.doesNotMatch(JSON.stringify(tool.function.parameters), /director/i);
 });
+
+// EJ loop: Story Atom reads windows by time point id; the model's numbers (0 or 1 for the first) are converted and clamped.
+test('graph_window and graph_find send time point ids, clamped to the story and to one window', async () => {
+  const calls = [];
+  const ctx = { project: 'project_x', sa: async (name, args) => {
+    calls.push([name, args]);
+    return { structuredContent: name === 'story_atom_projects' ? { project_id: 'project_x', time_points: 150 } : { ok: true } };
+  } };
+  await runTool(ctx, 'graph_window', JSON.stringify({ from: 0, to: 300 }));
+  assert.deepEqual(calls.at(-1), ['story_atom_window', { project_id: 'project_x', from: 'time_point_0001', to: 'time_point_0096' }]);
+  await runTool(ctx, 'graph_window', JSON.stringify({ from: 140, to: 145 }));
+  assert.deepEqual(calls.at(-1)[1], { project_id: 'project_x', from: 'time_point_0140', to: 'time_point_0145' });
+  await runTool(ctx, 'graph_find', JSON.stringify({ kind: 'characters', from: 3, to: 999 }));
+  assert.deepEqual(calls.at(-1), ['story_atom_find', { kind: 'characters', project_id: 'project_x', from: 'time_point_0003', to: 'time_point_0150' }]);
+  await runTool(ctx, 'graph_find', JSON.stringify({ kind: 'locations' }));
+  assert.deepEqual(calls.at(-1), ['story_atom_find', { kind: 'locations', project_id: 'project_x' }]);
+});
+
+// EJ loop: the model sent scene names as time_points and Story Atom refused the whole create.
+test('workspace create sends only real time point ids (none left = the whole story) and adopts the story look', async () => {
+  const calls = [];
+  const ctx = { project: 'project_x', sa: async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'story_atom_find') return { structuredContent: { nodes: [{ node: 'media_style_painterly', kind: 'media_style', name: 'Painterly' }] } };
+    return { structuredContent: { ok: true } };
+  } };
+  await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Film', output: 'film', aspect_ratio: '16:9', time_points: ['morning in the garden', 'time_point_0003'] }));
+  const create = calls.find(c => c[0] === 'story_atom_workspace')[1];
+  assert.deepEqual(create.time_points, ['time_point_0003']);
+  assert.equal(create.media_style, 'media_style_painterly');
+  calls.length = 0;
+  await runTool(ctx, 'workspace', JSON.stringify({ action: 'create', name: 'Film', output: 'film', aspect_ratio: '16:9', time_points: ['the opening'] }));
+  assert.equal('time_points' in calls.find(c => c[0] === 'story_atom_workspace')[1], false);
+});
+
+test('workspace: a read with no id is the project current workspace (the first conversation)', async () => {
+  const seen = [];
+  const ctx = { project: 'project_one', person: { id: 'u1' }, sa: async (name, args) => {
+    seen.push([name, args]);
+    if (name === 'story_atom_projects') return { structuredContent: { current_workspace_id: 'workspace_film' } };
+    return { structuredContent: { id: args.workspace_id } };
+  } };
+  const { conversationWorkspace } = await import('./tools.mjs');
+  const r = await conversationWorkspace(ctx, { action: 'read' });
+  assert.equal(r.id, 'workspace_film');
+  assert.deepEqual(seen.at(-1), ['story_atom_workspace', { action: 'read', project_id: 'project_one', workspace_id: 'workspace_film' }]);
+});
+
+test('the picture list names the records each picture is currently on, never a superseded or stale link', async () => {
+  const { linkedOn } = await import('./tools.mjs');
+  const nodes = { character_ada: [{ media_id: 'media_a', role: 'reference' }, { media_id: 'media_old', role: 'reference', superseded: true }],
+    location_bakery: [{ media_id: 'media_b', role: 'icon' }, { media_id: 'media_s', role: 'final', stale: true }] };
+  const ctx = { sa: async (name, a) => ({ structuredContent: name === 'story_atom_graph'
+    ? { nodes: [{ id: 'character_ada', kind: 'characters', name: 'Ada' }, { id: 'location_bakery', kind: 'locations', name: 'the bakery' }, { id: 'time_x', kind: 'events', name: 'x' }] }
+    : { media: nodes[a.node] ?? [] } }) };
+  const on = await linkedOn(ctx, 'project_x');
+  assert.deepEqual(Object.fromEntries(on), { media_a: ['Ada (reference)'], media_b: ['the bakery (icon)'] });
+});

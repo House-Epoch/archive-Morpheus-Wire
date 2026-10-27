@@ -25,7 +25,7 @@ const HELD = [
   { id: 'held_2', name: 'Aunt Mary', fields: { role: 'aunt' } },
   { id: 'held_3', name: 'Cliff road', fields: { lighting: 'dawn' } },
 ];
-const CAST_INNER = 'Who should we picture first, Julie or Aunt Mary?';
+const CAST_INNER = 'Shall I sketch our characters, starting with Julie, then Aunt Mary?';
 const at = () => new Date().toISOString();
 // The chat as the store holds it after the forward question (its stored step) and the person's yes.
 const seed = async store => {
@@ -105,7 +105,7 @@ test('N45 fallback: after a yes to the places, the first question inside places 
 test('N45 cast inner question: the top two cast names when known, else the plain form', () => {
   const entries = [{ role: 'user', content: 'Yes, go ahead.', accepted: 'cast_looks', at: at() }];
   const plain = fallbackQuestion({ finished: true, making: 'storyboard', held: [], entries, after: 'cast_looks', started: 'cast_looks' });
-  assert.equal(plain, 'Who should we picture first?');
+  assert.equal(plain, 'Shall I sketch the lead character first?');
   const named = fallbackQuestion({ finished: true, making: 'storyboard', held: HELD, entries, after: 'cast_looks', started: 'cast_looks' });
   assert.equal(named, CAST_INNER);
 });
@@ -126,7 +126,7 @@ test('N45 store guard: a final reply that repeats the previous reply\'s last que
   const store = createMemoryStore();
   await seed(store);
   // The previous reply asked a question no topic answers (so the answered-topic check does not catch it); the model repeats it.
-  const PREV = 'Which moment should we picture first?';
+  const PREV = 'Shall I sketch the first key moment next?';
   await store.appendChat(U, P, [{ role: 'assistant', content: 'The cliff road is quiet. ' + PREV, at: at() }]);
   const callModel = async () => ({ text: 'Good, thanks for that. ' + PREV, calls: [], usage: {} });
   await turn(store, callModel, 'Tell me more about the cliff.');
@@ -138,7 +138,7 @@ test('N45 store guard: a final reply that repeats the previous reply\'s last que
 test('N45 store guard: a reply whose question differs from the previous one is stored as written', async () => {
   const store = createMemoryStore();
   await seed(store);
-  const reply = 'Good, thanks for that. Which moment should we picture first?';
+  const reply = 'Good, thanks for that. Shall I sketch the first key moment next?';
   await turn(store, async () => ({ text: reply, calls: [], usage: {} }), 'Tell me more about the cliff.');
   assert.equal(await lastAssistant(store), reply);
 });
@@ -149,9 +149,9 @@ test('N45 rotation: an accepted cast step is never the rotation fallback, after 
   const at = new Date().toISOString();
   const entries = [
     { role: 'assistant', content: 'Shall we picture the main places next?', at },
-    { role: 'assistant', content: 'What should the opening moment feel like?', at },
-    { role: 'assistant', content: 'Which moment should we picture first?', at },
-    { role: 'assistant', content: 'Which scene should we show next?', at },
+    { role: 'assistant', content: 'Shall I sketch the opening moment next?', at },
+    { role: 'assistant', content: 'Shall I sketch the first key moment next?', at },
+    { role: 'assistant', content: 'Shall I sketch the next scene?', at },
     { role: 'assistant', content: 'Shall we go with the coastal look?', at },
     { role: 'user', content: 'Yes, go ahead.', accepted: 'cast_looks', at },
   ];

@@ -18,7 +18,7 @@ const mkCtx = store => ({
 const toolCall = (id, name, args) => ({ id, name, args: JSON.stringify(args) });
 const lastAssistant = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
 
-const OPEN_Q = 'Which scene should we show next?';
+const OPEN_Q = 'Shall I sketch the next scene?';
 const PROPOSAL = 'I\'d show the diner next: the booth in the back, cold light through the window, before anyone speaks.';
 const CONFIRM = 'Shall we go with the diner?';
 // The stored chat before the person's deferral: the open question was asked, and the person said "Your call".

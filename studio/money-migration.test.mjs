@@ -62,5 +62,7 @@ test('the Studio migrations sort stores, money, runs, after the published homepa
   const names = (await readdir(path.join(ROOT, 'supabase', 'migrations'))).sort();
   const studio = names.filter(n => n.startsWith('20261024'));
   assert.deepEqual(studio, ['20261024170000_studio_stores.sql', '20261024170100_studio_money.sql', '20261024170200_studio_runs.sql']);
-  assert.equal(names.at(-1), '20261024170200_studio_runs.sql');
+  // TASK-216: the conversation migrations come after the stores, money and runs they change.
+  assert.deepEqual(names.filter(n => n.startsWith('20261025')), ['20261025230525_studio_conversations_and_scoped_state.sql', '20261025231536_studio_operation_receipt_legacy_alias.sql']);
+  assert.equal(names.at(-1), '20261025231536_studio_operation_receipt_legacy_alias.sql');
 });

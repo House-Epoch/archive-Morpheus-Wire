@@ -4,7 +4,7 @@
 //   exploreFile({ person, id, store }) -> { path, contentType } | { bytes, contentType } | null (any backend)
 //   createFileExploreStore(dir) -> { usedToday, save, read }; the Supabase store is in db/money.mjs
 // Never uploaded to Morpheus Wire, never linked, never a reference or job input. File storage is <repo>/.data/explore/<owner>/.
-// Errors carry .code: explore_limit | explore_unavailable | explore_failed. The key never appears in logs or errors.
+// Errors carry .code: explore_unavailable | explore_failed (no daily cap; more than four prompts keeps the first four). The key never appears in logs or errors.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,9 +13,13 @@ import { fileURLToPath } from 'node:url';
 
 const MODEL = 'gpt-image-2';
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
-const PREFIX = 'Quick concept sketch for a film look option, not final: ';
-const MAX_PER_CALL = 4;
-const MAX_PER_DAY = 24;
+// No word that names a drawing medium ("sketch" made gpt-image-2 draw grey pencil): the medium comes from the prompt's chosen look.
+const PREFIX = 'Rough concept frame from the story, low detail, not final art: ';
+// Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
+const MAX_PER_CALL = 6;
+// Images made at once, and the wait before the one retry of a rate-limited or failed call.
+const EXPLORE_PARALLEL = 3;
+const RETRY_MS = 2000;
 const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
 const DEFAULT_DIR = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '.data', 'explore');
@@ -24,7 +28,7 @@ const explore = (code, message) => Object.assign(new Error(message), { code });
 const ownerHash = person => createHash('sha256').update(String(person)).digest('hex').slice(0, 16);
 const today = () => new Date().toISOString().slice(0, 10);
 
-// Process-local reservations so two calls in flight cannot both pass the daily cap.
+// Process-local count of images in flight per person (kept for the money records; there is no cap).
 const pending = new Map();
 
 /** File backend: PNGs under <dir>/<owner hash>/, one JSON row per image in <dir>/cost.log. */
@@ -41,11 +45,21 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
       }
       return n;
     },
-    async save({ person, project, id, png, outputTokens, usd }) {
+    async save({ person, project, id, label, prompt, png, outputTokens, usd }) {
       const folder = path.join(dir, ownerHash(person));
       await mkdir(folder, { recursive: true });
       await writeFile(path.join(folder, id + '.png'), png);
-      await appendFile(path.join(dir, 'cost.log'), JSON.stringify({ at: new Date().toISOString(), person_hash: ownerHash(person), project, id, output_tokens: outputTokens, usd }) + '\n');
+      const row = JSON.stringify({ at: new Date().toISOString(), person_hash: ownerHash(person), project, id, ...(label ? { label } : {}), ...(prompt ? { prompt } : {}), output_tokens: outputTokens, usd }) + '\n';
+      if (dir === DEFAULT_DIR && process.env.FILE_DIR) {
+        try {
+          const mirrorDir = path.join(process.env.FILE_DIR, 'explore');
+          const mirror = path.join(mirrorDir, ownerHash(person));
+          await mkdir(mirror, { recursive: true });
+          await writeFile(path.join(mirror, id + '.png'), png);
+          await appendFile(path.join(mirrorDir, 'cost.log'), row);
+        } catch { /* best-effort mirror to FILE_DIR/explore */ }
+      }
+      await appendFile(path.join(dir, 'cost.log'), row);
     },
     async read({ person, id }) {
       const file = exploreFilePath({ person, id, dir });
@@ -54,17 +68,45 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
   };
 }
 
-async function generate(key, fetchImpl, prompt) {
-  let res;
+// The sizes the image model makes: square, portrait (a cover, 2:3) and landscape (3:2).
+export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
+// With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
+// the edit endpoint is used: the pictures go in as images, the prompt says what to make from them. Low quality, as for every sketch.
+const EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+// Reference pictures go in at most 1024 px on the long side (loop 7: a 1920 px sheet and a full portrait made three sketches take over
+// 30 s, past the turn); a picture that cannot be read is sent as it is.
+const REF_MAX_PX = 1024;
+async function shrink(r) {
   try {
-    res = await fetchImpl(ENDPOINT, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: '1024x1024', n: 1 }),
-    });
+    const { default: sharp } = await import('sharp');
+    const bytes = await sharp(r.bytes).resize(REF_MAX_PX, REF_MAX_PX, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+    return { bytes, type: 'image/jpeg', ext: 'jpg' };
+  } catch { return { ...r, ext: 'png' }; }
+}
+async function generate(key, fetchImpl, prompt, size = '1024x1024', references = []) {
+  let res;
+  const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
+  try {
+    if (references.length) {
+      const form = new FormData();
+      form.append('model', MODEL);
+      form.append('prompt', prompt);
+      form.append('quality', 'low');
+      form.append('size', sized);
+      form.append('n', '1');
+      const small = await Promise.all(references.map(shrink));
+      small.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.${r.ext}`));
+      res = await fetchImpl(EDIT_ENDPOINT, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form });
+    } else {
+      res = await fetchImpl(ENDPOINT, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: sized, n: 1 }),
+      });
+    }
   } catch { throw explore('explore_failed', 'The image could not be made.'); }
-  if (!res.ok) throw explore('explore_failed', 'The image could not be made.');
   const body = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(explore('explore_failed', 'The image could not be made.'), { status: res.status, reason: body?.error?.code ?? null });
   const b64 = body?.data?.[0]?.b64_json;
   if (typeof b64 !== 'string' || !b64) throw explore('explore_failed', 'The image could not be made.');
   return { png: Buffer.from(b64, 'base64'), outputTokens: Number.isFinite(body?.usage?.output_tokens) ? body.usage.output_tokens : null };
@@ -74,34 +116,139 @@ async function generate(key, fetchImpl, prompt) {
  * Makes up to four concept images for one person and one project. Saves each PNG under the owner's folder,
  * logs one cost row per image, and returns the records the chat card needs (URL, label, prompt).
  */
-export async function makeExploreImages({ person, project, prompts, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
-  if (!Array.isArray(prompts) || prompts.length < 1) throw explore('explore_failed', 'No options were given.');
-  if (prompts.length > MAX_PER_CALL) throw explore('explore_limit', 'Up to four options at a time.');
+export async function makeExploreImages({ person, project, prompts: asked, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
+  if (!Array.isArray(asked) || asked.length < 1) throw explore('explore_failed', 'No options were given.');
   if (!key) throw explore('explore_unavailable', 'Image examples are not available right now.');
+  // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds four.
+  const prompts = asked.slice(0, MAX_PER_CALL);
   const hash = String(person);
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    if (await store.usedToday(person) + reserved + prompts.length > MAX_PER_DAY) throw explore('explore_limit', 'Daily limit reached for example images. Try again tomorrow.');
-    return await Promise.all(prompts.map(async ({ label, prompt }) => {
+    // At most EXPLORE_PARALLEL images at once, a rate-limited or failed call retried once, and the images that came are kept (loop 8:
+    // six reference edits at once failed together, and the person got the choices in words only).
+    const slots = Array.from({ length: Math.min(EXPLORE_PARALLEL, prompts.length) }, (_, i) => i);
+    const results = new Array(prompts.length);
+    let next = slots.length;
+    const one = async ({ label, prompt, subject, iteration_of, size, references }) => {
       const full = PREFIX + String(prompt);
-      const { png, outputTokens } = await generate(key, fetchImpl, full);
+      const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
+      let made;
+      try { made = await generate(key, fetchImpl, full, size, refs); }
+      catch (err) {
+        // A refusal by the image safety check is not the prompt's fault every time (loop 8: three of six identical edits were refused at
+        // random), so it is retried once too.
+        if (!(err.status === 429 || err.status >= 500 || err.reason === 'moderation_blocked')) throw err;
+        await new Promise(r => setTimeout(r, RETRY_MS));
+        made = await generate(key, fetchImpl, full, size, refs);
+      }
+      const { png, outputTokens } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
-      await store.save({ person, project, id, png, outputTokens, usd });
-      return { id, url: '/studio-api/explore/' + id, prompt: full, label };
+      await store.save({ person, project, id, label, prompt: full, png, outputTokens, usd });
+      return {
+        id,
+        url: '/studio-api/explore/' + id,
+        prompt: full,
+        label,
+        ...(typeof subject === 'string' && subject ? { subject } : {}),
+        ...(typeof iteration_of === 'string' && iteration_of ? { iteration_of } : {}),
+      };
+    };
+    let firstError = null;
+    await Promise.all(slots.map(async start => {
+      for (let i = start; i < prompts.length; i = next++) {
+        try { results[i] = await one(prompts[i]); } catch (err) { firstError ??= err; }
+      }
     }));
+    const made = results.filter(Boolean);
+    if (!made.length) throw firstError ?? explore('explore_failed', 'The image could not be made.');
+    return made;
   } finally {
     const left = (pending.get(hash) || 0) - prompts.length;
     if (left > 0) pending.set(hash, left); else pending.delete(hash);
   }
 }
 
+/**
+ * Synthesizes 1–4 low-quality concept sketch prompts from current story/graph context
+ * for visual-first Socratic elicitation (character, style, lighting, scene, or iterative refinement).
+ */
+export function buildContextualExplorePrompts({
+  subject = '',
+  node = null,
+  storyStyle = '',
+  lighting = '',
+  sceneSummary = '',
+  iterationNote = '',
+  mode = 'character',
+} = {}) {
+  const f = node?.fields ?? {};
+  const name = String(subject || node?.name || 'Story concept').trim();
+  const rawFacts = [
+    node?.description,
+    f.appearance,
+    f.wardrobe ? `wearing ${f.wardrobe}` : '',
+    f.lighting || lighting ? `lighting: ${f.lighting || lighting}` : '',
+    f.style_line || storyStyle ? `style: ${f.style_line || storyStyle}` : '',
+    sceneSummary ? `scene: ${sceneSummary}` : '',
+  ].map(x => String(x ?? '').trim()).filter(Boolean).join('. ');
+  const facts = rawFacts ? `The story says: ${rawFacts}.` : 'The story gives no detailed description yet; keep it plain and grounded.';
+  const tweak = String(iterationNote ?? '').trim();
+  const iterClause = tweak ? ` Refinement to test: ${tweak}.` : '';
+  const tail = ' Show only what the story states; invent no extra traits, logos or text.';
+
+  if (mode === 'style') {
+    const look = String(storyStyle || f.style_line || name).trim();
+    return [
+      { label: 'Key frame', prompt: `${name}, key frame in ${look} visual style. ${facts}${iterClause}${tail}` },
+      { label: 'Character in style', prompt: `${name}, character portrait rendered in ${look} visual style. ${facts}${iterClause}${tail}` },
+      { label: 'Place in style', prompt: `${name}, environment shot rendered in ${look} visual style. ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'lighting') {
+    const lightBase = String(lighting || f.lighting || 'natural story light').trim();
+    return [
+      { label: 'Story lighting', prompt: `${name}, lit by ${lightBase}. ${facts}${iterClause}${tail}` },
+      { label: 'High contrast', prompt: `${name}, dramatic high-contrast key and shadow lighting. ${facts}${iterClause}${tail}` },
+      { label: 'Warm atmospheric', prompt: `${name}, warm practical and atmospheric glow. ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'scene') {
+    const scene = String(sceneSummary || node?.description || name).trim();
+    return [
+      { label: 'Establishing wide', prompt: `${name}, wide establishing concept of ${scene}. ${facts}${iterClause}${tail}` },
+      { label: 'Character moment', prompt: `${name}, medium shot in the scene (${scene}). ${facts}${iterClause}${tail}` },
+      { label: 'Key detail', prompt: `${name}, close atmospheric detail of the scene (${scene}). ${facts}${iterClause}${tail}` },
+    ];
+  }
+  if (mode === 'iterate') {
+    return [
+      { label: 'Refined concept', prompt: `${name}, updated low-quality concept sketch.${iterClause} ${facts}${tail}` },
+      { label: 'Closer variation', prompt: `${name}, head-and-shoulders variation with the requested adjustment.${iterClause} ${facts}${tail}` },
+      { label: 'In another scene', prompt: `${name}, shown in an alternate story moment to test the look.${iterClause} ${facts}${tail}` },
+    ];
+  }
+  return [
+    { label: 'Full figure', prompt: `${name}, a character. full-body character concept, standing, plain background. ${facts}${iterClause}${tail}` },
+    { label: 'Portrait', prompt: `${name}, a character. head-and-shoulders portrait, natural light. ${facts}${iterClause}${tail}` },
+    { label: 'In the story', prompt: `${name}, a character. in a moment from the story, in their setting. ${facts}${iterClause}${tail}` },
+  ];
+}
+
 /** The PNG path for this owner's image, or null. Another person's id resolves to their own folder, where it does not exist. */
 export function exploreFilePath({ person, id, dir = DEFAULT_DIR }) {
   if (typeof id !== 'string' || !ID.test(id)) return null;
-  const file = path.join(dir, ownerHash(person), id + '.png');
-  return existsSync(file) ? file : null;
+  const rel = path.join(ownerHash(person), id + '.png');
+  const file = path.join(dir, rel);
+  if (existsSync(file)) return file;
+  if (dir === DEFAULT_DIR && process.env.FILE_DIR) {
+    for (const extra of [path.join(process.env.FILE_DIR, 'explore'), path.resolve(process.env.FILE_DIR, '..', '.data', 'explore')]) {
+      const alt = path.join(extra, rel);
+      if (existsSync(alt)) return alt;
+    }
+  }
+  return null;
 }
 
 /** The owner's image through any backend, or null. Another person's id never resolves to this person's image. */

@@ -236,7 +236,7 @@ test('GIF is not a Morpheus Wire type: no upload is attempted and the reason is 
 test('turnContent names the media_id of a stored image; attachmentRef keeps it only when present', async () => {
   const withMedia = { id: 'att_' + 'f'.repeat(16), name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA, bytes: PNG };
   const content = await turnContent('Use it', [withMedia]);
-  assert.equal(content[0].text, `Use it\n\n[Attached image "evan.png" is in Morpheus Wire as ${MEDIA}. Use that media_id to link it to a story node.]`);
+  assert.equal(content[0].text, `Use it\n\n[Attached image "evan.png" is in Morpheus Wire as ${MEDIA}. Link it to its character or place at once (media link with that media_id and the name; before the story is ready it waits and lands then).]`);
   assert.deepEqual(attachmentRef(withMedia), { id: withMedia.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA });
   const { media_id, ...plain } = withMedia;
   assert.deepEqual(attachmentRef(plain), { id: plain.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image' });

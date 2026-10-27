@@ -24,8 +24,10 @@ import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs'
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
+import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
+import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { admitTurn, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
@@ -38,6 +40,8 @@ import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
+import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -74,7 +78,16 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 const isLocalOrigin = origin => { try { return LOCAL_HOSTS.includes(new URL(origin).hostname); } catch { return false; } };
 const SDK_TOKENLESS = SA_TOKENLESS && isLocalOrigin(SERVICES.sdk);
 if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: 'dev-tokenless' }));
-const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS));
+// Local dev only (temporary, EJ 2026-10-25): STUDIO_DEV_NO_AUTH=1 answers requests from this machine with no sign-in, as one
+// dev person, and only beside a local token-less Story Atom. A local Morpheus Wire (its scripts/dev-local.mjs) is token-less too;
+// a cloud one still needs a real sign-in and fails here.
+const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1';
+if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
+const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
+if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud' }));
+const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
+const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
+const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -112,6 +125,14 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
+  if (DEV_NO_AUTH) {
+    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
+    // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
+    // page served on this machine (security review: a cross-site POST could plant an attachment in a project).
+    const origin = req.get('origin');
+    if (origin !== undefined && !isLocalOrigin(origin)) throw fail(403, 'forbidden');
+    return { ...DEV_PERSON };
+  }
   const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
   const { data, error } = await supabase.auth.getUser(jwt);
@@ -278,6 +299,7 @@ const pregraphs = new Map();
 // Runs spend the operator's provider budget: only allowlisted people (STUDIO_PREGRAPH_USERS, emails), one active run
 // each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
 const PREGRAPH_USERS = new Set(String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+if (DEV_NO_AUTH) PREGRAPH_USERS.add(DEV_PERSON.email);
 const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
 // Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
 const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
@@ -346,6 +368,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
         project = started?.structuredContent?.project_id;
         if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+        await store.putSource(person.id, project, { name: title, text: source }).catch(() => {});
       }
     } else {
       if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
@@ -357,6 +380,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
       project = started?.structuredContent?.project_id;
       if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      await store.putSource(person.id, project, { name: name.trim(), text: source }).catch(() => {});
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
@@ -410,7 +434,10 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
   const report = e => {
-    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') state.stage1_done = true;
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') {
+      state.stage1_done = true;
+      invalidateStoryCache(state.project);
+    }
     recordEvent(state, e);
     persistEventsSoon(state);
   };
@@ -418,6 +445,7 @@ function launchPregraph(person, state) {
   preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
+      invalidateStoryCache(state.project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
@@ -548,6 +576,19 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  // A waiting run restored after a restart lost its launch (never stored): the person's press re-arms it. The build reads the story
+  // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
+  // left the Approve card on the page with nothing behind it).
+  if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
+    // The same gates a resume passes: allowlisted person, provider key ready, not lapsed (30 min, as the sweep), one build at a time.
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (Date.now() - Date.parse(state.requested) > 1800000) throw fail(409, 'not_awaiting_approval');
+    if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
+    pregraphActive.add(person.id);
+    state.launch = () => launchPregraph(person, state);
+  }
   const decision = approveRun(state);
   if (decision.error) throw fail(409, decision.error);
   res.json({ id: state.id, project: state.project, status: state.status });
@@ -579,10 +620,17 @@ app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   res.json(await skillOps.graphNoteStatus(await personFor(req), req.params.project));
 }));
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
-  res.json(await skillOps.graphNoteInbox(await personFor(req), req.params.project, req.body));
+  const person = await personFor(req);
+  const out = await skillOps.graphNoteInbox(person, req.params.project, req.body);
+  invalidateStoryCache(req.params.project);
+  res.json(out);
 }));
 app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) => {
   res.json(await skillOps.graphNoteReceipt(await personFor(req), req.params.project, req.params.id));
+}));
+app.get('/studio-api/story-context/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await getProjectStoryContext(person, req.params.project, { force: req.query.refresh === '1' }));
 }));
 
 // Add Source (directive 62): new source on an existing project. The pre-graph runs on the new time points only, then the result
@@ -608,11 +656,162 @@ const store = createStudioStore({ dir: path.dirname(COSTS), env });
 const chatBusy = new Map();
 const gate = turnGate();
 const drain = createDrain({ turns: chatBusy, log: turnLog });
+const STOP_OR_PAUSE_RE = /^\s*(?:please\s+)?(?:stop|pause|hold)(?:\s+(?:now|here|for now|this|that|it|the task|the job))?(?:\s*,?\s*please)?[.!]?\s*$/i;
+
+// Per-project Story Knowledge Cache & Recache Registry (D-20261025-017):
+// Ensures the chat model and fill_fields(explore) always have grounded Era, Setting, Cast, Places, Style, and Source excerpt context,
+// and immediately recaches whenever a pregraph build step, graph_note, fill_fields(write), or source upload occurs.
+const projectStoryCache = new Map();
+const projectRecacheCounts = new Map();
+
+function invalidateStoryCache(project) {
+  if (!project) return;
+  for (const k of projectStoryCache.keys()) {
+    if (k.endsWith(':' + project)) projectStoryCache.delete(k);
+  }
+  projectRecacheCounts.set(project, (projectRecacheCounts.get(project) || 0) + 1);
+}
+
+async function getProjectStoryContext(person, project, { force = false } = {}) {
+  if (!project) return null;
+  const key = `${person.id}:${project}`;
+  const active = activeBuildOf(pregraphs, person.id);
+  const isBuilding = Boolean(active && active.project === project && active.status === 'running');
+  const ttlMs = isBuilding ? 12000 : 45000;
+  const cached = projectStoryCache.get(key);
+  if (!force && cached && Date.now() - cached.cachedAtMs < ttlMs) return cached.data;
+
+  let sourceText = '';
+  let sourceName = null;
+  try {
+    const held = await store.getSource(person.id, project);
+    if (held?.text) {
+      sourceText = String(held.text);
+      sourceName = held.name ?? null;
+    }
+  } catch {}
+  if (!sourceText) {
+    // Only this person's own runs: a project id alone never reads another person's story (security review).
+    for (const st of pregraphs.values()) {
+      if (st.user === person.id && st.project === project && st.source) {
+        sourceText = String(st.source);
+        sourceName = st.name ?? null;
+        break;
+      }
+    }
+  }
+
+  let characters = [], locations = [], props = [], styles = [], overview = null;
+  try {
+    const saClient = await mcp(person, 'sa');
+    const [ovRes, charRes, locRes, propRes, styleRes] = await Promise.all([
+      saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+    ]);
+    overview = ovRes?.structuredContent ?? null;
+    characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
+    props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
+    styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
+  } catch {}
+
+  const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
+  const worldSummary = extractStoryWorldSummary({ text: sourceText, locations, styleLine });
+  const charSummary = characters.slice(0, 8).map(c => {
+    const desc = [c.description, c.fields?.appearance, c.fields?.wardrobe].filter(Boolean).join(', ');
+    return desc ? `${c.name} (${desc.slice(0, 100)})` : c.name;
+  }).join('; ');
+  const locSummary = locations.slice(0, 6).map(l => {
+    const desc = [l.description, l.fields?.lighting].filter(Boolean).join(', ');
+    return desc ? `${l.name} (${desc.slice(0, 80)})` : l.name;
+  }).join('; ');
+  const excerpt = sourceText ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 550) : '';
+
+  const noteLines = [];
+  if (worldSummary) noteLines.push(`- World / Era / Setting: ${worldSummary}`);
+  if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
+  if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
+  if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+
+  const data = {
+    project,
+    cachedAt: new Date().toISOString(),
+    recacheCount: projectRecacheCounts.get(project) || 0,
+    hasSource: Boolean(sourceText),
+    sourceName,
+    sourceWords: sourceText ? sourceText.split(/\s+/).filter(Boolean).length : 0,
+    timePoints: overview?.time_points ?? 0,
+    characterCount: characters.length,
+    locationCount: locations.length,
+    propCount: props.length,
+    styleCount: styles.length,
+    characters: characters.map(c => c.name).filter(Boolean),
+    locations: locations.map(l => l.name).filter(Boolean),
+    props: props.map(p => p.name).filter(Boolean),
+    styleLine: styleLine || null,
+    worldSummary: worldSummary || null,
+    promptContext: worldSummary,
+    systemNote: noteLines.length ? `Story context on file for this project (use only these facts; keep all sketches and questions faithful to this era and setting):\n${noteLines.join('\n')}` : '',
+  };
+  projectStoryCache.set(key, { cachedAtMs: Date.now(), data });
+  return data;
+}
+const conversations = createConversationService({
+  store,
+  // Off until the conversation migration (20261025230525) is applied to the database: set STUDIO_CONVERSATIONS_ENABLED=true then.
+  enabled: env.STUDIO_CONVERSATIONS_ENABLED === 'true',
+  assertProject: (person, project) => findProject(person, project),
+  workspace: async (person, args) => unwrap(await (await mcp(person, 'sa')).call('story_atom_workspace', args)),
+  // The first conversation's header reads the project's current workspace (and the story's time point count for its scope).
+  currentWorkspace: async (person, project_id) => {
+    const sa = await mcp(person, 'sa');
+    const overview = unwrap(await sa.call('story_atom_projects', { action: 'open', project_id })) ?? {};
+    if (!overview.current_workspace_id) return null;
+    const workspace = unwrap(await sa.call('story_atom_workspace', { action: 'read', project_id, workspace_id: overview.current_workspace_id }));
+    return { workspace, time_points: overview.time_points };
+  },
+});
+const conversationRuntimes = new Map();
+function runtimeFor(person, project, conversation) {
+  const infrastructure = conversationInfrastructure({ gate, busy: chatBusy, user: person.id, project, id: conversation.id });
+  let runtime = conversationRuntimes.get(infrastructure.key);
+  if (!runtime) {
+    runtime = { ...infrastructure, conversation, store: conversationStore(store, conversation.id) };
+    runtime.lateToolNotices = makeLateToolNotices(runtime);
+    conversationRuntimes.set(infrastructure.key, runtime);
+  }
+  runtime.conversation = conversation;
+  return runtime;
+}
+function makeLateToolNotices(runtime) {
+  return createLateToolNotices(runtime);
+}
+function createLateToolNotices(runtime) {
+  return createLateToolNoticeScheduler({
+    store: runtime.store, busy: runtime.busy, gate: runtime.gate, admit: options => admitTurn(options), stopPattern: STOP_OR_PAUSE_RE,
+    run: (item, notice, admission) => runChatTurn({
+      person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
+      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL, questionGuard: true,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      record: entry => recordCost({ user: item.person.id, ...entry }),
+    }),
+    onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
+  });
+}
 /** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
-function chatCtx(person, project) {
+function chatCtx(person, project, runtime = null, sendEvent = null) {
+  const turnStore = runtime?.store ?? store;
   const media = mediaTools(person, mcp);
-  return {
-    person, project, store,
+  const context = {
+    person, project, store: turnStore,
+    ...(runtime && runtime.conversation.id !== LEGACY_CONVERSATION_ID ? { conversationId: runtime.conversation.id, workspaceId: runtime.conversation.workspace_id } : {}),
+    operationReceipts: turnStore.operationReceipts,
+    onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
     ...skillToolCtx(skillOps, person),
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
     morpheus: (native, args) => media.call(native, args),
@@ -638,7 +837,58 @@ function chatCtx(person, project) {
     requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
+    // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
+    exploreMedia: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      if (!file) throw fail(404, 'explore_not_found');
+      const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
+      return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
+    },
+    // The style reference sheet (create-cover styleRef): a sketch's bytes, a stored picture's bytes (its Morpheus delivery link, read
+    // here, never by the chat), and the composed sheet stored back in Morpheus Wire: { media_id }.
+    exploreBytes: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
+    },
+    mediaBytes: async media_id => {
+      const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
+      return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
+    },
+    uploadPicture: async (bytes, filename, key) => uploadMedia(mediaTools(person, mcp), project, { bytes: new Uint8Array(bytes), mime_type: 'image/png', filename, idempotency_key: key }),
+    storyContext: () => getProjectStoryContext(person, project),
+    invalidateStoryCache: () => invalidateStoryCache(project),
+    socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
+    exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
   };
+  if (context.conversationId) {
+    context.configureWorkspace = async args => {
+      const result = await conversations.deferOrConfigure(person, project, context.conversationId, args);
+      runtime.conversation = result.conversation;
+      context.conversationId = result.conversation.id;
+      context.workspaceId = result.conversation.workspace_id;
+      if (result.deferred) {
+        runtime.store = conversationStore(store, result.conversation.id);
+        context.store = runtime.store;
+        sendEvent?.('conversation_switched', {
+          conversation: result.conversation,
+          previous_conversation_id: result.previous_conversation_id,
+          changed_pillars: result.changed_pillars,
+        });
+      } else {
+        sendEvent?.('conversation_updated', { conversation: result.conversation });
+      }
+      return {
+        ...result.workspace,
+        ...(result.deferred ? { deferred: true, conversation_id: result.conversation.id, previous_conversation_id: result.previous_conversation_id, changed_pillars: result.changed_pillars } : {}),
+      };
+    };
+    context.refreshWorkspace = async () => {
+      runtime.conversation = await conversations.refresh(person, project, context.conversationId);
+      context.workspaceId = runtime.conversation.workspace_id;
+      sendEvent?.('conversation_updated', { conversation: runtime.conversation });
+    };
+  }
+  return context;
 }
 
 // Chat attachments (studio/attachments.mjs): one raw file per request. Auth runs before any body byte is read.
@@ -688,8 +938,10 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
-  const key = person.id + ':' + project;
-  // The admission runs here, before any await, so a request in the same tick as another sees its claim (N31). A build step that
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  const key = runtime.key;
+  // Admission is synchronous after ownership resolution, so concurrent requests see its claim (N31). A build step that
   // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
   // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
   const arrivedAt = Date.now();
@@ -709,36 +961,79 @@ app.post('/studio-api/chat', route(async (req, res) => {
   try {
     const files = [];
     for (const id of new Set(fileIds)) {
-      const file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+      let file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
       if (!file) throw fail(400, 'attachment_missing');
+      if (file.kind === 'image' && !file.media_id && file.media_error !== 'media_type_unsupported') {
+        const retried = await storeAttachmentMedia({ store, user: person.id, project, attachment: { id, ...file }, bytes: file.bytes, type: file.type,
+          upload: f => uploadMedia(mediaTools(person, mcp), project, f) });
+        file = { ...file, ...retried, bytes: file.bytes };
+      }
       files.push({ id, ...file });
     }
     // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
     const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+    if (attachment) invalidateStoryCache(project);
     text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.flushHeaders();
     // The page leaving does not end the turn (N44): the reply is stored, and the page reads it from the chat when it comes back (N38).
     // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
     const { send, end } = streamWriter(res, stop.signal);
+    const turnCtx = chatCtx(person, project, runtime, send);
+    if (!notice && turnCtx.conversationId) {
+      try {
+        const routed = await routeTurnWorkspace({ conversations, person, project, conversation: runtime.conversation, text });
+        if (routed?.conversation) {
+          runtime.conversation = routed.conversation;
+          turnCtx.conversationId = routed.conversation.id;
+          turnCtx.workspaceId = routed.conversation.workspace_id;
+          if (routed.deferred) {
+            runtime.store = conversationStore(store, routed.conversation.id);
+            turnCtx.store = runtime.store;
+            send('conversation_switched', {
+              conversation: routed.conversation,
+              previous_conversation_id: routed.previous_conversation_id,
+              changed_pillars: routed.changed_pillars,
+            });
+          } else {
+            send('conversation_updated', { conversation: routed.conversation });
+          }
+        }
+      } catch { /* non-blocking pillar routing */ }
+    }
     await runChatTurn({
-      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true, dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL }, arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
+      person, project, text, attachment, files, notice,
+      store: new Proxy(runtime.store, {
+        get(target, prop) {
+          const currentStore = runtime.store ?? target;
+          const val = currentStore[prop];
+          return typeof val === 'function' ? val.bind(currentStore) : val;
+        },
+      }),
+      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
     end();
-  } finally { chatBusy.delete(key); gate.finish(key); }
+  } finally { chatBusy.delete(key); gate.finish(key); void runtime.lateToolNotices.drain(person.id + ':' + project); }
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
   const project = projectParam(String(req.query.project || ''));
-  const entries = await store.readChat(person.id, project);
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
   res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
 }));
 app.delete('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  await store.clearChat(person.id, projectParam(String(req.query.project || '')));
+  const project = projectParam(String(req.query.project || ''));
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
+  await runtime.store.clearChat(person.id, project);
   res.json({ ok: true });
 }));
 
@@ -749,6 +1044,18 @@ const findProject = async (person, id) => {
   if (!found) throw fail(404, 'not_found');
   return found;
 };
+app.get('/studio-api/conversations', route(async (req, res) => {
+  res.json(await conversations.list(await personFor(req), projectParam(String(req.query.project || ''))));
+}));
+app.post('/studio-api/conversations', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.body?.project);
+  if (req.body?.from_conversation_id) {
+    res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
+    return;
+  }
+  res.json(await conversations.create(person, project, req.body || {}));
+}));
 app.get('/studio-api/projects', route(async (req, res) => {
   res.json({ projects: await listProjects(await personFor(req)) });
 }));
@@ -935,11 +1242,38 @@ const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 's
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
+/**
+ * A wave's item keys (`<node>:<route>`) read from its table when the result carries no structured items: each row is
+ * "<node> · <label> | <route> | ...". Loop 8: read_wave came back with the table only, so nothing was prepared.
+ */
+function waveTableItems(table) {
+  return String(table ?? '').split('\n').map(l => l.split('|').map(c => c.trim()))
+    .filter(c => c.length >= 4 && /^[a-z0-9_]+ · /.test(c[1]) && /^[a-z0-9_]+$/.test(c[2]))
+    .map(c => c[1].split(' · ')[0] + ':' + c[2]);
+}
+/** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
+async function prepareWaveItems(person, project_id, wave_id) {
+  if (!project_id) return;
+  const tools = mediaTools(person, mcp);
+  const read = await tools.call('read_wave', { project_id, wave_id });
+  const items = read?.structuredContent?.items ?? read?.items ?? waveTableItems(read?._meta?.returnDisplay ?? read?.structuredContent?._meta?.returnDisplay);
+  for (const it of items) {
+    const item = it?.key ?? it;
+    if (typeof item !== 'string') continue;
+    // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
+    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
+      .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
+    if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
+  }
+}
 app.post('/studio-api/waves/approve', route(async (req, res) => {
   const person = await personFor(req);
   const started = Date.now();
   const out = await waves.approve(person, req.body || {});
   await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+  // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
+  // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id).catch(() => undefined);
   res.json(out);
 }));
 
@@ -991,13 +1325,24 @@ app.get('/studio-api/explore/:id', route(async (req, res) => {
   if (!file) throw fail(404, 'not_found');
   await sendImageFile(res, file);
 }));
+app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
+  const person = await personFor(req);
+  const file = await exploreFile({ person: person.id, id: req.params.id, store: money.explore });
+  if (!file) throw fail(404, 'not_found');
+  res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
+}));
 
-const server = app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT })));
+// With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
+// every interface); signed-in it listens as before.
+const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}) }));
+const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
+// The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
+const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;
 process.on('SIGTERM', () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  drain.drain().finally(() => { server.close(); process.exit(0); });
+  drain.drain().finally(() => { server.close(); server6?.close(); process.exit(0); });
 });

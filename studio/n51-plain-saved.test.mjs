@@ -12,7 +12,7 @@ const ok = data => ({ structuredContent: data, content: [] });
 const julie = { id: 'n1', node: 'n1', name: 'Julie', kind: 'character', fields: {} };
 const FILL_JULIE = JSON.stringify({ action: 'write', node: 'Julie', fields: { appearance: 'seventeen, thin' } });
 const FILL_AUNT = JSON.stringify({ action: 'write', node: 'Aunt Mary', fields: { appearance: 'sixties' } });
-const QUESTION = 'Which place should we picture first?';
+const QUESTION = 'Shall I sketch the main place of the story first?';
 const at = () => new Date().toISOString();
 
 // A story graph with Julie in it. note: null is a write the graph refused (the tool returns accepted false, with no throw).

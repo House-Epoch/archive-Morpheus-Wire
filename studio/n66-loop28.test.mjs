@@ -40,19 +40,19 @@ async function turn(store, text, reply) {
 
 // --- B1: the list belongs to its question ---
 
-test('N66 B1: mood bullets under "Which place should we picture first?" are dropped; the question is last', () => {
-  const b1 = "I'll build this script as it stands. \n\nWhich place should we picture first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
+test('N66 B1: mood bullets under "Shall I sketch the main place of the story first?" are dropped; the question is last', () => {
+  const b1 = "I'll build this script as it stands. \n\nShall I sketch the main place of the story first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
   const out = dropOffTopicLists(b1, []);
   assert.ok(!/- Cold and quiet/.test(out), out);
   assert.ok(!/- Ghostly/.test(out), out);
-  assert.ok(out.includes('Which place should we picture first?'), out);
+  assert.ok(out.includes('Shall I sketch the main place of the story first?'), out);
 });
 
 test('N66 B1: a list of options under its own question stays (a look question with mood options, a place question with place options)', () => {
-  const look = 'Which look should the pictures have?\n\n' + MOOD_LIST;
+  const look = 'Shall I sketch a few looks from the world of the story, so you can pick one?\n\n' + MOOD_LIST;
   assert.equal(dropOffTopicLists(look, []), look);
   assert.equal(ownOptionsKept(look, []), true, 'the options stay under the question: the question is not moved last');
-  const place = 'Which place should we picture first?\n\n- The lighthouse\n- The kitchen';
+  const place = 'Shall I sketch the main place of the story first?\n\n- The lighthouse\n- The kitchen';
   assert.equal(dropOffTopicLists(place, []), place);
 });
 
@@ -62,17 +62,17 @@ test("N66 B1: the person's options under a question with no topic stay (Julie's 
 });
 
 test('N66 B1: a place list after a place question is kept; a mood list after the same question is not', () => {
-  assert.equal(dropOffTopicLists('Which place matters most to the story?\n\n- Cliff Road\n- Harbour', []).includes('- Harbour'), true);
-  assert.equal(dropOffTopicLists('Which place matters most to the story?\n\n' + MOOD_LIST, []).includes('- Tense'), false);
+  assert.equal(dropOffTopicLists('Shall I sketch the place the story keeps returning to?\n\n- Cliff Road\n- Harbour', []).includes('- Harbour'), true);
+  assert.equal(dropOffTopicLists('Shall I sketch the place the story keeps returning to?\n\n' + MOOD_LIST, []).includes('- Tense'), false);
 });
 
 test('N66 B1 e2e: the opener reply stores no mood list under the place question, and ends with the question', async () => {
   const store = createMemoryStore();
   await store.setProject(U, P, { making: null });
-  const reply = "I'll build this script as it stands. \n\nWhich place should we picture first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
+  const reply = "I'll build this script as it stands. \n\nShall I sketch the main place of the story first?\n\nYour story is being built now. Nothing is saved until you do.\n\n" + MOOD_LIST;
   const stored = await turn(store, SCRIPT, reply);
   assert.ok(!/- (Cold and quiet|Tense mystery|Ghostly and sad)/.test(stored), stored);
-  assert.equal(lastLine(stored), 'Which place should we picture first?', stored);
+  assert.equal(lastLine(stored), 'Shall I sketch the main place of the story first?', stored);
   assert.ok(oneQuestion(stored), stored);
 });
 
@@ -98,7 +98,7 @@ test('N66 B14: castCues read the character cues of a script (uppercase name befo
   assert.deepEqual(castCues(script), ['Julie', 'Aunt Mary']);
 });
 
-test('N66 B14 e2e: "Your call" to "Who should we picture first?" never proposes the place; it proposes a held character', async () => {
+test('N66 B14 e2e: "Your call" to "Shall I sketch the lead character first?" never proposes the place; it proposes a held character', async () => {
   const store = createMemoryStore();
   await store.setProject(U, P, { making: 'storyboard' });
   await store.writeHeld(U, P, [
@@ -108,7 +108,7 @@ test('N66 B14 e2e: "Your call" to "Who should we picture first?" never proposes 
   await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
   await store.appendChat(U, P, [
     { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'The places are noted. Who should we picture first?', at: at() },
+    { role: 'assistant', content: 'The places are noted. Shall I sketch the lead character first?', at: at() },
   ]);
   const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
   assert.ok(!/Lighthouse/.test(stored), stored);
@@ -125,7 +125,7 @@ test('N66 B14 e2e: with no held character and no held place, the proposal is a c
   await store.putSource(U, P, { name: 'script.txt', text: script });
   await store.appendChat(U, P, [
     { role: 'user', content: script, at: at() },
-    { role: 'assistant', content: 'Who should we picture first?', at: at() },
+    { role: 'assistant', content: 'Shall I sketch the lead character first?', at: at() },
   ]);
   const stored = await turn(store, "Your call - suggest one and I'll confirm.", "I'd go with Lighthouse.\n\nShall we go with Lighthouse?");
   assert.ok(!/Lighthouse/.test(stored), stored);
@@ -139,6 +139,7 @@ test('N66 B16: pin and match sentences are dropped, and "Which lighthouse is it?
   assert.equal(PIN_TALK_RE.test('I will match it to the place.'), true);
   assert.equal(PIN_TALK_RE.test('Before anything else moves, we need the look.'), true);
   assert.equal(PIN_TALK_RE.test('That description is the lighthouse itself.'), false);
+  assert.equal(PIN_TALK_RE.test('The look now matches your picture, warm and sunlit.'), false, 'a look that matches a picture is not filing talk');
   assert.equal(DISAMBIG_Q_RE.test('Which lighthouse is it?'), true);
   assert.equal(DISAMBIG_Q_RE.test('Which of these is Julie?'), false);
 });
@@ -153,7 +154,7 @@ test('N66 B16 e2e: the reply to the place description pins nothing, asks no "whi
   await store.putSource(U, P, { name: 'script.txt', text: SCRIPT });
   await store.appendChat(U, P, [
     { role: 'user', content: SCRIPT, at: at() },
-    { role: 'assistant', content: 'Which place matters most to the story?', at: at() },
+    { role: 'assistant', content: 'Shall I sketch the place the story keeps returning to?', at: at() },
   ]);
   const description = 'Peeling white paint, salt-stained windows, fog pressing in, one warm lamp inside.';
   const reply = 'That description is the lighthouse itself. I\'ll pin it to the right place before anything else moves.\n\nI still need to pin it to the right place before frames can start.\n\nWhich lighthouse is it?';
@@ -163,4 +164,21 @@ test('N66 B16 e2e: the reply to the place description pins nothing, asks no "whi
   assert.ok(!/Which place matters most/i.test(stored), `the answered place is not asked again: ${stored}`);
   assert.ok(oneQuestion(stored), stored);
   assert.ok(lastLine(stored).endsWith('?'), stored);
+});
+
+test('loop 8: "pin down" and a hairpin are not filing talk; a look question naming someone is that person\'s look', async () => {
+  const { questionTopics } = await import('./chat.mjs');
+  assert.equal(PIN_TALK_RE.test("Let's pin down how Ada looks first: a slight sixteen-year-old in a grey wool coat."), false);
+  assert.equal(PIN_TALK_RE.test('A strand of hair has escaped its pin.'), false);
+  assert.equal(PIN_TALK_RE.test('Her silver hair is pinned back.'), false);
+  assert.equal(PIN_TALK_RE.test('I pinned it to the wrong place.'), true);
+  assert.deepEqual(questionTopics('Shall I sketch how Ada looks?'), ['look:Ada']);
+  assert.deepEqual(questionTopics('Does the warm film look fit the story?'), ['look']);
+});
+
+test('loop 8: "couldn\'t verify" and "hasn\'t been verified as saved" are status talk the person did not ask for', async () => {
+  const { dropVerifyTalk } = await import('./chat.mjs');
+  const reply = 'The portrait is now on Ada. I couldn\'t verify that the old picture was removed. The workspace also hasn\'t been verified as saved yet.\n\nShall we sketch Tom next?';
+  assert.equal(dropVerifyTalk(reply, 'Use the portrait as her picture.'), 'The portrait is now on Ada.\n\nShall we sketch Tom next?');
+  assert.equal(dropVerifyTalk(reply, 'Is it saved?'), reply, 'kept when the person asked');
 });

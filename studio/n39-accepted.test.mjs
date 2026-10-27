@@ -23,7 +23,7 @@ const failingNoteCtx = store => ({
 });
 const lastAssistant = async store => (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
 
-const PROPOSAL = 'I\'d suggest a grey fog look for the sea. Which place should we picture first?';
+const PROPOSAL = 'I\'d suggest a grey fog look for the sea. Shall I sketch the main place of the story first?';
 const proposalHistory = [
   { role: 'assistant', content: PROPOSAL, at: new Date().toISOString() },
   { role: 'user', content: 'Yes, go ahead.', at: new Date().toISOString() },
@@ -39,7 +39,7 @@ test('N39 proposal + yes: the topic is answered with the proposal, in the answer
   const note = answeredNote([], proposalHistory);
   assert.match(note, /Asked: "I'd suggest a grey fog look for the sea\."/);
   assert.match(note, /Answered: "Yes, go ahead\."/);
-  assert.equal(answeredTopic('Which look should the pictures have?', [{ topic: 'I\'d suggest a grey fog look for the sea.' }]), true);
+  assert.equal(answeredTopic('Shall I sketch a few looks from the world of the story, so you can pick one?', [{ topic: 'I\'d suggest a grey fog look for the sea.' }]), true);
 });
 
 test('N39 proposal + yes: the fallback does not ask the look again; the next gap (a place) is asked', () => {
@@ -68,7 +68,7 @@ test('N39 proposal + yes, turn: the model\'s own look question is replaced by th
   const store = createMemoryStore();
   await store.appendChat('u1', P, proposalHistory.map(e => ({ ...e })));
   const seen = [];
-  const script = [{ text: 'Which look should the pictures have?', calls: [], usage: {} }];
+  const script = [{ text: 'Shall I sketch a few looks from the world of the story, so you can pick one?', calls: [], usage: {} }];
   await runChatTurn({ person, project: P, text: 'Sure, the other look.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
   const reply = await lastAssistant(store);
   assert.equal(seen.length, 1, 'no extra model call');
@@ -81,12 +81,12 @@ test('N39 claim: a "noted" sentence is removed when graph_note failed and none s
   const store = createMemoryStore();
   const script = [
     { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', text: 'That place is peeling white paint.' })], usage: {} },
-    { text: 'That place look is noted. Which place should we picture first?', calls: [], usage: {} },
+    { text: 'That place look is noted. Shall I sketch the main place of the story first?', calls: [], usage: {} },
   ];
   await runChatTurn({ person, project: P, text: 'Peeling white paint, salt-stained windows.', store, ctx: failingNoteCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
   const rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
   assert.equal(rows.at(-1).ok, false, 'the note call failed');
-  assert.equal(await lastAssistant(store), 'Which place should we picture first?');
+  assert.equal(await lastAssistant(store), 'Shall I sketch the main place of the story first?');
 });
 
 test('N39 claim: "noted for when the story is ready" is kept when a cover hold succeeded', async () => {
@@ -100,7 +100,7 @@ test('N39 claim: "noted for when the story is ready" is kept when a cover hold s
   const rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
   assert.equal(rows.at(-1).ok, true, 'the hold succeeded');
   // N58 (B11 rule): the look was just held, so "Which look fits her?" is a repeat of an answered topic; the statement stays and the next gap follows.
-  assert.equal(await lastAssistant(store), 'Julie is noted for when the story is ready.\n\nWhich place should we picture first?');
+  assert.equal(await lastAssistant(store), 'Julie is noted for when the story is ready.\n\nShall I sketch the main place of the story first?');
 });
 
 test('N39 claim helpers: a failed note claims; a success, a negation or no failure does not', () => {

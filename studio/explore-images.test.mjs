@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { makeExploreImages, exploreFilePath } from './explore-images.mjs';
+import { buildContextualExplorePrompts, makeExploreImages, exploreFilePath } from './explore-images.mjs';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const KEY = 'sk-test-secret-key';
@@ -30,7 +30,7 @@ test('ok path: calls gpt-image-2 low 1024, writes the PNGs and returns urls', as
     assert.match(img.id, /^ex_[0-9a-f]{12}$/);
     assert.equal(img.url, '/studio-api/explore/' + img.id);
     assert.equal(img.label, 'Option ' + (i + 1));
-    assert.equal(img.prompt, 'Quick concept sketch for a film look option, not final: warm film look ' + (i + 1));
+    assert.equal(img.prompt, 'Rough concept frame from the story, low detail, not final art: warm film look ' + (i + 1));
   }
   assert.equal(calls.length, 2);
   for (const c of calls) {
@@ -66,29 +66,27 @@ test('no key -> explore_unavailable, no network call', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('5 prompts -> explore_limit, no network call', async () => {
+test('7 prompts -> the first six are made (a card holds six, the style reference sheet)', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
-  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(5), key: KEY, fetchImpl, dir }), { code: 'explore_limit' });
-  assert.equal(calls.length, 0);
+  const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(7), key: KEY, fetchImpl, dir });
+  assert.equal(made.length, 6);
+  assert.equal(calls.length, 6);
 });
 
-test('daily cap: 24 per person per day, then explore_limit; other people unaffected', async () => {
+test('no daily cap (Nik 2026-10-25): 40 images in one day for one person are all made', async () => {
   const dir = await tempDir();
   const { fetchImpl } = fakeFetch();
-  for (let i = 0; i < 6; i++) await makeExploreImages({ person: 'capped', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, dir });
-  await assert.rejects(makeExploreImages({ person: 'capped', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir }), { code: 'explore_limit' });
-  const other = await makeExploreImages({ person: 'someone-else', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir });
-  assert.equal(other.length, 1);
+  for (let i = 0; i < 10; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, dir });
+  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir });
+  assert.equal(more.length, 1);
 });
 
-test('daily cap counts in-flight calls too', async () => {
+test('calls in flight together all land', async () => {
   const dir = await tempDir();
   const { fetchImpl } = fakeFetch();
   const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, dir })));
-  assert.equal(results.filter(r => r.status === 'fulfilled').length, 6);
-  const [rejected] = results.filter(r => r.status === 'rejected');
-  assert.equal(rejected.reason.code, 'explore_limit');
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 7);
 });
 
 test('upstream failure -> explore_failed without the key in the message', async () => {
@@ -112,4 +110,89 @@ test('exploreFilePath returns the owner file, refuses another person and travers
   assert.equal(exploreFilePath({ person: 'owner', id: 'ex_../../cost', dir }), null);
   assert.equal(exploreFilePath({ person: 'owner', id: '../cost.log', dir }), null);
   assert.equal(exploreFilePath({ person: 'owner', id: undefined, dir }), null);
+});
+
+test('buildContextualExplorePrompts synthesizes low-quality concept prompts for character, style, lighting, scene, and iterative refinement', () => {
+  const charPrompts = buildContextualExplorePrompts({
+    node: { name: 'Julie', description: 'Teenage lead singer', fields: { appearance: 'seventeen, dark bob', wardrobe: 'leather jacket' } },
+    storyStyle: '90s gritty anime',
+    lighting: 'neon rain',
+    mode: 'character',
+  });
+  assert.equal(charPrompts.length, 3);
+  assert.deepEqual(charPrompts.map(p => p.label), ['Full figure', 'Portrait', 'In the story']);
+  assert.match(charPrompts[0].prompt, /Julie, a character/);
+  assert.match(charPrompts[0].prompt, /leather jacket/);
+  assert.match(charPrompts[0].prompt, /90s gritty anime/);
+
+  const stylePrompts = buildContextualExplorePrompts({
+    subject: 'Julie',
+    storyStyle: 'inked noir comic',
+    sceneSummary: 'rooftop under neon rain',
+    mode: 'style',
+  });
+  assert.deepEqual(stylePrompts.map(p => p.label), ['Key frame', 'Character in style', 'Place in style']);
+  assert.match(stylePrompts[0].prompt, /inked noir comic/);
+
+  const lightPrompts = buildContextualExplorePrompts({
+    subject: 'Neon Diner',
+    lighting: 'warm sodium streetlamp and cyan neon',
+    mode: 'lighting',
+  });
+  assert.deepEqual(lightPrompts.map(p => p.label), ['Story lighting', 'High contrast', 'Warm atmospheric']);
+  assert.match(lightPrompts[0].prompt, /warm sodium streetlamp/);
+
+  const scenePrompts = buildContextualExplorePrompts({
+    subject: 'Opening Rooftop',
+    sceneSummary: 'Julie steps onto the rain-slick rooftop before the first verse',
+    mode: 'scene',
+  });
+  assert.deepEqual(scenePrompts.map(p => p.label), ['Establishing wide', 'Character moment', 'Key detail']);
+
+  const iterPrompts = buildContextualExplorePrompts({
+    subject: 'Julie',
+    node: { name: 'Julie', fields: { appearance: 'seventeen, dark bob' } },
+    iterationNote: 'swap to a vintage oversized denim jacket and warmer backlight',
+    mode: 'iterate',
+  });
+  assert.deepEqual(iterPrompts.map(p => p.label), ['Refined concept', 'Closer variation', 'In another scene']);
+  assert.match(iterPrompts[0].prompt, /Refinement to test: swap to a vintage oversized denim jacket and warmer backlight/);
+});
+
+test('exploreFilePath resolves from FILE_DIR/explore when DEFAULT_DIR does not yet hold the image', async () => {
+  const fileDir = await tempDir();
+  const exploreDir = path.join(fileDir, 'explore');
+  const { fetchImpl } = fakeFetch();
+  const [img] = await makeExploreImages({ person: 'nik-owner', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir: exploreDir });
+  const prev = process.env.FILE_DIR;
+  process.env.FILE_DIR = fileDir;
+  try {
+    const resolved = exploreFilePath({ person: 'nik-owner', id: img.id });
+    assert.ok(resolved && resolved.endsWith(img.id + '.png'));
+    assert.equal(exploreFilePath({ person: 'other-owner', id: img.id }), null);
+  } finally {
+    if (prev === undefined) delete process.env.FILE_DIR;
+    else process.env.FILE_DIR = prev;
+  }
+});
+
+test('explore: a refused or rate-limited image is retried once, and the images that came are kept', async () => {
+  const { makeExploreImages } = await import('./explore-images.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'explore-'));
+  const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+  let calls = 0;
+  const fetchImpl = async (url, init) => {
+    calls++;
+    const prompt = JSON.parse(init.body).prompt;
+    if (/always-refused/.test(prompt)) return { ok: false, status: 400, json: async () => ({ error: { code: 'moderation_blocked' } }) };
+    if (/refused-once/.test(prompt) && calls < 4) return { ok: false, status: 400, json: async () => ({ error: { code: 'moderation_blocked' } }) };
+    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: png }], usage: { output_tokens: 10 } }) };
+  };
+  const out = await makeExploreImages({ person: 'u1', project: 'p', key: 'k', fetchImpl, dir, prompts: [
+    { label: 'A', prompt: 'refused-once scene' }, { label: 'B', prompt: 'always-refused scene' }, { label: 'C', prompt: 'plain scene' },
+  ] });
+  assert.deepEqual(out.map(o => o.label).sort(), ['A', 'C']);
 });

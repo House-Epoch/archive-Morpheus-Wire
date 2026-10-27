@@ -96,15 +96,22 @@ function describeAll(cands) {
  * `role` is node or target; `pin` is a node the person already chose at a which-one question for that role.
  * A question carries its options (label + node id), so the next message can answer it by words or by index.
  */
-async function pick(ctx, project, name, role = 'node', pin = null) {
+async function pick(ctx, project, name, role = 'node', pin = null, kinds = null) {
   if (pin) {
     const chosen = await readNode(ctx, project, pin);
     if (chosen) return { node: chosen };
   }
   const want = String(name ?? '').trim();
   if (!want) throw new Error('name_required');
-  const found = await findNamed(ctx, project, want);
-  const exact = found.filter(n => norm(n.name) === norm(want));
+  const all = await findNamed(ctx, project, want);
+  // An op that takes only some kinds (nest: places) looks among those first, so a prop or person of the same name never makes it ask
+  // (loop 8: a place and a prop shared a name and nesting the place asked "which one" forever).
+  const fit = kinds ? all.filter(n => kinds.includes(n.kind)) : all;
+  const found = fit.length ? fit : all;
+  // The exact name, else the name without a leading article ("mill" is "the mill"; loop 8 offered story passages instead).
+  const bare = s => norm(s).replace(/^(?:the|a|an)\s+/, '');
+  const same = found.filter(n => norm(n.name) === norm(want));
+  const exact = same.length ? same : found.filter(n => bare(n.name) === bare(want));
   if (exact.length === 1) {
     const full = await readNode(ctx, project, idOf(exact[0]));
     if (full) return { node: full };
@@ -119,13 +126,13 @@ async function pick(ctx, project, name, role = 'node', pin = null) {
   return { stop: { ask: `I can't find ${want} in the story. Who do you mean?` } };
 }
 /** pick for a field of the input (node or target), with any choice the person already made for it. */
-const pickIn = (ctx, project, a, role) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null);
+const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null, kinds);
 
 /** Two nodes: `node` and `target`. Either one may stop the op with a question. */
-async function pair(ctx, project, a) {
-  const x = await pickIn(ctx, project, a, 'node');
+async function pair(ctx, project, a, kinds = null) {
+  const x = await pickIn(ctx, project, a, 'node', kinds);
   if (x.stop) return x;
-  const y = await pickIn(ctx, project, a, 'target');
+  const y = await pickIn(ctx, project, a, 'target', kinds);
   if (y.stop) return y;
   return { from: x.node, to: y.node };
 }
@@ -142,17 +149,42 @@ async function rename(ctx, project, a) {
   return now?.name === to ? outcome([`It is now called ${to}.`], []) : outcome([], [`The name did not change; it is still ${now?.name ?? n.name}.`]);
 }
 
+// What can nest under what (EJ 2026-10-26): a place inside a place (its parent); a state under the cast member, place, prop or wardrobe
+// it changes (its base, of_node: an altered appearance under its cast member, a prop's states under the prop); wardrobe under the cast
+// member who wears it (worn_by). Names are matched among these kinds first, so a same-named item of another kind never makes it ask.
+const NEST_CHILD = ['locations', 'state', 'wardrobe'];
+const NEST_HOLDER = ['locations', 'characters', 'props', 'wardrobe'];
+const STATE_BASES = ['characters', 'locations', 'props', 'wardrobe'];
+const ids = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []);
 async function nest(ctx, project, a) {
-  const p = await pair(ctx, project, a);
-  if (p.stop) return p.stop;
-  const { from: c, to: parent } = p;
-  if (c.kind !== 'locations') return outcome([], [`${c.name} can't be placed inside another item yet.`]);
-  if (parent.kind !== 'locations' || parent.node === c.node) return outcome([], [`${parent.name} can't hold ${c.name}.`]);
-  if (c.fields?.parent === parent.node) return outcome([`${c.name} is already inside ${parent.name}.`], []);
-  const no = await write(ctx, project, { locations: [{ node: c.node, parent: parent.node }] });
-  if (no) return outcome([], [`${c.name} is not inside ${parent.name}: ${refusal(no)}`]);
+  const x = await pickIn(ctx, project, a, 'node', NEST_CHILD);
+  if (x.stop) return x.stop;
+  // What may hold it depends on what it is, so a same-named item of another kind never makes the holder ask either (blind audit 10).
+  const holderKinds = { locations: ['locations'], state: STATE_BASES, wardrobe: ['characters'] }[x.node.kind] ?? NEST_HOLDER;
+  const y = await pickIn(ctx, project, a, 'target', holderKinds);
+  if (y.stop) return y.stop;
+  const c = x.node, holder = y.node;
+  if (holder.node === c.node) return outcome([], [`${c.name} can't hold itself.`]);
+  let form, holds, said;
+  if (c.kind === 'locations' && holder.kind === 'locations') {
+    if (c.fields?.parent === holder.node) return outcome([`${c.name} is already inside ${holder.name}.`], []);
+    // Never a loop: a place does not go inside a place that is already inside it (neither would have a top-level place).
+    for (let up = holder, seen = new Set(); up?.fields?.parent && !seen.has(up.node) && seen.size < 50; up = await readNode(ctx, project, up.fields.parent)) {
+      seen.add(up.node);
+      if (up.fields.parent === c.node) return outcome([], [`${c.name} can't go inside ${holder.name}: ${holder.name} is already inside ${c.name}.`]);
+    }
+    form = { locations: [{ node: c.node, parent: holder.node }] }; holds = n => n?.fields?.parent === holder.node; said = 'inside';
+  } else if (c.kind === 'state' && STATE_BASES.includes(holder.kind)) {
+    if (c.fields?.of_node === holder.node) return outcome([`${c.name} already belongs to ${holder.name}.`], []);
+    form = { state: [{ node: c.node, of_node: holder.node }] }; holds = n => n?.fields?.of_node === holder.node; said = 'a state of';
+  } else if (c.kind === 'wardrobe' && holder.kind === 'characters') {
+    if (ids(c.fields?.worn_by).includes(holder.node)) return outcome([`${holder.name} already wears ${c.name}.`], []);
+    form = { wardrobe: [{ node: c.node, worn_by: unique([...ids(c.fields?.worn_by), holder.node]) }] }; holds = n => ids(n?.fields?.worn_by).includes(holder.node); said = 'worn by';
+  } else return outcome([], [`${c.name} can't go under ${holder.name}: a place goes inside a place, a state under what it changes, wardrobe under who wears it.`]);
+  const no = await write(ctx, project, form);
+  if (no) return outcome([], [`${c.name} is not ${said} ${holder.name}: ${refusal(no)}`]);
   const now = await readNode(ctx, project, c.node);
-  return now?.fields?.parent === parent.node ? outcome([`${c.name} is now inside ${parent.name}.`], []) : outcome([], [`${c.name} is not inside ${parent.name} yet.`]);
+  return holds(now) ? outcome([`${c.name} is now ${said} ${holder.name}.`], []) : outcome([], [`${c.name} is not ${said} ${holder.name} yet.`]);
 }
 
 /** Moves one moment's presence of a node on or off (cast, props or location), and the node's own moment list with it. */
@@ -264,7 +296,7 @@ async function retire(ctx, project, a) {
 }
 
 // The form kind that holds each reference field, by field name (forms.mjs). A reference in any other field cannot be moved by fold.
-const REF_FORM = { owner: 'props', parent: 'locations', identity_of: 'characters', worn_by: 'wardrobe', members: 'factions', from: 'relationships', to: 'relationships' };
+const REF_FORM = { owner: 'props', parent: 'locations', identity_of: 'characters', worn_by: 'wardrobe', of_node: 'state', members: 'factions', from: 'relationships', to: 'relationships' };
 const refersTo = (v, id) => v === id || (Array.isArray(v) ? v.some(x => refersTo(x, id)) : Boolean(v) && typeof v === 'object' && Object.values(v).some(x => refersTo(x, id)));
 const posOf = r => (r.position !== undefined ? { position: r.position } : {});
 const graphRead = (ctx, project) => sa(ctx, 'story_atom_graph', { project_id: project });
@@ -368,7 +400,9 @@ async function foldApply(ctx, project, W, L) {
   // 5. child items whose parents include the loser: the same parents with the winner in place of the loser
   if (pointing.born.length) {
     const byForm = {};
-    for (const c of pointing.born) (byForm[c.kind] ??= []).push({ node: c.id, born_from: unique([...(g0.parents[c.id] ?? []).filter(p => p !== L.node), W.node]) });
+    // The winner itself may come from the loser: it keeps its other parents only (never itself; Story Atom drops a self-parent and kept the
+    // old link, so the loser could not retire, loop 8). An empty list clears its parents.
+    for (const c of pointing.born) (byForm[c.kind] ??= []).push({ node: c.id, born_from: unique([...(g0.parents[c.id] ?? []).filter(p => p !== L.node), ...(c.id === W.node ? [] : [W.node])]) });
     const no = await write(ctx, project, byForm);
     if (no) return stuckAt(pointing.born.map(c => `${c.name} still comes from ${L.name}: ${refusal(no)}`));
     done.push(`Items that came from ${L.name} now come from ${W.name}.`);
@@ -399,19 +433,41 @@ async function foldApply(ctx, project, W, L) {
     : outcome(done, [`${L.name} is still in the story.`]);
 }
 
+/** Which of two names the person's last message keeps ("keep B", "B stays", "fold A into B"): that node, or null when it does not say one. */
+export async function keeperSaid(ctx, project, A, B) {
+  const said = [...(await ctx.store.readChat(ctx.person.id, project).catch(() => []))].reverse().find(e => e?.role === 'user' && !e.notice);
+  const text = String(said?.display ?? said?.content ?? '');
+  const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const keeps = n => new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(n.name)}\\b(?!\\s*\\w*\\s*into)|\\b${esc(n.name)}\\s+stays\\b|\\binto\\s+${esc(n.name)}\\b`, 'i').test(text);
+  // A name inside the other ("Tom" in "Uncle Tom") must not count for both: the longer name is tested on the text without it first.
+  const [long, short] = A.name.length >= B.name.length ? [A, B] : [B, A];
+  const keepLong = keeps(long);
+  const keepShort = new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(short.name)}\\b|\\b${esc(short.name)}\\s+stays\\b|\\binto\\s+(?:him|her|them|${esc(short.name)})\\b`, 'i')
+    .test(text.replace(new RegExp(esc(long.name), 'gi'), ' '));
+  return keepLong !== keepShort ? (keepLong ? long : short) : null;
+}
+
 async function fold(ctx, project, a) {
   const p = await pair(ctx, project, a);
   if (p.stop) return p.stop;
   const { from: A, to: B } = p;
   if (A.node === B.node || A.kind !== B.kind) return outcome([], [`${A.name} and ${B.name} can't be joined.`]);
-  // The name decides the winner, whichever way the person put it. Two of the same kind of name: ask which stays.
-  if (proper(A.name) === proper(B.name)) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
-  const [W, L] = proper(A.name) ? [A, B] : [B, A];
+  // The name decides the winner, whichever way the person put it. Two of the same kind of name: the plan the person is answering keeps its
+  // winner, else their own last message decides when it names the one that stays ("keep Ada", "fold X into Ada"; loop 8 asked again on
+  // the yes, and refused an answer given in the same turn); otherwise ask which stays.
+  const plan = await ctx.store.readGraphPlan(ctx.person.id, project).catch(() => null);
+  const planned = plan?.op === 'fold' && Array.isArray(plan.nodes) && plan.nodes.includes(A.node) && plan.nodes.includes(B.node) && [A.node, B.node].includes(plan.nodes[0])
+    ? (plan.nodes[0] === A.node ? A : B) : null;
+  // The person's words in this message win over an earlier plan; a bare yes falls back to the plan's winner.
+  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B)) ?? planned : null;
+  if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
+  const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
+  // The plan is stored winner first, so the yes applies it whichever way round the two names come back.
   if (a.confirm !== true) {
-    await planFor(ctx, project, 'fold', [A.node, B.node]);
+    await planFor(ctx, project, 'fold', [W.node, L.node]);
     return { plan: `${L.name} will be folded into ${W.name}: its moments and links move to ${W.name}, and ${L.name} drops out of the story. This cannot be undone.`, ask: 'Shall I do that?' };
   }
-  await applyPlan(ctx, project, 'fold', [A.node, B.node]);
+  await applyPlan(ctx, project, 'fold', [W.node, L.node]);
   return foldApply(ctx, project, W, L);
 }
 
@@ -501,10 +557,20 @@ export async function graphEdit(input = {}) {
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
   let a = input;
   if (input.choice !== undefined && input.choice !== null) {
-    const answer = await answerChoice(ctx, project, input);
-    if (answer.again) return answer.again;
-    a = { ...answer.input, ctx };
+    // A choice with no which-one question open is dropped and the op runs as asked (loop 8: a stray choice turned the plan the person
+    // needed into an error, and the chat never got to ask).
+    const answer = await answerChoice(ctx, project, input).catch(e => (e?.message === 'no_pending_choice' ? null : Promise.reject(e)));
+    if (answer?.again) return answer.again;
+    a = answer ? { ...answer.input, ctx } : { ...input, choice: undefined };
   }
-  const out = await RUN[a.op](ctx, project, a);
-  return out?.options ? askChoice(ctx, project, a, out) : out;
+  let out;
+  try { out = await RUN[a.op](ctx, project, a); }
+  catch (e) {
+    // A confirm with no plan of the person's yet is the plan: told and asked, applied only after their yes in a later message.
+    if (a.confirm === true && String(e?.message).startsWith('confirm_first')) out = await RUN[a.op](ctx, project, { ...a, confirm: false });
+    else throw e;
+  }
+  if (out?.options) return askChoice(ctx, project, a, out);
+  // A plan is not a failure: the chat says it and asks (loop 8: it confirmed at once, got the plan back, and told the person it failed).
+  return out?.plan ? { ...out, tell: 'Nothing has changed yet. Tell the person this plan in your words and ask "Shall I do that?"; it is applied only after their yes in their next message.' } : out;
 }

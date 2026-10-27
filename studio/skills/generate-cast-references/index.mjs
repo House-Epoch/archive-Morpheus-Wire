@@ -8,7 +8,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const CAST_REFERENCES = {
   name: 'generate-cast-references',
-  description: 'Makes the base reference sheet of each chosen cast member: one 2048x1152 turnaround (front, back, icon, eyes, profiles, back of head) built from the locked cast template and the project style. Step estimate prices it; step request asks the person to approve. Nothing is made before approval.',
+  description: 'Makes the base reference sheet of each chosen cast member, cell by cell: seven single pictures (front, back, portrait, eyes, both profiles, back of head) placed into the cast guide and cut into exact pieces; the portrait is the thumbnail. Step estimate prices it; step request asks the person to approve it.',
   input_schema: {
     type: 'object',
     properties: {

@@ -52,7 +52,7 @@ test('a reload shows the canonical text of the turn: one question, last; the ear
     text: 'Yes, go ahead.',
     steps: [
       { text: "I'll start on the main places now.", calls: ['graph_find'], advance: 2000 },
-      { text: 'Which place should we picture first?\n\nThe places are not saved yet.' },
+      { text: 'Shall I sketch the main place of the story first?\n\nThe places are not saved yet.' },
     ],
   });
   const shown = transcript(all.slice(idx)).filter(m => m.role === 'assistant');
@@ -63,7 +63,7 @@ test('a reload shows the canonical text of the turn: one question, last; the ear
   assert.ok(canon.supersedes.length >= 2, 'the canonical part supersedes the turn\'s parts');
   assert.ok(endsQ(shown[0].content), 'the text ends with its question');
   assert.equal(qCount(shown[0].content), 1, 'one question');
-  assert.equal(lastSent(shown[0].content), 'Which place should we picture first?');
+  assert.equal(lastSent(shown[0].content), 'Shall I sketch the main place of the story first?');
   assert.ok(canon.supersedes.every(id => all.some(e => e.id === id && e.role === 'assistant' && String(e.content).trim())), 'the superseded parts are still stored');
   assert.ok(shown[0].tools.some(t => t.name === 'graph_find'), 'the tool chip stays on the message');
 });
@@ -90,5 +90,5 @@ test('a bare step question is not asked while a look is open: the open cast ques
   const [m] = transcript(all.slice(idx)).filter(x => x.role === 'assistant');
   const last = lastSent(m.content);
   assert.ok(!/\bstart the\b/i.test(last), `not a bare step: ${last}`);
-  assert.equal(last, 'Who should we picture first?');
+  assert.equal(last, 'Shall I sketch the lead character first?');
 });

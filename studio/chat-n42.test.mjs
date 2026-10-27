@@ -94,7 +94,7 @@ test('N42 fresh project, capacity error on every call: the turn fails and stores
 // 3. A fresh project's reply with a sentence and a question keeps the sentence.
 test('N42 fresh project: a model reply with a sentence and a question is stored with the sentence', async () => {
   const store = createMemoryStore();
-  const said = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Which place should we picture first?';
+  const said = 'Julie climbs the cliff road with the bread, fog coming in off the sea. Shall I sketch the main place of the story first?';
   await runChatTurn({ person, project: P, text: SCRIPT, store, ctx: mkCtx(store), callModel: reply(said), model: 'test-model', questionGuard: true });
   const [stored] = await assistantTexts(store);
   assert.equal(stored, said);

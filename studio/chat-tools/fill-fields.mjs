@@ -20,7 +20,15 @@ export const FIELDS = {
   style: ['style_line', 'genre', 'tone'],
 };
 // What write accepts. Cast also takes two free-text fields (identity: fixed at any age; ages: one entry per age). Check does not list them.
-const WRITE_FIELDS = { ...FIELDS, cast: [...FIELDS.cast, 'identity', 'ages'] };
+// picture: what the node's own picture shows, in words (create-cover describeOnto); it replaces the earlier picture's words, never the rest.
+const WRITE_FIELDS = { cast: [...FIELDS.cast, 'identity', 'ages', 'picture'], location: [...FIELDS.location, 'picture'], prop: [...FIELDS.prop, 'picture'], style: FIELDS.style };
+const PICTURE_LEAD = 'From the picture: ';
+const PICTURE_SENTENCE_RE = /\s*From the picture: [^.]*\./g;
+/** The text with one "From the picture: ..." sentence: the new words in place of any earlier ones. */
+function withPicture(text, words) {
+  const line = String(words).replace(/\.+\s*/g, ', ').replace(/[,;\s]+$/, '').trim();
+  return [String(text).replace(PICTURE_SENTENCE_RE, '').trim(), line ? `${PICTURE_LEAD}${line}.` : ''].filter(Boolean).join(' ');
+}
 // Story Atom kinds (plural, as the graph returns them) and the singular forms, to the field type.
 const TYPE_OF_KIND = { characters: 'cast', character: 'cast', cast: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop', media_style: 'style' };
 
@@ -33,11 +41,14 @@ const LABEL = {
 };
 
 // Age in the text: digits ("34 years old", "age 34", "30s", "early 30s") or words ("early thirties", "in his fifties", "thirty-something").
-const AGE_RE = /\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b/i;
+// A number in words counts only with "aged" before it or "years old" after it ("aged sixteen", "sixteen-year-old"; loop 7: an age in words
+// was asked again as a missing age), never alone ("two people").
+const AGE_WORD = '(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)';
+const AGE_RE = new RegExp(String.raw`\b\d{1,3}\s*(?:years?\s*old|yo)\b|\bage[ds]?\s*(?:of\s*)?\d{1,3}\b|\b(?:(?:early|mid|late)[- ]?)?(?:\d0s|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:twenty|thirty|forty|fifty|sixty)[- ]something\b|\baged?\s+${AGE_WORD}\b|\b${AGE_WORD}[- ]years?[- ]old\b`, 'i');
 // An age entry written by write: "At 8: ..." (one sentence per age). Not used for setAge, which replaces the stated age only.
 const AT_AGE_RE = /\bAt\s+\d{1,3}\s*:/i;
 // Clothing words: an outfit is named in the appearance or description text.
-const CLOTHING = 'coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
+const CLOTHING = 'clothes|clothing|outfit|attire|garments|coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
 const CLOTH_RE = new RegExp(`\\b(?:${CLOTHING})s?\\b`, 'i');
 // Up to three words before a clothing word, so "black driver's coat" is one phrase.
 const CLOTH_PHRASE_RE = new RegExp(`((?:[A-Za-z'’-]+ ){0,3})(${CLOTHING})s?\\b`, 'i');
@@ -241,7 +252,17 @@ function buildCast(node, items) {
     for (const e of agesOf(it.value)) text = [text.trim(), `At ${e.age}: ${e.text}.`].filter(Boolean).join(' ');
     changed = true;
   }
-  const marks = items.filter(it => it.field === 'marks' && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
+  // The person's stated age wins: the picture's estimate ("about 25 years old") is kept only when no age is stated.
+  for (const it of items) {
+    if (it.field !== 'picture') continue;
+    const stated = AGE_RE.test(text.replace(PICTURE_SENTENCE_RE, ''));
+    text = withPicture(text, stated ? it.value.replace(/^\s*about \d{1,3} years old[,;]?\s*/i, '') : it.value);
+    changed = true;
+  }
+  // "No marks" is a clause of the look, never "has a no marks" (loop 7).
+  const noMarks = it => it.field === 'marks' && /^(?:no|none|nothing|without)\b/i.test(it.value);
+  for (const it of items) if (noMarks(it) && !/\bno (?:visible )?marks\b/i.test(text)) { text = addClause(text, 'no visible marks'); changed = true; }
+  const marks = items.filter(it => it.field === 'marks' && !noMarks(it) && !hasAll(text, it.value)).map(it => `${node.name} has ${withArticle(it.value)}.`);
   const parts = [];
   if (changed) parts.push(`${node.name}'s appearance is now: "${text}".`);
   parts.push(...marks);
@@ -264,6 +285,7 @@ function buildPlace(type, node, items) {
     if (it.field === 'material' && !hasAll(text, it.value)) text = addClause(text, `made of ${it.value}`);
     if (it.field === 'details' && !hasAll(text, it.value)) text = addClause(text, it.value);
   }
+  for (const it of items) if (it.field === 'picture') text = withPicture(text, it.value);
   return `${node.name}'s description is now: "${text}".`;
 }
 const sideOf = v => (/exterior|outside|outdoor/i.test(v) ? 'outside' : 'inside');
@@ -304,6 +326,7 @@ const PHRASE = {
   material: v => `made of ${v}`,
   identity: () => 'the look for every age',
   ages: () => 'the details for each age',
+  picture: () => 'what the picture shows',
   style_line: v => `the look (${v})`,
   genre: v => `the genre ${v}`,
   tone: v => `the tone ${v}`,
@@ -345,11 +368,88 @@ export function pickByName(nodes, name) {
 
 /** Finds the node by its name with story_atom_find (the same search as graph_find). */
 async function findByName(ctx, project, name) {
+  // A name search over the whole story lists actions and lines first (a lead's name is in hundreds of them), so the exact node
+  // never came back and a plain first name read as ambiguous. The fillable kinds are searched one by one; the same node once.
+  const lists = await Promise.all(FILLABLE_KINDS.map(kind => sa(ctx, 'story_atom_find', { project_id: project, query: name, kind })
+    .then(r => (Array.isArray(r?.nodes) ? r.nodes : [])).catch(() => [])));
+  const seen = new Set();
+  const nodes = lists.flat().filter(x => { const id = x?.node ?? x?.id; return id && !seen.has(id) && seen.add(id); });
+  if (nodes.length) return pickByName(nodes, name);
   const res = await sa(ctx, 'story_atom_find', { project_id: project, query: name });
   return pickByName(res?.nodes, name);
 }
+const FILLABLE_KINDS = ['characters', 'locations', 'props', 'media_style'];
+
+// Everyday words the chat uses for a detail ("hair", "clothing", "scar") to the field it belongs in, per type (live: "hair" was
+// refused as invalid_field and the person's words were lost). Values for one field are joined; an unknown word is still refused.
+const PLAIN_FIELD = {
+  cast: { hair: 'appearance', face: 'appearance', eyes: 'appearance', build: 'appearance', height: 'appearance', skin: 'appearance', body: 'appearance',
+    features: 'appearance', look: 'appearance', looks: 'appearance', expression: 'appearance', clothing: 'wardrobe', clothes: 'wardrobe', outfit: 'wardrobe',
+    costume: 'wardrobe', dress: 'wardrobe', jacket: 'wardrobe', scar: 'marks', scars: 'marks', tattoo: 'marks', jewelry: 'marks', jewellery: 'marks',
+    accessories: 'marks', accessory: 'marks', mark: 'marks', visible_marks: 'marks', distinguishing_marks: 'marks', notable_mark: 'marks',
+    notable_marks: 'marks', any_marks: 'marks' },
+  location: { look: 'description', appearance: 'description', details: 'description', light: 'lighting', lights: 'lighting', inside: 'interior_exterior',
+    outside: 'interior_exterior', setting: 'interior_exterior' },
+  prop: { look: 'description', appearance: 'description', made_of: 'material', materials: 'material' },
+  style: { style: 'style_line', look: 'style_line', medium: 'style_line', mood: 'tone' },
+};
+export function plainFields(type, given) {
+  const out = new Map();
+  for (const [k, v] of given) {
+    const key = String(k).trim().toLowerCase().replace(/\s+/g, '_');
+    const field = PLAIN_FIELD[type]?.[key] ?? key;
+    out.set(field, out.has(field) ? `${out.get(field)}; ${v}` : v);
+  }
+  return [...out];
+}
 
 /** Reads the node the same way graph_node does (story_atom_node). If that read fails, finds the node by name first. */
+/**
+ * The person's own look picture for the look trial: the look's clean pick, else its style reference, else the picture held for the
+ * story look while the story built; { bytes, type } or null. EJ loop 8: the trial's six scenes are drawn in that picture's medium.
+ */
+async function lookPicture(ctx, project) {
+  const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+  const r = look ? await sa(ctx, 'story_atom_node', { project_id: project, node: look.node ?? look.id }).catch(() => null) : null;
+  const media = (Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []).filter(m => m && !m.superseded);
+  let id = media.filter(m => m.role === 'reference').at(-1)?.media_id ?? media.filter(m => m.role === 'style_ref').at(-1)?.media_id ?? null;
+  if (!id && typeof ctx.store?.readHeld === 'function') {
+    const held = await ctx.store.readHeld(ctx.person?.id, project).catch(() => []);
+    id = (held ?? []).find(n => n?.style_ref)?.style_ref ?? null;
+  }
+  const b = id ? await ctx.mediaBytes(id).catch(() => null) : null;
+  return b?.length ? { bytes: b, type: pictureType(b) } : null;
+}
+
+/**
+ * The pictures a sketch is drawn from: the look's style reference (the latest current one, else the latest) and the subject's own
+ * picture (icon, else reference), as { bytes, type }; read through the Studio's capped picture download. A link a newer one of its
+ * role replaced (superseded) is never used (loop 7: a replaced sheet made from a cast portrait was still read as the look).
+ */
+async function sketchReferences(ctx, project, node) {
+  const mediaOf = async id => { const r = await sa(ctx, 'story_atom_node', { project_id: project, node: id }).catch(() => null); return Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []; };
+  const latest = (media, roles) => {
+    const pool = media.filter(m => m && roles.includes(m.role) && !m.superseded);
+    const current = pool.filter(m => !m.stale);
+    return (current.length ? current : pool).at(-1)?.media_id ?? null;
+  };
+  const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+  const styleId = look ? latest(await mediaOf(look.node ?? look.id), ['style_ref']) : null;
+  const subjectNode = node?.node ?? node?.id;
+  let subjectId = subjectNode ? latest(await mediaOf(subjectNode), ['reference', 'icon']) : null;
+  // A minor character's own picture is drawn from only when the safety look finds nothing suggestive (loop 8: a suggestive picture
+  // linked before the guard existed was copied into every sketch of a sixteen-year-old, over the person's own words).
+  if (subjectId) {
+    const { minorPictureRefusal } = await import('./create-cover.mjs');
+    if (await minorPictureRefusal(ctx, project, node, subjectId).catch(() => true)) subjectId = null;
+  }
+  const bytesOf = async id => { if (!id) return null; const b = await ctx.mediaBytes(id).catch(() => null); return b?.length ? { bytes: b, type: pictureType(b) } : null; };
+  const [style, subject] = await Promise.all([bytesOf(styleId), bytesOf(subjectId)]);
+  return { style, subject };
+}
+// A picture's type from its first bytes (png, jpeg or webp).
+const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
+
 async function readNode(ctx, project, node) {
   let n = null;
   let res = null;
@@ -402,28 +502,266 @@ async function check(ctx, project, a) {
   return out;
 }
 
-async function explore(ctx, a) {
-  const options = a.options;
+// Sketch framings per type: each shows only what the story says, framed a different way (Nik 2026-10-25: demonstrate from context).
+const FRAMES = {
+  cast: [['Full figure', 'full-body character concept, standing, plain background'], ['Portrait', 'head-and-shoulders portrait, natural light'], ['In the story', 'in a moment from the story, in their setting']],
+  location: [['Wide view', 'wide establishing view'], ['Ground level', 'eye-level view, as a person in the scene sees it'], ['Detail', 'close detail of what defines the place']],
+  prop: [['Hero shot', 'the object alone, clear studio light'], ['In use', 'the object in use in its story moment'], ['Detail', 'close detail of its material and marks']],
+  // The style trial (morpheus-media-style, the six-cell style reference sheet): one look across the same six test scenes, people and
+  // places of this world but never the story's own characters or places, so the person judges coverage, not one lucky image.
+  style: [['Wide exterior', 'a wide exterior of this world in this look, not a named place of the story'],
+    ['Interior', 'an interior of this world in this look, not a named place of the story'],
+    ['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story'],
+    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story'],
+    ['Night light', 'a scene of this world at night or by lamplight, in this look, not a named place of the story'],
+    ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story']],
+};
+const STORY_MAX = 900;
+const ERA_CUES_RE = /\b(Ming(?:\s+Dynasty)?|Qing(?:\s+Dynasty)?|Tang(?:\s+Dynasty)?|Song(?:\s+Dynasty)?|Han(?:\s+Dynasty)?|Joseon|Edo(?:\s+period)?|Meiji|Feudal|Medieval|Renaissance|Victorian|Edwardian|Regency|Ancient\s+[A-Z][a-z]+|Imperial\s+[A-Z][a-z]+|1[5-9]\d0s|20\d0s|cyberpunk|steampunk|post-apocalyptic|noir|western)\b/gi;
+const SETTING_CUES_RE = /\b(pavilion|canal|courtyard|pagoda|teahouse|lanterns?|silk|hanfu|robes?|tunic|gown|kimono|carriage|horseback|sword|ink-wash|scrolls?|bamboo|lotus|orchid)\b/gi;
+
+/** Extracts a concise era, setting, and world context line from story text, location nodes, and style nodes so sketches never drift into modern anachronisms. */
+export function extractStoryWorldSummary({ text = '', locations = [], styleLine = '' } = {}) {
+  const src = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const eras = [...new Set((src.match(ERA_CUES_RE) || []).map(s => s.trim()))].slice(0, 4);
+  const settingCues = [...new Set((src.match(SETTING_CUES_RE) || []).map(s => s.toLowerCase()))].slice(0, 6);
+  const locNames = (Array.isArray(locations) ? locations : [])
+    .map(l => (typeof l === 'string' ? l : l?.name ?? l?.node ?? ''))
+    .map(s => String(s).trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  const parts = [];
+  if (eras.length) parts.push(`Era/Period: ${eras.join(', ')} (period-accurate attire and architecture, no modern jeans or contemporary clothing)`);
+  else if (settingCues.some(c => ['pavilion', 'hanfu', 'pagoda', 'teahouse', 'scroll', 'scrolls', 'robes', 'robe', 'tunic'].includes(c))) {
+    parts.push(`Historical traditional setting (${settingCues.join(', ')}; period-appropriate traditional attire, no modern jeans or contemporary street clothes)`);
+  }
+  if (locNames.length) parts.push(`Story settings: ${locNames.join(', ')}`);
+  else if (settingCues.length) parts.push(`Setting motifs: ${settingCues.join(', ')}`);
+  if (styleLine) parts.push(`Visual style: ${String(styleLine).trim()}`);
+  if (src && !parts.length) {
+    parts.push(`Story premise: ${src.slice(0, 220).replace(/\s+\S*$/, '')}`);
+  }
+  return parts.join('. ');
+}
+
+/** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
+// What a sketch is drawn from: the node's description and real fields, never Story Atom's own bookkeeping (its notes log every pronoun
+// it absorbed, "... accompany her" under a man, and a man was drawn as a woman: EJ loop 7).
+const BOOKKEEPING = /^(notes|identities|time_point_ids|_.*)$/;
+const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && String(Array.isArray(v) ? v.join(' ') : v ?? '').trim());
+const storyLine = node => {
+  const t = [node.description, ...sketchFields(node).map(([, v]) => (Array.isArray(v) ? v.join(' ') : v))].join(' ').replace(/\s+/g, ' ').trim();
+  return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
+};
+
+// The story's world and chosen look for every sketch (EJ loop, Gate B): a sketch from the node alone drew a modern person in
+// jeans for a period story, as a pencil drawing. Read from the built story itself: its setting, world and culture nodes
+// (descriptions) and its media style node (style line, genre, tone). Story-agnostic; cached per person and project for WORLD_TTL_MS.
+const WORLD_KINDS = ['setting', 'world', 'culture'];
+const WORLD_MAX = 700, WORLD_TTL_MS = 2 * 60 * 1000;
+const worlds = new Map();
+const describe = n => String(n?.description ?? n?.fields?.description ?? '').replace(/\s+/g, ' ').trim();
+async function firstNodeOf(ctx, project, kind) {
+  const res = await sa(ctx, 'story_atom_find', { project_id: project, kind });
+  const hit = (Array.isArray(res?.nodes) ? res.nodes : []).find(x => String(x.kind ?? x.type ?? '') === kind) ?? null;
+  if (!hit) return null;
+  const read = await sa(ctx, 'story_atom_node', { project_id: project, node: hit.node ?? hit.id });
+  return read?.node ?? read ?? null;
+}
+/** { world, look } for the project's sketches: '' for any part the story does not hold yet (nothing is guessed). */
+export async function storyWorld(ctx, project, now = Date.now()) {
+  const graph = await graphWorld(ctx, project, now);
+  // Before the build the graph holds no world: the turn's world read from the story's own text stands in (chat.mjs sourceWorld).
+  const base = graph.world || !ctx?.preWorld ? graph : { ...graph, world: String(ctx.preWorld) };
+  if (base.look) return base;
+  // Before the build (or before the look is written), a look the person confirmed waits as a held note: it steers the sketch now.
+  const heldLook = await heldLookOf(ctx, project).catch(() => '');
+  return heldLook ? { ...base, look: heldLook } : base;
+}
+/** The held story-look note's style line, genre and tone, read fresh (a hold made this turn counts at once); '' when none. */
+async function heldLookOf(ctx, project) {
+  if (!ctx?.store?.readHeld || !ctx?.person?.id) return '';
+  const notes = await ctx.store.readHeld(ctx.person.id, project);
+  const look = [...notes].reverse().find(n => String(n?.name ?? '').trim().toLowerCase() === 'the story look' || n?.fields?.style_line);
+  const f = look?.fields ?? {};
+  return [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+}
+// The cache is per person and project: two people's projects can share an id, and one person's story never reaches another's sketch.
+const worldKey = (ctx, project) => `${ctx?.person?.id ?? ''}\u0000${project}`;
+async function graphWorld(ctx, project, now) {
+  const key = worldKey(ctx, project);
+  const held = ctx?.person?.id ? worlds.get(key) : null;
+  if (held && now - held.at < WORLD_TTL_MS) return held.value;
+  const [setting, world, culture, tone, style] = await Promise.all([...WORLD_KINDS, 'tone', 'media_style'].map(k => firstNodeOf(ctx, project, k).catch(() => null)));
+  // The story's tone is often only its name ("Intimate and quietly tense"): its description, else its name.
+  const toneText = describe(tone) || String(tone?.name ?? '').trim();
+  const worldText = [...new Set([...[setting, world, culture].map(describe), toneText ? `Tone: ${toneText}.` : ''].filter(Boolean))].join(' ');
+  const f = style?.fields ?? {};
+  const look = [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+  const value = { world: worldText.length > WORLD_MAX ? worldText.slice(0, WORLD_MAX).replace(/\s+\S*$/, '') : worldText, look };
+  if (ctx?.person?.id) worlds.set(key, { at: now, value });
+  return value;
+}
+/** The person's held notes (mid-build answers) for one name, matched loosely by name; [] without a store. */
+async function heldFor(ctx, project, name) {
+  if (!ctx?.store?.readHeld || !ctx?.person?.id) return [];
+  const key = String(name ?? '').trim().toLowerCase();
+  return (await ctx.store.readHeld(ctx.person.id, project)).filter(h => String(h?.name ?? '').trim().toLowerCase() === key);
+}
+
+/** Forget a project's world and look (a style write changes the look; the next sketch reads it fresh). */
+export const forgetWorld = project => { for (const key of worlds.keys()) if (key.endsWith('\u0000' + project)) worlds.delete(key); };
+
+/**
+ * The words every sketch prompt ends with: the story's world, the chosen look (or a color concept frame when none is chosen yet),
+ * and the period rule. Nothing here is story-specific; it repeats what the story holds.
+ */
+export function sketchContext({ world = '', look = '' } = {}) {
+  return [
+    world ? `The story's world: ${world}.` : '',
+    look ? `The chosen look: ${look}.` : 'Render as a rough color concept frame of a film still, not a pencil drawing.',
+    'Keep faces, hair, clothing, buildings and objects true to this world and its period; nothing modern unless the story is set now.',
+  ].filter(Boolean).join(' ');
+}
+
+// Who a character is, as the story's own words show it: a word in its description or look ("woman", "man", "girl", "boy"), else the
+// pronouns its mentions use (Story Atom keeps them in the node's notes as 'absorbs mention "He"'). Loop 7: a man described only by his trade was
+// drawn as a woman, though the story calls him "he" throughout. Null when the story does not say.
+const HE_RE = /\babsorbs mention "(?:he|him|his|himself)"/gi;
+const SHE_RE = /\babsorbs mention "(?:she|her|hers|herself)"/gi;
+export function personOf(node) {
+  const word = /\b(woman|man|girl|boy)\b/i.exec([node?.description, node?.fields?.appearance].filter(Boolean).join(' '))?.[1]?.toLowerCase();
+  if (word) return word;
+  const notes = String(node?.fields?.notes ?? '');
+  const he = (notes.match(HE_RE) ?? []).length, she = (notes.match(SHE_RE) ?? []).length;
+  if (he >= 2 && he >= 2 * she) return 'man';
+  if (she >= 2 && she >= 2 * he) return 'woman';
+  return null;
+}
+
+/** Sketch options for a node from the story alone: one per framing. A node the story says nothing about still gets its name and type. */
+export function sketchOptions(node, type, context = {}) {
+  const said = storyLine(node);
+  const person = type === 'cast' ? personOf(node) : null;
+  const what = person ? `a ${person}` : { cast: 'a character', location: 'a place', prop: 'an object', style: 'a visual style' }[type] ?? 'a story element';
+  const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
+  // The story's setting (lane-chat D-20261025-017) when the world read gave none, so a sketch is never placed outside its story.
+  const setting = !context.world && String(context.setting ?? '').trim() ? ` Story world & setting: ${String(context.setting).trim()}.` : '';
+  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
+    label,
+    prompt: `${node.name}, ${what}. ${frame}. ${facts}${setting} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
+  }));
+}
+
+async function resolveExploreWorldContext(ctx, project, node) {
+  let worldContext = '';
+  if (typeof ctx?.storyContext === 'function') {
+    try {
+      const info = await ctx.storyContext(project, node);
+      if (typeof info === 'string') worldContext = info.trim();
+      else if (info && typeof info === 'object') {
+        worldContext = String(info.promptContext || info.worldSummary || info.summaryLine || '').trim();
+      }
+    } catch {}
+  }
+  if (!worldContext && typeof ctx?.store?.getSource === 'function' && ctx?.person?.id) {
+    try {
+      const held = await ctx.store.getSource(ctx.person.id, project);
+      if (held?.text) worldContext = extractStoryWorldSummary({ text: held.text });
+    } catch {}
+  }
+  return worldContext;
+}
+
+async function explore(ctx, project, a) {
+  let options = a.options;
+  let node = null, type = null;
+  // A name about the look itself ("the story look", "style") sketches the look: its media style node when the story has one, else a
+  // stand-in; never a character found by a loose name match (live: "the story look" came back as a character's framings).
+  const lookName = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
+  if (lookName) {
+    type = 'style';
+    const style = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
+    node = style ? await readNode(ctx, project, style.node ?? style.id).catch(() => null) : null;
+    node = node ? { ...node, name: 'the story look' } : { name: 'the story look', description: '', fields: {} };
+  } else if (typeof a.node === 'string' && a.node.trim()) {
+    try { node = await readNode(ctx, project, a.node); type = TYPE_OF_KIND[node.kind] ?? null; } catch { node = null; }
+    if (!node) {
+      const raw = a.node.trim();
+      const cleanName = raw.replace(/^(character|location|prop|style)_/i, '').replace(/_/g, ' ').trim() || raw;
+      // "the story look" (or any name about the look or style) sketches the look itself: key frame, character and place in it.
+      type = /^location_/i.test(raw) ? 'location' : /^prop_/i.test(raw) ? 'prop' : /^style_|\b(look|style)\b/i.test(raw) ? 'style' : 'cast';
+      node = { name: cleanName, description: '', fields: {} };
+    }
+  }
+  // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
+  // sheet (and the subject's own picture, when the person gave one) as input pictures.
+  let references = [], refNote = '';
+  if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
+    const refs = await sketchReferences(ctx, project, node);
+    if (!refs.style) {
+      return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
+        tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
+    }
+    references = [refs.style, ...(refs.subject ? [refs.subject] : [])];
+    // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
+    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
+      + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+  } else if (type === 'style' && typeof ctx.mediaBytes === 'function') {
+    // The look trial in the person's own picture's medium, when they gave one: its scenes are new, only the look is borrowed.
+    const look = await lookPicture(ctx, project).catch(() => null);
+    if (look) {
+      references = [look];
+      refNote = ' The image is the look the person chose: match its medium, light, palette, grain and texture exactly; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
+    }
+  }
+  // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
+  const world = await storyWorld(ctx, project).catch(() => ({}));
+  const setting = await resolveExploreWorldContext(ctx, project, node).catch(() => '');
+  const context = { ...world, ...(setting ? { setting } : {}) };
+  // Details the person gave while the story was building wait as held notes (cover hold): they belong in the sketch too.
+  if (node) {
+    const held = await heldFor(ctx, project, node.name).catch(() => []);
+    if (held.length) node = { ...node, fields: { ...node.fields, ...Object.assign({}, ...held.map(h => h.fields ?? {})) } };
+  }
+  if (!options.length) {
+    if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
+    options = sketchOptions(node, type, context);
+  } else {
+    // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
+    const said = node ? [type === 'cast' && personOf(node) ? `a ${personOf(node)}` : '', storyLine(node)].filter(Boolean).join('; ') : '';
+    const place = !context.world && setting ? ` (Story world & setting: ${setting})` : '';
+    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place} ${sketchContext(context)}` }));
+  }
+  if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));
   const labels = options.map(o => o.label);
+  const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
   try {
     const got = await ctx.explore(options);
     images = Array.isArray(got) ? got : got?.explore ?? [];
   } catch (err) {
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
-    if (err?.code === 'explore_limit') return { tell: `We have used today's examples. ${inWords}`, options: labels };
-    if (err?.code === 'explore_unavailable') return { tell: `I can't make example pictures right now. ${inWords}`, options: labels };
-    if (err?.code === 'explore_failed') return { tell: `The example pictures did not come through. ${inWords}`, options: labels };
+    if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
+    if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
     throw err;
   }
+  // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).
+  const savedDetails = node ? sketchFields(node).map(([k]) => k) : [];
   return {
+    ...about,
     explore: images.map(({ id, label }) => ({ id, label })),
-    tell: 'Here are quick examples. They are only for choosing, not final pictures. The images show on a card by themselves; never write links, image addresses or ids.',
+    drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
+    tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. One the person picks goes on its story card at once: media link, explore_id, role icon.'
+      // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
+      // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
+      + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
   };
 }
 
 /** Whether a chosen value is already in the story (after normalising), so it is not written again. */
 function alreadyHeld(type, field, value, node, appearanceNow) {
+  if (field === 'picture') return hasAll(allText(node), value);
   if (type === 'cast' && field === 'marks') return hasAll(appearanceNow, value) || Boolean(presentValue(type, field, node) && canon(presentValue(type, field, node)) === canon(value));
   if (type === 'cast' && field === 'appearance') return canon(txt(node.fields?.appearance)) === canon(value);
   if (type === 'cast' && (field === 'identity' || field === 'ages')) return hasAll(appearanceNow, value);
@@ -439,11 +777,13 @@ const allText = node => [node.description, ...Object.values(node.fields ?? {}).m
 
 async function write(ctx, project, a) {
   const fields = a.fields && typeof a.fields === 'object' ? a.fields : {};
-  const chosen = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
-  if (!chosen.length) throw new Error('fields_required: nothing was chosen to write');
+  const given = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
+  if (!given.length) throw new Error('fields_required: nothing was chosen to write');
+  forgetWorld(project); // a written look or place changes what the next sketch must carry
   const node = await readNode(ctx, project, a.node);
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
+  const chosen = plainFields(type, given);
   for (const [k, v] of chosen) {
     if (!WRITE_FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
     if (k === 'ages') agesOf(v);
@@ -506,7 +846,7 @@ async function receipt(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'fill_fields',
-    description: 'Picture details for a character, place or prop. check: what is missing. explore: example images for options (label, prompt). write: picked details via Graph Note. receipt: outcome.',
+    description: 'Picture details for a character, place or prop. check: what is missing. explore: sketches of node from the story. write: picked details via Graph Note. receipt: outcome.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       node: { type: 'string' },
@@ -526,10 +866,14 @@ export const TOOLS = [
         if (typeof a.note_id !== 'string' || !/^inbox_\d+$/.test(a.note_id)) throw new Error('invalid_id');
         return receipt(ctx, project, a);
       }
-      const options = Array.isArray(a.options) ? a.options : [];
-      if (options.length < 1 || options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
+      // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4.
+      // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
+      const options = (Array.isArray(a.options) ? a.options : []).map(o => (o && typeof o === 'object'
+        ? { ...o, label: o.label ?? o.name, prompt: o.prompt ?? o.description } : o));
+      if (options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
+      if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');
-      return explore(ctx, { options });
+      return explore(ctx, project, { options, node: a.node });
     },
   },
 ];

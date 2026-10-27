@@ -1,27 +1,15 @@
-Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 165b087 (npm run build).
-Rebuild there and copy dist/ here to update. Do not edit by hand.
+Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 98421fe (EJ-submit/dev-store-persist, on origin/main 960d418), unmodified source.
+EJ 2026-10-25: the graph visuals are exactly the Story Atom build: titles over their nodes (no leader lines; hidden only where they
+would overlap), node frames from linked media (cast and props in larger circles, places and time points in the picture's own shape),
+cast and time point galleries and the Looks panel all come from upstream. The earlier MW hand patches to this file (graph-behavior 2026-10-23,
+viewer-latency 2026-10-24, cast looks 2026-10-24) are dropped; port any of them to storyatom-cloud-mcp first if still wanted.
 
-MW patch (graph-behavior, 2026-10-23): drawLabels shows only the selected/hovered node title, on the node, with no leader lines. Re-apply after a rebuild.
-
-MW patch (viewer-latency, 2026-10-24): sync() applies a revision in place with no synchronous physics (existing points held
-still while it settles, new points seeded at their time point or beside their neighbours, merged names glide into their
-survivor, removed points fade); load() paints at once with one overlapping reveal and settles in time-sliced steps; the
-window settle runs in 8 ms slices; warmUp() primes the renderer; speech bubbles keep their own text objects. Later the
-same day (Nik's dump override): no reveal or entrance animation; new points settle within about 10 ms before they are first
-drawn and then stay; time point columns are sized for the full window so arrivals never re-space them; a new time point
-starts in its column; bubbles on screen keep their size when a patch lands. Each change
-is marked "MW patch (viewer-latency)" in graph-navigator.js. Re-apply after a rebuild (or upstream it to storyatom-cloud-mcp).
-
-MW patch (viewer-latency, 2026-10-24, Nik): arrow keys are split. Up/Down change only the IN VIEW bar, Left/Right only the
-timeline knob, also while the IN VIEW slider has focus (its native arrows are taken over). Other inputs and text areas keep
-their arrows; Escape still clears the selection. The timeline's window strip is hidden so a zoom change leaves the
-horizontal bar still. Source of this file: storyatom/storyatom-cloud-mcp/display/graph-navigator (Story Atom repo, out of
-this lead's scope); patched here, upstream it there.
-
-MW patch (viewer-latency, 2026-10-24, Nik): the timeline window strip is back and draggable. Drag its body to move the
-window, drag an edge to resize it (the other edge stays). The strip reaches 16 px past each end of the window so the edges
-sit outside the knob; the inner line is the exact range. Up/Down resize it around a fixed center (knob does not move).
-
-MW patch (viewer-latency, 2026-10-24 15:03, Nik): the round timeline knob is removed. The blue window strip is the only control (drag, edge resize, arrow keys); clicking the bar elsewhere centres the window there.
-
-MW patch (cast looks, 2026-10-24): renderDetail shows a "Looks" section for a cast node (props.identities: names, ages, base marker, states with time point numbers and confirmed/suggested, identity sheet/icon thumbnails) and the generic props list hides identities, media and id props (hiddenProp). Helpers castLooksHtml and hiddenProp at the end of this file. Tests: studio/cast-looks.test.mjs. Re-apply after a rebuild and port the same change to display/graph-navigator/src/navigator.ts in the storyatom-cloud-mcp repo.
+How it was built (no hand edits):
+- graph-navigator.css: `npx vite build` in display/graph-navigator (its own vite.config.ts with Tailwind).
+- graph-navigator.js: the same vite build with a one-line extra entry that also exports castLooksHtml and hiddenProp from
+  src/looks.ts (studio/cast-looks.test.mjs imports them):
+    export * from '<repo>/display/graph-navigator/src/index.ts';
+    export { castLooksHtml, hiddenProp } from '<repo>/display/graph-navigator/src/looks.ts';
+  build.lib { entry: that file, formats: ['es'], fileName: 'graph-navigator' }, rollupOptions.external pixi.js, d3-force, motion.
+- *.d.ts: `npx tsc -p tsconfig.json --emitDeclarationOnly --declaration --noEmit false --rootDir src --outDir <out>`.
+Rebuild the same way to update.

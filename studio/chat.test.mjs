@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, CHECK_GUARD, CLAIM_RE, FAIL_GUARD, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMISE_GUARD, PROMPT_VERSION, STALE_APPROVE_GUARD, STILL_RUNNING, WORDS_RE, contradicts, createLateToolNoticeScheduler, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, localQuestion, localWords, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -152,6 +152,26 @@ test('turn budget: a call that starts after the time is up is not run; its resul
   assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
 });
 
+test('turn budget: a sketch (fill_fields explore) past the 18 s budget still runs (Nik 2026-10-25: exploration is never restricted)', async () => {
+  const store = createMemoryStore();
+  const clock = { t: 0, toolMs: 9000 };
+  let round = 0;
+  const callModel = async ({ tools }) => {
+    clock.t += 4000;
+    if (!tools.length) return { text: 'Here are quick sketches of Ada. Which one is closest?', calls: [], usage: {} };
+    if (round++) return { text: 'Here are quick sketches of Ada. Which one is closest?', calls: [], usage: {} };
+    return { text: '', calls: [toolCall('a', 'projects', { action: 'list' }), toolCall('b', 'projects', { action: 'list' }),
+      toolCall('s', 'fill_fields', { action: 'explore', options: [{ label: 'Portrait', prompt: 'Ada, head and shoulders' }] })], usage: {} };
+  };
+  const ctx = { ...budgetCtx(store, clock), explore: async () => [{ id: 'ex_aaaaaaaaaaaa', label: 'Portrait' }] };
+  await runChatTurn({ person, project: P, text: 'show me what Ada should look like', store, ctx, callModel, model: 'm', questionGuard: true, clock: () => clock.t });
+  const entries = await store.readChat('u1', P);
+  const sketch = entries.find(e => e.role === 'tool' && e.tool_call_id === 's');
+  assert.ok(sketch, 'the sketch call has a result');
+  assert.doesNotMatch(String(sketch.content), /ran out of time/);
+  assert.match(String(sketch.content), /ex_aaaaaaaaaaaa/);
+});
+
 // The deadline (N16): a fake clock; the model takes 10 s a call and calls a tool in every round (each tool 10 s); the final call takes finalMs (5 s by default: the first two rounds end at 20 s, so a rewrite still has its 12 s from the 40 s deadline).
 // noTools holds every call with no tools (the final reply, then any rewrite); a rewrite gets rewriteText.
 async function slowRun({ finalText, rewriteText = 'The story is noted. Which part next?', finalMs = 5000, toolWaitMs, tool = () => ok({ projects: [] }) }) {
@@ -213,6 +233,80 @@ test('deadline: a tool call still running at the tool wait is not awaited; the r
   assert.equal(rows.length, 2, 'the placeholder, then the landed result');
   assert.equal(rows[1].tool_call_id, rows[0].tool_call_id);
   assert.equal(rows[1].ok, true);
+});
+
+test('late tool lifecycle: pending result wakes one scoped continuation; duplicate, stop, and newer-turn events do not wake again', async () => {
+  const store = createMemoryStore();
+  const busy = new Map(), active = new Set();
+  const gate = { running: key => active.has(key), finish: key => active.delete(key) };
+  const scopeKey = personId => `${personId}:${P}`;
+  const startedAt = '2026-10-25T21:00:00.000Z';
+  const completedAt = '2026-10-25T21:00:02.000Z';
+  const late = { tool_call_id: 'late-job-1', started_at: startedAt, completed_at: completedAt, outcome: 'skill-pending' };
+  let finishTool, finishFollowup;
+  const followupDone = new Promise(resolve => { finishFollowup = resolve; });
+  const seen = [];
+  let continuationHistory = '', continuationToolCount = 0;
+  let scheduler;
+  scheduler = createLateToolNoticeScheduler({
+    store, busy, gate,
+    admit: ({ key }) => { active.add(key); busy.set(key, true); return { state: 'run', stop: new AbortController() }; },
+    run: async (item, notice) => {
+      seen.push({ person: item.person.id, project: item.project, step: notice.step });
+      assert.equal(scheduler.enqueue(item.person, item.project, late), false, 'the same result is deduplicated while processing');
+      await runChatTurn({
+        person: item.person, project: item.project, text: '', notice, store, ctx: mkCtx(store), model: 'm',
+        callModel: async ({ tools, messages }) => {
+          continuationToolCount = tools.length;
+          continuationHistory = messages.map(m => String(m.content ?? '')).join('\n');
+          return { text: 'The request is still waiting for its receipt and has not been saved. Should I check the receipt again?', calls: [], usage: {} };
+        },
+      });
+      finishFollowup();
+    },
+  });
+  const ctx = {
+    ...mkCtx(store),
+    sa: async name => name === 'story_atom_node'
+      ? new Promise(resolve => { finishTool = resolve; })
+      : ok({ time_points: 0 }),
+    onLateToolResult: result => scheduler.enqueue(person, P, result),
+  };
+  let calls = 0;
+  await runChatTurn({
+    person, project: P, text: 'Check the project.', store, ctx, model: 'm', toolWaitMs: 0,
+    callModel: async ({ tools }) => ++calls === 1
+      ? { text: '', calls: [toolCall(late.tool_call_id, 'graph_node', { node: 'cast_julie' })], usage: {} }
+      : { text: 'The project result is still pending. What should we do next?', calls: [], usage: {} },
+  });
+  assert.equal(typeof finishTool, 'function');
+  finishTool(ok({ status: 'pending', job_id: 'job_1' }));
+  await Promise.race([followupDone, new Promise((_, reject) => setTimeout(() => reject(new Error('late continuation timed out')), 1000))]);
+  assert.deepEqual(seen, [{ person: 'u1', project: P, step: 'skill-pending' }]);
+  assert.ok(continuationToolCount > 0, 'continuation can take a safe next action');
+  assert.match(continuationHistory, /pending/i);
+  assert.match(continuationHistory, /job_1/);
+  const rows = await store.readChat(person.id, P);
+  const replies = rows.filter(e => e.role === 'assistant').map(e => e.content);
+  assert.match(replies.at(-1), /still waiting for its receipt and has not been saved/i);
+  assert.equal(rows.filter(e => e.role === 'assistant' && e.tool_calls?.length).length, 1, 'the continuation did not repeat the tool');
+  assert.equal(scheduler.enqueue(person, P, late), false, 'completed result remains deduplicated');
+
+  const runCount = seen.length;
+  const stopStore = createMemoryStore();
+  const stopScheduler = createLateToolNoticeScheduler({ store: stopStore, busy, gate, admit: options => { active.add(options.key); return { state: 'run', stop: new AbortController() }; }, run: async () => { seen.push({ stopped: true }); } });
+  await stopStore.appendChat(person.id, P, [{ role: 'user', content: 'Please stop.', at: '2026-10-25T21:00:01.000Z' }]);
+  stopScheduler.enqueue(person, P, { ...late, tool_call_id: 'late-stop', outcome: 'skill-success' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(seen.length, runCount, 'a stop since the tool started suppresses the wake');
+
+  const newerStore = createMemoryStore();
+  const newerScheduler = createLateToolNoticeScheduler({ store: newerStore, busy, gate, admit: options => { active.add(options.key); return { state: 'run', stop: new AbortController() }; }, run: async () => { seen.push({ newer: true }); } });
+  await newerStore.appendChat(person.id, P, [{ role: 'user', content: 'I have the result; continue.', at: '2026-10-25T21:00:03.000Z' }]);
+  newerScheduler.enqueue(person, P, { ...late, tool_call_id: 'late-newer', outcome: 'skill-success' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(seen.length, runCount, 'a newer user turn already saw the result and suppresses auto-wake');
+  assert.equal(scheduler.pending(scopeKey(person.id)), 0);
 });
 
 test('local fixes: internal words become story words, and only the last "?" stays a question', () => {
@@ -334,7 +428,10 @@ test('SYSTEM is compact and carries the rules', () => {
   // Nik 2026-10-25 (TASK-215): 7000, for the workspace rule (one workspace per output and shape).
   assert.ok(s.length < 7000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
-  assert.match(s, /story-atom, morpheus-agents/);
+  // The names live in the read_skill tool's enum only (EJ loop: listing them twice pushed SYSTEM past its cap).
+  assert.match(s, /read_skill names: the list in its tool\./);
+  assert.doesNotMatch(s, /story-atom, morpheus-agents/);
+  assert.match(SYSTEM(P, []), /read_skill names: none available\./);
   assert.match(s, /verbatim/);
   assert.match(s, /Approve button on the card/);
   assert.match(s, /generate_image/);
@@ -345,15 +442,17 @@ test('SYSTEM carries the media rules: storyboard review in the Studio, reference
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show or describe the internal frame sheets\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
-  assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
-  // TASK-215 (Nik 2026-10-25): references first, then sketches of what the story says; only what the person confirms is written.
-  assert.match(s, /Ask for references first; with none, show sketches of what the story says \(explore\); write back only what the person confirms\./);
-  assert.match(s, /Looks \(outfits, injuries, character pictures\): use states;/);
+  assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("make her older"\), or picture details: fill_fields at once, no graph_find\./);
+  // EJ: a look is shown as a sketch at once (no "ask for references first"); a picked sketch or a given picture goes on its card at once.
+  assert.match(s, /To show a look: explore with node at once\. A picked sketch or given picture goes on its card at once \(media link, by name\)\. Write back only what the person confirms\./);
+  assert.doesNotMatch(s, /else ask for references first/);
+  assert.match(s, /Looks \(outfits, injuries\): use states; offer suggested looks in plain words; make only the chosen\./);
 });
 
 test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
   const s = SYSTEM(P, ['story-atom']);
-  const labels = ['1 STORY:', '2 GRAPH:', '3 COVER:', '4 CAST LOOKS:', '5 WORLD:', '6 STORYBOARD:', '7 VIDEO + FINAL CUT:'];
+  // EJ 2026-10-25 production order: workspace, look (checkpoint 1), cover as detail gathering, gaps, then the storyboard.
+  const labels = ['1 STORY:', '2 WORKSPACE:', '3 LOOK:', '4 COVER:', '5 GAPS:', '6 STORYBOARD:', '7 VIDEO + FINAL CUT:'];
   const at = labels.map(l => s.indexOf('\n' + l));
   assert.ok(at.every(i => i > 0), 'every phase line present: ' + at);
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
@@ -379,12 +478,13 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
   const catalog = s.split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
   for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
-  assert.match(s, /Before a skill's first use, call skill load with its name; follow its steps\./);
+  assert.match(s, /Load a skill once per chat \(skill load, its name\); its steps stay above: never load it again\./);
   assert.match(s, /Direct-tool skills \(build_graph, graph_note, add_source, fill_fields\) are called at once; load their steps only when unsure\./);
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
-  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  // Nik 2026-10-25 (goal line): goal-directed Socratic elicitation through imagery, pictures and embedded questions.
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
 test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
@@ -406,18 +506,19 @@ test('PROMPT_VERSION is chat-8 and every model cost record carries it', async ()
   assert.equal(rec.prompt_version, 'chat-8');
 });
 
-test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
+test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /You drive and gatekeep: lead, never wait to be led\./);
-  assert.match(s, /Walk the seven phases: confirm a good-enough phase briefly, move on; never past a missing Exit\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
+  assert.match(s, /^You use goal-directed Socratic elicitation/m);
+  assert.match(s, /Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none\./);
+  assert.match(s, /Never re-ask a supplied output or runtime\./);
+  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
-  assert.doesNotMatch(s, /Never name phases, skills or tools/);
+  assert.doesNotMatch(s, /You drive and gatekeep/);
 });
 
-test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
+test('persona: vague replies get one tentative default and a confirmation question', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Passive replies \("ok", "you decide", "whatever", "sounds good"\): propose one default and ask to confirm it\. Never record or say a choice the person did not state\./);
+  assert.match(s, /For a vague answer, offer one default and ask; record nothing first\./);
 });
 
 test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars', async () => {
@@ -426,14 +527,15 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 13000, 'tool JSON length ' + JSON.stringify(modelTools()).length);
-  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
-  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  const building = 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)';
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), building);
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), building);
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
@@ -493,16 +595,18 @@ test('SYSTEM states the direct-call rule: the skill tool is called at once, no r
   assert.match(s, /Direct-call rule: a message matching a story skill gets that tool at once; no read_skill or graph reads first\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
-  assert.match(s, /New full script or approved treatment: build_graph\./);
+  // EJ loop (gate 1): a treatment the person sends with "make this" is their approval; the build starts that turn.
+  assert.match(s, /A full script, or a treatment the person sends or approves \("make this"\): build_graph at once\./);
   assert.match(s, /read_skill only explains how\./);
   assert.match(s, /Fill-in \(direct call\):/);
 });
 
 test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(during a build, a cover question\)\. Status or receipt once per turn, when asked\./);
+  // EJ: everything is guided natural conversation: react, then guide; system status only when asked; the tell once, in the chat's words.
+  assert.match(s, /Natural talk: react to what you just showed or heard, then guide on\. No system status \(building, saved or not\) unless asked or a save they asked for failed; a build_graph or graph_note "tell" once, in your words; status or receipt calls once per turn, when asked\./);
+  assert.doesNotMatch(s, /during a build, a cover question/);
   assert.doesNotMatch(s, /END THE TURN/);
-  assert.match(s, /Status or receipt once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
@@ -569,16 +673,21 @@ test('attached script: a short one is answered from the text on the next turn to
   assert.match(earlier.content, /Our town is Brindle Hollow\./);
 });
 
-test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
+test('persona: one focused question when needed, with saved workspace choices reused', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Every reply ends with exactly one specific question, its last line\. One "\?" per reply\. Never open or dead-end\./);
-  // TASK-215 (Nik 2026-10-25): investigate, never invent: one question carries every sub-question its topic needs, and asks for references.
-  assert.match(s, /Investigate, never invent: one question carries every sub-question its topic needs\./);
-  assert.match(s, /then one question that also asks for references\. Save only what the person states\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
-  assert.match(s, /Gap order: cover \(style, genre, tone\), cast looks, places, then anything unresolved\. Keep prying, during a build too\./);
-  assert.doesNotMatch(s, /One or two questions/);
-  assert.doesNotMatch(s, /At most 2/);
+  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
+  assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
+  assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
+  // EJ loop (anti-abrasion, hard aversion): never an open pick or a step report; propose one named option from the story and ask only to
+  // confirm or change it; sketch at once; every stated detail is a saved note.
+  assert.match(s, /NEVER an open pick \("Which place first\?", "What should X be\?"\) or a step report \("The third step is done\."\): choose the gap, propose one named option from the story, ask only to confirm or change it\./);
+  assert.match(s, /No question lists; two details per question at most\./);
+  assert.doesNotMatch(s, /Suggest, then ask/);
+  // EJ: a suggested look, character or place is shown as a sketch that turn, so the person can lock it in sooner.
+  assert.match(s, /Show, don't tell: a look, character or place you suggest is a sketch this same turn \(fill_fields explore; never offer first\), not a description/);
+  assert.match(s, /Living notes: save each detail the person states or confirms that turn/);
+  assert.match(s, /Never invent plot, people or events\./);
+  assert.doesNotMatch(s, /numbered prompt/);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
@@ -893,17 +1002,17 @@ test('fallback question: each NOW state gets its own question, and a repeat of t
   assert.equal(fallbackQuestion({ building: true }), LOOK_QUESTION);
   assert.equal(fallbackQuestion({ cover: true }), LOOK_QUESTION);
   // A look answered (in the held notes or in the chat) and a main character with no look: ask how that character looks.
-  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'Julie', fields: { appearance: 'tall' } }, { name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'Julie', fields: { appearance: 'tall' } }, { name: 'Evan', fields: { role: 'lead' } }] }), 'Shall I sketch how Evan looks?');
   assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.') }), PLACE_QUESTION);
-  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: { role: 'lead' } }] }), 'How does Evan look?');
+  assert.equal(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: { role: 'lead' } }] }), 'Shall I sketch how Evan looks?');
   // A named note with no cast fields is not a character (N34): no "How does ... look?" for it.
-  assert.doesNotMatch(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), /How does Evan look\?/);
+  assert.doesNotMatch(fallbackQuestion({ cover: true, entries: answer(LOOK_QUESTION, 'Gritty realism.'), held: [{ name: 'Evan', fields: {} }] }), /Shall I sketch how Evan looks\?/);
   // Nothing known: the place question.
   assert.equal(fallbackQuestion({}), PLACE_QUESTION);
   // A repeat is skipped: the previous reply asked the making question, so the next applicable item is taken.
   assert.equal(fallbackQuestion({ finished: true, making: null, cover: true, entries: [asst('Saved. ' + MAKING_QUESTION)] }), LOOK_QUESTION);
   // The last item has a second wording when the place question repeats.
-  assert.equal(fallbackQuestion({ entries: [asst('Which place should we picture first?')] }), PLACE_QUESTION_2);
+  assert.equal(fallbackQuestion({ entries: [asst('Shall I sketch the main place of the story first?')] }), PLACE_QUESTION_2);
 });
 
 test('fallback question: an answered topic is skipped (place, look, each character), then the forward question for the stored making', () => {
@@ -924,13 +1033,13 @@ test('fallback question: an answered topic is skipped (place, look, each charact
   assert.equal(fallbackQuestion({ finished: true, making: 'video', cover: true, held: [JULIE], entries: all }), 'Shall we start the first shot with the opening scene?');
   // Characters without a look are asked one by one, unless the person already answered how that character looks.
   const EVAN = { name: 'Evan', fields: { role: 'lead' } };
-  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: all }), 'How does Evan look?');
-  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: [...all, ...answer('How does Evan look?', 'Older, grey coat.')] }), OPENING_QUESTION);
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: all }), 'Shall I sketch how Evan looks?');
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: [...all, ...answer('Shall I sketch how Evan looks?', 'Older, grey coat.')] }), OPENING_QUESTION);
   // A place note is not a character: no "How does ... look" for it.
   assert.equal(fallbackQuestion({ cover: true, held: [JULIE, { name: 'Docks', fields: { lighting: 'night' } }], entries: LOOK_ANSWERED }), OPENING_QUESTION);
   // A style note named for the story look is not a character: Julie is asked, the look note is not.
   const JULIE_BARE = { name: 'Julie', fields: { role: 'lead' } };
-  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'the story look', fields: {} }, JULIE_BARE], entries: LOOK_ANSWERED }), 'How does Julie look?');
+  assert.equal(fallbackQuestion({ cover: true, held: [{ name: 'the story look', fields: {} }, JULIE_BARE], entries: LOOK_ANSWERED }), 'Shall I sketch how Julie looks?');
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'the story look', fields: {} }], entries: LOOK_ANSWERED }), /How does .* look\?/);
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Style', fields: {} }, { name: 'Palette', fields: {} }], entries: LOOK_ANSWERED }), /How does .* look\?/);
 });
@@ -975,24 +1084,24 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
   assert.match(s, /Now: the story was cut off unfinished; first call build_graph with no arguments/);
 });
 
 test('NOW line: a finished graph with no making choice asks what we make first; a choice moves on to the cover; a build still wins', () => {
-  const ASK = 'the story is finished; first ask what we are making (comic, storyboard or video; film, trailer, social or music video) and its shape, then record it (projects, action making) and its workspace';
+  const ASK = 'the story is finished; first the workspace (what we make, scope, shape), then the first phase not done';
   const COVER = 'COVER or later (graph built; held answers: cover match first, then the cover unless done)';
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true }), ASK);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making: 'podcast' }), ASK, 'a value outside the choices asks again');
   for (const making of ['comic', 'storyboard', 'video']) assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making }), COVER, making);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: false }), COVER, 'not finished: no question');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building: look, cast, places only, no making choice; hold answers with cover hold; no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.match(s, /^Now: the story is finished; first ask what we are making/m);
+  assert.match(s, /^Now: the story is finished; first the workspace \(what we make, scope, shape\), then the first phase not done/m);
 });
 
 test('runChatTurn: a finished graph asks what we make; once the choice is stored, the NOW line moves on to the cover', async () => {
@@ -1005,7 +1114,7 @@ test('runChatTurn: a finished graph asks what we make; once the choice is stored
   };
   const callModel = async ({ messages }) => { systems.push(messages[0].content); return { text: 'Which one is it?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: 'Hi, where are we?', store, ctx, callModel, model: 'm' });
-  assert.match(systems[0], /^Now: the story is finished; first ask what we are making/m);
+  assert.match(systems[0], /^Now: the story is finished; first the workspace \(what we make, scope, shape\)/m);
   await store.setProject('u1', P, { making: 'storyboard' });
   await runChatTurn({ person, project: P, text: 'A storyboard.', store, ctx, callModel, model: 'm' });
   assert.match(systems[1], /^Now: COVER or later/m);
@@ -1036,7 +1145,7 @@ test('unfinished project: the first model call is build_graph, and no read runs 
 
 test('plain words (chat-6): no narration of lookups, saves or retries, and a held answer is never set, saved or in', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Never narrate your lookups, saves, retries or the build: say only the result, in story words, then the next question\./);
+  assert.match(s, /Never narrate lookups, saves or the build; say the result in story words\./);
   assert.match(s, /A held answer is never set, saved or in; say it is "noted"\./);
   assert.doesNotMatch(s, /Lead-ins:/, 'the lead-in rule asked for narration before tool calls; it is gone');
 });
@@ -1085,13 +1194,17 @@ test('stale Approve: a reply that says press Approve while the build runs gets o
 
 test('N11 wording: no invented choices, no repeats, the making question waits for a finished graph, plain words', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Never say "Noted", "it is" or "set" for a choice the person has not stated\./);
-  assert.match(s, /What the person said here wins over the script and your proposals: never re-ask it, never write or propose a contradicting look or age\./);
-  assert.match(s, /Say "press Approve" only when the NOW line says a build waits for it\./);
+  assert.match(s, /Never call a choice the person has not stated noted or set\./);
+  assert.match(s, /What they said wins over the script and your proposals: never re-ask or contradict it\./);
+  // EJ loop (gate 1): the build card made this turn also counts; the NOW line still reads STORY until the next turn.
+  assert.match(s, /Say "press Approve" only when the NOW line or this turn's build_graph result says a build waits for it\./);
   assert.match(s, /cover piece, pipeline, node, scene or time-point counts/);
   assert.match(s, /notes waiting/);
-  assert.match(s, /3 COVER: once the NOW line says finished, ask what we are making/);
-  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /no making choice/);
+  // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
+  assert.match(s, /2 WORKSPACE: what we make \(a video or a comic\), its scope and its shape \(aspect\); set it first, even while the story builds\./);
+  assert.match(s, /3 LOOK: checkpoint 1\. Sketch candidate looks \(fill_fields explore, node "the story look"\); on a pick, cover style_ref\./);
+  assert.match(s, /4 COVER: making the cover gathers the settings, cast bases and main places/);
+  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile phases 2-5/);
 });
 
 test('N11 caps: SYSTEM under 7000 at every NOW state with every skill, tool JSON under 13000', () => {
@@ -1244,7 +1357,7 @@ test('fallback question (N34): a name described in any free message is answered;
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [AUNT], entries: described }), /Aunt Mary/);
   assert.equal(fallbackQuestion({ cover: true, held: [AUNT], entries: described }), PLACE_QUESTION);
   // A bare yes or a short name mention does not describe her: she is still asked.
-  assert.equal(fallbackQuestion({ cover: true, held: [AUNT], entries: [...LOOK_ANSWERED, user('Yes, Aunt Mary.')] }), 'How does Aunt Mary look?');
+  assert.equal(fallbackQuestion({ cover: true, held: [AUNT], entries: [...LOOK_ANSWERED, user('Yes, Aunt Mary.')] }), 'Shall I sketch how Aunt Mary looks?');
   // The N14 answered note lists the described name, so the model does not ask again.
   assert.match(answeredNote([AUNT], described), /Aunt Mary: described by the person in the chat/);
   assert.doesNotMatch(answeredNote([AUNT], [...LOOK_ANSWERED]), /described by the person/);
@@ -1252,7 +1365,7 @@ test('fallback question (N34): a name described in any free message is answered;
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [LIGHTHOUSE], entries: LOOK_ANSWERED }), /lighthouse/);
   assert.equal(fallbackQuestion({ cover: true, held: [LIGHTHOUSE], entries: LOOK_ANSWERED }), PLACE_QUESTION);
   // Julie undescribed and in the cast (cast fields, no look): asked.
-  assert.equal(fallbackQuestion({ cover: true, held: [JULIE_BARE], entries: LOOK_ANSWERED }), 'How does Julie look?');
+  assert.equal(fallbackQuestion({ cover: true, held: [JULIE_BARE], entries: LOOK_ANSWERED }), 'Shall I sketch how Julie looks?');
   // A cast note with a look field, a place with lighting, a prop and a style note are never asked.
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Evan', fields: { role: 'lead', look: 'grey coat' } }], entries: LOOK_ANSWERED }), /Evan/);
   assert.doesNotMatch(fallbackQuestion({ cover: true, held: [{ name: 'Docks', fields: { lighting: 'night', role: 'set' } }], entries: LOOK_ANSWERED }), /Docks/);
@@ -1277,15 +1390,15 @@ test('passive answer (N35, N37): a short "your call" hands back the last questio
   const asst = content => ({ role: 'assistant', content });
   const asked = [asst('The docks come next. ' + OPENING_QUESTION)];
   assert.equal(passiveQuestion("Your call - suggest one and I'll confirm.", asked), OPENING_QUESTION);
-  assert.equal(passiveQuestion('Whatever works.', [asst('Which place should we picture first?')]), 'Which place should we picture first?');
+  assert.equal(passiveQuestion('Whatever works.', [asst('Shall I sketch the main place of the story first?')]), 'Shall I sketch the main place of the story first?');
   assert.equal(passiveQuestion('The docks at night, in the rain.', asked), null, 'a real answer is not passive');
   assert.equal(passiveQuestion('Your call.', [asst('Just a statement.')]), null, 'no question to hand back');
 });
 
 test('passive answer (N37): any question counts, and the loop-14 quote gets the propose line', () => {
   const asst = content => ({ role: 'assistant', content });
-  // The loop-14 quote: "Got it.\n\nWhich scene should we show next?" was asked again after "Your call - suggest one and I'll confirm."
-  assert.equal(passiveQuestion("Your call - suggest one and I'll confirm.", [asst('Got it.\n\nWhich scene should we show next?')]), 'Which scene should we show next?');
+  // The loop-14 quote: "Got it.\n\nShall I sketch the next scene?" was asked again after "Your call - suggest one and I'll confirm."
+  assert.equal(passiveQuestion("Your call - suggest one and I'll confirm.", [asst('Got it.\n\nShall I sketch the next scene?')]), 'Shall I sketch the next scene?');
   assert.equal(passiveQuestion('You decide.', [asst('Which look do you want for Evan?')]), 'Which look do you want for Evan?');
 });
 
@@ -1299,7 +1412,7 @@ test('passive answer (N35): the reply to "your call" gets the propose line once,
   await runChatTurn({ person, project: P, text: "Your call - suggest one and I'll confirm.", store, ctx, callModel, model: 'm', questionGuard: true });
   assert.equal(sent[0].filter(m => m.content === line).length, 1);
   const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
-  assert.doesNotMatch(stored, /What should the opening moment feel like\?/);
+  assert.doesNotMatch(stored, /Shall I sketch the opening moment next\?/);
   // The next message is a real answer: no propose line.
   await runChatTurn({ person, project: P, text: 'The docks at night, in the rain.', store, ctx, callModel, model: 'm', questionGuard: true });
   assert.equal(sent[1].filter(m => m.content === line).length, 0);
@@ -1318,9 +1431,9 @@ test('fallback question (N35): a reply that repeats a question the chat already 
 test('passive answer (N37): a reply that asks the same question again after "your call" asks to confirm its proposal instead, with no model call', async () => {
   const store = createMemoryStore();
   const ctx = { ...mkCtx(store), sa: async (name, args) => (name === 'story_atom_projects' && args.action === 'open' ? ok({ time_points: 0 }) : ok({})), activeBuild: async () => null };
-  await store.appendChat('u1', P, [{ role: 'assistant', content: 'Got it.\n\nWhich scene should we show next?', at: new Date().toISOString() }]);
+  await store.appendChat('u1', P, [{ role: 'assistant', content: 'Got it.\n\nShall I sketch the next scene?', at: new Date().toISOString() }]);
   const sent = [];
-  const callModel = async ({ messages }) => { sent.push(messages); return { text: 'The docks at dawn, with fog. Which scene should we show next?', calls: [], usage: {} }; };
+  const callModel = async ({ messages }) => { sent.push(messages); return { text: 'The docks at dawn, with fog. Shall I sketch the next scene?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: "Your call - suggest one and I'll confirm.", store, ctx, callModel, model: 'm', questionGuard: true });
   assert.equal(sent.length, 1, 'the fix is local: one model call only');
   const said = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1).content;
@@ -1656,7 +1769,9 @@ test('N28 making: a storyboard stored this turn means no form question in the sa
     return replies.shift() ?? { text: 'Noted.', calls: [], usage: {} };
   };
   await runChatTurn({ person, project: P, text: 'Storyboard.', store, ctx, callModel, model: 'm', questionGuard: true });
-  const ASK = 'first ask what we are making';
+  // EJ: the look first (priority 0), then the form; the form part of the NOW line still leaves once the making is stored.
+  // The NOW line's own words (the phase list names what we make on every turn).
+  const ASK = 'Now: the story is finished; first the workspace';
   assert.ok(String(seen[0][0].content).includes(ASK), 'before the making is stored, the NOW line asks the form');
   assert.ok(seen.slice(1).every(m => !String(m[0].content).includes(ASK)), 'after it is stored, the NOW line does not');
   const stored = await store.readChat('u1', P);
@@ -1666,4 +1781,89 @@ test('N28 making: a storyboard stored this turn means no form question in the sa
   await runChatTurn({ person, project: P, text: 'Ok.', store, ctx, callModel, model: 'm', questionGuard: true });
   assert.ok(!String(seen.at(-1)[0].content).includes(ASK), 'the next turn reads the stored making');
   assert.ok((await store.readChat('u1', P)).every(e => !String(e.content ?? '').includes('What are we making')), 'no form question later');
+});
+
+// EJ checkpoint 1: with no style reference (Story Atom has no look node), the NOW line asks for the look sketches first.
+test('checkpoint 1: a finished story with no style reference gets the checkpoint line; a held reference clears it', async () => {
+  const store = createMemoryStore();
+  const ctx = { ...mkCtx(store), sa: async (name, args) => {
+    if (name === 'story_atom_projects') return ok({ project_id: P, name: 'Julie Opening', time_points: 12, living_stage_complete: true });
+    if (name === 'story_atom_find' && args.kind === 'media_style') return ok({ nodes: [] });
+    return ok({});
+  } };
+  const seen = [];
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'Here is an idea. Does it feel right?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: 'What next?', store, ctx, callModel, model: 'm' });
+  assert.match(String(seen[0][0].content), /^Now: the story is finished; no style reference yet: phase 3 now \(checkpoint 1\)$/m);
+  await store.writeHeld('u1', P, [{ id: 'held_1', name: 'the story look', fields: {}, text: '', style_ref: 'media_' + 'a'.repeat(32), at: 'x' }]);
+  seen.length = 0;
+  await runChatTurn({ person, project: P, text: 'And now?', store, ctx, callModel, model: 'm' });
+  assert.doesNotMatch(String(seen[0][0].content), /no style reference yet/);
+});
+
+test('quick saves run past the tool budget: links, workspace settings, cover holds and style, detail writes, notes; not builds or sketches', async () => {
+  const { isQuickSave } = await import('./chat.mjs');
+  const J = o => JSON.stringify(o);
+  assert.equal(isQuickSave('media', J({ action: 'link', media_id: 'm', role: 'style_ref' })), true);
+  assert.equal(isQuickSave('media', J({ action: 'list' })), false);
+  assert.equal(isQuickSave('workspace', J({ action: 'create', output: 'film' })), true);
+  assert.equal(isQuickSave('workspace', J({ action: 'read' })), false);
+  assert.equal(isQuickSave('cover', J({ action: 'style_ref', media_id: 'm' })), true);
+  assert.equal(isQuickSave('cover', J({ action: 'plan' })), false);
+  assert.equal(isQuickSave('fill_fields', J({ action: 'write' })), true);
+  assert.equal(isQuickSave('fill_fields', J({ action: 'explore' })), false);
+  assert.equal(isQuickSave('graph_note', J({ action: 'note', text: 'x' })), true);
+  assert.equal(isQuickSave('build_graph', J({})), false);
+  assert.equal(isQuickSave('read_skill', J({ name: 'x' })), false);
+});
+
+test('a quick save that landed backs its claim: a picture or look link, a workspace setting, a cover style', async () => {
+  const { isSaveWrite } = await import('./chat.mjs');
+  const J = o => JSON.stringify(o);
+  assert.equal(isSaveWrite('media', J({ action: 'link', media_id: 'm', role: 'style_ref' })), true);
+  assert.equal(isSaveWrite('workspace', J({ action: 'create', output: 'film' })), true);
+  assert.equal(isSaveWrite('cover', J({ action: 'style_ref', media_id: 'm' })), true);
+  assert.equal(isSaveWrite('media', J({ action: 'list' })), false);
+  assert.equal(isSaveWrite('read_skill', J({ name: 'x' })), false);
+});
+
+test('lookDescriber reads the look picture through its Morpheus delivery link and returns one style line', async () => {
+  const { lookDescriber } = await import('./chat.mjs');
+  const seen = [];
+  const morpheus = async (name, args) => { seen.push([name, args]); return { structuredContent: { _meta: { delivery_url: 'http://localhost:3217/dev-storage/x.png' } } }; };
+  const fetchImpl = async () => ({ ok: true, headers: { get: h => (h === 'content-type' ? 'image/png' : null) }, body: (async function* () { yield new Uint8Array([1, 2, 3]); })() });
+  const call = async ({ messages }) => {
+    assert.match(messages[0].content, /only the visual style/);
+    assert.equal(messages[1].content[1].type, 'image_url');
+    assert.match(messages[1].content[1].image_url.url, /^data:image\/png;base64,/);
+    return { text: '  Warm sunlit film photograph,\n visible grain, deep blue and red. ' };
+  };
+  const describe = lookDescriber({ call, morpheus, project: 'project_one', fetchImpl });
+  assert.equal(await describe('media_' + 'a'.repeat(32)), 'Warm sunlit film photograph, visible grain, deep blue and red.');
+  assert.deepEqual(seen[0], ['get_media_delivery', { project_id: 'project_one', media_id: 'media_' + 'a'.repeat(32) }]);
+  // No delivery link, no call.
+  const none = lookDescriber({ call: async () => { throw new Error('no call'); }, morpheus: async () => ({ structuredContent: {} }), project: 'p', fetchImpl });
+  assert.equal(await none('m'), '');
+});
+
+test('a sketch claimed in words with no sketch drawn is said as a proposal', async () => {
+  const { SKETCH_CLAIM_RE } = await import('./chat.mjs');
+  const said = 'For the merchant, here’s a visual sketch: a middle-aged man in a neat, dark robe. Does that feel close?';
+  assert.equal(said.replace(SKETCH_CLAIM_RE, 'I picture '), 'For the merchant, I picture a middle-aged man in a neat, dark robe. Does that feel close?');
+  assert.equal(SKETCH_CLAIM_RE.test('Here are four sketches of the look.'), false, 'a card of sketches is not this claim');
+});
+
+test('loop 8: a graph edit the person asked for is a quick save; a skill load is not', async () => {
+  const { isQuickSave } = await import('./chat.mjs');
+  assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { op: 'fold', node: 'Uncle Tom', target: 'Tom' } })), true);
+  assert.equal(isQuickSave('skill', JSON.stringify({ action: 'load', name: 'graph-edit' })), false);
+  assert.equal(isQuickSave('skill', JSON.stringify({ action: 'run', name: 'graph-edit', input: { request: 'combine them' } })), false);
+});
+
+test('a reply never carries its own picture or file links; a lead-in left pointing at nothing goes too', async () => {
+  const { dropReplyLinks } = await import('./chat.mjs');
+  const reply = 'Two pictures have come back so far. Here they are:\n\n![Preview 1](http://localhost:3217/dev-storage/Some Title//output_0.png)\n\n![Preview 2](http://localhost:3217/dev-storage/Some Title//output_0.png)\n\nShall we go on?';
+  assert.equal(dropReplyLinks(reply), 'Two pictures have come back so far.\n\nShall we go on?');
+  assert.equal(dropReplyLinks('See [the card](https://example.com/x) above.'), 'See the card above.');
+  assert.equal(dropReplyLinks('Nothing to strip here.'), 'Nothing to strip here.');
 });

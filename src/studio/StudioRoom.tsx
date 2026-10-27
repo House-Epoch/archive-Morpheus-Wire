@@ -6,6 +6,7 @@ import '../vendor/graph-navigator/graph-navigator.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
+import { WorkspaceHeader } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
@@ -15,10 +16,17 @@ import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resu
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
 import { catchUpSteps } from './catch-up';
+import { beginConversationScope, conversationBody, conversationUrl, isCurrentConversationScope, isUnsupportedConversationsEndpoint } from './conversation-scope.mjs';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
 type Pending = ChatFile & { key: string };
+type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
+const CONVERSATION_OUTPUTS = [
+  { value: 'film', label: 'Film' }, { value: 'trailer', label: 'Trailer' }, { value: 'social', label: 'Social' },
+  { value: 'comic', label: 'Comic' }, { value: 'music_video', label: 'Music video' },
+];
+const CONVERSATION_ASPECTS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
 const PASTE_AS_SCRIPT = 3000;
 const MAX_SCRIPT = 600000;
@@ -101,7 +109,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
-      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph, { mergedInto: shaped.canonicalOf })).then(readWindow);
+      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(readWindow);
     };
     // Data is applied the moment it arrives; the graph is reshaped and drawn at most once per frame.
     const paint = () => {
@@ -411,6 +419,21 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => cancelAnimationFrame(f);
   }, [graphShown]);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [conversations, setConversations] = useState<StudioConversation[]>([]);
+  const [conversationId, setConversationId] = useState('');
+  const activeConversation = conversations.find(c => c.id === conversationId) ?? null;
+  const activeWorkspaceId = activeConversation?.workspace_id ?? null;
+  const conversationIdRef = useRef('');
+  const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
+  const conversationMetadataRequest = useRef(0);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [conversationsAvailable, setConversationsAvailable] = useState(true);
+  const [legacyFallback, setLegacyFallback] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newOutput, setNewOutput] = useState('');
+  const [newAspectRatio, setNewAspectRatio] = useState('');
+  const [newRuntimeSeconds, setNewRuntimeSeconds] = useState('');
   // The run of the chat's latest build card, set on the page's first load (its card catches up on the steps it missed, N52).
   const [catchUp, setCatchUp] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -440,13 +463,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   // Bumped on each project switch, so a late server read never lands in another project's chat.
   const epoch = useRef(0);
   // Build notices wait here while a person turn runs; one is sent at a time. Each run and step is queued once per page.
-  const [notices, setNotices] = useState<(Notice & { project: string })[]>([]);
+  const [notices, setNotices] = useState<(Notice & { project: string; conversationId: string })[]>([]);
   const noticed = useRef(new Set<string>());
-  const queueNotice = (n: Notice) => {
-    const key = n.run + ':' + n.step;
+  const queueNotice = (n: Notice, forConversation = conversationIdRef.current) => {
+    if (!forConversation) return;
+    const key = forConversation + ':' + n.run + ':' + n.step;
     if (noticed.current.has(key)) return;
     noticed.current.add(key);
-    setNotices(q => [...q, { ...n, project }]);
+    setNotices(q => [...q, { ...n, project, conversationId: forConversation }]);
   };
   const toEnd = () => { const s = scroller.current; if (s) s.scrollTop = s.scrollHeight; };
   // Follow new messages only while the reader is near the bottom; a new project or a finished load opens at the newest.
@@ -468,24 +492,89 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   useEffect(() => {
     let live = true;
     epoch.current++;
-    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
+    conversationMetadataRequest.current++;
+    conversationIdRef.current = '';
+    beginConversationScope(conversationScope, project, '');
+    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setConversations([]); setConversationId(''); setConversationsLoading(true); setConversationsAvailable(true); setLegacyFallback(false); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
+    setNotices([]); setDraft(''); setAttached(null); setCreateOpen(false);
     uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
       .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
-    studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
+    const listRequest = conversationMetadataRequest.current;
+    studio<{ conversations?: StudioConversation[]; default_conversation_id?: string; available?: boolean }>(token, '/conversations?project=' + encodeURIComponent(project))
       .then(r => {
-        if (!live) return;
-        const list = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
-        setMessages(list);
-        queueNotice({ run: ('open-' + PAGE_ID + '-' + project).replace(/[^\w-]/g, '').slice(0, 80), step: 'open' });
-        // The newest build card of the chat names the run to catch up (the last one, not the first).
-        setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
+        if (!live || listRequest !== conversationMetadataRequest.current) return;
+        const list = (Array.isArray(r.conversations) ? r.conversations : []).filter(c => c && typeof c.id === 'string' && typeof c.title === 'string'
+          && (c.workspace_id === null || typeof c.workspace_id === 'string')
+          && (c.output == null || typeof c.output === 'string') && (c.aspect_ratio == null || typeof c.aspect_ratio === 'string'));
+        setConversationsAvailable(r.available !== false);
+        const selected = list.find(c => c.id === r.default_conversation_id) ?? list[0];
+        setConversations(list);
+        if (!selected) { setError('Conversations are unavailable for this project.'); setConversationsLoading(false); setLoading(false); return; }
+        conversationIdRef.current = selected.id;
+        beginConversationScope(conversationScope, project, selected.id);
+        setConversationId(selected.id);
+        setConversationsLoading(false);
       })
-      .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
-      .finally(() => { if (live) setLoading(false); });
+      .catch(async error => {
+        if (!live) return;
+        if (!isUnsupportedConversationsEndpoint(error)) {
+          setError(error instanceof Error ? error.message : 'The conversations could not be loaded.');
+          setConversationsLoading(false); setLoading(false);
+          return;
+        }
+        try {
+          const legacy = await studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project));
+          if (!live) return;
+          setLegacyFallback(true); setConversationsAvailable(false); setConversations([]);
+          conversationIdRef.current = 'legacy';
+          beginConversationScope(conversationScope, project, 'legacy');
+          setConversationId('legacy');
+          const list = (legacy.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
+          setMessages(list);
+          queueNotice({ run: ('open-' + PAGE_ID + '-' + project).replace(/[^\w-]/g, '').slice(0, 80), step: 'open' }, 'legacy');
+          setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
+        } catch (legacyError) {
+          if (live) setError(legacyError instanceof Error ? legacyError.message : 'The earlier conversation could not be loaded.');
+        } finally {
+          if (live) { setConversationsLoading(false); setLoading(false); }
+        }
+      });
     return () => { live = false; turn.current?.abort(); turn.current = null; uploads.current.forEach(c => c.abort()); uploads.current.clear(); };
   }, [token, project]);
+  useEffect(() => {
+    if (!conversationId || conversationIdRef.current !== conversationId) return;
+    let live = true;
+    const generation = beginConversationScope(conversationScope, project, conversationId);
+    const requestEpoch = ++epoch.current;
+    stick.current = true; setMessages([]); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
+    uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
+    studio<{ messages?: ChatMessage[] }>(token, conversationUrl('/chat', project, conversationId))
+      .then(r => {
+        if (!live || !isCurrentConversationScope(conversationScope, project, conversationId, generation) || requestEpoch !== epoch.current) return;
+        const list = (r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }));
+        setMessages(list);
+        queueNotice({ run: ('open-' + PAGE_ID + '-' + project + '-' + conversationId).replace(/[^\w-]/g, '').slice(0, 80), step: 'open' }, conversationId);
+        setCatchUp([...list].reverse().flatMap(m => [...m.tools].reverse()).map(buildCardOf).find(c => c)?.run ?? null);
+      })
+      .catch(() => { if (live && requestEpoch === epoch.current) setError('The earlier conversation could not be loaded.'); })
+      .finally(() => { if (live && requestEpoch === epoch.current) setLoading(false); });
+    return () => { live = false; turn.current?.abort(); turn.current = null; };
+  }, [token, project, conversationId]);
+  const refreshConversationMetadata = (expectedProject: string, expectedConversation: string, generation: number) => {
+    const request = ++conversationMetadataRequest.current;
+    return studio<{ conversations?: StudioConversation[]; available?: boolean }>(token, '/conversations?project=' + encodeURIComponent(expectedProject))
+      .then(r => {
+        if (request !== conversationMetadataRequest.current || !isCurrentConversationScope(conversationScope, expectedProject, expectedConversation, generation)) return;
+        const list = (Array.isArray(r.conversations) ? r.conversations : []).filter(c => c && typeof c.id === 'string' && typeof c.title === 'string'
+          && (c.workspace_id === null || typeof c.workspace_id === 'string')
+          && (c.output == null || typeof c.output === 'string') && (c.aspect_ratio == null || typeof c.aspect_ratio === 'string'));
+        setConversations(list);
+        setConversationsAvailable(r.available !== false);
+      })
+      .catch(() => undefined);
+  };
   // Record that this project was just opened (for "Recently opened"); silent on failure.
   useEffect(() => {
     studio<{ opened_at?: string }>(token, '/projects/' + encodeURIComponent(project) + '/opened', { method: 'POST' }).catch(() => undefined);
@@ -504,11 +593,42 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     }, 60);
   };
 
-  const reset = () => {
-    if (busy || !window.confirm('Start a new conversation? The current one will be cleared.')) return;
-    setError('');
-    studio<{ ok: boolean }>(token, '/chat?project=' + encodeURIComponent(project), { method: 'DELETE' })
-      .then(() => setMessages([])).catch(e => setError(e.message));
+  const selectConversation = (id: string, newlyCreated?: StudioConversation) => {
+    const conversation = conversations.find(c => c.id === id) ?? newlyCreated;
+    if (!conversation || id === conversationIdRef.current || busyNow.current) return;
+    conversationIdRef.current = id;
+    conversationMetadataRequest.current++;
+    beginConversationScope(conversationScope, project, id);
+    epoch.current++;
+    turn.current?.abort(); turn.current = null; setTurnBusy(false);
+    uploads.current.forEach(c => c.abort()); uploads.current.clear();
+    setConversations(items => newlyCreated ? [...items.filter(c => c.id !== id), newlyCreated] : items);
+    setConversationId(id); setMessages([]); setDraft(''); setAttached(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
+    if (box.current) box.current.style.height = '';
+  };
+  const openNewConversation = () => {
+    const current = conversations.find(c => c.id === conversationId);
+    setNewOutput(current?.output ?? CONVERSATION_OUTPUTS[0].value);
+    setNewAspectRatio(current?.aspect_ratio ?? CONVERSATION_ASPECTS[0]);
+    setNewRuntimeSeconds(current?.runtime_seconds ? String(current.runtime_seconds) : '');
+    setCreateOpen(true); setError('');
+  };
+  const createConversation = (withSettings = false) => {
+    if (busy || creatingConversation || !conversationsAvailable) return;
+    const runtime = newRuntimeSeconds.trim() ? Number(newRuntimeSeconds) : undefined;
+    if (withSettings && (!newOutput || !newAspectRatio)) return;
+    if (withSettings && runtime !== undefined && (!Number.isSafeInteger(runtime) || runtime <= 0)) { setError('Enter a whole number of seconds.'); return; }
+    setCreatingConversation(true); setError('');
+    studio<{ conversation?: StudioConversation }>(token, '/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, ...(withSettings ? { output: newOutput, aspect_ratio: newAspectRatio, ...(runtime ? { runtime_seconds: runtime } : {}) } : {}) }) })
+      .then(r => {
+        const c = r.conversation;
+        if (!c || typeof c.id !== 'string' || typeof c.title !== 'string' || !(c.workspace_id === null || typeof c.workspace_id === 'string')) throw Error('conversation_create');
+        setCreateOpen(false);
+        selectConversation(c.id, c);
+      })
+      .catch(() => setError('The conversation could not be created.'))
+      .finally(() => setCreatingConversation(false));
   };
 
   const attachText = (name: string, text: string) => {
@@ -542,7 +662,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     setError('');
     setFiles(fs => [...fs, { key, id: '', name: file.name, type, size: file.size, kind: kindOf(type) }]);
     try {
-      const a = await studio<ChatFile>(token, '/attachments?project=' + encodeURIComponent(project) + '&name=' + encodeURIComponent(file.name),
+      const a = await studio<ChatFile>(token, '/attachments?project=' + encodeURIComponent(project) + '&conversation_id=' + encodeURIComponent(conversationIdRef.current) + '&name=' + encodeURIComponent(file.name),
         { method: 'POST', body: file, headers: { 'Content-Type': type }, signal: ctrl.signal });
       uploads.current.delete(key);
       setFiles(fs => fs.map(f => f.key === key ? { ...f, id: a.id, kind: a.kind } : f));
@@ -572,7 +692,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if ((!text && !attached && !files.length) || busy || loading || uploading) return;
+    if ((!text && !attached && !files.length) || busy || loading || uploading || !conversationId) return;
     submit(text, attached, messages, files.map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind })));
     setFiles([]);
   };
@@ -605,8 +725,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const reconcile = () => {
     if (busyNow.current || loading) return;
     const e = epoch.current;
-    studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
-      .then(r => { if (e === epoch.current) setMessages(all => busyNow.current ? all : reconcileReplies(all, r.messages ?? [])); })
+    const selected = conversationIdRef.current;
+    if (!selected) return;
+    const generation = conversationScope.current?.generation;
+    if (generation === undefined) return;
+    studio<{ messages?: ChatMessage[] }>(token, conversationUrl('/chat', project, selected))
+      .then(r => {
+        if (e !== epoch.current || !isCurrentConversationScope(conversationScope, project, selected, generation)) return;
+        setMessages(all => busyNow.current ? all : reconcileReplies(all, r.messages ?? []));
+        void refreshConversationMetadata(project, selected, generation);
+      })
       .catch(() => undefined);
   };
   const reconcileNow = useRef(reconcile);
@@ -618,6 +746,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   }, []);
   // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
   const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
+    const selectedConversation = conversationIdRef.current;
+    if (!selectedConversation) return;
+    let activeTurnConversation = selectedConversation;
+    const generation = conversationScope.current?.generation ?? 0;
+    const isCurrentTurn = () => isCurrentConversationScope(conversationScope, project, activeTurnConversation, generation);
     const shown = text || (source ? 'Here is my script.' : '');
     setFailed(null);
     const history = notice ? prior : [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
@@ -636,27 +769,40 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       if (!notice) setFailed({ text, source, files: attach });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
-      if (stop.signal.aborted) return;
-      const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
+      body: JSON.stringify(conversationBody(project, selectedConversation, { text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) })) }, (event, data) => {
+      if (stop.signal.aborted || !isCurrentTurn()) return;
+      const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured']; conversation?: StudioConversation };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
       else if (event === 'replace') update(m => replaceText(m, d.from ?? '', d.text ?? ''));
       else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running', args: d.args }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.skipped ? 'skipped' : d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
+      else if (event === 'conversation_updated' && d.conversation) {
+        const updatedConv = d.conversation;
+        setConversations(items => items.some(c => c.id === updatedConv.id) ? items.map(c => c.id === updatedConv.id ? updatedConv : c) : [...items, updatedConv]);
+      } else if (event === 'conversation_switched' && d.conversation) {
+        const nextConv = d.conversation;
+        activeTurnConversation = nextConv.id;
+        conversationIdRef.current = nextConv.id;
+        if (conversationScope.current) conversationScope.current.conversationId = nextConv.id;
+        setConversations(items => items.some(c => c.id === nextConv.id) ? items.map(c => c.id === nextConv.id ? nextConv : c) : [...items, nextConv]);
+        setConversationId(nextConv.id);
+      }
       else if (event === 'error') { gone = true; fail(); }
       // A build step folded into the person's turn that was running: no reply of its own, so its empty placeholder goes (only if it is still there).
       else if (event === 'folded') setMessages(all => { const last = all[all.length - 1]; return last && last.role === 'assistant' && !last.content && !last.tools.length ? all.slice(0, -1) : all; });
     }, stop.signal)
       .catch(err => {
+        if (!isCurrentTurn()) return;
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
-        if (notice && msg === 'chat_busy') { setMessages(all => all.slice(0, -1)); window.setTimeout(() => setNotices(q => [{ ...notice, project }, ...q]), 3000); }
+        if (notice && msg === 'chat_busy') { setMessages(all => all.slice(0, -1)); window.setTimeout(() => setNotices(q => [{ ...notice, project, conversationId: selectedConversation }, ...q]), 3000); }
         else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
       // The turn is over, however it ended: the page takes the stored chat now, and once more after a moment in case the server saved
       // its reply after the stream closed (an aborted or folded turn).
       .finally(() => {
+        if (!isCurrentTurn()) return;
         if (!stop.signal.aborted) setTurnBusy(false);
         if (turn.current === stop) turn.current = null;
         reconcileNow.current();
@@ -664,23 +810,53 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       });
   };
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
-  // A notice for a project that is no longer open is dropped: it belongs to that project's chat, not this one.
+  // A notice for a project or conversation that is no longer open is dropped before it can write to another transcript.
   useEffect(() => {
     if (busy || loading || !notices.length) return;
     const [next, ...rest] = notices;
     setNotices(rest);
-    if (next.project === project) submit('', null, messages, [], { run: next.run, step: next.step });
-  }, [busy, loading, notices]);
+    if (next.project === project && next.conversationId === conversationId) submit('', null, messages, [], { run: next.run, step: next.step });
+  }, [busy, loading, notices, conversationId]);
 
   return (
-    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room">
+    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" data-workspace-id={activeWorkspaceId ?? undefined}>
       <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
         controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
-        <header className="st-chat-head">
-          <div className="st-chat-who">{name ? <><strong className="st-who-name" title={name}>{name}</strong><strong className="st-who-chat" aria-hidden="true">Chat</strong></> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
-          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading || !messages.length} data-testid="studio-new-conversation">New chat</button></header>
+        {/* EJ 2026-10-25: the chat's header is its workspace. The project (story, graph) stays the same across conversations; each
+            conversation is one workspace on it, picked from the menu, and the slate shows what is set, so the person sees a setting
+            land. No Clear: a new conversation starts fresh instead. */}
+        <WorkspaceHeader projectName={name ?? ''} conversations={conversations} activeId={conversationId}
+          switchable={conversationsAvailable && !legacyFallback && conversations.length > 0}
+          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask} />
+        {createOpen ? (
+          <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
+            style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
+            <form onSubmit={e => { e.preventDefault(); createConversation(true); }} style={{ width: 'min(100%, 420px)', display: 'grid', gap: 12, padding: 20, borderRadius: 14, background: 'var(--st-panel, #151a2a)', boxShadow: '0 16px 48px rgba(0,0,0,.4)' }}>
+              <h2 id="st-new-conversation-title">New conversation</h2>
+              <p>Same story and graph, a new workspace. These settings are optional: the chat can set them with you.</p>
+              <label>Output
+                <select value={newOutput} onChange={e => setNewOutput(e.target.value)} required data-testid="studio-new-output">
+                  {CONVERSATION_OUTPUTS.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
+                </select>
+              </label>
+              <label>Aspect ratio
+                <select value={newAspectRatio} onChange={e => setNewAspectRatio(e.target.value)} required data-testid="studio-new-aspect">
+                  {CONVERSATION_ASPECTS.map(x => <option key={x} value={x}>{x}</option>)}
+                </select>
+              </label>
+              <label>Duration in seconds (optional)
+                <input type="number" min="1" step="1" value={newRuntimeSeconds} onChange={e => setNewRuntimeSeconds(e.target.value)} data-testid="studio-new-runtime" />
+              </label>
+              <div className="st-conversation-actions">
+                <button type="button" className="cc-btn-quiet" onClick={() => setCreateOpen(false)} disabled={creatingConversation}>Cancel</button>
+                <button type="button" className="cc-btn-quiet" disabled={creatingConversation || !conversationsAvailable} onClick={() => createConversation(false)} data-testid="studio-new-conversation">Start without settings</button>
+                <button type="button" className="cc-btn-quiet" disabled={creatingConversation || !conversationsAvailable} onClick={() => createConversation(true)} data-testid="studio-conversation-options">{creatingConversation ? 'Creating…' : 'Create with these options'}</button>
+              </div>
+            </form>
+          </div>
+        ) : null}
         <div ref={scroller} className={'st-messages' + (scrolled ? ' is-scrolled' : '') + (aboveEnd ? ' is-above-end' : '')}
           onLoadCapture={e => {
             // A picture finishing late grows the list; stay on the newest if the image is in one of the last three messages.
@@ -698,12 +874,19 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
               {m.tools.map(t => { const card = buildCardOf(t);
-                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={queueNotice} /> : null; })}
+                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={n => queueNotice(n, conversationId)} /> : null; })}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
               {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
-              {m.tools.map(t => t.name === 'fill_fields' && Array.isArray(t.structured?.explore) ? <ExploreCard key={t.id} token={token} images={t.structured.explore as ExploreImage[]} /> : null)}
+              {m.tools.map(t => {
+                const structured = t.structured;
+                const images = structured?.explore;
+                const nodeId = typeof structured?.node_id === 'string' && structured.node_id.trim() ? structured.node_id : undefined;
+                return Array.isArray(images)
+                  ? <ExploreCard key={t.id} token={token} images={images as ExploreImage[]} project={project} nodeId={nodeId} conversationId={conversationId} />
+                  : null;
+              })}
               </MessageView>
               {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.some(t => t.state === 'running')
                 ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">{m.tools.length ? 'Working on it…' : 'Thinking…'}</span></span> : null}
@@ -750,7 +933,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
-          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach files" title="Attach files" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
+          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach files" title="Attach files" disabled={busy || loading || !conversationId} onClick={() => picker.current?.click()} data-testid="attach-script">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
           </button>
           <textarea ref={box} rows={1} value={draft} placeholder={busy ? 'Write your next message…' : 'Message Morpheus'} aria-label="Message Morpheus" data-testid="studio-input"
@@ -759,7 +942,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           {busy
             ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button>
-            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={(!draft.trim() && !attached && !files.length) || uploading} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
+            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={(!draft.trim() && !attached && !files.length) || uploading || loading || !conversationId} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">

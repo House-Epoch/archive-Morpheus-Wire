@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphFinished, graphUnfinished } from './build-facts.mjs';
+import { activeBuildOf, graphFinished, graphUnfinished } from './build-facts.mjs';
 
 // The overview shape Story Atom returned live for an unfinished project (story_atom_projects open, dev 3236, 2026-10-24).
 const LIVE_UNFINISHED = {
@@ -35,4 +35,13 @@ test('graphUnfinished: no time points is not unfinished, and a missing overview 
   assert.equal(graphUnfinished({ ...LIVE_UNFINISHED, time_points: 0 }), false);
   assert.equal(graphUnfinished({ living_stage_complete: false }), false);
   assert.equal(graphUnfinished(undefined), false);
+});
+
+test('activeBuildOf: a held run with its launch is live; one restored without it (after a restart) is not', () => {
+  const held = { id: 'pg_a', user: 'u1', project: 'project_a', status: 'awaiting_approval', requested: '2026-10-25T00:00:00Z', launch: () => undefined };
+  assert.equal(activeBuildOf(new Map([[held.id, held]]), 'u1')?.run_id, 'pg_a');
+  const restored = { ...held, launch: undefined };
+  assert.equal(activeBuildOf(new Map([[restored.id, restored]]), 'u1'), null);
+  const running = { ...restored, id: 'pg_b', status: 'running' };
+  assert.equal(activeBuildOf(new Map([[restored.id, restored], [running.id, running]]), 'u1')?.run_id, 'pg_b');
 });
