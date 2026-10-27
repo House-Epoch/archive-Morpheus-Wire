@@ -2,7 +2,7 @@
 // about the form is answered (T20, T21, T16 of the CN61 sweep).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { oneQuestion, lastQuestionOnly, runChatTurn, transcript } from './chat.mjs';
+import { oneQuestion, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_n62_quotes_comic';
@@ -65,57 +65,3 @@ test('N62 T20 (CN61 probe history): the quoted question stays a statement; the t
   assert.ok(/\?["'”’*_)\s]*$/.test(bubble.trim()), bubble);
 });
 
-test('N62 T20: a reply whose only "?" is inside a quote has no question, so the turn gets one', async () => {
-  assert.equal(oneQuestion('Julie asked, "who are you?"'), false);
-  assert.equal(lastQuestionOnly('Julie asked, "who are you?"'), 'Julie asked, "who are you?"');
-  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie asked, "who are you?"' });
-  assert.ok(bubble.startsWith('Julie asked, "who are you?"'), bubble);
-  assert.equal(outsideQuotes(bubble).match(/\?/g)?.length ?? 0, 1, bubble);
-  assert.ok(/\?["'”’*_)\s]*$/.test(bubble.trim()), bubble);
-});
-
-test('N62 T21: a quoted question at the end is dialogue, not the question; no empty quote pair is left', async () => {
-  const bubble = await turn({ history: HIST_PLACE(), held: [JULIE()], text: 'Julie is seventeen.', reply: 'Julie’s look is noted. "Shall I sketch the main place of the story first?"' });
-  assert.ok(!bubble.includes('""'), bubble);
-  assert.ok(!bubble.includes('Shall I sketch the main place of the story first?'), bubble);
-  assert.equal(questionMarks(bubble), 1, bubble);
-  assert.ok(/\?["'”’*_)\s]*$/.test(bubble.trim()), bubble);
-});
-
-test('N62 T21: after a drop, an empty quote pair and doubled spaces are removed', () => {
-  assert.equal(lastQuestionOnly('He said ""  and left. Who is she? Shall I sketch the main place of the story first?'), 'He said and left. Shall I sketch the main place of the story first?');
-});
-
-test('N62 T16: a form question, unanswered, is answered with the choice of making', async () => {
-  const bubble = await turn({
-    history: [A(FEEL_Q), Uq(FEEL_ANS), A('Your story is complete.')],
-    held: [JULIE()],
-    text: 'could it be a comic?',
-    reply: 'Got it.',
-  });
-  assert.equal(bubble, 'A comic works.\n\nShall we make it a comic, or a storyboard or a video?');
-  assert.equal(questionMarks(bubble), 1);
-});
-
-test('N62 T16: a form question once the form is set says what we are making and asks the next gap', async () => {
-  const bubble = await turn({
-    history: [A(FEEL_Q), Uq(FEEL_ANS), A('Your story is complete.')],
-    held: [JULIE()],
-    text: 'could it be a comic?',
-    reply: 'Got it.',
-    making: 'video',
-  });
-  assert.ok(bubble.startsWith("We're making a video."), bubble);
-  assert.ok(!bubble.includes('What are we making'), bubble);
-  assert.ok(oneQuestion(bubble), bubble);
-});
-
-test('N62 T16: a video question names the form it acknowledges and keeps the other two options', async () => {
-  const bubble = await turn({
-    history: [A(FEEL_Q), Uq(FEEL_ANS), A('Your story is complete.')],
-    held: [JULIE()],
-    text: 'can we do a video?',
-    reply: 'Sure.',
-  });
-  assert.equal(bubble, 'A video works.\n\nShall we make it a video, or a comic or a storyboard?');
-});

@@ -1,7 +1,7 @@
 // N23: no self-narration about saving (the loop-8 quotes are dropped or mapped), and a timed-out notice turn says its step.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAKING_QUESTION, NOTICE_LEAD, WORDS_RE, localWords, noticeOf, oneQuestion, runChatTurn } from './chat.mjs';
+import { MAKING_QUESTION, NOTICE_LEAD, WORDS_RE, noticeOf, oneQuestion, runChatTurn } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -28,23 +28,6 @@ test('the loop-8 self-narration is flagged by the word guard', () => {
   for (const q of QUOTES) assert.ok(WORDS_RE.test(q), q);
 });
 
-test('a sentence about the chat\'s own saving work is dropped; the other sentences stay', () => {
-  for (const q of QUOTES) {
-    const out = localWords(q);
-    assert.equal(out, '', `dropped whole: ${q}`);
-    assert.doesNotMatch(out, WORDS_RE);
-  }
-  const mixed = localWords('Your story is ready. The cover check shows a finished story. Which look fits Julie?');
-  assert.equal(mixed, 'Your story is ready. Which look fits Julie?');
-  assert.doesNotMatch(mixed, WORDS_RE);
-});
-
-test('plain "noted" and "saved" are kept when they are true', () => {
-  const plain = 'The lighthouse look is noted, and the cover is saved. Which place fits?';
-  assert.equal(localWords(plain), plain);
-  assert.ok(!WORDS_RE.test(plain));
-});
-
 test('NOTICE_LEAD: each step line is plain, with no build words; the build steps have none (EJ: never announced)', () => {
   for (const step of ['learning', 'relating', 'verifying']) assert.equal(NOTICE_LEAD[step], '', step);
   for (const [step, line] of Object.entries(NOTICE_LEAD).filter(([, l]) => l !== '')) {
@@ -55,28 +38,3 @@ test('NOTICE_LEAD: each step line is plain, with no build words; the build steps
   assert.equal(NOTICE_LEAD.complete, 'Your story is complete.');
 });
 
-test('Complete notice + timed-out final call -> the reply starts with the step line and ends with the making question', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const store = createMemoryStore();
-    const ctx = mkCtx(store);
-    let finalSeen = false;
-    const callModel = ({ tools, signal }) => {
-      if (tools?.length) return Promise.resolve({ text: '', calls: [], usage: {} });
-      finalSeen = true;
-      // The final call never answers: it ends when the deadline aborts it.
-      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
-    };
-    const turn = runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx, callModel, model: 'm', questionGuard: true });
-    while (!finalSeen) await flush();
-    mock.timers.tick(45000);
-    await turn;
-    const stored = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').at(-1);
-    assert.ok(stored.content.startsWith('Your story is complete.'), stored.content);
-    assert.ok(stored.content.endsWith(MAKING_QUESTION), stored.content);
-    assert.ok(oneQuestion(stored.content), stored.content);
-    assert.equal(stored.unsaved, undefined, 'a notice carries no person answer');
-  } finally {
-    mock.timers.reset();
-  }
-});

@@ -40,20 +40,6 @@ test('N41 deferral: the proposal names a short option for the confirm', () => {
   assert.equal(proposalSubject('The diner is nice.'), null);
 });
 
-test('N41 deferral + proposal + repeated open question: the final question is the confirm of the proposal', async () => {
-  const store = createMemoryStore();
-  const at = new Date().toISOString();
-  await store.appendChat('u1', P, deferralHistory(at).map(e => ({ ...e })));
-  const seen = [];
-  const script = [{ text: `${PROPOSAL}\n\n${OPEN_Q}`, calls: [], usage: {} }];
-  await runChatTurn({ person, project: P, text: 'Your call - suggest one and I\'ll confirm.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
-  const reply = await lastAssistant(store);
-  assert.equal(seen.length, 1, 'no extra model call');
-  assert.ok(reply.endsWith(CONFIRM), reply);
-  assert.doesNotMatch(reply, /Which scene/, reply);
-  assert.ok(oneQuestion(reply), reply);
-});
-
 test('N41 deferral + confirm + "Yes, go ahead.": the topic is answered, so the open question is not asked again', async () => {
   const store = createMemoryStore();
   const at = new Date().toISOString();
@@ -107,15 +93,3 @@ test('N41 save news: "nothing from that pass was saved" is dropped when no write
   assert.equal(dropUnattemptedSaves(text, true), text, 'a write was attempted: the sentence stays');
 });
 
-test('N41 save news, turn: with only a read tool, "nothing from that pass was saved" is dropped and the question is kept', async () => {
-  const store = createMemoryStore();
-  const script = [
-    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: {} },
-    { text: 'Nothing from that pass was saved.\n\nWhich look should it have?', calls: [], usage: {} },
-  ];
-  await runChatTurn({ person, project: P, text: 'What do we have?', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
-  const reply = await lastAssistant(store);
-  assert.doesNotMatch(reply, /saved/, reply);
-  assert.ok(reply.endsWith('Which look should it have?'), reply);
-  assert.ok(oneQuestion(reply), reply);
-});

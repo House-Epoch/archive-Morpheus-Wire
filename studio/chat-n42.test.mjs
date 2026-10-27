@@ -75,22 +75,6 @@ test('responsesInput: tool calls and results become function_call items; attachm
   ]);
 });
 
-// 2. A fresh project whose every model call gets the error: the turn fails, and the stored reply is the slow line with one question (N43).
-// N42 stored nothing here; N43 requires a stored reply, never an empty one, so this expectation is the new rule. The waits are zero to keep the test quick.
-test('N42 fresh project, capacity error on every call: the turn fails and stores the slow line with one question (N43)', async () => {
-  const store = createMemoryStore();
-  const sent = [];
-  const result = await withFetch(CAPACITY_STREAM, () => runChatTurn({
-    person, project: P, text: SCRIPT, store, ctx: mkCtx(store), callModel: caller(), model: 'test-model', questionGuard: true, retryWaits: [0, 0],
-    send: event => sent.push(event),
-  }));
-  assert.equal(result.status, 'failed');
-  assert.equal(sent.includes('error'), false, 'the page gets a stored reply, not an error');
-  const [stored] = await assistantTexts(store);
-  assert.ok(stored.startsWith(SLOW_LEAD), stored);
-  assert.ok(oneQuestion(stored), stored);
-});
-
 // 3. A fresh project's reply with a sentence and a question keeps the sentence.
 test('N42 fresh project: a model reply with a sentence and a question is stored with the sentence', async () => {
   const store = createMemoryStore();

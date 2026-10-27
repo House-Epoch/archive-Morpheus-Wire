@@ -186,48 +186,6 @@ test('wave: request_approval returns a compact card binding for the chat card, n
   assert.deepEqual(read.data.approve, approve);
 });
 
-test('generate_image only creates a pending request: no hold, no submit, no approval reachable', async () => {
-  const requests = [];
-  const ctx = stubCtx({ async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; } });
-  const r = await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium' }));
-  assert.equal(r.ok, true);
-  assert.equal(r.data.status, 'awaiting_approval');
-  assert.match(r.data.note, /Approve/);
-  assert.deepEqual(requests, [{ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium', project_id: P }]);
-  assert.deepEqual(ctx.calls.map(c => c.slice(0, 2)), [['sa', 'story_atom_projects']], 'the only service call is a read of the project shape: no hold, no submit');
-  for (const bad of [{ prompt: 'x', resolution: '4k' }, { prompt: 'x', quality: 'max' }, { prompt: '' }, { prompt: 'x', approve: true }, { prompt: 'x', reference_media_ids: ['nope'] }]) {
-    assert.equal((await runTool(ctx, 'generate_image', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
-  }
-  assert.equal(requests.length, 1);
-  for (const t of TOOLS) assert.ok(!/approve|press/i.test(t.name), t.name);
-});
-
-test('generate_image takes the active workspace shape when none is given; a given shape wins; no shape = no key', async () => {
-  const requests = [], seen = [];
-  let wsShape = '4:5';
-  const ctx = stubCtx({
-    async sa(name, args) {
-      seen.push([name, args]);
-      if (name === 'story_atom_projects') return ok({ project_id: P, current_workspace_id: 'workspace_social' });
-      if (name === 'story_atom_workspace') return ok({ id: 'workspace_social', aspect_ratio: wsShape });
-      return ok({});
-    },
-    async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; },
-  });
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a tall street at night' }));
-  assert.deepEqual(requests.at(-1), { prompt: 'a tall street at night', project_id: P, aspect_ratio: '3:4' }, '4:5 is not an image shape: nearest is 3:4');
-  assert.deepEqual(seen.map(([n]) => n), ['story_atom_projects', 'story_atom_workspace']);
-  wsShape = '9:16';
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
-  assert.equal(requests.at(-1).aspect_ratio, '9:16');
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x', aspect_ratio: '1:1' }));
-  assert.equal(requests.at(-1).aspect_ratio, '1:1', 'an explicit shape wins');
-  assert.equal(seen.filter(([n]) => n === 'story_atom_projects').length, 2, 'an explicit shape skips the lookup');
-  wsShape = null;
-  await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'x' }));
-  assert.equal('aspect_ratio' in requests.at(-1), false, 'no shape set: the image default applies');
-});
-
 test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
   const ctx = stubCtx();
   const set = await runTool(ctx, 'workspace', JSON.stringify({ action: 'aspect', workspace_id: 'workspace_social', aspect_ratio: '9:16' }));
@@ -325,37 +283,6 @@ test('attached script: the helper returns the stored text byte-for-byte; none at
   assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { project_id: P, text: script }); // the open, empty project
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
   await assert.rejects(attachedSource(other), { message: 'no_attached_script' }); // another person's attachment is not visible
-});
-
-test('image_status reads the person\'s own job: media_id once done, media_error when not stored, nothing before', async () => {
-  const id = 'img_' + 'a'.repeat(32);
-  const reads = [];
-  const jobs = {
-    [id]: { image_id: id, status: 'done', media_id: 'media_' + 'b'.repeat(32), media_error: null, error: null },
-  };
-  const ctx = stubCtx({ async imageStatus(image_id) { reads.push(image_id); if (!jobs[image_id]) throw Object.assign(new Error('not_found'), { status: 404 }); return jobs[image_id]; } });
-  const done = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(done.ok, true);
-  assert.equal(done.data.status, 'done');
-  assert.equal(done.data.media_id, 'media_' + 'b'.repeat(32));
-  assert.match(done.data.note, /Linkable/);
-  assert.deepEqual(reads, [id]);
-
-  jobs[id] = { image_id: id, status: 'done', media_id: null, media_error: 'media_upload_unavailable', error: null };
-  const refused = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(refused.data.media_error, 'media_upload_unavailable');
-  assert.equal(refused.data.media_id, null);
-
-  jobs[id] = { image_id: id, status: 'running', media_id: null, media_error: null, error: null };
-  const running = await runTool(ctx, 'image_status', JSON.stringify({ image_id: id }));
-  assert.equal(running.data.status, 'running');
-  assert.match(running.data.note, /Check again/);
-
-  const other = await runTool(ctx, 'image_status', JSON.stringify({ image_id: 'img_' + 'c'.repeat(32) }));
-  assert.equal(other.ok, false, 'a job that is not the person\'s is not found');
-  for (const bad of [{ image_id: 'media_' + 'a'.repeat(32) }, { image_id: 'img_xyz' }, {}, { image_id: id, status: 'done' }]) {
-    assert.equal((await runTool(ctx, 'image_status', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
-  }
 });
 
 test('states tool: every action is forwarded to story_atom_states for the open project, with only the fields the person gave', async () => {

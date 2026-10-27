@@ -64,45 +64,6 @@ test('N39 proposal + yes: the opening is not offered again once the opening was 
   assert.ok(oneQuestion(asked), asked);
 });
 
-test('N39 proposal + yes, turn: the model\'s own look question is replaced by the next gap question, one question, no extra call', async () => {
-  const store = createMemoryStore();
-  await store.appendChat('u1', P, proposalHistory.map(e => ({ ...e })));
-  const seen = [];
-  const script = [{ text: 'Shall I sketch a few looks from the world of the story, so you can pick one?', calls: [], usage: {} }];
-  await runChatTurn({ person, project: P, text: 'Sure, the other look.', store, ctx: mkCtx(store), callModel: async ({ messages }) => { seen.push(messages); return script.shift(); }, model: 'm', questionGuard: true });
-  const reply = await lastAssistant(store);
-  assert.equal(seen.length, 1, 'no extra model call');
-  assert.ok(oneQuestion(reply), reply);
-  assert.doesNotMatch(reply, /look/i, reply);
-  assert.ok(seen[0].some(m => String(m.content).includes('Answered: "Yes, go ahead."')), 'the answered note is in the model call');
-});
-
-test('N39 claim: a "noted" sentence is removed when graph_note failed and none succeeded', async () => {
-  const store = createMemoryStore();
-  const script = [
-    { text: '', calls: [toolCall('g1', 'graph_note', { action: 'note', text: 'That place is peeling white paint.' })], usage: {} },
-    { text: 'That place look is noted. Shall I sketch the main place of the story first?', calls: [], usage: {} },
-  ];
-  await runChatTurn({ person, project: P, text: 'Peeling white paint, salt-stained windows.', store, ctx: failingNoteCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
-  const rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
-  assert.equal(rows.at(-1).ok, false, 'the note call failed');
-  assert.equal(await lastAssistant(store), 'Shall I sketch the main place of the story first?');
-});
-
-test('N39 claim: "noted for when the story is ready" is kept when a cover hold succeeded', async () => {
-  const store = createMemoryStore();
-  const reply = 'Julie is noted for when the story is ready. Which look fits her?';
-  const script = [
-    { text: '', calls: [toolCall('c1', 'cover', { action: 'hold', name: 'Julie', fields: { appearance: 'tall, grey coat' } })], usage: {} },
-    { text: reply, calls: [], usage: {} },
-  ];
-  await runChatTurn({ person, project: P, text: 'Julie is the lead, she runs the bakery.', store, ctx: mkCtx(store), callModel: async () => script.shift(), model: 'm', questionGuard: true });
-  const rows = (await store.readChat('u1', P)).filter(e => e.role === 'tool');
-  assert.equal(rows.at(-1).ok, true, 'the hold succeeded');
-  // N58 (B11 rule): the look was just held, so "Which look fits her?" is a repeat of an answered topic; the statement stays and the next gap follows.
-  assert.equal(await lastAssistant(store), 'Julie is noted for when the story is ready.\n\nShall I sketch the main place of the story first?');
-});
-
 test('N39 claim helpers: a failed note claims; a success, a negation or no failure does not', () => {
   assert.equal(unbackedNote('That look is noted.', { noteFailed: true }), true);
   assert.equal(unbackedNote('I\'ll note it.', { noteFailed: true, noteOk: true }), false);

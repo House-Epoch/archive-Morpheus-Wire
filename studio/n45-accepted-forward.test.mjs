@@ -44,40 +44,6 @@ const turn = (store, callModel, text = 'Yes, go ahead.') => runChatTurn({
   log: () => undefined, record: async () => undefined, callModel,
 });
 
-// 1. A9 replay: the forward question, "Yes, go ahead.", and a model reply that gives no question (the deadline path stores the same question
-// through the fallback). The stored reply ends with the cast-looks inner question, not the forward question it just accepted.
-test('N45 A9 replay: a yes to the cast forward question stores the cast-looks inner question, never the forward question again', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  const callModel = async () => ({ text: 'Got it.', calls: [], usage: {} });
-  await turn(store, callModel);
-  const stored = await lastAssistant(store);
-  assert.equal(lastQ(stored), CAST_INNER, stored);
-  assert.notEqual(lastQ(stored), CAST_FORWARD);
-  assert.ok(oneQuestion(stored), stored);
-  // The yes is on the person's entry: the cast step is accepted and not offered again.
-  const user = (await store.readChat(U, P)).filter(e => e.role === 'user').at(-1);
-  assert.equal(user.accepted, 'cast_looks');
-});
-
-// 1b. The same replay when the reply has no stored step: the yes reads the forward question its text ends with, so the step still starts.
-test('N45 A9 replay without a stored step: the yes reads the forward question the reply ends with, and the inner question is stored', async () => {
-  const store = createMemoryStore();
-  await store.setProject(U, P, { making: 'storyboard' });
-  await store.writeHeld(U, P, HELD.map(n => ({ ...n })));
-  // The reply carries no `forward` field (as a row stored before the field existed would).
-  await store.appendChat(U, P, [
-    { role: 'user', content: 'Here is the story.', at: at() },
-    { role: 'assistant', content: 'Julie climbs the cliff road at dawn. ' + CAST_FORWARD, at: at() },
-  ]);
-  const callModel = async () => ({ text: 'Got it.', calls: [], usage: {} });
-  await turn(store, callModel);
-  const stored = await lastAssistant(store);
-  assert.equal(lastQ(stored), CAST_INNER, stored);
-  const user = (await store.readChat(U, P)).filter(e => e.role === 'user').at(-1);
-  assert.equal(user.accepted, 'cast_looks');
-});
-
 // 2. The fallback never returns the forward question of a step the person accepted, whatever the previous reply ended with (the rotation
 // used to start at the cast question for a previous reply that ended with a question outside the rotation).
 test('N45 fallback: an accepted cast step is never the fallback, even when the previous reply ends outside the rotation', () => {
@@ -119,20 +85,6 @@ test('N45 storyboard inner question: a yes to the storyboard forward question is
   assert.notEqual(asked, FORWARD_QUESTION.storyboard);
   assert.ok(oneQuestion(asked), asked);
   assert.equal(asked, OPENING_QUESTION, asked);
-});
-
-// 3. The store-time guard: a final reply whose last question equals the previous reply's last question is replaced by the next question.
-test('N45 store guard: a final reply that repeats the previous reply\'s last question stores the next question instead', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  // The previous reply asked a question no topic answers (so the answered-topic check does not catch it); the model repeats it.
-  const PREV = 'Shall I sketch the first key moment next?';
-  await store.appendChat(U, P, [{ role: 'assistant', content: 'The cliff road is quiet. ' + PREV, at: at() }]);
-  const callModel = async () => ({ text: 'Good, thanks for that. ' + PREV, calls: [], usage: {} });
-  await turn(store, callModel, 'Tell me more about the cliff.');
-  const stored = await lastAssistant(store);
-  assert.notEqual(lastQ(stored), PREV, stored);
-  assert.ok(oneQuestion(stored), stored);
 });
 
 test('N45 store guard: a reply whose question differs from the previous one is stored as written', async () => {

@@ -790,7 +790,7 @@ function createLateToolNotices(runtime) {
     store: runtime.store, busy: runtime.busy, gate: runtime.gate, admit: options => admitTurn(options), stopPattern: STOP_OR_PAUSE_RE,
     run: (item, notice, admission) => runChatTurn({
       person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
-      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL, questionGuard: true,
+      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
       dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
       arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
@@ -823,8 +823,6 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),
-    requestImage: args => images.request(person.id, args, { person }),
-    imageStatus: id => images.get(person.id, id),
     explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
     // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
     exploreMedia: async id => {
@@ -997,7 +995,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
           return typeof val === 'function' ? val.bind(currentStore) : val;
         },
       }),
-      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL, questionGuard: true,
+      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
       dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
       arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
       callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),

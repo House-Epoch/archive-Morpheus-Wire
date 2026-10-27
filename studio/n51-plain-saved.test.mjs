@@ -94,17 +94,6 @@ test('N51 unsavedClaim: a refused write is no backing; a landed write or an earl
   assert.equal(unsavedClaim("Julie's look is saved.", { wrote: false, earlier: [FILL_JULIE.toLowerCase()] }), false);
 });
 
-// Through the turn: the store-time guard and the claim check together.
-test('N51: a refused fill (ok, accepted false) + "The look is saved." -> the claim is gone and the question stays', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([fill], `The look is saved. ${QUESTION}`), refusedNote);
-  const stored = await lastAssistant(store);
-  assert.ok(!/The look is saved/.test(stored), stored);
-  assert.ok(stored.endsWith(QUESTION), stored);
-  assert.ok(oneQuestion(stored), stored);
-});
-
 test('N51: a landed fill + "The look is saved." -> kept', async () => {
   const store = createMemoryStore();
   await seed(store);
@@ -121,15 +110,6 @@ test('N51: an earlier stored turn\'s landed fill for Julie + "Julie\'s look is s
   assert.equal(await lastAssistant(store), reply);
 });
 
-test('N51: an earlier landed save of another name does not back "Julie\'s look is saved." with no write now', async () => {
-  const store = createMemoryStore();
-  await seed(store, earlierFill('t0', FILL_AUNT));
-  await runWith(store, withCalls([], `Julie's look is saved. ${QUESTION}`));
-  const stored = await lastAssistant(store);
-  assert.ok(!/Julie's look is saved/.test(stored), stored);
-  assert.ok(stored.endsWith(QUESTION), stored);
-});
-
 test('N51: "The look is not saved yet." with no write -> kept', async () => {
   const store = createMemoryStore();
   await seed(store);
@@ -138,11 +118,3 @@ test('N51: "The look is not saved yet." with no write -> kept', async () => {
   assert.equal(await lastAssistant(store), reply);
 });
 
-test('N51: a reply that is only the dropped claim gets the gap question, so it is not stored empty', async () => {
-  const store = createMemoryStore();
-  await seed(store);
-  await runWith(store, withCalls([fill], 'The look is saved.'), refusedNote);
-  const stored = await lastAssistant(store);
-  assert.ok(!/The look is saved/.test(stored), stored);
-  assert.ok(/\?$/.test(stored), stored);
-});

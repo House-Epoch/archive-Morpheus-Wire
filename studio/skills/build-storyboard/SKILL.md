@@ -15,7 +15,7 @@ Turns up to six consecutive time points into storyboard frames: one frame per ti
 ## When to use it
 - The reference pictures the scenes need are done (`make-references`, or the cast and location skills).
 - The person asks for the storyboard of a scene, up to six time points at a time.
-- Not for a single picture (generate_image in the chat), not for references (`make-references`), and not for the final video itself.
+- Not for a single picture, not for references (`make-references`), and not for the final video itself.
 
 ## Inputs
 Entry `buildStoryboard({ ctx, project_id, time_points })` in `index.mjs`, descriptor `BUILD_STORYBOARD`:

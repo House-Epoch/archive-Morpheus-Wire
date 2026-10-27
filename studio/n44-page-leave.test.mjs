@@ -57,22 +57,6 @@ test('N44 a page that closes mid-turn: the turn completes, the stored reply is t
   assert.equal(res.ends, 0, 'the closed response is not ended');
 });
 
-// 2. A drain (or any abort) with no text streamed: the stand-in reply is stored, the lead and one question.
-test('N44 a drain abort with no text: the stored reply is the lead and one question', async () => {
-  const store = createMemoryStore();
-  const ac = new AbortController();
-  const callModel = ({ signal }) => new Promise((_, reject) => {
-    signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
-    setTimeout(() => ac.abort(), 5);
-  });
-  const r = await turn(store, { callModel, signal: ac.signal, send: () => undefined });
-  assert.equal(r.status, 'interrupted');
-  const [stored] = await assistantOf(store);
-  assert.ok(stored.content.startsWith(TIMEOUT_LEAD), stored.content);
-  assert.ok(oneQuestion(stored.content), stored.content);
-  assert.equal(stored.interrupted, undefined, 'the stand-in is a reply, not a cut-off marker');
-});
-
 // 3. Every stored shape the transcript can see: an assistant message with only tool chips, and an interrupted empty row, is never shown.
 test('N44 transcript() never yields an assistant message with empty content', async () => {
   const store = createMemoryStore();

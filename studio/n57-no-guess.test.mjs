@@ -2,7 +2,7 @@
 // never re-punctuated; the "just as you said" phrase alone is dropped and the rest of its line stays. Rows K1-K8 are the CN56 over-drop controls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAKING_QUESTION, localQuestion, lastQuestionOnly, oneQuestion, runChatTurn, unsaidClaim } from './chat.mjs';
+import { MAKING_QUESTION, oneQuestion, runChatTurn, unsaidClaim } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_n57_no_guess';
@@ -37,19 +37,6 @@ test('N57 K1: a "How ..." statement before the one question is kept', async () =
   assert.equal(oneQuestion(stored), true, stored);
 });
 
-// K1b: a standalone "How ..." statement is kept as a statement, never re-punctuated into a question.
-test('N57 K1b: a standalone "How ..." statement keeps its period and gets the gap question', async () => {
-  const stored = await replyWith('How the light falls matters most here.');
-  assert.ok(stored.startsWith('How the light falls matters most here.'), stored);
-  assert.ok(!stored.includes('here?'), stored);
-  assert.equal(oneQuestion(stored), true, stored);
-});
-
-test('N57 K1b unit: a reply with no "?" keeps its text and gets the question appended', () => {
-  assert.equal(localQuestion('How the light falls matters most here.', 'Which place first?'), 'How the light falls matters most here.\n\nWhich place first?');
-  assert.equal(localQuestion('Julie is seventeen.', MAKING_QUESTION), 'Julie is seventeen.\n\n' + MAKING_QUESTION);
-});
-
 // K2: an exclamatory-looking statement with "What" is kept; only the question stays.
 test('N57 K2: a "What ..." statement is kept', async () => {
   const stored = await replyWith('What a night it was for Julie. Shall I sketch the main place of the story first?');
@@ -76,32 +63,6 @@ test('N57 K5: a "Where ..." statement is kept', async () => {
   const stored = await replyWith('Where the road ends, the lighthouse begins. Shall I sketch the main place of the story first?');
   assert.ok(stored.includes('Where the road ends, the lighthouse begins.'), stored);
   assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
-});
-
-// K7: a statement with "not saved yet" and a question after it: both kept verbatim.
-test('N57 K7: a not-saved statement and a question are both kept verbatim', () => {
-  const text = 'Julie\'s look is not saved yet. Which place first?';
-  assert.equal(localQuestion(text), text);
-});
-
-// K8: a bullet list with no period above the question is unchanged.
-test('N57 K8: a bullet list above the question is unchanged', () => {
-  const text = '- Warm coat\n- Grey hoodie\n\nWhich one fits Julie?';
-  assert.equal(localQuestion(text), text);
-});
-
-// Only a sentence that ends with "?" is a question: the last one is kept and moved last, the earlier ones are dropped as questions.
-test('N57: the earlier "?" sentences are dropped, a statement is never added or changed', () => {
-  assert.equal(lastQuestionOnly('Is this a quiet mystery? Which place first?'), 'Which place first?');
-  assert.equal(lastQuestionOnly('Good. Which place first? Got it'), 'Good. Got it\n\nWhich place first?');
-});
-
-// B16 live path: the made-up phrase goes, the bullet's words stay.
-test('N57 B16: "- Save it again, just as you said" keeps the bullet and drops only the phrase', async () => {
-  const stored = await replyWith('Julie is seventeen, thin.\n- Save it again, just as you said\n- Change something first\n\nShould I save **Julie**\'s look again?');
-  assert.ok(stored.includes('- Save it again\n'), stored);
-  assert.ok(!/just as you said/.test(stored), stored);
-  assert.ok(stored.includes('- Change something first'), stored);
 });
 
 test('N57 B16: the person did ask for it, so the phrase is kept', async () => {

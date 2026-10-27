@@ -96,55 +96,6 @@ test('B2: a notice does not repeat the open look question (feel-worded question)
   assert.doesNotMatch(lastQ(stored), /which look should/i, stored);
 });
 
-test('B11b: "Your call" to the scene question gets a concrete proposal', async () => {
-  const stored = await scenario({
-    history: [...UPTO_OPENING(), A(B10_NOTICE_TEXT)], held: HELD(), text: "Your call - suggest one and I'll confirm.",
-    model: [{ text: 'The collie and the house still need to be kept with the other look notes. I’ll put those down, then suggest the next scene.\n\nGot it.\n\nShall we pin down how each main character looks next?' }],
-  });
-  assert.ok(!stored.includes(CAST_FORWARD), stored);
-  assert.match(stored, PROPOSAL, stored);
-  assert.match(stored, /I'd go with the opening scene\. Shall we go with the opening scene\?$/, stored);
-});
-
-test('B14: no making question while Complete is not seen (model-written question, verifying notice)', async () => {
-  const stored = await scenario({
-    history: UPTO_CAST(), held: HELD(), notice: { step: 'verifying', key: 'n58b14:verifying' },
-    model: [{ text: 'The third step is done. \n\nWhat are we making: a comic, a storyboard or a video?' }],
-  });
-  assert.ok(!stored.includes(MAKING_QUESTION) && !/what are we making/i.test(stored), stored);
-});
-
-test('B16a: the fragment "The storyboard choice is." is dropped from the stored reply', async () => {
-  const stored = await scenario({
-    history: UPTO_B16(), held: HELD(), text: 'Yes, go ahead.',
-    model: [{ text: 'The storyboard choice is.\n\n\n\nWhat are we making: a comic, a storyboard or a video?' }],
-  });
-  assert.doesNotMatch(stored, /choice is\.?(\s|$)/i, stored);
-  assert.doesNotMatch(stored, /what are we making/i, stored);
-});
-
-test('B20b: the change gate is not re-asked after the person answered it ("Your call")', async () => {
-  const stored = await scenario({
-    history: [...UPTO_COMPLETE(), A('Your story is complete. Anything you want to change before we go on?'), Uq("Your call - suggest one and I'll confirm."),
-      A('The story can stand as written. I’ll check what’s already locked in, then ask you to confirm that.\n\nGot it.\n\nShall we start the storyboard with the opening scene?'),
-      Uq('Yes, go ahead.')],
-    held: HELD(), text: 'Yes, go ahead.',
-    model: [{ text: 'The storyboard is not saved yet. Julie is ready as she stands. Aunt Mary still needs a look before the frames can start.\n\nAnything you want to change before we go on?' }],
-  });
-  assert.notEqual(lastQ(stored), CHANGE_QUESTION, stored);
-  assert.doesNotMatch(stored, /aunt mary still needs/i, stored);
-});
-
-test('STALL-B19: "Your call" to the change question gets a concrete proposal', async () => {
-  const stored = await scenario({
-    history: [...UPTO_COMPLETE(), A('Your story is complete. Anything you want to change before we go on?')],
-    held: HELD(), text: "Your call - suggest one and I'll confirm.",
-    model: [{ text: 'The story can stand as written. I’ll check what’s already locked in, then ask you to confirm that.\n\nGot it.\n\nShall we start the storyboard with the opening scene?' }],
-  });
-  assert.match(stored, PROPOSAL, stored);
-  assert.match(stored, /Shall we go with keeping the story as it is\?$/, stored);
-});
-
 test('O3: a new cast member named later in a description (no look given) keeps its look question', async () => {
   const entries = [...UPTO_OPENING(), Uq('Tom should be the one who finds her on the cliff road, he is the postman in town.')];
   const held = [...HELD(), note('held_3', 'Tom', { role: 'postman' })];
@@ -156,13 +107,6 @@ test('O3b: a new cast member named with nothing said about him: the look questio
   const entries = [...UPTO_OPENING(), Uq('Tom?')];
   const held = [...HELD(), note('held_3', 'Tom', { role: 'postman' })];
   assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', complete: true, held, entries }), 'Shall I sketch how Tom looks?');
-});
-
-test('O4: a question that names the form does not answer the form; the making question is still asked after Complete', async () => {
-  const entries = [...UPTO_OPENING(), Uq('could it be a comic?')];
-  assert.equal(answeredTopics(entries, HELD()).form, false);
-  const stored = await scenario({ history: entries, held: HELD(), notice: { step: 'complete', key: 'n58o4:complete' }, model: [{ text: 'Your story is complete.' }] });
-  assert.match(stored, /what are we making/i, stored);
 });
 
 test('O5: a yes to "the main places" starts the step; the place question is asked, not treated as answered', async () => {

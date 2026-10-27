@@ -3,7 +3,7 @@
 // Texts are the exact replies of the nd-22 run (runs/nd-22.md).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAKING_QUESTION, dropMadeUpAttribution, localQuestion, runChatTurn, unbackedSave } from './chat.mjs';
+import { MAKING_QUESTION, dropMadeUpAttribution, runChatTurn, unbackedSave } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_n56_one_question';
@@ -31,45 +31,6 @@ const replyWith = async (text, { person: said = 'Here is my script, build it.' }
   return all.slice(at + 1).filter(e => e.role === 'assistant' && e.content?.trim()).map(e => e.content).join('\n');
 };
 
-// nd-22 turn 1 (B1): two questions, the first one masked to a statement. The model's reply had a "?" after "uncanny".
-test('N56 B1: the masked first question is dropped, not kept as a statement; the last question stays last', async () => {
-  const raw = 'Is this a quiet coastal mystery, or something colder and more uncanny? Shall I sketch the main place of the story first?';
-  const out = localQuestion(raw, 'Shall I sketch the opening moment next?');
-  assert.ok(!/Is this a quiet coastal/.test(out), out);
-  assert.equal(out, 'Shall I sketch the main place of the story first?', out);
-  const stored = await replyWith(raw);
-  assert.ok(!/Is this a quiet coastal/.test(stored), stored);
-  assert.ok(stored.endsWith('Shall I sketch the main place of the story first?'), stored);
-});
-
-// nd-22 turn 3 (B3): "What is she wearing on the bike." was a question that lost its "?".
-test('N56 B3: a question written as a statement after a swap is dropped; the last question is kept', async () => {
-  const raw = 'That look isn\'t saved yet. Grainy 90s film, cold blue, a quiet mystery with dread underneath.\nWhat is she wearing on the bike? Shall I sketch the place the story keeps returning to?';
-  const stored = await replyWith(raw);
-  assert.ok(!/What is she wearing/.test(stored), stored);
-  assert.ok(stored.endsWith('Shall I sketch the place the story keeps returning to?'), stored);
-  assert.equal((stored.match(/\?/g) ?? []).length, 1, stored);
-});
-
-// nd-22 turn 4 (B4): the masked question is "What is she wearing while she mends the net."
-test('N56 B4: the second question is dropped and the last question is asked', async () => {
-  const raw = '**Aunt Mary** is grey-haired and sharp at the kitchen table. What is she wearing while she mends the net? Shall I sketch the opening moment next?';
-  const stored = await replyWith(raw);
-  assert.ok(!/What is she wearing/.test(stored), stored);
-  // One question, last. Which question it is follows the existing opening-question rule (a cast question may take its place).
-  assert.equal((stored.match(/\?/g) ?? []).length, 1, stored);
-  assert.ok(stored.endsWith('?'), stored);
-});
-
-// nd-22 turn 12 (A12): the only question sits mid-reply and is generic; it moves to the end, after the statements.
-test('N56 A12: the only question moves to the end of the reply, after the statements', async () => {
-  const raw = 'The look still isn’t saved. \nAnything you want to change before we go on?\nThe look and who we picture first are not saved yet. I would start with **Evan**, the tired man in the rumpled coat.';
-  const stored = await replyWith(raw);
-  assert.ok(stored.endsWith('Anything you want to change before we go on?'), stored);
-  assert.ok(stored.indexOf('I would start with **Evan**') < stored.indexOf('Anything you want'), stored);
-  assert.equal((stored.match(/\?/g) ?? []).length, 1, stored);
-});
-
 // nd-22 turn 11 (B11): "**Old lighthouse** is set as an outside view" with no write in the turn. The earlier save has "cold" (it contains "old").
 test('N56 B11: a new detail with no landed write that carries it is not backed by a stray word of an earlier save', () => {
   const sentence = '**Old lighthouse** is set as an outside view: peeling white paint, salt-stained windows, fog pressing in, and one warm lamp inside.';
@@ -92,19 +53,3 @@ test('N56 B16: a made-up "just as you said" is dropped; the sentence stays', () 
   assert.ok(backed.includes('just as you said'), backed);
 });
 
-// nd-22 turn 6 (A6): "Shall we start the storyboard with the opening scene?" while the look and Evan are not on the page and the places are not opened.
-test('N56 A6: a storyboard question is replaced by the earliest open gap while the reply shows the look not saved', async () => {
-  const raw = 'Nothing was noted for your story, not saved yet this turn. The grainy 90s look and **Evan** as a tired man in his thirties in a rumpled coat are not on the page yet, and the places were not opened.\nShall we start the storyboard with the opening scene?';
-  const stored = await replyWith(raw);
-  assert.ok(!/Shall we start the storyboard/.test(stored), stored);
-  // No making is set in a new chat, so the form is the earliest gap.
-  assert.ok(stored.endsWith(MAKING_QUESTION), stored);
-});
-
-// nd-22 turn 15 (B14): the reply says the chosen form is not saved, and asks to start the storyboard.
-test('N56 B14: a storyboard question is replaced while the reply says the form is not saved yet', async () => {
-  const raw = 'A storyboard is what you chose, but that choice is not saved yet.\nShall we start the storyboard with the opening scene?';
-  const stored = await replyWith(raw);
-  assert.ok(!/Shall we start the storyboard/.test(stored), stored);
-  assert.ok(stored.endsWith(MAKING_QUESTION), stored);
-});

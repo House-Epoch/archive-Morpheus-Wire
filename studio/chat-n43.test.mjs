@@ -44,45 +44,6 @@ test('N43 capacity error on call 1, reply on call 2: the reply is stored and one
   assert.equal(retries[0].code, 'server_is_overloaded');
 });
 
-// 2. A capacity error on every call: a stored reply, the slow line with one question, failed status, inside the deadline.
-test('N43 capacity error on every call: a stored reply with the slow line and one question, inside the deadline', async () => {
-  const store = createMemoryStore();
-  const logs = [];
-  const started = Date.now();
-  const result = await turn(store, logs, { callModel: failing() });
-  assert.ok(Date.now() - started < DEADLINE_MS, 'the turn ends inside the deadline');
-  assert.equal(result.status, 'failed');
-  const [stored] = await assistantTexts(store);
-  assert.ok(stored.startsWith(SLOW_LEAD), stored);
-  assert.ok(oneQuestion(stored), stored);
-  // The loop call is retried twice, then the stand-in is stored with no further model call: two retries, one failed call.
-  assert.equal(logs.filter(e => e.event === 'model_call' && e.status === 'retry').length, 2);
-  assert.equal(logs.filter(e => e.event === 'model_call' && e.status === 'failed').length, 1);
-});
-
-// 3. A notice turn with every call failing: its step line and one question are stored.
-test('N43 notice turn with every call failing: the step line and one question are stored', async () => {
-  const store = createMemoryStore();
-  const logs = [];
-  const result = await turn(store, logs, { text: '', notice: { key: 'pg_43:started', step: 'started' }, callModel: failing() });
-  assert.equal(result.status, 'failed');
-  const [stored] = await assistantTexts(store);
-  assert.ok(stored.startsWith(NOTICE_LEAD.started), stored);
-  assert.ok(oneQuestion(stored), stored);
-  assert.equal(stored.includes(SLOW_LEAD), false, 'a notice says its step, not the slow line');
-});
-
-// 4. Six turns with every call failing: no two stored replies in a row end with the same question.
-test('N43 six turns with every call failing: no two stored replies in a row end with the same question', async () => {
-  const store = createMemoryStore();
-  for (let i = 1; i <= 6; i++) await turn(store, [], { text: `Message ${i}: keep going with the story.`, callModel: failing() });
-  const replies = await assistantTexts(store);
-  assert.equal(replies.length, 6);
-  for (const reply of replies) assert.ok(oneQuestion(reply), reply);
-  const endings = replies.map(endingOf);
-  for (let i = 1; i < endings.length; i++) assert.notEqual(endings[i], endings[i - 1], `replies ${i} and ${i + 1} end the same way`);
-});
-
 // 5. The fallback rotation: once the ladder is used up, the questions go on from the one the last reply ended with, and never repeat it.
 test('N43 fallbackQuestion: after the ladder, the rotation is cast looks, places, storyboard, then the change question', () => {
   let entries = [];

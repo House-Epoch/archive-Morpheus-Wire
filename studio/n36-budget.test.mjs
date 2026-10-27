@@ -63,37 +63,9 @@ test('N36 deadline: a normal turn is stored by 40 s, with one question', async (
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('N36 deadline: a final call slower than the time left is cut at 40 s from arrival, though the turn started 10 s late', async () => {
-  // Without the arrival time, the cut would come 40 s after the turn's own start (50 s from arrival). The reply is then the lead and one question.
-  const { endedAt, last } = await turnFrom({ startMs: NOTICE_MS, finalMs: 25000 });
-  assert.ok(endedAt <= 42000, 'stored at ' + endedAt + ' ms after arrival');
-  assert.ok(endedAt >= 40000, 'cut at the deadline, not earlier: ' + endedAt);
-  assert.ok(oneQuestion(last.content), last.content);
-});
-
 test('N36 budgets: the deadline is 40 s, the tool budget 18 s, a notice turn 10 s', () => {
   assert.equal(DEADLINE_MS, 40000);
   assert.equal(TOOL_BUDGET_MS, 18000);
   assert.equal(NOTICE_MS, 10000);
 });
 
-test('N36 notice: a notice turn with a 20 s model is done at 10 s, not before', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  try {
-    const store = createMemoryStore();
-    const callModel = async ({ signal }) => { await wait(20000, signal); return { text: 'Which look fits Julie?', calls: [], usage: {} }; };
-    let done = false;
-    const turn = runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'learning' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true })
-      .then(() => { done = true; });
-    await flush();
-    mock.timers.tick(NOTICE_MS - 1);
-    await flush();
-    assert.equal(done, false, 'not over before 10 s');
-    mock.timers.tick(1);
-    await turn;
-    const [last] = (await store.readChat('u1', P)).filter(e => e.role === 'assistant').slice(-1);
-    assert.ok(oneQuestion(last.content), last.content);
-  } finally {
-    mock.timers.reset();
-  }
-});

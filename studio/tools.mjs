@@ -3,7 +3,7 @@
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
 // pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          idempotencyKey(), requestImage(args), imageStatus(id), graphNote, addSource }
+//          idempotencyKey(), graphNote, addSource }
 import { createHash } from 'node:crypto';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
@@ -109,8 +109,6 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // The shapes a person can pick for a workspace (Story Atom WORKSPACE aspect_ratio).
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
-// Image shapes GPT Image takes: a workspace shape it lacks uses the nearest one (4:5 -> 3:4).
-const IMAGE_SHAPE = { '4:5': '3:4' };
 
 /** The workspace a call is about: the conversation's own, else the project's current one, else undefined. */
 async function activeWorkspaceId(ctx, project_id) {
@@ -118,19 +116,6 @@ async function activeWorkspaceId(ctx, project_id) {
   return (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id || undefined;
 }
 
-/** The active workspace's shape for images, or null when the project has no workspace or no shape set. */
-async function workspaceImageShape(ctx, project_id) {
-  if (ctx.conversationId) {
-    if (project_id !== ctx.project) throw new Error('conversation_project_mismatch');
-    if (!ctx.workspaceId) return null;
-    const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: ctx.workspaceId });
-    return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
-  }
-  const project = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
-  if (!project.current_workspace_id) return null;
-  const ws = await sa(ctx, 'story_atom_workspace', { project_id, action: 'read', workspace_id: project.current_workspace_id });
-  return ws.aspect_ratio ? (IMAGE_SHAPE[ws.aspect_ratio] || ws.aspect_ratio) : null;
-}
 
 /**
  * The wave's item prefixes ("<node>:") for what the chat named: an item key or record id as it is, a name looked up among the story's
@@ -541,32 +526,6 @@ const BASE_TOOLS = [
     params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills: a morpheus_ name from its list (none lists them).' },
       offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
     handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
-  },
-  {
-    name: 'generate_image',
-    description: 'One image from a prompt and optional references; nothing is spent until Approve. Then link it to its scene.',
-    params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
-      aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
-      resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
-      reference_media_ids: { type: 'array', items: { type: 'string', pattern: '^media_[0-9a-f]{32}$' }, maxItems: 4 } }, ['prompt']),
-    async handler(ctx, a) {
-      const project_id = needProject(ctx, a);
-      const aspect_ratio = a.aspect_ratio ?? await workspaceImageShape(ctx, project_id);
-      const v = await ctx.requestImage({ ...a, project_id, ...(aspect_ratio ? { aspect_ratio } : {}) });
-      return { image_id: v.image_id, status: v.status, estimate_credits: v.estimate_credits, resolution: v.resolution, quality: v.quality,
-        note: 'Waiting for the person to press Approve on the image card. Nothing is made or spent until they do; you cannot approve.' };
-    },
-  },
-  {
-    name: 'image_status',
-    description: 'An approved image: status, then its media_id to link (media_error: why it is missing).',
-    params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
-    async handler(ctx, a) {
-      const v = await ctx.imageStatus(a.image_id);
-      return { image_id: v.image_id, status: v.status, media_id: v.media_id, media_error: v.media_error, error: v.error,
-        note: v.status === 'done' ? (v.media_id ? 'Linkable: pass media_id to the media tool with the scene or element the person meant.' : 'Done, but not stored in Morpheus Wire: nothing to link yet.')
-          : v.status === 'awaiting_approval' ? 'Not approved yet. Only the person can approve it on the card.' : 'Not finished yet. Check again later.' };
-    },
   },
   {
     name: 'states',
