@@ -508,8 +508,10 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
     ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
-    : contextBlock(context) + JSON.stringify(body);
-  const effort = config.bindingEffort ?? 'high';
+    : (ctx.bucketGraph && listNodes.length)
+      ? contextBlock(context) + fullListBlock(ctx.bucketGraph, listNodes) + '\n\nEVIDENCE (verbatim time-point slices loaded for each listed node; decide directly from this evidence):\n' + JSON.stringify(body?.nodes ?? []) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+      : contextBlock(context) + JSON.stringify(body);
+  const effort = config.bindingEffort ?? config.repairEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
   let fields = usageFields(null, callType, tier1, tier2);
@@ -598,19 +600,112 @@ async function resolveOnce(ctx, o) {
   return d ? { merged, raw } : { merged, raw, failed: true };
 }
 
-// ---------------------------------------------------------------- round 1: identity groups per kind
-/** Chunk a row in story order (<= CHUNK), one call per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
+// ---------------------------------------------------------------- round 1: inverted collision bucketing & identity groups per kind
+export const COLLISION_BUCKET_MAX = 18;
+const GENERIC_LOC_TOKENS = new Set([
+  'room', 'chamber', 'area', 'station', 'center', 'facility', 'house', 'home', 'building',
+  'district', 'site', 'base', 'field', 'office', 'lab', 'laboratory', 'door', 'front',
+  'living', 'main', 'central', 'space', 'training',
+]);
+
+/**
+ * Inverted Collision Bucketing (PLAN-010): partitions Round 1 characters or locations into small, self-contained
+ * collision-closed buckets (<= maxBucket nodes) so every bucket runs in parallel at effort low with inline verbatim
+ * time-point evidence (tools: null, zero multi-round read_slices tool loops).
+ * - Characters: Inverted Lexical Token Index + Prefix/Substring/Co-Present Candidates, packed in story order.
+ * - Locations: Dual-Axis Inverted Index:
+ *   (1) Specific facility tokens + slash/possessive nameEvidenceOf,
+ *   (2) Spatial-Temporal Scene-Window co-presence (sub-places and scene-local locations join their active upstream/co-present container),
+ *   (3) Generic lexical candidate collisions, packed smallest-first in story order.
+ */
+export function buildCollisionBuckets(g, kind, nodes, maxBucket = COLLISION_BUCKET_MAX) {
+  if (nodes.length <= maxBucket) return [kind === 'locations' ? smallestFirst(nodes) : nodes];
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const parent = new Map(nodes.map(n => [n.id, n.id]));
+  const sz = new Map(nodes.map(n => [n.id, 1]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const union = (a, b, cap = maxBucket) => {
+    if (!byId.has(a) || !byId.has(b)) return false;
+    const ra = find(a), rb = find(b);
+    if (ra === rb) return true;
+    if ((sz.get(ra) + sz.get(rb)) > cap) return false;
+    parent.set(rb, ra);
+    sz.set(ra, sz.get(ra) + sz.get(rb));
+    return true;
+  };
+
+  if (kind === 'locations') {
+    const bySpecToken = new Map();
+    for (const n of nodes) {
+      for (const ev of nameEvidenceOf(g, n.id)) if (byId.has(ev.id)) union(n.id, ev.id);
+      const toks = nameTokens(canonicalKey(n.name)).filter(t => !GENERIC_LOC_TOKENS.has(t));
+      for (const t of new Set(toks)) { if (!bySpecToken.has(t)) bySpecToken.set(t, []); bySpecToken.get(t).push(n.id); }
+    }
+    for (const ids of bySpecToken.values()) {
+      if (ids.length >= 2) for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+    }
+    const containers = nodes.filter(n => !isSubPlaceName(n.name));
+    for (const n of nodes) {
+      const firstIdx = n.idx?.[0];
+      if (firstIdx === undefined) continue;
+      let best = null, bestDist = Infinity;
+      for (const c of containers) {
+        if (c.id === n.id) continue;
+        for (const ci of c.idx ?? []) {
+          const d = firstIdx - ci;
+          if (d >= -2 && d <= 8 && Math.abs(d) < bestDist) { bestDist = Math.abs(d); best = c.id; }
+        }
+      }
+      if (best) union(n.id, best);
+    }
+    for (const grp of candidatesOf(nodes)) {
+      for (let i = 1; i < grp.length; i++) union(grp[0], grp[i]);
+    }
+  } else {
+    const byToken = new Map();
+    for (const n of nodes) {
+      for (const t of new Set(nameTokens(n.name))) { if (!byToken.has(t)) byToken.set(t, []); byToken.get(t).push(n.id); }
+    }
+    for (const ids of byToken.values()) {
+      if (ids.length >= 2 && ids.length <= maxBucket) for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+    }
+    for (const grp of candidatesOf(nodes)) {
+      for (let i = 1; i < grp.length; i++) union(grp[0], grp[i]);
+    }
+  }
+
+  const comps = new Map();
+  for (const n of nodes) { const r = find(n.id); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(n); }
+  const orderedComps = [...comps.values()].sort((a, b) => (a[0]?.idx?.[0] ?? 0) - (b[0]?.idx?.[0] ?? 0));
+  const rawBuckets = [];
+  let cur = [];
+  for (const comp of orderedComps) {
+    if (cur.length && cur.length + comp.length > maxBucket) { rawBuckets.push(cur); cur = []; }
+    cur.push(...comp);
+  }
+  if (cur.length) rawBuckets.push(cur);
+  if (rawBuckets.length > 1 && rawBuckets.at(-1).length <= 2 && rawBuckets.at(-2).length + rawBuckets.at(-1).length <= maxBucket + 2) {
+    const tail = rawBuckets.pop();
+    rawBuckets.at(-1).push(...tail);
+  }
+  return rawBuckets.map(b => (kind === 'locations' ? smallestFirst(b) : b));
+}
+
+/** Chunk a row in story order (<= CHUNK) or via Inverted Collision Buckets when config.collisionBuckets is enabled. */
 async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
   if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  // round 1 characters and locations: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
-  const whole = FULL_LIST_KINDS.has(kind);
-  const chunks = whole ? [nodes] : chunkOf(nodes, CHUNK);
+  const useBuckets = Boolean(ctx.config?.collisionBuckets) && FULL_LIST_KINDS.has(kind);
+  const whole = !useBuckets && FULL_LIST_KINDS.has(kind);
+  const maxBucket = Number(ctx.config?.collisionBucketMax) || COLLISION_BUCKET_MAX;
+  if (useBuckets) ctx.bucketGraph = g;
+  const chunks = useBuckets ? buildCollisionBuckets(g, kind, nodes, maxBucket) : whole ? [nodes] : chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
+    const body = spec.body;
     return resolveOnce(ctx, {
-      round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
-      body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf,
+      round, kind, job: chunks.length > 1 ? (useBuckets ? `${kind}_bucket${i + 1}` : `${kind}_chunk${i + 1}`) : kind,
+      body, valid: new Set(chunk.map(n => n.id)), nameOf,
       groupKeys: ['groups'], itemKeys: spec.itemKeys ?? [],
       tools: whole ? g : null, listNodes: chunk, personas: kind === 'characters',
     });
@@ -620,8 +715,8 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
   const personas = results.flatMap(r => r.merged.personas ?? []);
-  const stats = { chunks: chunks.length };
-  if (chunks.length === 1) return { groups: chunkGroups[0], personas, items, raw, stats };
+  const stats = { chunks: chunks.length, ...(useBuckets ? { buckets: chunks.length, mode: 'inverted_collision_buckets' } : {}) };
+  if (chunks.length === 1 || useBuckets) return { groups: chunkGroups.flat(), personas, items, raw, stats };
 
   // ONE reconcile over the chunk results
   const rItems = [], grouped = new Set(), byId = new Map();
@@ -653,22 +748,233 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
+export const BINDING_STEPS = Object.freeze(['inverted_collision_binding', 'parallel_2_wave_micro']);
+
+const WORLD_TOKENS = new Set(['earth', 'planet', 'planets', 'space', 'cosmos', 'universe', 'galaxy', 'dimension', 'dimensions', 'void']);
+export function isWorldLocation(name, scale = '') {
+  if (scale === 'world') return true;
+  const nn = normName(name);
+  if (!nn) return false;
+  if (WORLD_TOKENS.has(nn)) return true;
+  const toks = nn.split(' ');
+  return toks.at(-1) === 'planet' || toks.at(-1) === 'dimension' || toks.at(-1) === 'dimensions' || nn === 'outer space';
+}
+
+const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1');
+const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2');
+
+/**
+ * Step 3: Parallel 2-Wave Micro Location Consolidation (`parallel_2_wave_micro`: Wave 1 Local Stamp -> Wave 2 Surviving Container Reduce)
+ * Runs standalone or sequentially after `inverted_collision_binding` (`prior Row`), with Planetary Guard (`isWorldLocation`)
+ * so planetary nodes (Earth, planet, space) never swallow buildings/districts into one giant bubble.
+ */
+export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
+  if (!nodes.length) return { groups: [], personas: [], items: { parents: [] }, raw: { parents: [] }, stats: { chunks: 0, step: 'parallel_2_wave_micro', mode: 'two_wave_microcalls' } };
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const nameOf = id => g.nodes.get(id)?.name ?? id;
+
+  // Seed Union-Find and initial parents from Step 2 (`inverted_collision_binding`) if provided
+  const priorGroups = prior?.groups ?? [];
+  const priorParentsRaw = prior?.raw?.parents ?? prior?.items?.parents ?? [];
+  const absorbedByPrior = new Set();
+  for (const grp of priorGroups) {
+    for (const m of (grp.members ?? []).slice(1)) absorbedByPrior.add(m);
+  }
+  // Filter out any world-as-parent from priorParents unless child is also world
+  const priorParentById = new Map();
+  for (const p of priorParentsRaw) {
+    if (!p?.node || !p?.parent || p.node === p.parent) continue;
+    const pName = g.nodes.get(p.parent)?.name ?? p.parent;
+    const cName = nameOf(p.node);
+    if (isWorldLocation(pName) && !isWorldLocation(cName)) continue;
+    priorParentById.set(p.node, p);
+  }
+
+  const activeNodes = nodes.filter(n => !absorbedByPrior.has(n.id));
+  const w1Format = { name: 'loc_wave1_stamp', schema: S.obj({
+    scale: S.enum(['part', 'room', 'building', 'area', 'world'], 'spatial scale'),
+    same_as: S.nstr('id of nearby candidate that is the exact same place, or null'),
+    parent: S.nstr('id of nearby candidate that contains this place, or null'),
+    evidence: S.str('exact quote from the prose window; empty when none'),
+  }) };
+
+  // Wave 1 (parallel_2_wave_micro_w1): 1 parallel micro-call per active location node
+  const w1Results = await Promise.all(activeNodes.map(async n => {
+    if (signal?.aborted) return { id: n.id, scale: 'building', same_as: null, parent: null, evidence: '' };
+    const centerIdx = n.idx?.[0] ?? 0;
+    const lo = Math.max(0, centerIdx - 3), hi = Math.min(g.tps.length - 1, centerIdx + 2);
+    const prose = g.tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
+    const nameEvIds = new Set(nameEvidenceOf(g, n.id).map(e => e.id));
+    const nearby = activeNodes.filter(other => other.id !== n.id && (nameEvIds.has(other.id) || (other.idx ?? []).some(oi => oi >= centerIdx - 6 && oi <= centerIdx + 4)))
+      .map(other => ({ id: other.id, name: other.name, at: other.time_points?.[0] }));
+    const validNearby = new Set(nearby.map(x => x.id));
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM,
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
+        effort, maxTokens: 400, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch {}
+    await record({
+      kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w1', mode: 'binding', round: 1, job: `loc_w1_${n.id}`,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    const scale = parsed?.scale || 'building';
+    const same_as = validNearby.has(parsed?.same_as) && parsed.same_as !== n.id ? parsed.same_as : null;
+    let parent = !same_as && validNearby.has(parsed?.parent) && parsed.parent !== n.id ? parsed.parent : (priorParentById.get(n.id)?.parent ?? null);
+    if (parent && isWorldLocation(nameOf(parent)) && !isWorldLocation(n.name, scale)) parent = null;
+    const evText = String(parsed?.evidence || priorParentById.get(n.id)?.evidence || '');
+    return { id: n.id, scale, same_as, parent, evidence: evText, tp: n.time_points?.[0] ?? '' };
+  }));
+
+  const scaleById = new Map(w1Results.map(r => [r.id, r.scale]));
+  const worldIds = new Set(nodes.filter(n => isWorldLocation(n.name, scaleById.get(n.id))).map(n => n.id));
+  for (const r of w1Results) {
+    if (r.parent && (worldIds.has(r.parent) || isWorldLocation(nameOf(r.parent))) && !worldIds.has(r.id)) r.parent = null;
+  }
+
+  // Surviving roots entering Wave 2: active nodes with neither same_as nor parent after inverted_collision_binding + Wave 1
+  const survivingRoots = w1Results.filter(r => !r.same_as && !r.parent);
+  const rootRoster = survivingRoots.map(r => {
+    const n = byId.get(r.id);
+    const tp0 = n?.idx?.[0] ?? 0;
+    return { id: r.id, name: n?.name ?? r.id, scale: r.scale, is_world: worldIds.has(r.id), first_tp: n?.time_points?.[0], snippet: String(g.tps[tp0]?.text ?? '').slice(0, 140) };
+  });
+  const w2Format = { name: 'loc_wave2_reduce', schema: S.obj({
+    same_as: S.nstr('id of another surviving root that is the exact same recurring place, or null'),
+    parent: S.nstr('id of a non-world surviving container root that physically contains this place, or null'),
+    evidence: S.str('short quote or reason; empty when none'),
+  }) };
+
+  // Wave 2 (parallel_2_wave_micro_w2): 1 parallel micro-call per surviving root (Planetary Guard excludes world nodes from non-world parent candidates)
+  const w2Results = await Promise.all(survivingRoots.map(async r => {
+    if (signal?.aborted || survivingRoots.length <= 1) return { id: r.id, same_as: null, parent: null, evidence: '', tp: r.tp };
+    const mine = rootRoster.find(o => o.id === r.id);
+    const others = rootRoster.filter(o => o.id !== r.id && (mine.is_world ? o.is_world : !o.is_world));
+    if (!others.length) return { id: r.id, same_as: null, parent: null, evidence: '', tp: r.tp };
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM,
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w2', target: mine, candidate_roots: others }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
+        effort, maxTokens: 400, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch {}
+    await record({
+      kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w2', mode: 'binding', round: 1, job: `loc_w2_${r.id}`,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    const allowedSet = new Set(others.map(o => o.id));
+    const same_as = allowedSet.has(parsed?.same_as) && parsed.same_as !== r.id ? parsed.same_as : null;
+    let parent = !same_as && allowedSet.has(parsed?.parent) && parsed.parent !== r.id ? parsed.parent : null;
+    if (parent && worldIds.has(parent) && !worldIds.has(r.id)) parent = null;
+    return { id: r.id, same_as, parent, evidence: String(parsed?.evidence ?? ''), tp: r.tp };
+  }));
+
+  // Combine priorGroups (from inverted_collision_binding) + Wave 1 + Wave 2 same_as links via Union-Find
+  const uf = new Map(nodes.map(n => [n.id, n.id]));
+  const find = x => { while (uf.get(x) !== x) { uf.set(x, uf.get(uf.get(x))); x = uf.get(x); } return x; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) uf.set(rb, ra); };
+  for (const grp of priorGroups) {
+    const canon = grp.members?.[0];
+    if (!canon || !uf.has(canon)) continue;
+    for (const m of grp.members.slice(1)) if (uf.has(m)) union(canon, m);
+  }
+  for (const r of [...w1Results, ...w2Results]) {
+    if (r.same_as && uf.has(r.id) && uf.has(r.same_as)) union(r.same_as, r.id);
+  }
+  const compMap = new Map();
+  for (const n of nodes) {
+    const root = find(n.id);
+    if (!compMap.has(root)) compMap.set(root, []);
+    compMap.get(root).push(n.id);
+  }
+  const groups = [];
+  for (const [root, rawMembers] of compMap.entries()) {
+    if (rawMembers.length < 2) continue;
+    const sorted = [...rawMembers].sort((a, b) => {
+      if (a === root && b !== root) return -1;
+      if (b === root && a !== root) return 1;
+      return nameOf(b).length - nameOf(a).length;
+    });
+    const canonId = sorted[0];
+    groups.push({
+      canonical: String(nameOf(canonId)).trim(),
+      members: sorted,
+      evidence: uniq(sorted.flatMap(m => g.nodes.get(m)?.time_points ?? [])).slice(0, 4),
+      why: prior ? 'inverted_collision_binding + parallel_2_wave_micro' : 'parallel_2_wave_micro',
+    });
+  }
+
+  // Combine priorParents + Wave 1 + Wave 2 parents (preventing 2-cycles A <-> B and enforcing Planetary Guard)
+  const parentMap = new Map();
+  for (const [id, p] of priorParentById.entries()) {
+    if (worldIds.has(p.parent) && !worldIds.has(id)) continue;
+    parentMap.set(id, p);
+  }
+  for (const r of [...w1Results, ...w2Results]) {
+    if (!r.parent || r.same_as) continue;
+    if ((worldIds.has(r.parent) || isWorldLocation(nameOf(r.parent))) && !worldIds.has(r.id)) continue;
+    const other = parentMap.get(r.parent);
+    if (other && other.parent === r.id) continue;
+    parentMap.set(r.id, { node: r.id, parent: r.parent, evidence: r.evidence || nameOf(r.parent), time_point: r.tp || (g.nodes.get(r.id)?.time_points?.[0] ?? '') });
+  }
+  const parents = [...parentMap.values()];
+  const priorChunks = prior?.stats?.chunks ?? 0;
+  const stats = {
+    step: 'parallel_2_wave_micro',
+    step_sequence: prior ? ['inverted_collision_binding', 'parallel_2_wave_micro'] : ['parallel_2_wave_micro'],
+    collision_chunks: priorChunks,
+    chunks: priorChunks + activeNodes.length + survivingRoots.length,
+    wave1_calls: activeNodes.length,
+    wave2_calls: survivingRoots.length,
+    surviving_roots: survivingRoots.length,
+    world_nodes_guarded: [...worldIds],
+    mode: prior ? 'inverted_collision_then_two_wave_micro' : 'two_wave_microcalls',
+  };
+  return { groups, personas: [], items: { parents }, raw: { parents }, stats };
+}
+
 const kindRow = async (ctx, g, ev, kind) => {
-  const fam = await codeMerges(ctx, g, ev, kind);
+  const fam = ctx.config?.noCodeMerges ? { groups: [], drop: new Set(), stats: null } : await codeMerges(ctx, g, ev, kind);
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
-  const row = await runChunkedRow(ctx, g, ev, {
-    round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
+  const orderedNodes = kind === 'locations' ? smallestFirst(listed) : listed;
+  // Step 2: Inverted Collision Binding (`inverted_collision_binding`)
+  const collisionRow = await runChunkedRow(ctx, g, ev, {
+    round: 1, kind, nodes: orderedNodes,
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
       return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemKeys: ['parents'] } : {}) };
     },
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
-  const groups = [...fam.groups, ...row.groups];
-  if (fam.stats) row.stats = { ...row.stats, code_merges: fam.stats };
-  return { ...row, groups: kind === 'characters' ? splitPersonas(groups, row.personas ?? []) : groups };
+  collisionRow.stats = { ...collisionRow.stats, step: 'inverted_collision_binding' };
+  // Step 3: Parallel 2-Wave Micro (`parallel_2_wave_micro`) runs after Inverted Collision Binding for locations when enabled
+  if (kind === 'locations' && ctx.config?.twoWaveLocations) {
+    const microRow = await runTwoWaveLocations(ctx, g, ev, orderedNodes, collisionRow);
+    if (fam.stats) microRow.stats = { ...microRow.stats, code_merges: fam.stats };
+    return { ...microRow, groups: [...fam.groups, ...microRow.groups] };
+  }
+  const groups = [...fam.groups, ...collisionRow.groups];
+  if (fam.stats) collisionRow.stats = { ...collisionRow.stats, code_merges: fam.stats };
+  return { ...collisionRow, groups: kind === 'characters' ? splitPersonas(groups, collisionRow.personas ?? []) : groups };
 };
 
 /**

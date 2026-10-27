@@ -90,7 +90,7 @@ export function mentionState(g, kind) {
     if (!refers.has(s.node)) refers.set(s.node, new Map());
     for (const t of s.time_points ?? []) refers.get(s.node).set(t, s.target);
   }
-  const linked = id => canon(id) !== id;
+  const linked = id => canon(id) !== id || (kind === 'locations' && Boolean(g.nodes.get(id)?.fields?.parent));
   const mentions = [], counts = { nodes: nodes.length, identities: 0, pronoun_nodes: 0, vague_nodes: 0, open_pronoun_nodes: 0, open_vague_nodes: 0,
     mentions: 0, mentions_resolved: 0, mentions_open: 0, linked_mention_nodes: 0, mixed_mention_nodes: 0 };
   const roots = new Set();
@@ -172,9 +172,30 @@ const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;
 const quote = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 /** Named (non-mention) nodes of the kind that appear in the window's time points: the evidence-backed candidates. */
-function presentIn(g, kind, tps) {
+function presentIn(g, kind, tps, anchorTp = null) {
   const want = new Set(tps.map(t => t.id));
-  return g.byKind(kind).filter(n => !mentionClass(n.name) && (n.time_points ?? []).some(t => want.has(t))).map(n => ({ id: n.id, name: n.name }));
+  const hit = g.byKind(kind).filter(n => !mentionClass(n.name) && (n.time_points ?? []).some(t => want.has(t))).map(n => ({ id: n.id, name: n.name }));
+  if (kind === 'locations' && anchorTp && g.tpIdx.has(anchorTp)) {
+    const idx = g.tpIdx.get(anchorTp);
+    const seen = new Set(hit.map(x => x.id));
+    // Scene-Window Location Anchor: include the nearest upstream named scene location(s) established at or before this time point
+    let bestJ = -1;
+    for (const n of g.byKind('locations')) {
+      if (mentionClass(n.name)) continue;
+      for (const j of n.idx ?? []) {
+        if (j <= idx && j >= bestJ) bestJ = j;
+      }
+    }
+    if (bestJ >= 0) {
+      for (const n of g.byKind('locations')) {
+        if (!mentionClass(n.name) && !seen.has(n.id) && (n.idx ?? []).some(j => j >= bestJ - 2 && j <= idx)) {
+          seen.add(n.id);
+          hit.push({ id: n.id, name: n.name });
+        }
+      }
+    }
+  }
+  return hit;
 }
 
 const isTarget = (g, kind, id) => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
@@ -230,7 +251,7 @@ function wideRow(g, kind, m) {
   const recent = g.tps.slice(Math.max(0, i - 2), i + 1);
   return {
     node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: wide ? wide.text : windowLines(tps),
-    cues: cuesIn(tps), present: presentIn(g, kind, recent), characters_present: presentIn(g, 'characters', recent),
+    cues: cuesIn(tps), present: presentIn(g, kind, recent, m.time_point), characters_present: presentIn(g, 'characters', recent),
     last_named_actor: lastNamedActor(g, i), wide: true,
   };
 }
@@ -289,7 +310,7 @@ export async function mentionRow(ctx, g, kind) {
   const row = m => {
     const { tps, wide } = kind === 'locations' ? locationWindow(g, m.time_point, placeNames) : { tps: windowTps(g, m.time_point), wide: false };
     return {
-      node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps),
+      node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps, m.time_point),
       ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide } : {}),
     };
   };
