@@ -254,3 +254,40 @@ test('graph_note: words with no action are a note', async () => {
   assert.equal(sent.length, 1);
   assert.equal(r.note_id ?? r.id ?? 'inbox_1', 'inbox_1');
 });
+
+// Story Atom's graph-note tools (sa-graphnote schema v1): the agent's chosen path is the one taken; code never picks it.
+function saCtx(tools, answers = {}) {
+  const ctx = fakeCtx({ running: true, started: true });
+  ctx.saTools = async () => tools;
+  ctx.sa = async (name, args) => { ctx.calls.push(['sa', name, args]); return { structuredContent: answers[name] ?? {} }; };
+  return ctx;
+}
+const BOTH = ['story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'story_atom_run'];
+
+test('path direct: the note goes to story_atom_graph_note_write as given, with the Studio as origin; "Added." only when it changed', async () => {
+  const ctx = saCtx(BOTH, { story_atom_graph_note_write: { path: 'direct', written: 1, rejected: 0, changed: true } });
+  const out = await tool.handler(ctx, { action: 'note', text: 'Lin wedges the smallest pot', path: 'direct' });
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_graph_note_write', { project_id: P, note: { text: 'Lin wedges the smallest pot', kind: 'note' }, origin: { surface: 'studio_chat' } }]);
+  assert.equal(out.changed, true);
+  assert.equal(out.tell, 'Added.');
+  assert.ok(!ctx.calls.some(c => c[0] === 'note'), 'the local loop is not used');
+});
+
+test('path inbox: the note goes to story_atom_graph_note_inbox; its receipt reads story_atom_run and says a change only when true', async () => {
+  const ctx = saCtx(BOTH, { story_atom_graph_note_inbox: { path: 'inbox', run: 'run_9', status: 'queued' }, story_atom_run: { run: 'run_9', status: 'done', done: true, result: { changed: false } } });
+  const out = await tool.handler(ctx, { action: 'note', kind: 'correction', text: 'Mei is sixteen, not seventeen, and she wears an indigo jacket', path: 'inbox' });
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_graph_note_inbox', { project_id: P, item: { text: 'Mei is sixteen, not seventeen, and she wears an indigo jacket', kind: 'correction' }, origin: { surface: 'studio_chat' } }]);
+  assert.equal(out.run, 'run_9');
+  const r = await tool.handler(ctx, { action: 'receipt', run: 'run_9' });
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_run', { run: 'run_9' }]);
+  assert.equal(r.changed, false);
+  assert.match(r.tell, /did not change the story/);
+});
+
+test('a Story Atom without the graph-note tools yet: the note goes to the Studio\'s loop as before, whatever path was chosen', async () => {
+  const ctx = saCtx(['story_atom_run']);
+  const out = await tool.handler(ctx, { action: 'note', text: 'Rosa is Julie\'s cousin', path: 'direct' });
+  assert.equal(out.note_id, 'inbox_3');
+  assert.ok(ctx.calls.some(c => c[0] === 'note'));
+  assert.ok(!ctx.calls.some(c => c[0] === 'sa'));
+});

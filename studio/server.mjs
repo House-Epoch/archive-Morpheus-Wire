@@ -818,6 +818,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
     ...skillToolCtx(skillOps, person),
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
+    // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
+    saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
     startPregraph: async args => {
       const input = args.project_id === undefined ? { name: args.name, text: args.text }

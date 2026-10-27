@@ -3,12 +3,30 @@
 // receipt(project, id) -> { id, kind, status, ... }.
 // Progress counts only the person's own notes (status.receipts). The postbox, inboxes, levels, ripples and the
 // Investigator are internal and never reported in 'tell'.
-import { PID_NOTE, needProject, obj } from '../tool-helpers.mjs';
+import { PID_NOTE, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const NOTE_MAX = 20000;
 const ACTIONS = ['note', 'status', 'start', 'receipt'];
 const KINDS = ['note', 'correction'];
 const WAITING = new Set(['queued', 'routed', 'applied_rippling']);
+// Story Atom's graph-note tools (sa-graphnote schema v1, story-atom#43): the agent picks the path, code never routes (EJ Q1).
+const PATHS = ['direct', 'inbox'];
+const PATH_TOOL = { direct: 'story_atom_graph_note_write', inbox: 'story_atom_graph_note_inbox' };
+const ORIGIN = { surface: 'studio_chat' };
+
+/** The note through Story Atom's own tool on the path the agent chose; null when Story Atom does not offer it yet. */
+async function noteInStoryAtom(ctx, project, path, note) {
+  const tools = typeof ctx.saTools === 'function' ? await ctx.saTools().catch(() => []) : [];
+  if (!tools.includes(PATH_TOOL[path])) return null;
+  if (path === 'direct') {
+    const out = await sa(ctx, PATH_TOOL.direct, { project_id: project, note, origin: ORIGIN });
+    return { path, accepted: true, changed: Boolean(out?.changed), written: out?.written ?? null, rejected: out?.rejected ?? null,
+      tell: out?.changed ? 'Added.' : 'That note did not change the story.' };
+  }
+  const out = await sa(ctx, PATH_TOOL.inbox, { project_id: project, item: note, origin: ORIGIN });
+  return { path, accepted: Boolean(out?.run), run: out?.run ?? null,
+    tell: out?.run ? 'Noted. It is being worked into the story.' : "That didn't land. Do you want me to send it again?" };
+}
 
 /** Compact progress in plain words, counted from the person's receipts only. */
 function progress(status) {
@@ -67,12 +85,14 @@ export function receiptOut(receipt) {
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: 'Story details and corrections for a built graph. note: their words, unchanged. receipt, status, start. Not for new scenes (add_source).',
+    description: 'Story details and corrections for a built graph. note: their words, unchanged; path direct (small, simple) or inbox (larger, complex). receipt, status, start. Not for new scenes.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: their words.' },
       kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
       id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
+      path: { type: 'string', enum: PATHS, description: 'For note: your choice.' },
+      run: { type: 'string', maxLength: 120, description: 'For receipt: an inbox note\'s run.' },
       project_id: PID_NOTE,
     }, []),
     async handler(ctx, a) {
@@ -82,6 +102,14 @@ export const TOOLS = [
       const project = needProject(ctx, a);
       if (a.action === 'status') return progress(await ctx.graphNote.status(project));
       if (a.action === 'start') return { ...progress(await ctx.graphNote.start(project)), tell: "Okay, I've started updating the story." };
+      if (a.action === 'receipt' && typeof a.run === 'string' && a.run) {
+        // An inbox note sent to Story Atom: its run reports the result; a change is said only when it is true.
+        const r = await sa(ctx, 'story_atom_run', { run: a.run });
+        const done = Boolean(r?.done || r?.status === 'done');
+        const changed = done ? Boolean(r?.result?.changed) : null;
+        return { run: a.run, status: r?.status ?? null, changed,
+          tell: !done ? 'Still working on that.' : changed ? 'Added.' : 'That note did not change the story. Do you want me to try saying it another way?' };
+      }
       if (a.action === 'receipt') {
         if (typeof a.id !== 'string' || !/^inbox_\d+$/.test(a.id)) throw new Error('invalid_id');
         const r = await ctx.graphNote.receipt(project, a.id);
@@ -94,6 +122,11 @@ export const TOOLS = [
       const text = typeof a.text === 'string' ? a.text : '';
       if (!text.trim()) throw new Error('text_required');
       if (text.length > NOTE_MAX) throw new Error('text_too_long');
+      if (a.path !== undefined) {
+        if (!PATHS.includes(a.path)) throw new Error('invalid_path');
+        const out = await noteInStoryAtom(ctx, project, a.path, { text, kind });
+        if (out) return out;
+      }
       // A note waits for a running loop; if none is running, start it first (start is idempotent).
       const before = await ctx.graphNote.status(project);
       if (!before?.running) await ctx.graphNote.start(project);
