@@ -1,16 +1,25 @@
 // THE PROJECT COVER (Rule-Clear-Authority detail 10): the cover lives in Story Atom, owned by the project, input directly from
-// the chat's explore pick with no media-service hop. story_atom_projects {action: 'cover', project_id, cover: {media_id} | {url, mime?}}.
-// Story Atom keeps a reference, not the bytes: sa_projects.cover_media_id holds the media id, or the https url of the picture.
+// the chat's explore pick with no media-service hop. story_atom_projects {action: 'cover', project_id, cover: {media_id}}.
+// Story Atom keeps the reference (sa_projects.cover_media_id), not the bytes. Authorization on the caller's input: the media id
+// must already be linked to this project (a node, time point or workspace link, or its current cover), so a caller can never
+// put someone else's picture on a project. The tool's caller already owns the project (owner-scoped).
+import { MEDIA_ID_RE } from './workspaces.mjs';
 const fail = code => { throw new Error(code); };
-const MAX_REF = 2048;
+
+export async function projectMediaIds(store, project_id) {
+  const [nodes, tps, wss, project] = await Promise.all([store.list('sa_nodes', { project_id }), store.list('sa_time_points', { project_id }),
+    store.list('sa_workspaces', { project_id }), store.get('sa_projects', { id: project_id })]);
+  const ids = new Set([...nodes, ...tps].flatMap(r => (r.media || []).map(l => l.media_id)));
+  for (const ws of wss) for (const v of Object.values(ws.media || {})) ids.add(v);
+  if (project?.cover_media_id) ids.add(project.cover_media_id);
+  return ids;
+}
 
 export async function setCover(store, project_id, cover) {
-  const media_id = typeof cover?.media_id === 'string' && cover.media_id.trim() ? cover.media_id.trim() : null;
-  const url = typeof cover?.url === 'string' && cover.url.trim() ? cover.url.trim() : null;
-  if (!media_id === !url) fail('COVER_REQUIRED');   // exactly one of media_id / url
-  if (url && !/^https:\/\/\S+$/.test(url)) fail('INVALID_COVER_URL');
-  const ref = media_id ?? url;
-  if (ref.length > MAX_REF) fail('INVALID_COVER');
-  const row = await store.update('sa_projects', { id: project_id }, { cover_media_id: ref });
-  return { project_id, cover_media_id: row.cover_media_id, cover_url: url, ...(cover?.mime ? { mime: String(cover.mime) } : {}) };
+  if (cover?.url !== undefined) fail('COVER_URL_NOT_ACCEPTED');   // only a picture already linked to the project
+  const media_id = typeof cover?.media_id === 'string' ? cover.media_id.trim() : '';
+  if (!MEDIA_ID_RE.test(media_id)) fail('COVER_REQUIRED');
+  if (!(await projectMediaIds(store, project_id)).has(media_id)) fail('COVER_NOT_IN_PROJECT');
+  const row = await store.update('sa_projects', { id: project_id }, { cover_media_id: media_id });
+  return { project_id, cover_media_id: row.cover_media_id };
 }
