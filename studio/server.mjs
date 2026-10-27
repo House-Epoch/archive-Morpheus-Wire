@@ -62,9 +62,9 @@ const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
-// whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
-const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
-for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'MORPHEUS_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+// whose open_workspace carries the Graph Navigator's data (Story Atom's SDK; MORPHEUS_SDK_ORIGIN is the older name of its setting). The chat uses sa and mw; the views read sdk too.
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN };
+for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
 // Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
 const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
 if (SA_TOKENLESS) {

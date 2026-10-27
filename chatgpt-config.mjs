@@ -13,11 +13,11 @@ export function chatgptListing(value) {
   return u.href;
 }
 
-// morpheus-cloud-sdk (ChatGPT and Claude inline app). CHATGPT_PLUGIN_ORIGIN is the older name of the same setting.
+// The Story Atom SDK (ChatGPT and Claude inline app). MORPHEUS_SDK_ORIGIN and CHATGPT_PLUGIN_ORIGIN are older names of the same setting.
 // installUrl: ChatGPT's Set up opens this listing (Install, then Connect) instead of the custom MCP form.
 export function sdkConfig(env) {
-  const value = env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN;
-  return value ? { ...serviceConfig(value, 'MORPHEUS_SDK_ORIGIN'), installUrl: chatgptListing(env.CHATGPT_PLUGIN_URL) } : null;
+  const value = env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN;
+  return value ? { ...serviceConfig(value, 'STORY_ATOM_SDK_ORIGIN'), installUrl: chatgptListing(env.CHATGPT_PLUGIN_URL) } : null;
 }
 
 // morpheus-cloud-mcp (general MCP service).
