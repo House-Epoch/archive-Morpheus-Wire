@@ -154,6 +154,20 @@ test('run: any name that is not one of the six picture skills is not_runnable', 
   await assert.rejects(() => TOOLS[0].handler({}, { action: 'run', name: 'story-first', input: {} }), /not_runnable/);
 });
 
+test('run review-references / review-storyboard: reach the review entry beside make-references / build-storyboard', async () => {
+  await withTree({
+    'skills/make-references/index.mjs': 'export async function reviewReferences(args) { return { refs: args }; }\n',
+    'skills/build-storyboard/index.mjs': 'export async function reviewStoryboard(args) { return { board: args }; }\n',
+  }, async dir => {
+    const h = handlerFor({ chatSkillsDir: dir, skillsDir: path.join(dir, 'skills') });
+    const refs = await h(ctxObj, { action: 'run', name: 'review-references', input: { action: 'results', wave_id: 'w' } });
+    assert.equal(refs.refs.ctx, ctxObj);
+    assert.equal(refs.refs.action, 'results');
+    const board = await h(ctxObj, { action: 'run', name: 'review-storyboard', input: { action: 'submit' } });
+    assert.equal(board.board.action, 'submit');
+  });
+});
+
 test('load graph-edit on the real folder: its steps (when to use it, conversation-driven operation), under the cap', async () => {
   const r = await TOOLS[0].handler({}, { action: 'load', name: 'graph-edit' });
   assert.equal(r.name, 'graph-edit');

@@ -19,8 +19,13 @@ const PICTURE = {
   'suggest-states': { fn: 'suggestStates', use: 'states' },
   'build-storyboard': { fn: 'buildStoryboard', use: 'wave storyboards' },
 };
-// What the skill tool can run: the six picture skills, and graph-edit (its entry in skills/graph-edit/index.mjs).
-const RUNNABLE = { ...PICTURE, 'graph-edit': { fn: 'graphEdit' } };
+// What the skill tool can run: the six picture skills, graph-edit (its entry in skills/graph-edit/index.mjs), and the review of a
+// finished wave (the entries beside make-references and build-storyboard; `dir` is the folder that holds them).
+const RUNNABLE = {
+  ...PICTURE, 'graph-edit': { fn: 'graphEdit' },
+  'review-references': { fn: 'reviewReferences', dir: 'make-references' },
+  'review-storyboard': { fn: 'reviewStoryboard', dir: 'build-storyboard' },
+};
 export const STEPS_CAP = 6000;
 
 /** A note or SKILL.md text without its YAML frontmatter, with CRLF normalized and trailing spaces removed. */
@@ -76,7 +81,7 @@ export function skillTool(dirs) {
       }
       const spec = RUNNABLE[name];
       if (!spec) throw new Error('not_runnable');
-      const file = path.join(dirs.skillsDir, name, 'index.mjs');
+      const file = path.join(dirs.skillsDir, spec.dir ?? name, 'index.mjs');
       if (!existsSync(file)) return notYet(name);
       const mod = await import(pathToFileURL(file).href);
       if (typeof mod[spec.fn] !== 'function') throw new Error('no_entry');

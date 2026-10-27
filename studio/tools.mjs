@@ -547,8 +547,8 @@ const BASE_TOOLS = [
     description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
-      decisions: { type: 'array', maxItems: 500, description: 'submit: one decision per item, each once.',
-        items: obj({ item: { type: 'string', minLength: 1, maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
+      decisions: { type: 'array', maxItems: 500,
+        items: obj({ item: { type: 'string', maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
     async handler(ctx, a) {
       const project_id = needProject(ctx, a);
       if (!a.wave_id) throw new Error('wave_id_required');
@@ -625,8 +625,8 @@ function SKILL_NAME_SCHEMA() {
 const byName = new Map(TOOLS.map(t => [t.name, t]));
 
 /** Function-tool format (the OpenAI caller flattens it for the Responses API). */
-// Hidden from the model list until the chat caps have room (Luna ruling 15:08: caps stay); still reachable through runTool for the media skills.
-export const MODEL_HIDDEN = new Set(['review']);
+// Tools kept out of the model list (none today: review is the chat's own walk of a finished wave, EJ run NK-20261026).
+export const MODEL_HIDDEN = new Set([]);
 export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
 
 // The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)

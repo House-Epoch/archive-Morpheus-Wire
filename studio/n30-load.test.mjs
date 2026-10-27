@@ -57,10 +57,10 @@ test('toolsFor: an unknown phase, or no phase, sends every model tool', () => {
   assert.deepEqual(toolsFor('SOMETHING_ELSE').map(t => t.name), modelTools().map(t => t.function.name));
 });
 
-test('toolsFor: review stays hidden, and every phase keeps graph_note, graph_find, projects, skill and read_skill', () => {
+test('toolsFor: review reaches the model once the graph is finished, and every phase keeps graph_note, graph_find, projects, skill and read_skill', () => {
+  for (const phase of [null, 'FINISHED', 'COVER']) assert.ok(names(phase).includes('review'), String(phase));
   for (const phase of [null, 'STORY', 'UNFINISHED', 'GRAPH_WAIT', 'GRAPH_BUILD', 'FINISHED', 'COVER']) {
     const list = names(phase);
-    assert.ok(!list.includes('review'), String(phase));
     for (const n of ANY) assert.ok(list.includes(n), String(phase) + ' ' + n);
   }
 });
