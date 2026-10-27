@@ -211,7 +211,7 @@ try {
   assert.ok(slowProof.stats.ticks>0&&slowProof.stats.ticks/elapsedSeconds<20,'the regression actually limits force timer callbacks below 20Hz');
   assert.ok(slowProof.frames.maxGap>=80&&slowProof.frames.frames/((slowProof.frames.last-slowProof.frames.started)/1000)<20,'the real renderer also runs below 20fps');
   await dense.close();
-  // Each image-bearing node is a colored rounded frame. Media history and the
+  // Each image-bearing node is a colored frame: cast and props in a circle, places and time points in their picture's shape. Media history and the
   // cast's encountered storyboard frames stay in a scrollable right detail panel.
   const gallery=await browser.newPage({viewport:{width:1100,height:700}});
   gallery.on('pageerror',error=>errors.push(error.message));
@@ -241,7 +241,7 @@ try {
       scrollable:grid.scrollHeight>grid.clientHeight,heading:panel.textContent};
   });
   assert.equal(result.selected,'character_ren');
-  assert.ok(Math.abs(result.ratio-.6)<.001,'portrait cast profile keeps its actual aspect ratio');
+  assert.ok(Math.abs(result.ratio-1)<.001,'a cast profile picture sits in a circle frame, whatever the picture\'s shape');
   assert.equal(result.items,13);assert.equal(result.scrollable,true,'all contacted frames scroll in the sidebar');
   assert.match(result.heading,/Time point 1/);
   await gallery.evaluate(async()=>{
