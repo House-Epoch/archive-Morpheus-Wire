@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { obj } from '../tool-helpers.mjs';
 
 export const SKILL_NAMES = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
-  'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
+  'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
+  'review-references', 'review-storyboard'];
 
 // The six picture skills: the entry function in their index.mjs, and the existing tool they run through while the folder is missing.
 const PICTURE = {

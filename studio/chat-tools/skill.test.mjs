@@ -40,9 +40,20 @@ test('the skill tool is in the model tools: closed schema, description under 260
   assert.equal(TOOLS[0].name, 'skill');
 });
 
-test('the thirteen skill names are the contract names, in phase order', () => {
+test('the skill names are the thirteen contract names in phase order, then the two reviews of a finished wave', () => {
   assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
-    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard']);
+    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
+    'review-references', 'review-storyboard']);
+});
+
+test('load review-references / review-storyboard on the real folder: their steps, with keep or redo and the person\'s own Approve', async () => {
+  for (const name of ['review-references', 'review-storyboard']) {
+    const r = await TOOLS[0].handler({}, { action: 'load', name });
+    assert.match(r.steps, /action: "results"/);
+    assert.match(r.steps, /"keep" \| "redo"/);
+    assert.match(r.steps, /Never approve it yourself/);
+    assert.ok(r.steps.length <= STEPS_CAP);
+  }
 });
 
 test('load on the real folders: the chat-skills note for pre-graph, frontmatter stripped, under the cap', async () => {
