@@ -53,9 +53,9 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
     const stateStore = (folder, file, name) => db ? createSupabaseStateStore({ client: db, user: person.id, project, name }) : fileStateStore(folder, file);
     let investigator = null;   // the Investigator (directive 61): its own watcher, started with the mesh, woken by its change events
     const loop = mode === 'sequential'
-      ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'xhigh' }, report,
+      ? new GraphNoteLoop({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'low' }, report,
         record: entry => recordCost({ user: person.id, ...entry }), store: stateStore(dir, project, 'graph-note') })
-      : new GraphNoteMesh({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'medium' }, report,
+      : new GraphNoteMesh({ project, client, ask: callModel, config: { ...config, graphNoteEffort: env.GRAPH_NOTE_EFFORT || 'low' }, report,
         store: stateStore(dir, project + '.mesh', 'graph-note.mesh'), onChange: () => investigator?.notify() });   // no record: the mesh writes no cost rows (directive 55g)
     if (mode === 'mesh') {
       const sink = db ? createSupabaseLogSink({ client: db, user: person.id, project }) : null;
@@ -129,7 +129,7 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
       const live = livePerson(person);
       const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
       const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-      suggestPlacement({ client, project, text, report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
+      suggestPlacement({ client, project, text, effort: env.ADD_SOURCE_EFFORT || 'low', report, signal: stop.signal, record: entry => recordCost({ user: person.id, ...entry }) })
         .then(r => { state.result = r; state.status = 'suggested'; })
         .catch(e => { state.status = 'failed'; state.result = { error: e.code ?? e.message }; })
         .finally(() => { state.finished = new Date().toISOString(); addSourceActive.delete(person.id); });

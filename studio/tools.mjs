@@ -340,7 +340,7 @@ async function linkMedia(ctx, a) {
   // A picked sketch on a cast member or place is imported by Morpheus Wire as its base (EJ Q1), as when linked by name (pictureTo).
   if (explored && !time_point) {
     const imported = await importExploration(ctx, project_id, a.node, a.media_id, safety === 'clean');
-    if (imported) { describeOnto(ctx, project_id, { id: a.node }, a.media_id); return imported; }
+    if (imported) { await describeOnto(ctx, project_id, { id: a.node }, a.media_id); return imported; }
   }
   // A reference or sheet on a story record is what the record is drawn from, as when linked by name (pictureTo): its base, so the words
   // later read from it never make it stale (loop 8: a cast reference linked by id went out of date when its own description was written).
@@ -351,7 +351,7 @@ async function linkMedia(ctx, a) {
     idempotency_key: linkKey(project_id, a.node, a.media_id, base ? a.role + ':base' : a.role, time_point) });
   const out = await mw(ctx, 'link_node_media', args);
   // A base picture on a character, place or prop is read into words on its record too (create-cover describeOnto; other kinds are skipped).
-  if (['icon', 'reference', 'sheet'].includes(a.role) && !time_point) describeOnto(ctx, project_id, { id: a.node }, a.media_id);
+  if (['icon', 'reference', 'sheet'].includes(a.role) && !time_point) await describeOnto(ctx, project_id, { id: a.node }, a.media_id);
   return out;
 }
 
@@ -481,7 +481,11 @@ const BASE_TOOLS = [
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
       if ((args.wave ?? 'references') === 'references' && action !== 'read') {
         args.wave = 'references';
-        const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: args.project_id }).catch(() => null);
+        let opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: args.project_id }).catch(() => null);
+        if (opened && opened.story_confirmed === false && opened.living_stage_complete) {
+          const confirmed = await sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id: args.project_id }).catch(() => null);
+          if (confirmed?.story_confirmed) opened = { ...opened, story_confirmed: true };
+        }
         if (opened && opened.story_confirmed === false) {
           return { ready: false, needs: ['the person confirms the story'], tell: 'Before the reference pictures, the person confirms the story reads right: ask it once, plainly; on their yes, projects confirm_story, then ask again.' };
         }

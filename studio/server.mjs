@@ -58,7 +58,7 @@ const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').repla
 // use the same model at a low effort (TASK-215), so they come back in seconds.
 const OPENAI_URL = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const CHAT_MODEL = env.CHAT_MODEL || 'gpt-6-luna';
-const CHAT_EFFORT = env.CHAT_EFFORT || 'medium';
+const CHAT_EFFORT = env.CHAT_EFFORT || 'low';
 const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
@@ -1229,9 +1229,14 @@ app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
   const person = await personFor(req);
   if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
   const status = req.params.id === 'higgsfield' ? await higgsfieldStatusSafe(person) : null;
-  res.json(await providerBalance(req.params.id, {
-    connected: Boolean(status?.connected), available: status ? status.available : true, account: higgsfieldAccountClient, person,
-  }));
+  try {
+    res.json(await providerBalance(req.params.id, {
+      connected: Boolean(status?.connected), available: status ? status.available : true, account: higgsfieldAccountClient, person,
+    }));
+  } catch (e) {
+    if (e?.status === 502) return res.json({ credits: null, reason: 'providers_unavailable' });
+    throw e;
+  }
 }));
 
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed

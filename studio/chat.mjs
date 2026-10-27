@@ -791,7 +791,7 @@ function attachedNote(attachment, text) {
 // A look picture in words (EJ loop 7): when a picture becomes the story's look with no words for it, its style is read from the picture
 // once (medium, light, palette, texture; never its subject), so the look line every sketch and reply reads matches the picture (the chat
 // had offered "painterly" textures against a sunlit film-photograph reference).
-const LOOK_SYSTEM = 'Describe only the visual style of this picture in one line of plain words: the medium (photograph, film stock, painting, drawing or other), the light, the palette and the texture. Never describe who or what is in it, and never name a person or place. At most 30 words.';
+const LOOK_SYSTEM = 'Describe only the visual style of this picture in one dense line of plain words (MEDIA_STYLE_PREFIX): the medium (photograph, 35mm film stock, 2D cel animation, oil painting, ink illustration), lens and lighting geometry, color palette and contrast, and surface grain or linework texture. Never describe who or what is in it, and never name a person or place. At most 45 words.';
 // EJ: a person's, place's or object's picture is also kept in words on its record, so the story can be drawn again from text alone
 // (and the chat reads the look without the picture). What is in it only, never its style, which the look line holds.
 const SUBJECT_SYSTEM = {

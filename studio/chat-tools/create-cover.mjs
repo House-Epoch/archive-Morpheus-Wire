@@ -90,7 +90,7 @@ export function describeOnto(ctx, project, node, media_id) {
   if (DESCRIBED.has(key)) return;
   DESCRIBED.add(key);
   if (DESCRIBED.size > 500) DESCRIBED.delete(DESCRIBED.values().next().value);
-  (async () => {
+  return (async () => {
     const full = node.kind && (node.fields || node.description !== undefined) ? node : await readFull(ctx, project, id);
     const kind = DESCRIBE_KIND[TYPE_OF_KIND[full?.kind]];
     if (!kind) return;
@@ -212,8 +212,12 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
   for (const n of chosen) {
     const type = TYPE_OF_KIND[n.kind];
     if (type === 'cast') {
-      const chk = (await fill().handler(ctx, { action: 'check', node: n.id, project_id: project }).catch(() => null)) ?? {};
-      const missing = (chk.missing ?? []).filter(f => REF_CAST_NEEDS.includes(f)).map(f => LABEL[f] ?? f);
+      const [chk, full] = await Promise.all([
+        fill().handler(ctx, { action: 'check', node: n.id, project_id: project }).catch(() => null),
+        readFull(ctx, project, n.id),
+      ]);
+      const hasPic = Boolean(pictureOf(full));
+      const missing = ((chk ?? {}).missing ?? []).filter(f => REF_CAST_NEEDS.includes(f) && !(hasPic && (f === 'appearance' || f === 'wardrobe'))).map(f => LABEL[f] ?? f);
       if (missing.length) needs.push(`${n.name}'s ${words(missing)}`);
     } else if (type === 'location' || type === 'prop') {
       const full = await readFull(ctx, project, n.id);
@@ -587,13 +591,13 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon', e
   if (refusal) return refusal;
   // A sketch the person picked for a cast member or place is the base its pictures are drawn from (EJ Q1): Morpheus Wire imports it.
   if (explored && await importExploration(ctx, project, pick.id, media_id, checked)) {
-    describeOnto(ctx, project, pick, media_id);
+    await describeOnto(ctx, project, pick, media_id);
     return { linked: true, node_name: pick.name, role: 'reference', tell: `That picture is now on ${pick.name} in the story.` };
   }
   // The person's picture is the node's base (rebase): a later detail edit keeps it (Story Atom marks other pictures stale).
   unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: pick.id, role, rebase: true, ...(checked ? { association_meta: { safety: 'clean' } } : {}),
     idempotency_key: linkKey(project, pick.id, media_id, role + ':base') }));
-  if (WORDED_ROLES.includes(role)) describeOnto(ctx, project, pick, media_id);
+  if (WORDED_ROLES.includes(role)) await describeOnto(ctx, project, pick, media_id);
   return { linked: true, node_name: pick.name, role, tell: `That picture is now on ${pick.name} in the story.` };
 }
 
@@ -676,7 +680,7 @@ async function styleRefOnce(ctx, project, a) {
   const lineNow = txt((await readFull(ctx, project, style.id))?.fields?.style_line);
   const describe = !said && (!lineNow || lineNow === PLAIN_LOOK_LINE || (before && before !== media_id));
   if (describe && typeof ctx.describeLook === 'function') {
-    ctx.describeLook(media_id)
+    await ctx.describeLook(media_id)
       .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
       .catch(() => undefined);
   }
