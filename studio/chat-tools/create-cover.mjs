@@ -761,17 +761,17 @@ async function setCover(ctx, project, a) {
   // A look already set from the person's picture stays the look: the cover only joins it (EJ: the cover must not replace the style picture).
   const styled = Boolean(latestLink((await readFull(ctx, project, style.id))?.media, 'style_ref'));
   const roles = styled ? ['cover'] : ['cover', 'style_ref'];
-  // The cover is the project's own, kept by Story Atom (Rule-Clear-Authority 10): written with its cover action, no Morpheus Wire hop.
-  // A Story Atom without that action yet (story-atom#43 not deployed) answers with another error: the cover is then linked as before.
-  // Story Atom keeps only the reference, so a picture named by id is first opened through Morpheus Wire for this project (its ownership
-  // check, as the link did); a picked sketch was stored for this person just now.
+  // EJ (Cover card): Story Atom is only ever given a project-owned, linked media id, never a URL. So the picture is stored (a picked
+  // sketch, by mediaOf) and linked through Morpheus Wire first; a picture named by id is opened there for this project before that (its
+  // ownership check). Then the cover is the project's own in Story Atom (Rule-Clear-Authority 10), written with its cover action; a Story
+  // Atom without that action yet (story-atom#43 not deployed) answers with another error, and the Morpheus Wire link stands alone.
   if (MEDIA_ID.test(String(a.media_id ?? ''))) unwrap(await ctx.morpheus('get_media_delivery', { project_id: project, media_id }));
-  const inStoryAtom = await sa(ctx, 'story_atom_projects', { action: 'cover', project_id: project, cover: { media_id } })
-    .then(() => true, error => { if (COVER_ERRORS.test(String(error?.message ?? ''))) throw error; return false; });
-  for (const role of roles.filter(r => !(inStoryAtom && r === 'cover'))) {
+  for (const role of roles) {
     const args = { project_id: project, media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, media_id, role) };
     unwrap(await ctx.morpheus('link_node_media', args));
   }
+  await sa(ctx, 'story_atom_projects', { action: 'cover', project_id: project, cover: { media_id } })
+    .catch(error => { if (COVER_ERRORS.test(String(error?.message ?? ''))) throw error; });
   return { linked: true, roles, tell: styled ? 'That picture is now the cover of the story.' : 'The picture is now the cover and the look of the story.' };
 }
 

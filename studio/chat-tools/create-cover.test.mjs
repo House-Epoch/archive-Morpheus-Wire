@@ -315,12 +315,11 @@ test('set: one link call per role, with the media tool call name and argument sh
   const media_id = 'media_0123456789abcdef0123456789abcdef';
   const r = await run(ctx, { action: 'set', media_id });
   assert.equal(r.linked, true);
-  // The cover is written into Story Atom by its own cover action; only the look goes through Morpheus Wire's link.
+  // EJ: opened through Morpheus Wire for this project (ownership), linked there (cover, and the look), then written into Story Atom.
   assert.deepEqual(ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2], { action: 'cover', project_id: P, cover: { media_id } });
-  // A picture named by id is opened through Morpheus Wire for this project first (its ownership check), then only the look is linked.
   assert.deepEqual(ctx.links[0], ['get_media_delivery', { project_id: P, media_id }]);
   ctx.links.shift();
-  assert.equal(ctx.links.length, 1);
+  assert.equal(ctx.links.length, 2);
   for (const [native, args] of ctx.links) {
     assert.equal(native, 'link_node_media');
     assert.deepEqual(Object.keys(args).sort(), ['idempotency_key', 'media_id', 'node', 'project_id', 'role']);
@@ -329,10 +328,10 @@ test('set: one link call per role, with the media tool call name and argument sh
     assert.equal(args.node, 'media_style_look');
     assert.match(args.idempotency_key, /^link_[0-9a-f]{24}$/);
   }
-  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['style_ref']);
+  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover', 'style_ref']);
 });
 
-test('set: a Story Atom without the cover action yet links the cover through Morpheus Wire, as before; its own refusals are passed on', async () => {
+test('set: a Story Atom without the cover action yet keeps the Morpheus Wire link alone; its own refusals are passed on', async () => {
   const media_id = 'media_0123456789abcdef0123456789abcdef';
   const old = fakeCtx({ graph: [style] });
   const sa = old.sa.bind(old);
@@ -343,7 +342,6 @@ test('set: a Story Atom without the cover action yet links the cover through Mor
   const sa2 = refused.sa.bind(refused);
   refused.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'cover' ? Promise.reject(new Error('NO_SUCH_PROJECT')) : sa2(name, args));
   await assert.rejects(() => run(refused, { action: 'set', media_id }), /NO_SUCH_PROJECT/);
-  assert.equal(refused.links.filter(([native]) => native === 'link_node_media').length, 0);
   // A picture this person cannot open in Morpheus Wire never reaches Story Atom.
   const foreign = fakeCtx({ graph: [style] });
   foreign.morpheus = async native => { if (native === 'get_media_delivery') throw new Error('media_not_found'); return { structuredContent: { ok: true } }; };
@@ -655,8 +653,10 @@ test('cover set from a picked option keeps the person\'s style picture as the lo
   ctx.exploreMedia = async () => ({ media_id: 'media_' + '9'.repeat(32) });
   const r = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.deepEqual(r.roles, ['cover']);
-  assert.deepEqual(ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2].cover, { media_id: 'media_' + '9'.repeat(32) });
-  assert.deepEqual(ctx.links, []);
+  // The picked sketch is stored and linked through Morpheus Wire (a project-owned media id), then Story Atom gets that id, never a URL.
+  assert.deepEqual(ctx.links.map(([, a]) => a.role), ['cover']);
+  const cover = ctx.calls.find(([, name, args]) => name === 'story_atom_projects' && args.action === 'cover')[2].cover;
+  assert.deepEqual(cover, { media_id: 'media_' + '9'.repeat(32) });
 });
 
 test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
