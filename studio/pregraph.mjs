@@ -17,6 +17,8 @@ import { headingOnly } from './skill/places.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
+export const PREGRAPH_STEPS = Object.freeze(['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
@@ -25,9 +27,14 @@ export const CONFIG = {
   repairModel: env.PREGRAPH_REPAIR_MODEL || 'gpt-6-luna',
   // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
-  repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
-  // Nik (FINAL): Graph Binding = two full passes R1 -> R2 -> R1 -> R2, one call per row or chunk.
-  bindingPasses: num(env.BINDING_PASSES, 2),
+  repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'low',
+  bindingEffort: env.PREGRAPH_BINDING_EFFORT || env.PREGRAPH_REPAIR_EFFORT || 'low',
+  // PLAN-010 (Nik): Stage 2 runs at effort 'low', single fast parallel pass by default (override via BINDING_PASSES).
+  bindingPasses: num(env.BINDING_PASSES, 1),
+  noCodeMerges: env.PREGRAPH_CODE_MERGES !== '1',
+  collisionBuckets: env.PREGRAPH_COLLISION_BUCKETS !== '0',
+  collisionBucketMax: num(env.PREGRAPH_COLLISION_BUCKET_MAX, 18),
+  twoWaveLocations: env.PREGRAPH_TWO_WAVE_LOCATIONS !== '0',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.

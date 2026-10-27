@@ -235,7 +235,7 @@ test('full run: one call per kind, characters parent reuse, same_as, time of day
   assert.equal(a.count('props'), 0);
   assert.equal(a.count('mergecheck_characters'), 1, 'names first: the code merges get one agent check');
   const chars = a.log.filter(l => l.type === 'characters');
-  assert.equal(chars[0].effort, 'high');
+  assert.equal(chars[0].effort, 'low');
   assert.equal(chars[0].model, 'm-test');
   assert.match(chars[0].body.text, /CANDIDATES \(hints only\): .*"c1","c3"/);
   assert.equal(chars[0].system.includes('{{'), false);
@@ -1205,9 +1205,36 @@ test('default binding: the calls inside a round are in flight together', async (
   assert.ok(peak >= 3, `peak in-flight binding calls ${peak}`);
 });
 
-test('pregraph CONFIG: binding defaults to two passes', async () => {
+test('pregraph CONFIG: binding defaults to single pass, effort low, and Inverted Collision Bucketing (PLAN-010)', async () => {
   const { CONFIG: PG } = await import('../pregraph.mjs');
-  assert.equal(PG.bindingPasses, 2);
+  assert.equal(PG.bindingPasses, 1);
+  assert.equal(PG.bindingEffort, 'low');
+  assert.equal(PG.collisionBuckets, true);
+});
+
+test('buildCollisionBuckets: partitions characters by lexical collision and locations by dual-axis lexical + scene-window co-presence', async () => {
+  const { buildCollisionBuckets, indexGraph } = await import('./binding.mjs');
+  const tps = Array.from({ length: 30 }, (_, i) => ({ id: `time_point_${String(i + 1).padStart(4, '0')}`, order: i + 1, text: `scene ${i}` }));
+  const nodes = [
+    { id: 'c_tommy', kind: 'characters', name: 'Tommy', time_points: ['time_point_0001'] },
+    { id: 'c_tommy_o', kind: 'characters', name: 'Tommy Oliver', time_points: ['time_point_0020'] },
+    { id: 'c_rita', kind: 'characters', name: 'Rita', time_points: ['time_point_0005'] },
+    { id: 'c_rita_r', kind: 'characters', name: 'Rita Repulsa', time_points: ['time_point_0025'] },
+    { id: 'c_solo1', kind: 'characters', name: 'Alpha', time_points: ['time_point_0010'] },
+    { id: 'c_solo2', kind: 'characters', name: 'Zordon', time_points: ['time_point_0011'] },
+    { id: 'l_school', kind: 'locations', name: 'Angel Grove High School', time_points: ['time_point_0002'] },
+    { id: 'l_door', kind: 'locations', name: 'door', time_points: ['time_point_0004'] },
+    { id: 'l_cmd', kind: 'locations', name: 'Command Center', time_points: ['time_point_0015'] },
+    { id: 'l_corridor', kind: 'locations', name: 'corridor', time_points: ['time_point_0017'] },
+    { id: 'l_cmd_obs', kind: 'locations', name: 'Command Center - Observation Deck', time_points: ['time_point_0028'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes });
+  const charBuckets = buildCollisionBuckets(g, 'characters', g.byKind('characters'), 3);
+  assert.ok(charBuckets.some(b => b.some(n => n.id === 'c_tommy') && b.some(n => n.id === 'c_tommy_o')), 'Tommy and Tommy Oliver share a bucket');
+  assert.ok(charBuckets.some(b => b.some(n => n.id === 'c_rita') && b.some(n => n.id === 'c_rita_r')), 'Rita and Rita Repulsa share a bucket');
+  const locBuckets = buildCollisionBuckets(g, 'locations', g.byKind('locations'), 3);
+  assert.ok(locBuckets.some(b => b.some(n => n.id === 'l_school') && b.some(n => n.id === 'l_door')), 'sub-place door joins its scene anchor Angel Grove High School');
+  assert.ok(locBuckets.some(b => b.some(n => n.id === 'l_cmd') && b.some(n => n.id === 'l_corridor') && b.some(n => n.id === 'l_cmd_obs')), 'corridor and Observation Deck join Command Center');
 });
 
 test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the characters call (the merge check keeps them)', async () => {
@@ -1230,4 +1257,85 @@ test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the ch
   assert.equal(a.count('mergecheck_characters'), 1);
   for (const id of ['c1', 'c2', 'c3']) assert.deepEqual(sa.st.parents[id], ['c4'], id);   // each carries the canonical Tony Stark node
   assert.equal(sa.st.parents.c5, undefined);
+});
+
+test('runTwoWaveLocations + isWorldLocation: sequential 3-step pipeline (time_graph -> inverted_collision_binding -> parallel_2_wave_micro) combines collision merges with 2-wave micro-calls and Planetary Guard', async () => {
+  const { CONFIG: PG, PREGRAPH_STEPS } = await import('../pregraph.mjs');
+  assert.equal(PG.twoWaveLocations, true);
+  assert.deepEqual(PREGRAPH_STEPS, ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+  const { BINDING_STEPS, isWorldLocation, runTwoWaveLocations, indexGraph } = await import('./binding.mjs');
+  assert.deepEqual(BINDING_STEPS, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.equal(isWorldLocation('Earth', 'building'), true);
+  assert.equal(isWorldLocation('distant habitable planet', 'area'), true);
+  assert.equal(isWorldLocation('Command Center', 'building'), false);
+  assert.equal(isWorldLocation('Angel Grove', 'area'), false);
+
+  const tps = Array.from({ length: 12 }, (_, i) => ({ id: `time_point_${String(i + 1).padStart(4, '0')}`, order: i + 1, text: `scene ${i + 1} prose` }));
+  const rawNodes = [
+    { id: 'l_earth', kind: 'locations', name: 'Earth', time_points: ['time_point_0001'] },
+    { id: 'l_planet', kind: 'locations', name: 'planet', time_points: ['time_point_0002'] },
+    { id: 'l_hab_planet', kind: 'locations', name: 'distant habitable planet', time_points: ['time_point_0003'] },
+    { id: 'l_angel', kind: 'locations', name: 'Angel Grove', time_points: ['time_point_0004'] },
+    { id: 'l_cmd', kind: 'locations', name: 'Command Center', time_points: ['time_point_0005'] },
+    { id: 'l_cmd_dup', kind: 'locations', name: 'The Command Center', time_points: ['time_point_0005'] },
+    { id: 'l_chamber', kind: 'locations', name: 'chamber', time_points: ['time_point_0005'] },
+    { id: 'l_corridor', kind: 'locations', name: 'corridor', time_points: ['time_point_0006'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes: rawNodes });
+  const locNodes = g.byKind('locations');
+
+  // Prior output from Step 2 (inverted_collision_binding): merged l_cmd_dup into l_cmd, and tried to parent l_cmd under l_earth (which Planetary Guard must strip!)
+  const priorCollisionRow = {
+    groups: [{ canonical: 'Command Center', members: ['l_cmd', 'l_cmd_dup'], evidence: ['time_point_0005'], why: 'collision bucket merge' }],
+    raw: { parents: [{ node: 'l_cmd', parent: 'l_earth', evidence: 'on Earth', time_point: 'time_point_0005' }] },
+    stats: { chunks: 2, step: 'inverted_collision_binding' },
+  };
+
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    const id = body.target?.id;
+    if (callType === 'binding_locations_wave1') {
+      assert.equal(body.step, 'parallel_2_wave_micro_w1');
+      assert.notEqual(id, 'l_cmd_dup', 'Already-merged non-canonical member from inverted_collision_binding is skipped in Wave 1');
+      if (id === 'l_chamber') return { text: JSON.stringify({ scale: 'room', same_as: null, parent: 'l_cmd', evidence: 'inside Command Center' }) };
+      if (id === 'l_corridor') return { text: JSON.stringify({ scale: 'part', same_as: null, parent: 'l_cmd', evidence: 'Command Center corridor' }) };
+      if (id === 'l_earth') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_planet') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_hab_planet') return { text: JSON.stringify({ scale: 'world', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_angel') return { text: JSON.stringify({ scale: 'area', same_as: null, parent: null, evidence: '' }) };
+      if (id === 'l_cmd') return { text: JSON.stringify({ scale: 'building', same_as: null, parent: null, evidence: '' }) };
+    }
+    if (callType === 'binding_locations_wave2') {
+      assert.equal(body.step, 'parallel_2_wave_micro_w2');
+      if (id === 'l_angel') {
+        assert.ok(!body.candidate_roots.some(r => r.id === 'l_earth'), 'Planetary Guard excludes Earth from non-world candidate_roots');
+        return { text: JSON.stringify({ same_as: null, parent: 'l_earth', evidence: 'on Earth' }) };
+      }
+      if (id === 'l_cmd') return { text: JSON.stringify({ same_as: null, parent: 'l_angel', evidence: 'in Angel Grove' }) };
+      if (id === 'l_hab_planet') return { text: JSON.stringify({ same_as: 'l_planet', parent: null, evidence: 'the planet' }) };
+    }
+    return { text: JSON.stringify({ scale: 'building', same_as: null, parent: null, evidence: '' }) };
+  };
+
+  const ctx = {
+    config: { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna', collisionBuckets: true, twoWaveLocations: true },
+    ask,
+    record: async () => {},
+    project: 'test_proj',
+    signal: null,
+  };
+  const out = await runTwoWaveLocations(ctx, g, new Map(), locNodes, priorCollisionRow);
+  assert.deepEqual(out.stats.step_sequence, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.equal(out.stats.collision_chunks, 2);
+  // Step 2 collision group (l_cmd + l_cmd_dup) preserved
+  assert.ok(out.groups.some(grp => grp.members.includes('l_cmd') && grp.members.includes('l_cmd_dup')));
+  // Wave 1 nested chamber & corridor under Command Center (l_cmd)
+  assert.ok(out.items.parents.some(c => c.node === 'l_chamber' && c.parent === 'l_cmd'));
+  assert.ok(out.items.parents.some(c => c.node === 'l_corridor' && c.parent === 'l_cmd'));
+  // Wave 2 nested Command Center (l_cmd) under Angel Grove (l_angel)
+  assert.ok(out.items.parents.some(c => c.node === 'l_cmd' && c.parent === 'l_angel'));
+  // Planetary Guard blocked both Angel Grove -> Earth AND prior l_cmd -> Earth!
+  assert.ok(!out.items.parents.some(c => c.parent === 'l_earth'), 'Planetary Guard blocks Earth from parenting any building or area');
+  // World-to-world same_as is allowed (l_hab_planet + l_planet)
+  assert.ok(out.groups.some(grp => grp.members.includes('l_planet') && grp.members.includes('l_hab_planet')), 'World-to-world same_as allowed');
 });
