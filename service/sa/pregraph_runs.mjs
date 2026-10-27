@@ -67,5 +67,11 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
 
 export async function startPregraphRun(store, user, project_id, { config = CONFIG } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: 'pregraph_build', steps: PREGRAPH_STEPS,
-    work: ({ client, report }) => runPregraph({ client, project: project_id, config, report }) });
+    work: async ({ client, report }) => {
+      // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
+      const { bindingStepStats } = await import('../../skills/sa-graphbinding/run/index.mjs');
+      const { binding_round1, ...result } = await runPregraph({ client, project: project_id, config, report });
+      return { ...result, step_sequence: [...PREGRAPH_STEPS],
+        step_stats: { time_graph: { time_points: result.time_points ?? null, stage1: result.stage1 ?? null }, ...bindingStepStats(binding_round1) } };
+    } });
 }

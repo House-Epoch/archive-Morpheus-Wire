@@ -5,6 +5,7 @@ import { callTool, TOOLS } from '../../service/sa/tools.mjs';
 import { settled } from '../../service/sa/runs.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser } from '../../service/sa/projects.mjs';
+import { CONFIG } from '../../pregraph/pregraph.mjs';
 
 const root = new URL('../../skills/', import.meta.url);
 // Fixture answers in each call's own form (the engine reads them as given).
@@ -74,4 +75,46 @@ test('one engine run per project across the sa-* build tools', async () => {
   assert.equal(second.already_running, true);
   release();
   await settled(first.run);
+});
+
+test('sa-graphbinding drives a fresh project through inverted_collision_binding then parallel_2_wave_micro and reports both', async () => {
+  const calls = [];
+  // main's PLAN-010 CONFIG (effort low, one pass, noCodeMerges, collision buckets, two-wave locations) with a fixture model
+  const config = { ...CONFIG, provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+    callModel: async ({ callType }) => {
+      calls.push(callType);
+      const text = callType === 'time_graph' ? '{"characters":["Ren"],"locations":["Harbor Office"],"action":"Ren waits by the door."}'
+        : callType === 'binding_time_of_day' ? '{"changes":[],"groups":[]}' : '{}';
+      return { text, input: 1, output: 1 };
+    } };
+  const { store, ctx, user, project_id } = await freshProject(config);
+  const tg = await runOf(ctx, user, await callTool(ctx, user, 'story_atom_timegraph_start', { project_id }));
+  assert.equal(tg.status, 'done', JSON.stringify(tg.error ?? null));
+  assert.ok((await store.list('sa_nodes', { project_id })).some(n => n.kind === 'locations'), 'the Time Graph wrote a location');
+  calls.length = 0;
+  const started = await callTool(ctx, user, 'story_atom_graphbinding_start', { project_id });
+  assert.deepEqual(started.steps, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  const gb = await runOf(ctx, user, started);
+  assert.equal(gb.status, 'done', JSON.stringify(gb.error ?? null));
+  assert.deepEqual(gb.result.step_sequence, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.equal(gb.result.step_stats.inverted_collision_binding.characters.step, 'inverted_collision_binding');
+  const micro = gb.result.step_stats.parallel_2_wave_micro;
+  assert.equal(micro.step, 'parallel_2_wave_micro');
+  assert.deepEqual(micro.step_sequence, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.ok(micro.wave1_calls >= 1, 'wave 1 ran one micro-call per location');
+  assert.ok(Array.isArray(micro.world_nodes_guarded), 'the Planetary Guard reports its world nodes');
+  assert.ok(!calls.some(c => /mergecheck/.test(c)), 'code name-merges stay off by default (noCodeMerges)');
+});
+
+test('story_atom_pregraph_start runs time_graph and then the same binding execution, with the same step stats', async () => {
+  const config = { ...CONFIG, provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+    callModel: async ({ callType }) => ({ input: 1, output: 1, text: callType === 'time_graph' ? '{"characters":["Ren"],"locations":["Harbor Office"]}'
+      : callType === 'binding_time_of_day' ? '{"changes":[],"groups":[]}' : '{}' }) };
+  const { ctx, user, project_id } = await freshProject(config);
+  const run = await runOf(ctx, user, await callTool(ctx, user, 'story_atom_pregraph_start', { project_id }));
+  assert.equal(run.status, 'done', JSON.stringify(run.error ?? null));
+  assert.deepEqual(run.result.step_sequence, ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.ok(run.result.step_stats.time_graph.time_points >= 1);
+  assert.equal(run.result.step_stats.inverted_collision_binding.characters.step, 'inverted_collision_binding');
+  assert.equal(run.result.step_stats.parallel_2_wave_micro.step, 'parallel_2_wave_micro');
 });

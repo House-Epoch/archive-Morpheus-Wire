@@ -22,11 +22,24 @@ Defaults (`CONFIG`): `bindingEffort` low, `bindingPasses` 1, code name-merges of
 | `story_atom_graphbinding_start {project_id}` | Graph Binding alone on a project whose Time Graph is written, as a background run (`kind: graphbinding_build`). |
 | `story_atom_pregraph_start {project_id}` | The whole build (Time Graph, Binding, close-out). |
 
-Same answer and polling as sa-timegraph: `{project_id, run, status: "running"}` at once, then `story_atom_run {run}` with `graph_status`; `result.binding_done` when Binding finished. One engine run per project (`already_running: true`).
+Answer at once: `{project_id, run, kind: "graphbinding_build", steps: ["inverted_collision_binding", "parallel_2_wave_micro"], status: "running", done: false}` (or `already_running: true`: one engine run per project). Poll `story_atom_run {run}`: `steps`, `graph_status`, and when done `result`:
+
+```
+{ binding_done: true,
+  step_sequence: ["inverted_collision_binding", "parallel_2_wave_micro"],
+  step_stats: {
+    inverted_collision_binding: { characters: {step, chunks, ...}, locations_collision_chunks },
+    parallel_2_wave_micro: { step, step_sequence, collision_chunks, chunks, wave1_calls, wave2_calls,
+                             surviving_roots, world_nodes_guarded, mode } },
+  mvg_ms, steps, completion_scope: "graph_workflow", graph_status }
+```
+
+The stats are the ones `runBinding` returns (`round1.characters.stats`, `round1.locations.stats`). `story_atom_pregraph_start` reports the same `step_stats`, plus `time_graph: {time_points, stage1}`, with `step_sequence: ["time_graph", "inverted_collision_binding", "parallel_2_wave_micro"]`.
 
 ## Execution
 
-- `run/index.mjs`: `startGraphBindingRun`, the tool's entry (`runBinding` through `service/sa/pregraph_runs.mjs` `startEngineRun`).
+- `run/index.mjs`: `startGraphBindingRun`, the tool's entry, and `bindingStepStats`. It calls main's `runBinding` (`pregraph/skill/binding.mjs`) with main's `CONFIG` through `service/sa/pregraph_runs.mjs` `startEngineRun`; nothing is copied or re-implemented. `story_atom_pregraph_start` runs `time_graph` and then the same `runBinding` (inside `runPregraph`).
+- One pass (`BINDING_PASSES` 1): inside it, `runBinding` runs both steps for characters and locations (with time of day and the mention calls in the same wave), then the owners of dialogue, action and wardrobe, as main's binding.mjs does them.
 - Engine code (shared, not copied): `pregraph/skill/binding.mjs` (`BINDING_STEPS`, `buildCollisionBuckets`, `runTwoWaveLocations`, `isWorldLocation`), `mentions.mjs`, `names.mjs` and `merge-rules.mjs` (the name merge pre-binding, off by default), `places.mjs`, `slice-tool.mjs` (`read_slices`), `context-block.mjs`, prompts `pregraph/skill/prompts/binding_*.md`.
 - Model: `PREGRAPH_REPAIR_MODEL` (default gpt-6-luna), effort `PREGRAPH_BINDING_EFFORT` / `PREGRAPH_REPAIR_EFFORT` (default low); passes `BINDING_PASSES` (default 1).
 - Binding only, on a local file store, outside the server: `pregraph/skill/run-binding-only.mjs`.
