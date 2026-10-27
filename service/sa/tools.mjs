@@ -7,6 +7,8 @@ import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploa
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { startPregraphRun } from './pregraph_runs.mjs';
+import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
+import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
@@ -102,6 +104,12 @@ export const TOOLS = [
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_graph_note_write', annotations: WRITE, inputSchema: GRAPH_NOTE_WRITE_INPUT,
+    description: 'Graph note, path (a) DIRECT WRITE, for a small, simple note you can already express: give the note (the person’s words) and, when you can, the change as Story Atom forms (story_atom_change shape). The forms are written exactly as given and the note is kept as a notes line on every node in about. You choose this path; for anything moderate, larger or complex use story_atom_graph_note_inbox.' },
+  { name: 'story_atom_graph_note_inbox', annotations: WRITE, inputSchema: GRAPH_NOTE_INBOX_INPUT,
+    description: 'Graph note, path (b) INBOX HANDOFF, for a moderate, larger or complex request: the item goes to the inbox, Postman splits it per level and each level specialist writes its part. Returns inbox_id / run at once; poll story_atom_run {run} for the receipt (deliveries, what each level wrote, changed). You choose this path; small simple notes can use story_atom_graph_note_write.' },
+  { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
+    description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
@@ -196,6 +204,9 @@ export async function callTool(ctx, user, name, a = {}) {
       await owned();
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     }
+    case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
+    case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
+    case 'story_atom_graph_note_investigate': await owned(); return { project_id: a.project_id, ...(await startInvestigation(store, user, a, { config: deps.pregraphConfig })) };
     case 'story_atom_start': {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
@@ -210,7 +221,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_next': {
       await owned();
       const runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId);
+      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_'));   // graph notes run beside the loop
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
