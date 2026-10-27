@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore } from '../../service/sa/store/index.mjs';
+import { boardInputs } from '../../service/sa/media-inputs.mjs';
+import { requiredMedia } from '../../service/sa/media.mjs';
+
+const P = 'project_board_states', W = 'workspace_main';
+const tp = n => 'time_point_000' + n;
+async function seed(extraNodes = []) {
+  const store = createStore({}, { log: () => {} });
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_yard', kind: 'locations', name: 'the yard', fields: {} },
+    { id: 'character_ivo', kind: 'characters', name: 'Ivo', fields: {} },
+    { id: 'wardrobe_coat', kind: 'wardrobe', name: 'coat', fields: { worn_by: ['character_ivo'] } },
+    { id: 'prop_cart', kind: 'props', name: 'cart', fields: {} },
+    { id: 'state_ivo_wet', kind: 'state', name: 'wet', fields: { of_node: 'character_ivo', confirmed: true, differences: 'soaked hair' }, time_points: [tp(2)] },
+    { id: 'state_coat_torn', kind: 'state', name: 'torn', fields: { of_node: 'wardrobe_coat', confirmed: true }, time_points: [tp(1), tp(9)] },
+    { id: 'state_cart_broken', kind: 'state', name: 'broken', fields: { of_node: 'prop_cart', confirmed: true }, time_points: [tp(2)] },
+    { id: 'state_yard_flooded', kind: 'state', name: 'flooded', fields: { of_node: 'location_yard', confirmed: true }, time_points: [tp(2)] },
+    { id: 'state_ivo_dropped', kind: 'state', name: 'dropped', fields: { of_node: 'character_ivo', confirmed: true, dropped: true }, time_points: [tp(1)] },
+    { id: 'state_ivo_suggested', kind: 'state', name: 'suggested', fields: { of_node: 'character_ivo' }, time_points: [tp(1)] },
+    ...extraNodes,
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  const rows = [
+    { id: tp(1), order: 1, text: 'Ivo pushes the cart.', location: 'location_yard', cast: ['character_ivo'], props: ['prop_cart'] },
+    { id: tp(2), order: 2, text: 'Rain.', location: 'location_yard', cast: ['character_ivo'], props: ['prop_cart'] },
+  ];
+  for (const r of rows) await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], ...r });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Main', output: 'film', time_points: rows.map(r => r.id), media: {} });
+  return store;
+}
+
+test('board inputs carry each entity\'s confirmed states pinned inside the board; a cast member gets its wardrobe\'s states', async () => {
+  const b = await boardInputs(await seed(), { project_id: P, workspace_id: W, time_point: tp(1) });
+  assert.deepEqual(b.cast[0].states, [
+    { node: 'state_coat_torn', time_points: [tp(1)], differences: null },
+    { node: 'state_ivo_wet', time_points: [tp(2)], differences: 'soaked hair' },
+  ], 'dropped and unconfirmed states never go in; time points outside the board are cut');
+  assert.deepEqual(b.props[0].states.map(s => s.node), ['state_cart_broken']);
+  assert.deepEqual(b.location.states.map(s => s.node), ['state_yard_flooded']);
+});
+
+test('a character is done by a whole sheet the person linked (role sheet, or a reference marked as a turnaround), never a crop alone or a portrait', async () => {
+  const ref = (slot, label) => ({ link_id: 'l_' + (slot ?? label ?? 'x'), media_id: 'media_' + 'a'.repeat(32), role: 'reference', slot, ...(label ? { label } : {}) });
+  const need = async media => (await requiredMedia(await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media }]), P, W))
+    .some(i => i.node === 'character_nia' && i.slot === 'cast_turnaround');
+  assert.equal(await need([ref(null, 'portrait')]), true);
+  assert.equal(await need([ref('cast_turnaround_back')]), true, 'a back crop is not the sheet');
+  assert.equal(await need([ref('cast_turnaround')]), false);
+  assert.equal(await need([ref(null, 'Nia turnaround')]), false);
+  assert.equal(await need([{ ...ref(null), role: 'sheet' }]), false);
+});
+
+test('a cast identity\'s age said only in words reads back as written; a stated number still wins', async () => {
+  const { graphFields } = await import('../../service/sa/media-inputs.mjs');
+  const store = await seed([
+    { id: 'character_ena', kind: 'characters', name: 'Ena', fields: { appearance: 'A tall woman in her mid-thirties with cropped hair.' } },
+    { id: 'character_ole', kind: 'characters', name: 'Ole', fields: { appearance: 'A 52-year-old man with a grey beard.' } },
+  ]);
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ena' })).identity.age, 'mid-thirties');
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ole' })).identity.age, 52);
+  assert.equal((await graphFields(store, { project_id: P, node: 'character_ivo' })).identity.age, null);
+});
+
+test('the sheet field: filled when the front piece lands (also when an old link is handed again with its slot), a skip is kept and needs no sheet, the board carries it', async () => {
+  const { linkMedia } = await import('../../service/sa/media.mjs');
+  const store = await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media: [] },
+    { id: 'character_oto', kind: 'characters', name: 'Oto', fields: { sheet: 'skip' }, time_points: [tp(1)], media: [] }]);
+  const m = c => 'media_' + c.repeat(32);
+  const node = async id => store.get('sa_nodes', { project_id: P, id });
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'a'.repeat(32), node: 'character_ivo', media_id: m('a'), role: 'reference', workspace_id: W });
+  assert.equal((await node('character_ivo')).fields.sheet, undefined, 'a link with no slot fills nothing');
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'a'.repeat(32), node: 'character_ivo', media_id: m('a'), role: 'reference', workspace_id: W, slot: 'cast_turnaround_front' });
+  assert.equal((await node('character_ivo')).fields.sheet, m('a'), 'the same link handed again with its slot fills the sheet');
+  await linkMedia(store, { project_id: P, link_id: 'link_' + 'b'.repeat(32), node: 'character_oto', media_id: m('b'), role: 'reference', workspace_id: W, slot: 'cast_turnaround_front' });
+  assert.equal((await node('character_oto')).fields.sheet, 'skip', 'the person\'s skip is kept');
+  const need = (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
+  assert.deepEqual(need, ['character_nia'], 'filled and skipped are done; empty is not');
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(1) });
+  assert.deepEqual(b.cast.map(c => [c.node, c.sheet]), [['character_ivo', m('a')]]);
+});

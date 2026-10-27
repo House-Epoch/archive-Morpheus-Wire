@@ -24,7 +24,7 @@ import { isId, isUserId } from './ids.mjs';
 import { ownedProject, findOrCreateUser } from './projects.mjs';
 import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listApiKeys } from './auth.mjs';
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
-import { graphFields } from './media-inputs.mjs';
+import { graphFields, boardInputs } from './media-inputs.mjs';
 import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
@@ -105,6 +105,11 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
       need(b.workspace_id == null || isId(b.workspace_id), 'invalid_workspace_id');
       need(b.node == null || isId(b.node), 'invalid_node');
       return { status: 200, body: await graphFields(store, { project_id, workspace_id: b.workspace_id ?? null, node: b.node ?? null }) };
+    }
+    // one storyboard's inputs: the board holding time_point, its time points (verbatim source first), location, cast and props
+    if (path === '/internal/board_inputs') {
+      need(isId(b.workspace_id), 'invalid_workspace_id'); need(isId(b.time_point), 'invalid_time_point');
+      return { status: 200, body: await boardInputs(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point }) };
     }
     if (path === '/internal/stale_set') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await staleSet(store, project_id, b.workspace_id) } }; }
     if (path === '/internal/link_media') {

@@ -613,3 +613,24 @@ The role of Viewer is settled conceptually: **Viewer is a child of Perspective i
 ## Conversation approval
 
 A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+
+## Local development (dev mode)
+
+`SA_DEV_USER` with no `SERVICE_TOKEN` is dev mode: tool calls without a token (`POST /mcp`, `POST /internal/sdk/mcp`) act as that user. With no Supabase variables the store is in memory; these variables make a local run keep its data and serve the Graph stream:
+
+| Variable | Effect |
+| --- | --- |
+| `SA_DEV_USER=user_<name>` | Dev mode (never with `SERVICE_TOKEN` set). |
+| `PORT` / `SA_PORT` | Listen port, default `3216`. |
+| `SA_PUBLIC_URL` | The service's own origin. In dev mode it defaults to `http://localhost:<port>`, so `open_workspace` returns `_meta.stream` (`GET /sdk/graph-stream` with `Authorization: Bearer <token>`, `text/event-stream`). Plain http is accepted only for `localhost` / `127.0.0.1` in dev mode. |
+| `SA_DEV_STORE_FILE=<path>` | Keeps the in-memory store in this file across restarts and crashes: an append-only JSONL journal of row changes (written before each write returns), replayed at start, compacted when superseded lines outweigh live ones; `<path>.lock` stops a second process using the same file. Refused when `SUPABASE_URL` + `SUPABASE_SECRET_KEY` or `SERVICE_TOKEN` are set. Keep it under `story-atom-data/` (gitignored): it holds local tokens too. |
+| `SA_DEV_INTERNAL_TOKEN=<token>` / `SA_DEV_INTERNAL_TOKEN_FILE=<path>` | The dev internal link to a local Morpheus Wire (`service/sa/dev-link.mjs`): `/internal/*` accept this token, and the press forwards, media reads and native media bridge send it to `MW_INTERNAL_URL`, while dev mode stays on (`SERVICE_TOKEN` unset). Refused with `SERVICE_TOKEN`, without `SA_DEV_USER`, next to Supabase, under `NODE_ENV=production` or on Railway, or when `MW_INTERNAL_URL` is not a loopback origin. At least 32 characters; never logged. |
+
+```powershell
+$env:SA_DEV_USER = 'user_ejdev'; $env:SA_PORT = '3216'; $env:SA_DEV_STORE_FILE = 'story-atom-data/dev-store.jsonl'
+# optional: link the local Morpheus Wire (scripts/dev-local.mjs started with DEV_SERVICE_TOKEN_FILE=.dev-local/story-atom-link.token)
+$env:SA_DEV_INTERNAL_TOKEN_FILE = '..\morpheus-cloud-mcp-main\.dev-local\story-atom-link.token'; $env:MW_INTERNAL_URL = 'http://127.0.0.1:3217'
+node service/server.mjs
+```
+
+The Graph Navigator widget (`dist/graph-widget.html`) is a build artifact; without it dev mode serves a placeholder page for the widget resource, and `tools/list` still answers. Build it with `npm ci --prefix display/graph-navigator --workspaces=false`, then `cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs`.
