@@ -15,7 +15,10 @@ import { bestName } from './names.mjs';
 import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// the engine reads Story Atom from this repo (pregraph/sa-root.mjs); STAGE2_SA_ROOT still overrides it
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
 const defs = await loadDefs();
 
 const CONFIG = { provider: 'test', repairModel: 'm-test', repairEffort: 'low', repairMaxTokens: 1000 };
@@ -232,7 +235,7 @@ test('full run: one call per kind, characters parent reuse, same_as, time of day
   assert.equal(a.count('props'), 0);
   assert.equal(a.count('mergecheck_characters'), 1, 'names first: the code merges get one agent check');
   const chars = a.log.filter(l => l.type === 'characters');
-  assert.equal(chars[0].effort, 'high');
+  assert.equal(chars[0].effort, 'low');
   assert.equal(chars[0].model, 'm-test');
   assert.match(chars[0].body.text, /CANDIDATES \(hints only\): .*"c1","c3"/);
   assert.equal(chars[0].system.includes('{{'), false);
@@ -1202,9 +1205,36 @@ test('default binding: the calls inside a round are in flight together', async (
   assert.ok(peak >= 3, `peak in-flight binding calls ${peak}`);
 });
 
-test('pregraph CONFIG: binding defaults to two passes', async () => {
+test('pregraph CONFIG: binding defaults to single pass, effort low, and Inverted Collision Bucketing (PLAN-010)', async () => {
   const { CONFIG: PG } = await import('../pregraph.mjs');
-  assert.equal(PG.bindingPasses, 2);
+  assert.equal(PG.bindingPasses, 1);
+  assert.equal(PG.bindingEffort, 'low');
+  assert.equal(PG.collisionBuckets, true);
+});
+
+test('buildCollisionBuckets: partitions characters by lexical collision and locations by dual-axis lexical + scene-window co-presence', async () => {
+  const { buildCollisionBuckets, indexGraph } = await import('./binding.mjs');
+  const tps = Array.from({ length: 30 }, (_, i) => ({ id: `time_point_${String(i + 1).padStart(4, '0')}`, order: i + 1, text: `scene ${i}` }));
+  const nodes = [
+    { id: 'c_tommy', kind: 'characters', name: 'Tommy', time_points: ['time_point_0001'] },
+    { id: 'c_tommy_o', kind: 'characters', name: 'Tommy Oliver', time_points: ['time_point_0020'] },
+    { id: 'c_rita', kind: 'characters', name: 'Rita', time_points: ['time_point_0005'] },
+    { id: 'c_rita_r', kind: 'characters', name: 'Rita Repulsa', time_points: ['time_point_0025'] },
+    { id: 'c_solo1', kind: 'characters', name: 'Alpha', time_points: ['time_point_0010'] },
+    { id: 'c_solo2', kind: 'characters', name: 'Zordon', time_points: ['time_point_0011'] },
+    { id: 'l_school', kind: 'locations', name: 'Angel Grove High School', time_points: ['time_point_0002'] },
+    { id: 'l_door', kind: 'locations', name: 'door', time_points: ['time_point_0004'] },
+    { id: 'l_cmd', kind: 'locations', name: 'Command Center', time_points: ['time_point_0015'] },
+    { id: 'l_corridor', kind: 'locations', name: 'corridor', time_points: ['time_point_0017'] },
+    { id: 'l_cmd_obs', kind: 'locations', name: 'Command Center - Observation Deck', time_points: ['time_point_0028'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes });
+  const charBuckets = buildCollisionBuckets(g, 'characters', g.byKind('characters'), 3);
+  assert.ok(charBuckets.some(b => b.some(n => n.id === 'c_tommy') && b.some(n => n.id === 'c_tommy_o')), 'Tommy and Tommy Oliver share a bucket');
+  assert.ok(charBuckets.some(b => b.some(n => n.id === 'c_rita') && b.some(n => n.id === 'c_rita_r')), 'Rita and Rita Repulsa share a bucket');
+  const locBuckets = buildCollisionBuckets(g, 'locations', g.byKind('locations'), 3);
+  assert.ok(locBuckets.some(b => b.some(n => n.id === 'l_school') && b.some(n => n.id === 'l_door')), 'sub-place door joins its scene anchor Angel Grove High School');
+  assert.ok(locBuckets.some(b => b.some(n => n.id === 'l_cmd') && b.some(n => n.id === 'l_corridor') && b.some(n => n.id === 'l_cmd_obs')), 'corridor and Observation Deck join Command Center');
 });
 
 test('names first: Tony, Stark and Mr. Stark merge into Tony Stark BEFORE the characters call (the merge check keeps them)', async () => {

@@ -508,8 +508,10 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
   // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
   const tier3 = tools
     ? contextBlock(context) + fullListBlock(tools, listNodes) + listEvidence(kind, body) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
-    : contextBlock(context) + JSON.stringify(body);
-  const effort = config.bindingEffort ?? 'high';
+    : (ctx.bucketGraph && listNodes.length)
+      ? contextBlock(context) + fullListBlock(ctx.bucketGraph, listNodes) + '\n\nEVIDENCE (verbatim time-point slices loaded for each listed node; decide directly from this evidence):\n' + JSON.stringify(body?.nodes ?? []) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+      : contextBlock(context) + JSON.stringify(body);
+  const effort = config.bindingEffort ?? config.repairEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
   let fields = usageFields(null, callType, tier1, tier2);
@@ -598,19 +600,112 @@ async function resolveOnce(ctx, o) {
   return d ? { merged, raw } : { merged, raw, failed: true };
 }
 
-// ---------------------------------------------------------------- round 1: identity groups per kind
-/** Chunk a row in story order (<= CHUNK), one call per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
+// ---------------------------------------------------------------- round 1: inverted collision bucketing & identity groups per kind
+export const COLLISION_BUCKET_MAX = 18;
+const GENERIC_LOC_TOKENS = new Set([
+  'room', 'chamber', 'area', 'station', 'center', 'facility', 'house', 'home', 'building',
+  'district', 'site', 'base', 'field', 'office', 'lab', 'laboratory', 'door', 'front',
+  'living', 'main', 'central', 'space', 'training',
+]);
+
+/**
+ * Inverted Collision Bucketing (PLAN-010): partitions Round 1 characters or locations into small, self-contained
+ * collision-closed buckets (<= maxBucket nodes) so every bucket runs in parallel at effort low with inline verbatim
+ * time-point evidence (tools: null, zero multi-round read_slices tool loops).
+ * - Characters: Inverted Lexical Token Index + Prefix/Substring/Co-Present Candidates, packed in story order.
+ * - Locations: Dual-Axis Inverted Index:
+ *   (1) Specific facility tokens + slash/possessive nameEvidenceOf,
+ *   (2) Spatial-Temporal Scene-Window co-presence (sub-places and scene-local locations join their active upstream/co-present container),
+ *   (3) Generic lexical candidate collisions, packed smallest-first in story order.
+ */
+export function buildCollisionBuckets(g, kind, nodes, maxBucket = COLLISION_BUCKET_MAX) {
+  if (nodes.length <= maxBucket) return [kind === 'locations' ? smallestFirst(nodes) : nodes];
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const parent = new Map(nodes.map(n => [n.id, n.id]));
+  const sz = new Map(nodes.map(n => [n.id, 1]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const union = (a, b, cap = maxBucket) => {
+    if (!byId.has(a) || !byId.has(b)) return false;
+    const ra = find(a), rb = find(b);
+    if (ra === rb) return true;
+    if ((sz.get(ra) + sz.get(rb)) > cap) return false;
+    parent.set(rb, ra);
+    sz.set(ra, sz.get(ra) + sz.get(rb));
+    return true;
+  };
+
+  if (kind === 'locations') {
+    const bySpecToken = new Map();
+    for (const n of nodes) {
+      for (const ev of nameEvidenceOf(g, n.id)) if (byId.has(ev.id)) union(n.id, ev.id);
+      const toks = nameTokens(canonicalKey(n.name)).filter(t => !GENERIC_LOC_TOKENS.has(t));
+      for (const t of new Set(toks)) { if (!bySpecToken.has(t)) bySpecToken.set(t, []); bySpecToken.get(t).push(n.id); }
+    }
+    for (const ids of bySpecToken.values()) {
+      if (ids.length >= 2) for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+    }
+    const containers = nodes.filter(n => !isSubPlaceName(n.name));
+    for (const n of nodes) {
+      const firstIdx = n.idx?.[0];
+      if (firstIdx === undefined) continue;
+      let best = null, bestDist = Infinity;
+      for (const c of containers) {
+        if (c.id === n.id) continue;
+        for (const ci of c.idx ?? []) {
+          const d = firstIdx - ci;
+          if (d >= -2 && d <= 8 && Math.abs(d) < bestDist) { bestDist = Math.abs(d); best = c.id; }
+        }
+      }
+      if (best) union(n.id, best);
+    }
+    for (const grp of candidatesOf(nodes)) {
+      for (let i = 1; i < grp.length; i++) union(grp[0], grp[i]);
+    }
+  } else {
+    const byToken = new Map();
+    for (const n of nodes) {
+      for (const t of new Set(nameTokens(n.name))) { if (!byToken.has(t)) byToken.set(t, []); byToken.get(t).push(n.id); }
+    }
+    for (const ids of byToken.values()) {
+      if (ids.length >= 2 && ids.length <= maxBucket) for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+    }
+    for (const grp of candidatesOf(nodes)) {
+      for (let i = 1; i < grp.length; i++) union(grp[0], grp[i]);
+    }
+  }
+
+  const comps = new Map();
+  for (const n of nodes) { const r = find(n.id); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(n); }
+  const orderedComps = [...comps.values()].sort((a, b) => (a[0]?.idx?.[0] ?? 0) - (b[0]?.idx?.[0] ?? 0));
+  const rawBuckets = [];
+  let cur = [];
+  for (const comp of orderedComps) {
+    if (cur.length && cur.length + comp.length > maxBucket) { rawBuckets.push(cur); cur = []; }
+    cur.push(...comp);
+  }
+  if (cur.length) rawBuckets.push(cur);
+  if (rawBuckets.length > 1 && rawBuckets.at(-1).length <= 2 && rawBuckets.at(-2).length + rawBuckets.at(-1).length <= maxBucket + 2) {
+    const tail = rawBuckets.pop();
+    rawBuckets.at(-1).push(...tail);
+  }
+  return rawBuckets.map(b => (kind === 'locations' ? smallestFirst(b) : b));
+}
+
+/** Chunk a row in story order (<= CHUNK) or via Inverted Collision Buckets when config.collisionBuckets is enabled. */
 async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
   if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  // round 1 characters and locations: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
-  const whole = FULL_LIST_KINDS.has(kind);
-  const chunks = whole ? [nodes] : chunkOf(nodes, CHUNK);
+  const useBuckets = Boolean(ctx.config?.collisionBuckets) && FULL_LIST_KINDS.has(kind);
+  const whole = !useBuckets && FULL_LIST_KINDS.has(kind);
+  const maxBucket = Number(ctx.config?.collisionBucketMax) || COLLISION_BUCKET_MAX;
+  if (useBuckets) ctx.bucketGraph = g;
+  const chunks = useBuckets ? buildCollisionBuckets(g, kind, nodes, maxBucket) : whole ? [nodes] : chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
+    const body = spec.body;
     return resolveOnce(ctx, {
-      round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
-      body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf,
+      round, kind, job: chunks.length > 1 ? (useBuckets ? `${kind}_bucket${i + 1}` : `${kind}_chunk${i + 1}`) : kind,
+      body, valid: new Set(chunk.map(n => n.id)), nameOf,
       groupKeys: ['groups'], itemKeys: spec.itemKeys ?? [],
       tools: whole ? g : null, listNodes: chunk, personas: kind === 'characters',
     });
@@ -620,8 +715,8 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
   const personas = results.flatMap(r => r.merged.personas ?? []);
-  const stats = { chunks: chunks.length };
-  if (chunks.length === 1) return { groups: chunkGroups[0], personas, items, raw, stats };
+  const stats = { chunks: chunks.length, ...(useBuckets ? { buckets: chunks.length, mode: 'inverted_collision_buckets' } : {}) };
+  if (chunks.length === 1 || useBuckets) return { groups: chunkGroups.flat(), personas, items, raw, stats };
 
   // ONE reconcile over the chunk results
   const rItems = [], grouped = new Set(), byId = new Map();
@@ -654,7 +749,7 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
 // directive 64: every location gets its evidence before its parent is chosen (name evidence, context, wide window), in the same call
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
-  const fam = await codeMerges(ctx, g, ev, kind);
+  const fam = ctx.config?.noCodeMerges ? { groups: [], drop: new Set(), stats: null } : await codeMerges(ctx, g, ev, kind);
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
   const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
