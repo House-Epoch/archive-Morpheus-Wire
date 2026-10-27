@@ -13,8 +13,8 @@ import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js'
 //      Approving the storyboard records an approval per board; the clip route refuses to start for a board not approved.
 //
 // Decisions and storyboard approvals are kept by the wave gateway's review actions (review_record, review_read,
-// storyboard_approve, storyboard_read). Those actions and their table are a PROPOSAL (_media/runs/g5-review.md): until they
-// are deployed every review call answers with the store's error, and the storyboard gate refuses (fail closed).
+// storyboard_approve, storyboard_read), migration v19 (mwcp_review_decisions, mwcp_storyboard_approvals). A board never
+// approved reads approved:false, so the storyboard gate still refuses its clips.
 
 const TERMINAL = new Set(['ingested', 'provider_failed', 'cancelled']);
 const FRAME_ROUTE = 'frame_regenerate';
