@@ -67,10 +67,10 @@ Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → 
 Story Atom writes are ALREADY form-based (`story_atom_start → submit → next`, `story_atom_skill`); extend with every level kind + born_from; route `story_atom_change` through the same forms. Raw document tools are dropped; source lives in Story Atom (`story_atom_source`, `story_atom_add_source`).
 
 ## 6 Delete from Morpheus
-`graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph, get_time_window, get_story_node, write/update_story_node, vault_*, list/read/write_document, *_agent_task, plan_moodboard, plan_board director preset`. Background agent tasks dropped. `compose_ingredient_sheet` / `prepare_board_ingredients` → sheet-stitch code. KEEP `set_master_audio`, `set_clip_audio`, provider job loop, waves.
+`graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph, get_time_window, get_story_node, write/update_story_node, vault_*, list/read/write_document, *_agent_task, plan_board director preset`. Background agent tasks dropped. `compose_ingredient_sheet` / `prepare_board_ingredients` → sheet-stitch code. KEEP `set_master_audio`, `set_clip_audio`, provider job loop, waves.
 
 ## 7 Migration
-Supabase is pre-approved for wipe-and-rebuild (test data only). Repeatable migrations, multi-project, multi-user. Renames: reference-plates → generate-references · moodboard → media-style · `moodboard_sample` → `media_style_sample`.
+Supabase is pre-approved for wipe-and-rebuild (test data only). Repeatable migrations, multi-project, multi-user. Renames: reference-plates → generate-references · media-style · `media_style_sample`.
 
 ## 8 Acceptance test (definition of done) — on "Julie"
 1 source → extract → cleanup → L5 → living stage via forms; validator 0 rejects · 2 open workspace (trailer, 6 time points, style trial) · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 video clip → link_media with snap-back · 6 editor hair change (rebase) → rebase form → all stale rebuilt · 7 download widget appears · 8 forced provider failure → flag in bucket · 9 reset script deletes the test project (nodes, media, runs, flags). PASS = every step leaves graph and flags consistent; run live in ChatGPT with both connectors installed.

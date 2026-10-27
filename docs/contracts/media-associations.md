@@ -71,7 +71,7 @@ Stored in the new `mwcp_node_media` table.
 
 | Field | Rule |
 | :--- | :--- |
-| `role` | `reference` (a plate for a cast, place, prop, age or state), `thumbnail`, `style_guide` (the approved moodboard), `director_board` (the six-cell board for a block of moments), `board_cell` (one cropped cell, `Cam A`…`Cam F`), `shot_render` (a clip), `audio_track`. |
+| `role` | `reference` (a plate for a cast, place, prop, age or state), `thumbnail`, `style_guide` (the approved STYLE REFERENCE), `director_board` (the six-cell board for a block of moments), `board_cell` (one cropped cell, `Cam A`…`Cam F`), `shot_render` (a clip), `audio_track`. |
 | `is_primary_thumbnail` | At most one `true` per node (partial unique index). The SDK uses it for the node card frame. |
 | `sort_order` | Integer, ascending within `(node, role)`. Ties break by `created_at`. A node's **primary reference** is its first `reference`. |
 | `association_meta` | Optional object. For boards and clips, which cover a block of consecutive moments: `board_id`, `cell_label` (`Cam A`…`Cam F`), `clip_start_ms` and `clip_duration_ms` (this moment's slice of the clip), `end_state_observation` (what the block was seen to end on, carried into the next board as the baseline's `PREVIOUS_OBSERVATION`), `inspection_passed`. Vault plates add `plate` (`base`, `age`, `place`, `mode`, `condition`, `tour`) and `slug`. Audio tracks add `track` (`A1`, `VO`). At most 4 KB. |
@@ -94,7 +94,7 @@ SHA-256 covers:
 | `thumbnail`, `audio_track` | nothing: never stale |
 
 So a clip of `chr_0008` goes stale when the moment is rewritten, when Ren's reference plate is swapped, or when the
-moodboard changes.
+STYLE REFERENCE changes.
 
 ## Tools
 

@@ -57,7 +57,7 @@ Time supersedes the archived `chr_` chronology lens at the six-level interface. 
 | `movement` | 6 | movement | `mov` |
 | `dialogue` | 6 | dialogue | `dlgx` |
 
-Level passes live in `mwcp_level_pass`. Media still uses the eight desktop stages and starts after the vault story gate (moodboard already requires story). `plan_*` compiles into `prepare_provider_job`. `PROVIDER_DISPATCH_ENABLED` stays off until a person turns it on.
+Level passes live in `mwcp_level_pass`. Media still uses the eight desktop stages and starts after the vault story gate (media style already requires story). `plan_*` compiles into `prepare_provider_job`. `PROVIDER_DISPATCH_ENABLED` stays off until a person turns it on.
 
 ## Deterministic story spine contract (approved)
 

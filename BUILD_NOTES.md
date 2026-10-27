@@ -154,8 +154,8 @@ payload shapes in `src/core/story-atom.js` are unchanged.
    links, jobs with events/inputs/dialogue checks, waves, held flags and handoffs, rebase choices, workspace audio and
    selections, then removes the stored files through the Storage API). Story Atom resets its own side.
 6. **Repo renames, contract §7** (e0d72fc): `morpheus-reference-plates` → `morpheus-generate-references`
-   (`morpheus_generate_references`), `morpheus-moodboard` → `morpheus-media-style` (`morpheus_media_style`), base/state
-   plates → `morpheus_base_references` / `morpheus_state_references`, `moodboard_sample` → `media_style_sample`; doctrine
+   (`morpheus_generate_references`), `morpheus-media-style` (`morpheus_media_style`), base/state
+   plates → `morpheus_base_references` / `morpheus_state_references`, `media_style_sample`; doctrine
    stage `media_style`. The pinned `reference/electron/` copy keeps its original names (it is hash-checked source).
 
 ## Tests (this round)
@@ -230,7 +230,7 @@ Nothing was deployed; no live Supabase or Railway was touched; nothing was merge
 ### 1 · Deletions (contract §6)
 Removed tools: `graph_node`, `save_graph`, `run_graph_batch`, `read_graph`, `query_graph`, `get_chr_window_graph`, `get_time_window`,
 `get_story_node`, `write_story_node`, `update_story_node`, every `vault_*` (+ `complete_level`), `list/read/write_document`, every
-`*_agent_task` (+ `get_agent_runner_status`), `plan_moodboard`, `plan_board`.
+`*_agent_task` (+ `get_agent_runner_status`), `plan_board`.
 Also removed, because they only worked on Morpheus's own story store (simplest option consistent with "no own story store"):
 `list_projects`, `create_project`, `open_project`, `open_workspace`, `get_project_context`, `generate_story_bible`, `questionnaire`,
 `verify_workspace`, `get_project_state`, `complete_stage`, `reopen_stage`, `set_cut`, `create/read_workflow_plan`, `run_workspace_snapshot`,
@@ -305,7 +305,7 @@ Seedream 5 Flash: `cast_turnaround`, `prop_grid`. Nano Banana 2.1 (fallback GPT 
 (identity_variant, cast_state, person_age, wardrobe, condition, prop_mode, location_draft/icon/final, location_state, place_landmark,
 sublocation, tour, style_transfer, cover_edit, storyboard, frame_edit, frame_regenerate). GPT Image 2.5 flare high 2:3 (fallback Nano
 Banana): `comic_page`. Seedance 2.5 omni_reference 480p native audio ≤ 30 s: `clip` (+ `clip_extend`). text2speech_v2 ElevenLabs: `voiceover`.
-Old names (Soul 2, Z Image, Grok Video, Kling, Seed Audio, moodboard_sample, GPT boards) are gone from `skills/` and `src/` (test-enforced).
+Old names (Soul 2, Z Image, Grok Video, Kling, Seed Audio, GPT boards) are gone from `skills/` and `src/` (test-enforced).
 All registered skills were rewritten to the new tool surface and flow.
 
 ## Tests

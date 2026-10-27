@@ -16,14 +16,14 @@ baseline's stages:
 | :--- | :--- | :--- | :--- |
 | `brief` | conversation, intake phase | — | The brief has a premise and `approved_by_user`. |
 | `story` | `launch_story_atom`, `story`, `world` | `brief` | **v1.5:** at least one `syn`, one `cast` and one `chr` node, and no stale shared node. **vault-v1:** a root span whose body is the synopsis, a character, a point, and confirmed level passes 1–6, and no stale shared node. |
-| `moodboard` | paid `moodboard` | `story` | A ready, current `style_guide` association exists. |
+| `media_style` | paid `media_style` | `story` | A ready, current `style_guide` association exists. |
 | `references` | paid `references` (baseline gate: world completed) | `story` | Every `cast`, `loc` and `prop` that participates in a CHR event has a current `reference` association. |
 | `cut` | `set_cut`, `scenes`, `shots` (baseline: scenes need world; shots need a current handoff) | `story` | A cut is saved: ordered CHR moments in story order, an agreed duration, and its board blocks (below). Records the story revision it was made from. |
 | `frames` | paid `frames` (baseline: shots handoff ready, current handoff, authorization; packages wait for references) | `cut`, `references` | Every board block of the cut has a current `director_board`, linked to every moment in the block. |
 | `video` | paid `video` (baseline: per-board currency) | `frames` | Every board block has a current clip (`shot_render`, video), linked to every moment in the block with its `clip_start_ms` / `clip_duration_ms`. |
 | `assembly` | paid `voiceover`, free `stitch` (baseline: current handoff and current clips) | `video` | An assembled cut is recorded. |
 
-The baseline's recommended order (`AGENT.md`: "Ask for one paid stage at a time, in this order") is moodboard →
+The baseline's recommended order (`AGENT.md`: "Ask for one paid stage at a time, in this order") is media style →
 references → cut → frames → video → voiceover → stitch. It is advisory, so it is exposed as
 `recommended_next_stage`, not as a gate.
 
@@ -31,7 +31,7 @@ references → cut → frames → video → voiceover → stitch. It is advisory
 `stale` (below), as the baseline's CHR handoff digest does ("The story changed after scenes were planned; run scenes,
 then shots, again.").
 
-**Paid stages** (`moodboard`, `references`, `frames`, `video`, voiceover in `assembly`) also need the spend gate in
+**Paid stages** (`media_style`, `references`, `frames`, `video`, voiceover in `assembly`) also need the spend gate in
 job-receipt.md: the cloud's equivalent of the baseline's `--authorize-media`.
 
 ## The cut and its board blocks
@@ -71,7 +71,7 @@ Every mutation result and `get_project_state` carries `stage`:
   "stages": [
     { "id": "brief",      "status": "completed", "version": 1, "completed_at": "…", "completed_story_revision": 0 },
     { "id": "story",      "status": "completed", "version": 2, "completed_at": "…", "completed_story_revision": 31 },
-    { "id": "moodboard",  "status": "completed", "version": 1, "completed_at": "…", "completed_story_revision": 31 },
+    { "id": "media_style",  "status": "completed", "version": 1, "completed_at": "…", "completed_story_revision": 31 },
     { "id": "references", "status": "in_progress", "version": 3 },
     { "id": "cut",        "status": "available", "version": 0 },
     { "id": "frames",     "status": "locked", "version": 0 },
@@ -121,7 +121,7 @@ A tool that belongs to a locked stage returns the error envelope (README.md) wit
 | Tool | Stage it needs |
 | :--- | :--- |
 | `graph_node`, `update_story_node`, `run_graph_batch`, `save_graph`, `questionnaire` | none (story edits; may mark later stages stale) |
-| `dispatch_media_generation` role `style_guide` | `moodboard` allowed (`story` completed) |
+| `dispatch_media_generation` role `style_guide` | `media_style` allowed (`story` completed) |
 | `dispatch_media_generation` role `reference` | `references` allowed (`story` completed) |
 | `set_cut` | `cut` allowed (`story` completed) |
 | `dispatch_media_generation` role `director_board` or `board_cell` | `frames` allowed (`cut` and `references` completed) |

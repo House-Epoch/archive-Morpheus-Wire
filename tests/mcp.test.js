@@ -41,7 +41,7 @@ test('every /mcp request needs a token and gets a discoverable challenge', async
 const DELETED = ['graph_node', 'save_graph', 'run_graph_batch', 'read_graph', 'query_graph', 'get_chr_window_graph', 'get_time_window', 'get_story_node',
   'write_story_node', 'update_story_node', 'vault_pack', 'vault_search', 'vault_node', 'vault_neighbors', 'vault_path', 'vault_subgraph', 'vault_communities', 'vault_at_time', 'vault_export',
   'complete_level', 'list_documents', 'read_document', 'write_document', 'start_agent_task', 'read_agent_task', 'list_agent_tasks', 'cancel_agent_task', 'get_agent_runner_status',
-  'plan_moodboard', 'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
+  'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
 const SURFACE = ['request_wave_approval', 'read_wave', 'link_node_media', 'list_node_media', 'unlink_node_media', 'raise_flag', 'rebase_choices', 'frame_flag',
   'set_master_audio', 'set_clip_audio', 'prepare_provider_job', 'execute_provider_job', 'collect_provider_job', 'list_media', 'get_media_delivery'];
 

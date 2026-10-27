@@ -8,7 +8,7 @@ import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 // The desktop production sequence, media stages only: the story graph, projects, workspaces and flags live in Story Atom
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
-  // There is no moodboard: the media style is its own skill (morpheus_media_style, get_skill), not the desktop moodboard files.
+  // The media style is its own skill (morpheus_media_style, get_skill); there are no desktop doctrine files for it.
   { id: 'media_style', name: 'Media style', prefixes: [], outputs: ['the explored style trial and the approved STYLE REFERENCE sheet'],
     limitation: 'The media style procedure is the morpheus_media_style skill: read it with get_skill. The STYLE REFERENCE sheet is made with compose_style_sheet from the pictures the person chose. There are no desktop doctrine files for this stage.' },
   { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
