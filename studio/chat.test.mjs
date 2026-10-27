@@ -1125,7 +1125,8 @@ test('N13 question guard: a question in a message that also calls tools becomes 
 });
 
 for (const [quote, fixed] of [
-  ['The graph is ready, so I\'ll write that style in now.', 'The story is clear, so I\'ll note that style now.'],
+  // N96 (ruling 1): the rewrite used to say "I'll note that style now", a future-save promise with no landed note, which is now dropped.
+  ['The graph is ready, so I\'ll write that style in now.', 'The story is clear about that style.'],
   ['Next gap is how the story opens.', 'Next, how the story opens.'],
   ['A note on my side did not save yet. I\'ll finish noting the rest next.', 'A note did not save yet. I\'ll finish that next.'],
 ]) {
@@ -1593,7 +1594,8 @@ test('N28 words: "I\'ll write it in, then ask the next gap." before a tool call 
   const callModel = async ({ messages }) => (String(messages[0].content).startsWith('Rewrite the reply') ? { text: '', calls: [], usage: {} } : replies.shift());
   await runChatTurn({ person, project: P, text: 'Julie is tall.', store, ctx: mkCtx(store), callModel, send: (e, d) => sent.push([e, d]), model: 'm', questionGuard: true });
   const line = (await store.readChat('u1', P)).find(e => e.role === 'assistant' && e.tool_calls);
-  assert.equal(line.content, 'I\'ll note it, then ask the next question.');
+  // N96 (ruling 1): "I'll note it" with no landed note is a future-save promise, so the line keeps nothing of it.
+  assert.equal(line.content, '');
   assert.ok(!WORDS_RE.test(line.content), line.content);
   assert.ok(sent.some(([e, d]) => e === 'replace' && d.text === line.content), 'the page swaps the streamed line');
 });

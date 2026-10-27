@@ -225,6 +225,16 @@ export function isNoteCall(name, args) {
 export function isCoverHold(name, args) {
   try { return name === 'cover' && JSON.parse(args || '{}')?.action === 'hold'; } catch { return false; }
 }
+/** A call that writes a note or a hold (N96): isNoteCall, with a fill counted only when it is a write (a fill read keeps nothing). */
+export function isNoteWrite(name, args) {
+  if (!isNoteCall(name, args)) return false;
+  if (name !== 'fill_fields') return true;
+  try { return JSON.parse(args || '{}')?.action === 'write'; } catch { return false; }
+}
+// N96 (ruling 1): "I'll note it" and "I'll note that and keep going" are future-save promises: with no landed note or hold this turn they are dropped.
+const NOTE_PROMISE_RE = /\bI(?:['’]ll| will) note\b/i;
+/** The text without its future-note promises (N96, ruling 1) when no note or hold landed (`noted`); a question is never dropped. */
+export const dropNotePromises = (text, { noted = false } = {}) => dropSentences(text, s => NOTE_PROMISE_RE.test(s) && !s.includes('?') && !noted);
 /** True when a sentence claims a note that the turn does not back ({ noteOk, noteFailed } from the turn) (N39). */
 export function unbackedNote(text, { noteOk = false, noteFailed = false } = {}) {
   if (noteOk || !noteFailed) return false;
@@ -1541,9 +1551,17 @@ const NEXT_MOMENT_Q = 'Which moment should we picture next?';
 const FINAL_Q = "Is there anything you'd like to add?";
 // N89 (ruling 1): the moments of the script after its scene headings: its action sentences, in script order ("Julie, seventeen, cycles the cliff
 // road with a bag of bread."). A heading, a character cue (all capitals) and a fragment of fewer than three words are not moments.
+// N96 (ruling 4): the script body: the lines from its first scene heading on, so the person's instruction prefix ("Here's my script, build it:") and
+// the title line are not read as moments or cues. A script with no heading keeps its lines (the prefix is still taken out).
+export const scriptBody = (script = '') => {
+  const lines = String(script ?? '').split('\n');
+  const first = lines.findIndex(l => SCENE_RE.test(l.trim()));
+  const body = first > 0 ? lines.slice(first) : lines;
+  return body.join('\n').replace(/^\s*(?:here['’]?s my script|here is my script|build (?:this|it))[^:\n]*:\s*/i, '');
+};
 const momentsOf = (script = '') => {
   const out = [];
-  for (const raw of String(script ?? '').split('\n')) {
+  for (const raw of scriptBody(script).split('\n')) {
     const line = raw.trim();
     if (!line || SCENE_RE.test(line) || /^[A-Z][A-Z .'-]*$/.test(line)) continue;
     for (const part of line.split(/(?<=[.!?])\s+/)) {
@@ -1641,6 +1659,9 @@ const repeatsPlaceAsk = (view, entry) => {
 // N72 (ruling 1): a place description answers the place topic. The place it describes is the held place or script scene that shares its
 // words; with none, the cue words name the place (ruling: "lighthouse", "lamp", "windows" -> the lighthouse).
 const PLACE_CUES = [[/\b(lighthouse|lamp|windows?)\b/i, 'lighthouse']];
+// N96 (ruling 5, L49-B18): a place choice ("Which of these is the lighthouse with the peeling paint ...?") names a place by its cue or place name.
+const WHICH_OF_RE = /^\s*which of (?:these|those|them) is\b/i;
+export const isPlaceChoice = q => WHICH_OF_RE.test(String(q ?? '')) && (PLACE_CUES.some(([re]) => re.test(q)) || PLACE_NAME_RE.test(q));
 const PLACE_Q_ASK_RE = /\bwhich place\b/i;
 const matchPlace = (description, held = [], script = '') => {
   const words = s => new Set(String(s ?? '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length > 3));
@@ -1857,6 +1878,33 @@ export function dropSoftSaves(text, { wrote = false, coverHeld = false } = {}) {
     || (!wrote && !s.includes('?') && STAYS_CLAIM_RE.test(s))
     || (!NEGATED_RE.test(s) && ((SOFT_SAVE_RE.test(s) && !wrote) || (COVER_NOTED_RE.test(s) && !coverHeld))));
 }
+// N96 (ruling 2, L49-A7): a "not saved yet" sentence about something a landed save holds is a false negative. The sentence is dropped when every
+// item it names is saved, and narrowed to the unsaved items when only some are. A subject word is backed when a save's arguments hold it whole.
+const UNSAVED_NEG_RE = /^\s*(.*?)\b(?:is|are|was|were)\s+(?:not|n['’]t)\s+(?:yet\s+)?saved\b|^\s*(.*?)\b(?:isn['’]t|aren['’]t|wasn['’]t|weren['’]t)\s+(?:yet\s+)?saved\b/i;
+const SUBJECT_EXTRA_STOP = new Set(['choice', 'style', 'styles', 'again', 'either', 'also', 'plus', 'first', 'next']);
+const subjectSaved = (item, saves = []) => {
+  const words = [...new Set((item.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(w => !SAVE_DETAIL_STOP.has(w) && !SUBJECT_EXTRA_STOP.has(w)))];
+  return words.some(w => saves.some(a => new RegExp(`\\b${w}\\b`).test(a)));
+};
+/** The text with its false "not saved" sentences dropped or narrowed (N96); `saves` are the lower-case arguments of the landed saves (N51). */
+export function narrowUnsaved(text, saves = []) {
+  const src = String(text ?? '');
+  if (!saves.length) return src;
+  const out = src.replace(/[^.!?\n]+[.!?]?[ \t]*/g, s => {
+    const m = UNSAVED_NEG_RE.exec(s);
+    if (!m || s.includes('?')) return s;
+    const items = (m[1] ?? m[2] ?? '').split(/,\s*(?:and\s+)?|\s+and\s+/i).map(t => t.trim()).filter(Boolean);
+    if (!items.some(i => subjectSaved(i, saves))) return s;
+    const unsaved = items.filter(i => !subjectSaved(i, saves));
+    const trail = /[ \t]*$/.exec(s)[0];
+    const lead = s.startsWith(' ') ? ' ' : '';
+    if (unsaved.length === 0) return lead;
+    const joined = unsaved.join(', ');
+    return `${lead}${joined.charAt(0).toUpperCase()}${joined.slice(1)} ${unsaved.length === 1 ? 'is' : 'are'} not saved yet.${trail}`;
+  });
+  return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
+}
+
 // N51: a plain save claim ("The look is saved.", "Julie's look is locked", "I set the age") is backed by a save write that landed in the turn,
 // or by a save of the same name in an earlier stored turn. A tool that refuses a write still returns ok (tools.mjs), so a landed write is
 // one that is ok and not refused: fill_fields refuses with accepted false (unless already: the story holds it).
@@ -2506,6 +2554,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   };
   // The question a reply gets when it has none: the card question when a card is shown this turn, else picked from the NOW state and the settled answers.
   const questionFor = async () => (cardShown ? CARD_QUESTION : gapQuestion());
+  // N96 (rulings 3 and 5): the next open question read from the given history, never the question in `stated` (the one being replaced).
+  const openQuestionNow = async (stated = '', history = []) => nextOpenQuestion(history, await heldOf(), { making: state.making, script: await scriptText(), complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow(), notice: Boolean(notice), skip: [lastQuestion(stated)].filter(Boolean) }) ?? repeatFreeQuestion(stated);
   // The next gap question, never the card question (N51b): a build that is running has no approval to ask for.
   // Whether the build's Complete step is seen: this turn's notice, a folded step, or a Complete notice stored for this run (N58, B14).
   const completeSeenNow = () => {
@@ -2520,7 +2570,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const scriptText = async () => {
     if (late()) return known.script ?? '';
     // N80 (ruling 4): a script pasted into the chat ("Here's my script, build it: ...") is the script when no script file is attached.
-    return readOnce('script', async () => { try { return known.script = (await store.getSource(user, project))?.text || pastedScript(entries); } catch { return pastedScript(entries); } });
+    // N96 (ruling 4): the cues and moments come from the script body (scriptBody), never the person's instruction prefix or title line.
+    return readOnce('script', async () => { try { return known.script = scriptBody((await store.getSource(user, project))?.text || pastedScript(entries)); } catch { return scriptBody(pastedScript(entries)); } });
   };
   // N83 (ruling 3): the Verifying step is done for this run (its notice is this turn's, folded, or stored). The change gate waits for it.
   const verifiedNow = () => {
@@ -2692,6 +2743,18 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const earlier = savedArgs(view.slice(0, Math.max(0, view.indexOf(userEntry))));
     const unbacked = dropSentences(out, s => unbackedSave(s, { wrote, earlier }));
     if (unbacked !== out) { fixes.push('unbacked_save'); out = lastQuestion(unbacked) ? unbacked : [unbacked, await questionFor()].filter(Boolean).join('\n\n'); }
+    // N96 (ruling 1): "I'll note it" is a future-save promise; with no landed note or hold this turn the sentence is dropped.
+    const noteWrote = doneRows.some(e => isNoteWrite(nameOf(e), argsOf(e)));
+    const promised = dropNotePromises(out, { noted: noteWrote });
+    if (promised !== out) { fixes.push('note_promise'); out = promised; }
+    // N96 (ruling 2): a "not saved yet" sentence about something a landed save (this turn or earlier) holds is dropped or narrowed to the unsaved items.
+    const narrowed = narrowUnsaved(out, [...earlier, ...savedArgs(rows)]);
+    if (narrowed !== out) { fixes.push('unsaved_false'); out = narrowed; }
+    // N96 (ruling 5): "Which of these is <place>?" is not asked for a place already described or approved; its option list goes with it.
+    if (isPlaceChoice(lastQuestion(out)) && answeredTopics(view, await heldOf(), await scriptText()).place) {
+      out = replaceLastQuestion(dropSentences(out, s => /^\s*[-*•]\s/.test(s)), await openQuestionNow(out, view));
+      fixes.push('place_disambig');
+    }
     const built = await buildAskFix(out);
     if (built !== null && built !== out) { fixes.push('build_ask'); out = built; }
     const failed = dropFailedChecks(out);
@@ -3182,7 +3245,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const asked = [...entries].reverse().find(e => e?.role === 'assistant' && lastQuestion(String(e.content ?? '')));
     const pickNow = { held: await heldOf(), script: await scriptText(), making: state.making, complete: completeSeenNow(), building: Boolean(state.building), verified: verifiedNow(), due: makingDue() ? MAKING_QUESTION : null };
     // N85 (ruling 2): a question a rule names (the making question after Complete, N59) beats the pending question; the pending rule applies only when none does.
-    const question = (makingDue() ? MAKING_QUESTION : null) ?? correctedPending(String(asked?.content ?? ''), entries, pickNow) ?? (usable ? said : await questionFor());
+    // N96 (ruling 3): the store is re-read first. A person message that came after the pending question answers it, so the picker's question is used.
+    let fresh = entries;
+    try { fresh = await store.readChat(user, project); } catch { fresh = entries; }
+    const raced = Boolean(pendingQuestion(entries)) && pendingQuestion(fresh) === null;
+    const question = (makingDue() ? MAKING_QUESTION : null) ?? (raced ? await openQuestionNow(String(asked?.content ?? ''), fresh) : correctedPending(String(asked?.content ?? ''), entries, pickNow)) ?? (usable ? said : await questionFor());
     const lead = NOTICE_STEPS.filter(s => [notice.step, ...carried].includes(s)).map(s => NOTICE_LEAD[s]);
     // The step lines stay; a question the previous reply already asked is replaced by the store-time guard (N47), so a notice turn always stores its reply.
     await storeReply({ role: 'assistant', content: [...lead, question].join(' '), at: new Date().toISOString() }, { path: 'notice' });
