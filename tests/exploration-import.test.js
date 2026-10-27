@@ -52,5 +52,5 @@ test('exactly one of file or media_id, and only a person\'s pick', async t => {
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /board_internal/);
   const place = await s.call('import_exploration_image', { ...base, node: 'location_kitchen', kind: 'location', media_id: m.media_id, idempotency_key: 'explore-0007' });
-  assert.match(place._meta['mw/payload'].uses, /location routes do not take it as an input yet/);
+  assert.match(place._meta['mw/payload'].uses, /the first location draft \(step 1\) takes it as image 1/);
 });

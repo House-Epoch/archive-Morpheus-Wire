@@ -15,9 +15,12 @@ const tags = list => (list || []).map(clean).filter(Boolean).join(', ');
 //    people, plain white surround, no labels."
 // INFERRED: the spec's "+" joins the style line to the prompt; it is a space here, not a literal "+".
 // INFERRED: with no contents, the "Contents: ." sentence is dropped rather than left empty.
-export function locationDraftPrompt({ style_line, name, contents = [] }) {
+// EXPLORATION (EJ 2026-10-27): when the person picked an exploration picture of the place, it is image 1 and the sentence after the
+// style line says so. Without it the prompt is the text-only draft above, unchanged.
+export function locationDraftPrompt({ style_line, name, contents = [], exploration = false }) {
   const c = tags(contents);
   return join(style_line,
+    exploration && 'Use image 1, the place the person chose, as the visual reference: preserve its recognisable layout and style, and redraw it as this top-down view.',
     `Dollhouse cutaway seen from exactly 90 degrees above: ${clean(name)}, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin.`,
     c && `Contents: ${c}.`,
     'Neutral overcast light, no shadows, no people, plain white surround, no labels.');

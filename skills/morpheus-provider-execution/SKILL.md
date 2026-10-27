@@ -70,7 +70,7 @@ Notes that change what you tell the person:
 - A cast member's base sheet in a wave is `cast_cells`, a code route outside this table: seven low-quality GPT Image 2.5 pictures on the
   OpenAI API, placed into the cast guide and cut by code (compose/cast-cells.js), 0.1 credit each. No provider job is prepared for it.
 - Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
-  and a location's step 1 draft (`location_draft`). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
+  and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
   Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.

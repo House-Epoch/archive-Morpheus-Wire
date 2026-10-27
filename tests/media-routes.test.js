@@ -10,11 +10,11 @@ const WS = 'workspace_0001';
 // Rectangles overlap when they share area (touching edges are fine).
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test('round 2: location step 1 is a text-only Seedream 5 Flash draft (1 credit); steps 2 and 3 stay Nano Banana edits', () => {
+test('round 2: location step 1 is a Seedream 5 Flash draft (1 credit), text only or with the picked exploration picture as image 1; steps 2 and 3 stay Nano Banana edits', () => {
   const draft = ROUTES.location_draft;
   assert.equal(draft.model, SEEDREAM);
   assert.equal(draft.fallback, null);
-  assert.equal(draft.media_role, undefined, 'text only: no image inputs');
+  assert.equal(draft.media_role, 'image_references', 'an optional image 1: the picked exploration picture');
   assert.equal(draft.tool, 'generate_image');
   assert.deepEqual(providerArguments('location_draft').arguments.params, { model: SEEDREAM, aspect_ratio: '16:9' });
   assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1);

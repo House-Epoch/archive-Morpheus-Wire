@@ -2,6 +2,7 @@
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
 //   Seedream 5 Flash      cast turnaround (EDIT of the template: image 1 template, image 2 style, optional image 3 photo; 1 credit) + prop grid (text-only, 1 credit)
+//                         + location step 1 draft (text only, or image 1 = the picked exploration picture of the place; 1 credit)
 //   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare medium is its fallback
 //   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
@@ -47,9 +48,10 @@ export const ROUTES = Object.freeze({
   // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid, Seedream 5 Flash). A single per-state
   // job is refused by routeOf (prop_state_via_grid); the entry stays so the table names the refused route.
   prop_mode: { ...edit('1:1', { wave: null, size: SQUARE, max_jobs: 2 }), refused: 'prop_state_via_grid' },
-  // Step 1 of a location: dollhouse top-down draft, TEXT ONLY, Seedream 5 Flash, 1 credit (round 2 locked routes; the
-  // earlier Nano Banana draft is superseded). No media inputs, so no media_role. Steps 2 and 3 are Nano Banana 2.1 edits.
-  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null,
+  // Step 1 of a location: dollhouse top-down draft, Seedream 5 Flash, 1 credit (round 2 locked routes; the earlier Nano Banana draft
+  // is superseded). Text only, unless the person picked an exploration picture of the place: then it is image 1 (the optional
+  // step exploration, jobs.js). Steps 2 and 3 are Nano Banana 2.1 edits.
+  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null, media_role: 'image_references',
     wave: 'references', size: LANDSCAPE, max_jobs: 2 },
   location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),

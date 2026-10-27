@@ -25,7 +25,8 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
      `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` (image 3). Seedream 5
      Flash edit, 16:9, 2048×1152. Code cuts the sheet at the template's lines: A front, B back, C icon, D eyes, and
      E1/E2/E3 profiles and back of head (or the mark strip).
-   - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the
+   - location: the dollhouse draft from exactly 90° above (text only, unless the person picked an
+     exploration picture of the place: it is then image 1, the visual reference), then the eye-level perspective icon from the
      draft, then the final top-down edited from the draft to the icon's quality (`inputs`: `step: "perspective"` as
      image 1, `step: "draft"` as image 2); all on Nano Banana 2.1.
    - prop: one grid of square cells, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.

@@ -57,7 +57,7 @@ export async function importExplorationImage(ctx, p) {
     workspace_id: p.workspace_id ?? null, rebase: true, association_meta }, { idempotency_key: 'explore-link-' + key });
   const uses = p.kind === 'cast'
     ? 'The cast sheet takes it as the person picture (cast_cells image 2, cast_turnaround image 3).'
-    : 'Linked as the place\'s base picture; the location routes do not take it as an input yet.';
+    : 'Linked as the place\'s base picture; the first location draft (step 1) takes it as image 1.';
   return {
     data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node: p.node, kind: p.kind, media_id: media.media_id, role: 'reference',
       slot: EXPLORATION_SLOT, rebase: true, links: linked.links, held: linked.held, paid: false, uses },
