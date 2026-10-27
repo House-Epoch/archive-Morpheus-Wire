@@ -65,7 +65,7 @@ const notYet = name => ({ available: false, use: PICTURE[name]?.use ?? null, tel
 export function skillTool(dirs) {
   return {
     name: 'skill',
-    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills and graph-edit.',
+    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills, graph-edit, review-references, review-storyboard.',
     params: obj({
       action: { type: 'string', enum: ['load', 'run'] },
       name: { type: 'string', maxLength: 60 },

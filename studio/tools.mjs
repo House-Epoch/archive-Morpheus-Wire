@@ -537,8 +537,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Load a procedure guide before using it. Load only what the task needs.',
-    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'For morpheus-skills; none lists them.' },
+    description: 'Story Atom and Morpheus Wire guides. Studio skills (generate-cast-references, build-storyboard...) load with the skill tool.',
+    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills: a morpheus_ name from its list (none lists them).' },
       offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
     handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
   },
@@ -597,7 +597,12 @@ const byName = new Map(TOOLS.map(t => [t.name, t]));
 /** Function-tool format (the OpenAI caller flattens it for the Responses API). */
 // Tools kept out of the model list (none today: review is the chat's own walk of a finished wave, EJ run NK-20261026).
 export const MODEL_HIDDEN = new Set([]);
-export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.params } }));
+// The size limits of the arguments (lengths, counts, ranges) stay in each tool's own check (validateArgs) and are left out of what the
+// model is sent, so the tool list stays within the chat cap (12,500): a call past a limit comes back with the limit named.
+const SIZE_KEYS = new Set(['maxLength', 'minLength', 'maxItems', 'minItems', 'minimum', 'maximum']);
+const withoutSizes = schema => JSON.parse(JSON.stringify(schema), (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).filter(([key]) => !SIZE_KEYS.has(key))) : v));
+export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: withoutSizes(t.params) } }));
 
 // The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)
 // sends every model tool. The phase keys are the ones chat.mjs phaseKey returns. runTool still runs any tool by name.
