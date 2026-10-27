@@ -26,9 +26,8 @@ comic pages instead (`morpheus_output_routing`).
 
 ## Run
 
-1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "output"`: one `clip` item per board, priced by its
-   seconds (3 credits a second at 480p) plus its one possible dialogue extension. Show it, then
-   `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
+1. `request_wave_approval` with `project_id`, `workspace_id` and `wave: "output"`: one `clip` item per board, priced by its
+   seconds (3 credits a second at 480p) plus its one possible dialogue extension. Show it. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each clip with `prepare_provider_job`: `route: "clip"`, the `wave_id` and
    `item_key`, the four inputs (the board node's current `director_board` link from `list_node_media`, then the
    `video_inputs_after_board` sheets `compose_board_sheets` returned for that board), the prompt, and:

@@ -250,20 +250,18 @@ test('the review tools are registered: results and storyboard approval reads and
 // Through the service: a references estimate and request without a style reference are refused before anything is priced.
 // The caller sees the refusal as an error; its code reaches the caller once app.js PUBLIC_ERRORS lists the review codes
 // (listed in _media/runs/g5-review.md), so this test asserts the refusal, not the text.
-test('estimate and request for references are refused without a style reference; other waves are not gated', async t => {
+test('a request for references is refused without a style reference; other waves are not gated', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
   sa.state.tokens.set(s.token, { user_id: users[0] });
   sa.state.graph = { style_ref: null };
-  const refused = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' });
-  assert.equal(refused.isError, true);
   const requested = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-style1' });
   assert.equal(requested.isError, true);
   assert.equal(sa.state.calls.some(c => c.path === '/internal/required_media'), false, 'refused before anything is counted or priced');
-  const cover = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'cover' });
-  assert.equal(cover.isError, undefined, cover.content?.[0]?.text);
+  const output = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'output', idempotency_key: 'wave-req-output1' });
+  assert.equal(output.isError, undefined, output.content?.[0]?.text);
   sa.state.graph = { style_ref: 'media_style_0001', story_confirmed: true };
-  const again = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' });
+  const again = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-style2' });
   assert.equal(again.isError, undefined, again.content?.[0]?.text);
 });

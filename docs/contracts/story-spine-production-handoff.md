@@ -9,7 +9,7 @@ At any canonical Time point, return the people present, their exact speech, thei
 - Producer: host-led Story Atom authoring through revision-checked MCP writes.
 - Authority: cloud story-node and edge tables, not SDK presentation, exports, or media outputs.
 - Reader: `vault_at_time`, scoped context tools and the director/media planners.
-- Consumer: moodboard, reference-plate, Director Board and video jobs, using immutable approved inputs.
+- Consumer: media style, reference-plate, Director Board and video jobs, using immutable approved inputs.
 
 ## Required at-time projection
 For each Time point, construct without guessing:

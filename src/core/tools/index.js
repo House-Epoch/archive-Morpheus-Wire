@@ -5,6 +5,7 @@ import { composeTools } from './compose.js';
 import { executionTools } from './execution.js';
 import { doctrineTools } from './doctrine.js';
 import { flagTools } from './flags.js';
+import { graphNoteTools } from './graph-notes.js';
 import { mediaTools } from './media.js';
 import { schemas } from './schemas.js';
 import { systemTools } from './system.js';
@@ -14,7 +15,7 @@ export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
 // Morpheus Wire is the media layer (docs/samo 08 §4): required media waves, media and links, the provider job loop, flags
 // audio and the compositors (sheets, director board, style transfer, assembly). The graph, projects, workspaces, documents and node writes are Story Atom's tools.
-const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...reviewTools, ...flagTools, ...audioTools, ...composeTools, ...assemblyJobTools];
+const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...reviewTools, ...flagTools, ...graphNoteTools, ...audioTools, ...composeTools, ...assemblyJobTools];
 export const TOOLS = BASE.map(t => {
   if (!t.input && !schemas[t.name]) throw Error('Missing schema for ' + t.name);
   return { ...t, input: t.input || schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };
@@ -28,8 +29,8 @@ export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload'
 export const appOnlyAllowed = (name, profile) => !APP_ONLY.has(name) || profile.surface === 'inline_app' || (profile.allow_tools || []).includes(name);
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'get_media_delivery', 'list_media_providers', 'get_agent_policy', 'get_skill', 'get_workflow_contract', 'get_stage_doctrine',
-  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name), ...reviewTools.map(t => t.name),
-  ...flagTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name), ...assemblyJobTools.map(t => t.name)]);
+  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', 'import_exploration_image', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name), ...reviewTools.map(t => t.name),
+  ...flagTools.map(t => t.name), ...graphNoteTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name), ...assemblyJobTools.map(t => t.name)]);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {
@@ -42,7 +43,7 @@ export function toolsFor(profile) {
 }
 
 const INVOKING = { link_node_media: ['Linking the media…', 'Media linked'], list_media: ['Loading media…', 'Media loaded'],
-  estimate_wave: ['Counting the required media…', 'Estimate ready'], request_wave_approval: ['Preparing the approval…', 'Waiting for APPROVE'] };
+  request_wave_approval: ['Preparing the approval…', 'Waiting for APPROVE'] };
 
 // uiUri: the versioned widget address (UI_URI with a content hash), so hosts that cache by address load new builds.
 // Descriptions describe rather than instruct: ChatGPT flags imperative tool descriptions as "Suspicious Instruction".

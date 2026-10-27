@@ -41,8 +41,8 @@ test('every /mcp request needs a token and gets a discoverable challenge', async
 const DELETED = ['graph_node', 'save_graph', 'run_graph_batch', 'read_graph', 'query_graph', 'get_chr_window_graph', 'get_time_window', 'get_story_node',
   'write_story_node', 'update_story_node', 'vault_pack', 'vault_search', 'vault_node', 'vault_neighbors', 'vault_path', 'vault_subgraph', 'vault_communities', 'vault_at_time', 'vault_export',
   'complete_level', 'list_documents', 'read_document', 'write_document', 'start_agent_task', 'read_agent_task', 'list_agent_tasks', 'cancel_agent_task', 'get_agent_runner_status',
-  'plan_moodboard', 'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
-const SURFACE = ['estimate_wave', 'request_wave_approval', 'read_wave', 'link_node_media', 'list_node_media', 'unlink_node_media', 'raise_flag', 'rebase_choices', 'frame_flag',
+  'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
+const SURFACE = ['request_wave_approval', 'read_wave', 'link_node_media', 'list_node_media', 'unlink_node_media', 'raise_flag', 'rebase_choices', 'frame_flag',
   'set_master_audio', 'set_clip_audio', 'prepare_provider_job', 'execute_provider_job', 'collect_provider_job', 'list_media', 'get_media_delivery'];
 
 test('tool lists: the media layer only; deleted tools are gone and refused; instructions route to Story Atom', async () => {
@@ -68,7 +68,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [
       ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
-      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'estimate_wave', 'link_node_media']],
+      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
       ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
       ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'NO style reference']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],
@@ -87,7 +87,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.ok(JSON.stringify(page).includes('more follows at offset 4000'));
     // One-call-per-turn hosts: the batch macro plus the media surface.
     const grok = await names(s, 'grok');
-    assert.ok(grok.includes('run_link_media') && grok.includes('estimate_wave') && grok.includes('get_skill') && grok.includes('frame_flag'));
+    assert.ok(grok.includes('run_link_media') && grok.includes('request_wave_approval') && grok.includes('get_skill') && grok.includes('frame_flag'));
     const grokInit = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Grokbot', version: '1' } });
     assert.match(grokInit.body.result.instructions, /run_\* tools/);
     assert.equal(grokInit.headers.get('x-morpheus-surface'), 'compact_receipt');
@@ -95,7 +95,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     // A read-only connection gets no write tool.
     await s.db.query("update public.mwcp_connections set scopes=array['projects:read','media:read']");
     const readOnly = await names(s, 'gemini');
-    assert.ok(readOnly.includes('estimate_wave') && !readOnly.includes('request_wave_approval') && !readOnly.includes('raise_flag'));
+    assert.ok(!readOnly.includes('estimate_wave') && readOnly.includes('read_wave') && !readOnly.includes('request_wave_approval') && !readOnly.includes('raise_flag'));
   } finally { await s.close(); }
 });
 
@@ -162,7 +162,7 @@ test('connection catalog lists six hosts with per-service links', async () => {
     assert.equal(c.hosts[2].mcpUrl, 'https://plugin.test/mcp?client=gemini');
     assert.equal(c.mcpUrl, 'https://plugin.test/mcp');
     assert.ok(c.tools.macros.includes('run_link_media'));
-    assert.ok(c.tools.media_drive.includes('estimate_wave') && c.tools.reasoning.includes('get_skill') && !c.tools.reasoning.includes('get_project_state'));
+    assert.ok(c.tools.media_drive.includes('request_wave_approval') && !c.tools.media_drive.includes('estimate_wave') && c.tools.reasoning.includes('get_skill') && !c.tools.reasoning.includes('get_project_state'));
   } finally { await s.close(); }
 });
 

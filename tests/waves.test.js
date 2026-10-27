@@ -50,16 +50,16 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
     { node: 'board_0001', slot: 'storyboard', kind: 'board' },
     { node: 'character_julie', slot: 'mystery_slot', kind: 'cast' },
   ]);
-  const est = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' })));
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0001' })));
   // A person's sheet is the seven-picture cast_cells item (0.7); the place draft and prop grid stay provider routes (1 each).
   assert.deepEqual(est.items.map(i => i.key), ['character_julie:cast_cells', 'location_kitchen:location_draft', 'prop_locket:prop_grid']);
-  assert.equal(est.estimate_credits, 2.7);
+  assert.equal(Number(est.estimate_credits), 2.7);
   assert.deepEqual(est.unrouted, [{ node: 'character_julie', slot: 'mystery_slot', reason: 'no_route' }]);
   assert.equal(est.ceiling_credits, undefined, 'no ceiling (01 rule 5)');
-  const sbs = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards' })));
+  const sbs = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'wave-cnt-0002' })));
   assert.deepEqual(sbs.items.map(i => i.key), ['board_0001:storyboard']);
-  const only = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references', include: ['character_julie:'] })));
-  assert.deepEqual([only.items.length, only.all], [1, 3]);
+  const only = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', include: ['character_julie:'], idempotency_key: 'wave-cnt-0003' })));
+  assert.deepEqual(only.items.map(i => i.key), ['character_julie:cast_cells']);
   // Story Atom was asked with the person's id and the shared service token.
   assert.ok(sa.state.calls.some(c => c.path === '/internal/required_media' && c.user === users[0] && c.body.workspace_id === WS));
 
@@ -104,7 +104,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   sa.require(users[0], PROJECT, 'workspace_empty', []);
   assert.equal(payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: 'workspace_empty', wave: 'references', idempotency_key: 'wave-req-0004' }))).state, 'nothing_to_make');
   // Ids are Story Atom ids.
-  assert.equal((await s.call('estimate_wave', { project_id: PROJECT, workspace_id: 'Workspace 1', wave: 'references' })).isError, true);
+  assert.equal((await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: 'Workspace 1', wave: 'references', idempotency_key: 'wave-cnt-0004' })).isError, true);
 });
 
 test('rebuild: the stale_set from Story Atom, priced by the route that made each item, marked stale here', async t => {
@@ -118,7 +118,7 @@ test('rebuild: the stale_set from Story Atom, priced by the route that made each
     { node: 'time_point_0001', media_id: frame.media_id, reason: 'character_julie changed' },
     { node: 'prop_unknown', media_id: 'media_' + '0'.repeat(32), reason: 'x' },
   ]);
-  const est = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild' })));
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-cnt-0005' })));
   assert.deepEqual(est.items.map(i => [i.key, i.route, i.credits, i.stale_media_id]), [
     ['character_julie:cast_turnaround', 'cast_turnaround', 1, old.media_id],
     ['time_point_0001:storyboard:time_point_0001', 'storyboard', 3, frame.media_id]]);
@@ -127,12 +127,12 @@ test('rebuild: the stale_set from Story Atom, priced by the route that made each
   assert.deepEqual([links.links[0].is_stale, links.links[0].stale_reason], [true, 'hair changed']);
 });
 
-test('Story Atom unreachable: estimates fail plainly, nothing is invented; a new sign-in cannot be verified', async t => {
+test('Story Atom unreachable: wave requests fail plainly, nothing is invented; a new sign-in cannot be verified', async t => {
   const { sa, s } = await wired(t);
   ok(await s.call('service_status'));
   sa.down();
   // The token verified a moment ago is cached for a minute, so the call runs and reports Story Atom unreachable.
-  const r = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' });
+  const r = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0006' });
   assert.equal(r.isError, true); assert.equal(r.structuredContent.code, 'story_atom_unavailable');
   const status = payload(ok(await s.call('service_status')));
   assert.equal(status.story_atom.state, 'reconnecting');
@@ -140,7 +140,7 @@ test('Story Atom unreachable: estimates fail plainly, nothing is invented; a new
   const fresh = await s.rpc('tools/list', {}, { auth: 'x'.repeat(43) });
   assert.equal(fresh.status, 503);
   sa.up();
-  ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' }));
+  ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0007' }));
   assert.equal(payload(ok(await s.call('service_status'))).story_atom.state, 'connected');
   // An unknown token is refused with the sign-in challenge.
   const unknown = await s.rpc('tools/list', {}, { auth: 'y'.repeat(43) });

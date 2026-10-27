@@ -57,7 +57,6 @@ MCP catalog ids.
 | `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=2:3 |
 | `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
@@ -67,11 +66,15 @@ MCP catalog ids.
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
+- Not ready yet (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
+  `comic_page`, `clip` and `clip_extend`. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
+  one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
+  can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
 - A cast member's base sheet in a wave is `cast_cells`, a code route outside this table: seven low-quality GPT Image 2.5 pictures on the
   OpenAI API, placed into the cast guide and cut by code (compose/cast-cells.js), 0.1 credit each. No provider job is prepared for it.
 - Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
-  and a location's step 1 draft (`location_draft`). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
+  and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
   Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
@@ -94,17 +97,17 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
 | `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
-| `cover` | the 2:3 project cover | `cover_edit` |
 | `storyboards` | one board per six time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 
-1. **Estimate.** `estimate_wave` with `project_id`, `workspace_id` and `wave` (`include` or `exclude` with item keys to
-   make only some). It returns every item (`key`, `label`, `route`, `model`, `credits`, `fallback_credits`) and the
-   `estimate_credits`. Slots Morpheus has no route for come back in `unrouted`; report them. Nothing is written.
-2. **Show it.** Tell the person in a few lines: how many items of each kind and the estimate in credits.
-3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
-   and reprices; you cannot name a price. Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
+1. **Request approval.** `request_wave_approval` with `project_id`, `workspace_id`, `wave` (`include` or `exclude` with item
+   keys to make only some) and an `idempotency_key`. It freezes every item (`key`, `label`, `route`, `model`, `credits`,
+   `fallback_credits`) and the `estimate_credits`; the service counts and prices, you cannot name a price. Slots Morpheus
+   has no route for come back in `unrouted`; report them.
+2. **Show it.** Tell the person in a few lines: how many items of each kind and the amount in credits. Once jobs run,
+   each job's `provider_reported_amount` is what the provider itself reported spending; show that, never your own sum.
+3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at

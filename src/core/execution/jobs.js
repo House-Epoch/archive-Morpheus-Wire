@@ -1,7 +1,7 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
 import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
-import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
+import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
@@ -10,6 +10,7 @@ import { propGridShape } from '../compose/dissect.js';
 import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill } from '../prompts/route-prompts.js';
 import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
+import { EXPLORATION_SLOT } from './exploration-import.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
 import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
 
@@ -34,6 +35,8 @@ export function jobView(job) {
     output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
+    // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
+    provider_reported_amount: providerReportedAmount(job.response),
     inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
     association: job.spec.association || null, wave_id: job.wave_id || null, item_key: job.item_key || null,
     // A transport response is NOT media. Only ingested outputs are persisted.
@@ -131,9 +134,10 @@ async function slotLink(ctx, project_id, node, slot) {
 
 // Routes whose caller may leave a parent image out and let the graph supply it (the dependency tree). Caller inputs win.
 // cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
-// image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). The others take the graph's own step images.
-const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], ...PRESET_STEPS });
-const OPTIONAL_STEPS = new Set(['photo']);
+// image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
+// exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration'], ...PRESET_STEPS });
+const OPTIONAL_STEPS = new Set(['photo', 'exploration']);
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
 const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
@@ -165,6 +169,18 @@ export async function approvedPortrait(ctx, p, identity) {
   return own[0].media_id;
 }
 
+// The current, not stale exploration picture of p.node that the person picked (import_exploration_image: role reference, slot
+// EXPLORATION_SLOT, rebase true), or null. This workspace's link first, then one in no workspace.
+async function explorationPicture(ctx, p) {
+  if (!p.node) return null;
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+  const picked = links.filter(l => l.role === 'reference' && l.slot === EXPLORATION_SLOT && l.rebase === true && !l.is_stale
+    && (!l.workspace_id || !p.workspace_id || here(l)))
+    .sort((a, b) => Number(here(b)) - Number(here(a)));
+  return picked[0]?.media_id ?? null;
+}
+
 // One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
 // reference is Story Atom's: without one the route is refused (style_not_confirmed).
 async function chainedImage(ctx, p, step, answer) {
@@ -178,6 +194,11 @@ async function chainedImage(ctx, p, step, answer) {
   // 'clean'); otherwise the sheet is drawn from the words alone, never from an unchecked picture.
   if (step === 'photo') {
     const media_id = await approvedPortrait(ctx, p, answer.identity);
+    return media_id ? { image: { role: 'image_references', media_id, node: p.node, step } } : { skip: true };
+  }
+  // The place's picked exploration picture: image 1 of its step 1 draft. Without one the draft is drawn from words alone.
+  if (step === 'exploration') {
+    const media_id = await explorationPicture(ctx, p);
     return media_id ? { image: { role: 'image_references', media_id, node: p.node, step } } : { skip: true };
   }
   // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
@@ -269,7 +290,8 @@ export async function prepareProviderJob(ctx, p) {
     const chosen = await requestedInputs(ctx, p, answer);
     readInputs = chosen;
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
-    prompt = presetPrompt(p.route, { ...fields, frames, photo });
+    const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
+    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);

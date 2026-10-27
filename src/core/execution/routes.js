@@ -2,6 +2,7 @@
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
 //   Seedream 5 Flash      cast turnaround (EDIT of the template: image 1 template, image 2 style, optional image 3 photo; 1 credit) + prop grid (text-only, 1 credit)
+//                         + location step 1 draft (text only, or image 1 = the picked exploration picture of the place; 1 credit)
 //   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare medium is its fallback
 //   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
@@ -47,9 +48,10 @@ export const ROUTES = Object.freeze({
   // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid, Seedream 5 Flash). A single per-state
   // job is refused by routeOf (prop_state_via_grid); the entry stays so the table names the refused route.
   prop_mode: { ...edit('1:1', { wave: null, size: SQUARE, max_jobs: 2 }), refused: 'prop_state_via_grid' },
-  // Step 1 of a location: dollhouse top-down draft, TEXT ONLY, Seedream 5 Flash, 1 credit (round 2 locked routes; the
-  // earlier Nano Banana draft is superseded). No media inputs, so no media_role. Steps 2 and 3 are Nano Banana 2.1 edits.
-  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null,
+  // Step 1 of a location: dollhouse top-down draft, Seedream 5 Flash, 1 credit (round 2 locked routes; the earlier Nano Banana draft
+  // is superseded). Text only, unless the person picked an exploration picture of the place: then it is image 1 (the optional
+  // step exploration, jobs.js). Steps 2 and 3 are Nano Banana 2.1 edits.
+  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null, media_role: 'image_references',
     wave: 'references', size: LANDSCAPE, max_jobs: 2 },
   location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
@@ -60,7 +62,6 @@ export const ROUTES = Object.freeze({
   sublocation: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  cover_edit: edit('2:3', { wave: 'cover', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
   storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '21:9' }, max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
@@ -74,6 +75,15 @@ export const ROUTES = Object.freeze({
     args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
+// NOT READY YET (EJ 2026-10-27): routes with no built-in prompt that the first end-to-end test (graph, style, cast, one location,
+// six storyboard frames) does not use. They stay in the table (prices, history), but the agent cannot start them: a wave leaves
+// them out (unrouted, route_not_ready), prepare_provider_job refuses them, and a frame redo is refused. Their prompts come later.
+// The list is the server's setting (config.js routesNotReady, env ROUTES_NOT_READY): this default unless the env names others; the
+// test stack sets it empty so the job machinery these routes share stays tested.
+export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age', 'wardrobe', 'condition', 'frame_edit', 'frame_regenerate', 'comic_page', 'clip', 'clip_extend']));
+export const notReadyOf = ctx => ctx?.config?.routesNotReady ?? new Set();
+export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { reason: 'route_not_ready', route: name } });
+export function assertRouteReady(ctx, name) { if (notReadyOf(ctx).has(name)) throw routeNotReady(name); }
 export const VIDEO_MODELS = new Set([SEEDANCE]);
 export const routeOf = name => {
   const route = ROUTES[name] || null;

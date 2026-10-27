@@ -18,8 +18,11 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
    linked. A photo the person promotes is a reference as it is: upload it (inline widget), link it with
    `link_node_media` (`role: "reference"`, the subject's `node`, `slot` = the slot it fills). Uploads and promoted images
    count as filled; nothing is generated for them.
-3. **The required media diff.** `estimate_wave` with `project_id`, `workspace_id` and `wave: "references"`. Every item is
-   one slot of one node: its route, model and credits. Slots with no route come back in `unrouted`: report them.
+   An exploration picture the person picked for a cast member or a place (made in the Studio) goes in with
+   `import_exploration_image` (`node`, `kind` cast or location, the host `file` or a stored `media_id`): it becomes the
+   node's base, and the cast sheet is drawn from it as the person picture.
+3. **The required media diff.** `request_wave_approval` with `project_id`, `workspace_id` and `wave: "references"` freezes it.
+   Every item is one slot of one node: its route, model and credits. Slots with no route come back in `unrouted`: report them.
 
 ## What each route makes (04 media wiring)
 
@@ -28,7 +31,7 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 | cast identity | `cast_cells` | THE CAST REFERENCE BUILD (EJ 2026-10-26): seven single low-quality GPT Image 2.5 pictures on the OpenAI API, one per cell of the cast guide (front and portrait from the style reference and the approved portrait; back, eyes and the three head views from the style reference and those two), placed into the guide by code and cut at the same cells: every piece exact, the portrait the node's thumbnail, the whole sheet internal. 0.1 credit a picture, 0.7 a sheet. Code route (compose/cast-cells.js), not a provider job. The single-edit `cast_turnaround` (Seedream 5 Flash on the guide) stays for when that route can be reached. |
 | cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
 | cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
-| location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only, Seedream 5 Flash); an eye-level perspective icon from the draft and the style reference image; the final top-down edited from the icon and the draft, no style image. No automatic drift check: the person may keep the draft as the top-down (a plain link). |
+| location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, Seedream 5 Flash, text only unless the person picked an exploration picture of the place: that picture is image 1 of the step 1 draft); an eye-level perspective icon from the draft and the style reference image; the final top-down edited from the icon and the draft, no style image. No automatic drift check: the person may keep the draft as the top-down (a plain link). |
 | sublocation, landmark, tour | `sublocation` / `place_landmark` / `tour` | A sub-location has no top-down of its own: only its eye-level perspective (step 2), an edit of the parent's draft. |
 | location state | `location_state` | Physical changes only, an edit of the top-down. Lighting and time of day are not states. |
 | prop | `prop_base` → `prop_grid` | The base, text only on Seedream 5 Flash (no template, no style image); then one grid of equal square cells, an edit of the base (the base is the only image), the base first and its states in order; the canvas is cols × rows (set by the service); the base cell is the icon. |

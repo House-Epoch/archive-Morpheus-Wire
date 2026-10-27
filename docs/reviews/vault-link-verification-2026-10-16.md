@@ -61,4 +61,4 @@ The general MCP generation tool accepts canonical media roles while model metada
 
 ## Acceptance remains open
 
-The full handoff requires PGlite tests, separately approved dev DB/server/connector, a real L1-L6 confirmation-and-graphic walkthrough with SQL/server-log correlation, an organic edit, correct moodboard-next state, scoped/board context and independent reviewer evidence. This branch closes none of those gates by itself.
+The full handoff requires PGlite tests, separately approved dev DB/server/connector, a real L1-L6 confirmation-and-graphic walkthrough with SQL/server-log correlation, an organic edit, correct media-style-next state, scoped/board context and independent reviewer evidence. This branch closes none of those gates by itself.

@@ -23,17 +23,16 @@ Work happens inside the open workspace (its time points, in its own running orde
 
 1. **Media style** (`morpheus_media_style`): the free, native style trial; the chosen STYLE REFERENCE. Paid style
    transfer of core references when the workspace's style differs from the core default.
-2. **Project cover** (`cover_edit`), after the style is confirmed.
-3. **Generate references** (`morpheus_generate_references`, with `morpheus_base_references` and
+2. **Generate references** (`morpheus_generate_references`, with `morpheus_base_references` and
    `morpheus_state_references`): after CONFIRM STATES in Story Atom, the identities, states, locations and props the
    workspace's `required_media` lists. Code dissects each sheet and grid at known lines and links every crop.
-4. **Storyboards** (`morpheus_director_boards`): one board per six time points of one location (`plan_boards`), inputs
+3. **Storyboards** (`morpheus_director_boards`): one board per six time points of one location (`plan_boards`), inputs
    built by `compose_board_sheets`, one 21:9 generation, dissected into six frames by code; the director board is composed
    by code and stays internal. FRAME REVIEW decides keep, edit or regenerate per frame.
-5. **Video** (`morpheus_video`) per approved board, or **comic pages** for a comic workspace
+4. **Video** (`morpheus_video`) per approved board, or **comic pages** for a comic workspace
    (`morpheus_output_routing`).
-6. **Audio and assembly** (`morpheus_audio_and_assembly`): A1, muted clips, voiceover, and `assemble_workspace`.
-7. **Editor**: a local fix is priced as it runs; a change to the story is made in Story Atom and comes back as a stale
+5. **Audio and assembly** (`morpheus_audio_and_assembly`): A1, muted clips, voiceover, and `assemble_workspace`.
+6. **Editor**: a local fix is priced as it runs; a change to the story is made in Story Atom and comes back as a stale
    set and a REBASE FORM.
 
 `morpheus_workflow_orchestrator` covers starting, resuming and recovering across these stages. Every paid step follows
@@ -42,13 +41,16 @@ Work happens inside the open workspace (its time points, in its own running orde
 
 ## Tools
 
-- Required media and approval: `estimate_wave`, `request_wave_approval`, `read_wave` (one workspace, one wave:
-  references, cover, storyboards, output, rebuild).
+- Required media and approval: `request_wave_approval`, `read_wave` (one workspace, one wave:
+  references, storyboards, output, rebuild).
 - Jobs: `prepare_provider_job`, `read_provider_job`, `collect_provider_job`, `cancel_provider_job`, `recover_provider_job`,
   `get_execution_updates`; `execute_provider_job` (the queue normally submits approved jobs itself).
 - Media and links: `list_media`, `get_media_delivery`, `link_node_media`, `list_node_media`, `unlink_node_media`.
 - Compositors and code jobs (free, deterministic): `plan_boards`, `compose_board_sheets`, `compose_director_board`,
   `assemble_workspace`; `prepare_style_transfer` prepares paid style transfer jobs under APPROVE.
+- Image-first: `import_exploration_image` makes the exploration picture the person picked the node's base.
+- Graph notes: `send_graph_note` hands a note to Story Atom's sa-graphnote (you choose direct write or inbox); Morpheus Wire
+  never writes the graph itself.
 - Handoffs: `raise_flag`, `frame_flag`, `rebase_choices`. Audio: `set_master_audio`, `set_clip_audio`.
 - Providers and status: `list_media_providers`, `list_provider_tools`, `get_provider_tool_schema`, `service_status`.
 

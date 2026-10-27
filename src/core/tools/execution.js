@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, routeOf } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
+import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
@@ -20,7 +21,7 @@ const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // names the node it is linked under (node); it is sent as its name-tagged copy, stamped when the job is dispatched.
 // step names an input of a preset route (location_final: perspective = image 1, draft = image 2; location_icon: draft;
 // cast_turnaround: style = image 2 (the STYLE REFERENCE, required), photo = image 3 (the person's own photo, optional)).
-const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, node: nodeId.optional(), step: z.enum(['draft', 'perspective', 'style', 'base', 'photo']).optional() }).strict();
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, node: nodeId.optional(), step: z.enum(['draft', 'perspective', 'style', 'base', 'photo', 'exploration']).optional() }).strict();
 // The graph fields a preset route builds its prompt from (the caller gives fields, never the prompt). Unset STYLE LINE and
 // CONTENTS are read from Story Atom. A cast uses appearance, age, wardrobe and mark; a prop uses look.
 const graphFields = z.object({ name: z.string().trim().min(1).max(100).optional(), look: z.string().max(2000).optional(), mark: z.string().max(200).optional(),
@@ -251,7 +252,7 @@ export const executionTools = [
     description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes) for a free-form edit. ' +
       'Wave items use prepare_wave_item, which takes the route, inputs and fields from the approved wave and the graph; a wave item given here is still checked against the wave. ' +
       'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, appearance, age, wardrobe, mark, look, states, contents, lighting, style_line; ' +
-      'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); the service adds the template as image 1; ' +
+      'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); location_draft takes an optional step exploration (image 1, the person\'s picked picture of the place); the service adds the template as image 1 of a cast turnaround; ' +
       'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media; a tag-role input (reference, icon, state, sheet, style_ref) must name its node, and the name-tagged copy is what is sent. ' +
       'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
@@ -263,7 +264,9 @@ export const executionTools = [
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
       dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
-      idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
+      idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'),
+    // A route not ready yet is refused at this door, after the storyboard gate (prepareProviderJob checks the gate first too).
+    run: async (ctx, p) => { await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route); return prepareProviderJob(ctx, p); } },
   { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
     description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +

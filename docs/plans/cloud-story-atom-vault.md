@@ -33,7 +33,7 @@ These close the holes in the earlier draft. Implement them as written.
 5. **`depends_on` may point at the same level or an earlier one, except level 6.** Level 6 may depend only on levels 1–5. Two level-6 notes use `relates_to` if they share time.
 6. **Wardrobe is the one state that stays a note,** because it is the outfit plate. Age, sublocation, prop mode, body, crowd, condition, speech tag, and choreography are not notes on a vault project. Age, place, mode, and condition become media roles on the parent (`association_meta.plate` + `slug`). Update `mwcp_input_hash` to hash those roles. Do not mint projection nodes at write time.
 7. **Root span body is the synopsis.** There is no `synopsis` kind. For `vault-v1`, a root span with a non-empty body satisfies the old `syn` requirement. Electron export mints `syn_*` from that body.
-8. **Story stage = the six-level pass.** `complete_stage('story')` on a vault project requires confirmed passes 1–6. Moodboard still requires `story`. So media starts after L6 is stored, shown, and confirmed — and the eight desktop stage ids do not change. `plan_plate` / `plan_board` / `plan_clip` / `plan_page` also refuse until those six passes exist.
+8. **Story stage = the six-level pass.** `complete_stage('story')` on a vault project requires confirmed passes 1–6. Media style still requires `story`. So media starts after L6 is stored, shown, and confirmed — and the eight desktop stage ids do not change. `plan_plate` / `plan_board` / `plan_clip` / `plan_page` also refuse until those six passes exist.
 9. **`write_story_node` is an alias of `graph_node`.** Do not delete `graph_node`. `run_graph_batch` accepts a `notes` array for one level confirmation.
 10. **One confirmation per level, not per note.** ChatGPT may batch the level’s notes, say what it will write, wait for one yes, then write, then show the graphic. Server instructions say this. The MCP records the pass with `complete_level`.
 11. **First vault tools:** `vault_pack`, `vault_at_time`, `vault_search`, `vault_node`, `vault_neighbors`, `vault_path`, `vault_subgraph`, `vault_communities`, `vault_export`. Path / subgraph / communities are budgeted JS walks, not a new graph engine. Communities group by span (and by narrative that depends on that span).
@@ -91,7 +91,7 @@ This is the contract. Put a copy at `docs/contracts/vault-skeleton.md` when the 
 | `wardrobe` | 5 | `wardrobe` | `state` | `state` / `state_{owner}_{slug}` | Characters | `at` the points where it is true; `depends_on` the character and, when it belongs to a thread, the narrative | Outfit plate. Condition is a field on this note, edited from this plate, never a new text image. |
 | `relationship` | 5 | `relationship` | `rel` | `rel` / `rel_{slug}` | Story | `at` the points where it is true; `depends_on` the narrative when it belongs to that thread | |
 | `color` | 6 | `color` | — | field on exported `vis` | Story | `at` or `during` | |
-| `media_style` | 6 | `media_style` | — | project `mediaStyle` / moodboard input, not a desktop node | Story | `at` or `during` | Expression. Not a plate. `fields.style_id` must be one of the 11 `MEDIA_STYLE_PREFIX` ids. The project manifest `mediaStyle` stays the one source `composeGenerationPrompt` reads; writing a root-span `media_style` note with a different `style_id` updates the manifest in the same transaction. A `media_style` note on a narrower span or point is prose direction only and never changes the prefix. |
+| `media_style` | 6 | `media_style` | — | project `mediaStyle` / media style input, not a desktop node | Story | `at` or `during` | Expression. Not a plate. `fields.style_id` must be one of the 11 `MEDIA_STYLE_PREFIX` ids. The project manifest `mediaStyle` stays the one source `composeGenerationPrompt` reads; writing a root-span `media_style` note with a different `style_id` updates the manifest in the same transaction. A `media_style` note on a narrower span or point is prose direction only and never changes the prefix. |
 | `sound` | 6 | `sound` | — | not a desktop node | Story | `at` or `during` | |
 | `progression` | 6 | `progression` | — | not a desktop node; **do not** export as `beat` or `chr` | Story | `at` or `during` | How expression moves. Not time. |
 | `movement` | 6 | `movement` | `mov` | `mov` / `mov_{slug}` | Story | `at` or `during` | |
@@ -245,9 +245,9 @@ Unique `(project_id, level)`. `complete_level` requires `approved_by_user: true`
 
 Eight production stages stay as they are in `src/core/tools/doctrine.js` and `docs/contracts/stage-envelope.md`:
 
-brief → **story (L1–L6 on vault-v1)** → moodboard → references → cut → frames → video → assembly
+brief → **story (L1–L6 on vault-v1)** → media style → references → cut → frames → video → assembly
 
-`REQUIRES` does not change. Moodboard already requires story, so it cannot complete before L6 on a vault project. That is the cloud equivalent of the desktop “finish the graph, then moodboard” order. The earlier claim that desktop references need “synopsis + character + moment” was wrong; desktop references are moodboard-gated. Do not repeat that claim.
+`REQUIRES` does not change. Media style already requires story, so it cannot complete before L6 on a vault project. That is the cloud equivalent of the desktop “finish the graph, then media style” order. The earlier claim that desktop references need “synopsis + character + moment” was wrong; desktop references are media-style-gated. Do not repeat that claim.
 
 `plan_plate`, `plan_board`, `plan_clip`, and `plan_page` check the six confirmed passes before they compile a provider request. A request made earlier returns the missing levels and does not prepare a job.
 
@@ -287,7 +287,7 @@ Port operations from `query.py` and the pack shape from `pack.py` onto the cloud
 
 Leave six-cell boards, approval, and provider dispatch as they are. The chat agent’s media order starts only after the L6 pass:
 
-1. Style grid, then ingredients. The moodboard is the style reference every later image carries, so it is rendered first, still only after L6. Ingredients are the reference plates. A base image is text-only. Ages, wardrobe, prop conditions, and places-within-places are edits of that base.
+1. Style grid, then ingredients. The STYLE REFERENCE is the style every later image carries, so it is rendered first, still only after L6. Ingredients are the reference plates. A base image is text-only. Ages, wardrobe, prop conditions, and places-within-places are edits of that base.
 2. Director boards, from those ingredients, one board per stretch of the cut.
 3. Last render follows the medium: clips for film/short/trailer, comic pages for a comic. Same boards and ingredients.
 
@@ -297,11 +297,11 @@ Prompt shape stays three lines, joined by the existing `composeGenerationPrompt`
 
 ### 6.1 Locked routes
 
-Taken from `reference_plates.py`, `moodboard.py`, `higgsfield_routes.py`, and the skill files. Director board is Flare + 4k + 16:9. There is no `--quality high` on that job.
+Taken from `reference_plates.py`, `media_style.py`, `higgsfield_routes.py`, and the skill files. Director board is Flare + 4k + 16:9. There is no `--quality high` on that job.
 
 | Job | Model | Fallback | Size / aspect | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| Moodboard samples | `text2image_soul_v2` | `z_image` | 2k, 16:9 | Text only. Six scenes, then the stamped STYLE REFERENCE grid. |
+| Media style samples | `text2image_soul_v2` | `z_image` | 2k, 16:9 | Text only. Six scenes, then the stamped STYLE REFERENCE grid. |
 | Person base | `text2image_soul_v2` | `z_image` | 2k, 3:4 | Text only. Lead: full body, safe undergarments, neutral pose, grey gradient. Identity. Wardrobe is not on it. Role `reference`, `plate=base` on the character. |
 | Person age | `gpt_image_2_5` variant `flare` quality `medium` | `nano_banana_2_1` | 3:4 | Edit of the base. Age-change preset. Role `reference`, `plate=age`, `slug` from `fields.ages[]`. |
 | Wardrobe state | same GPT edit | Nano Banana 2.1 | 3:4 | Edit of the **age plate if that age is set, else the base**. Outfit-change preset plus flattened garments and carried props. Role `reference`, `plate=base` on the **wardrobe** note. |
@@ -312,11 +312,11 @@ Taken from `reference_plates.py`, `moodboard.py`, `higgsfield_routes.py`, and th
 | Sublocation | GPT 2.5 Flare medium | Nano Banana 2.1 | 16:9 | Edit of the place plate so the landmark stays. `plate=place`. |
 | Place tour | GPT 2.5 edit of the place plate | — | 21:9 | Six authored 60° views on a 2×3 sheet, then cut into named views. |
 | Director board | `gpt_image_2_5` Flare, `resolution: 4k`, `aspect_ratio: 16:9` | `nano_banana_2_1` | 4k 16:9 | Preset is `director_board_preset.md` verbatim. |
-| Clip | `seedance_2_5`, `omni_reference`, 480p, standard bitrate, native audio on | — | 480p | Rendered board is image 1. Ingredient sheets follow. Moodboard last, style only. |
+| Clip | `seedance_2_5`, `omni_reference`, 480p, standard bitrate, native audio on | — | 480p | Rendered board is image 1. Ingredient sheets follow. STYLE REFERENCE last, style only. |
 | Clip edit | `seedance_2_5` `video_edit` (`bytedance/seedance-2.5/video-edit`) | Kling video edit | 480p | See §7. |
 | Comic page | same board ingredients; page template from `R_templates/comic_page.md` | — | — | |
 
-Ingredient rule: the first image of a person, place, or prop is text-only. Every later image of that same thing takes the base asset as an input. A board sends at most four images: cast sheet, prop sheet, location sheet, and the moodboard. Each person goes on the sheet in the state that moment calls for. A missing base, a missing style reference, or an over-budget ingredient set stops the job before anything is priced.
+Ingredient rule: the first image of a person, place, or prop is text-only. Every later image of that same thing takes the base asset as an input. A board sends at most four images: cast sheet, prop sheet, location sheet, and the STYLE REFERENCE. Each person goes on the sheet in the state that moment calls for. A missing base, a missing style reference, or an over-budget ingredient set stops the job before anything is priced.
 
 The host does not choose a different model or size for a state plate. `plan_plate` expands `fields.ages`, wardrobe notes, `fields.modes`, `fields.places`, and wardrobe `fields.conditions` into the plate ids above. A state plate with no base is refused before dispatch.
 
@@ -328,8 +328,8 @@ A clip that is mostly right is not regenerated. Port `reference/electron/pipelin
 
 - Locate the window (`start_sec`, `end_sec`). A missing line from dialogue review uses that line’s window.
 - Crop only `[start − 0.5s, end + 0.5s]` (`EDIT_HANDLE_SEC`). The cut is H.264/AAC. The rest of the clip stays untouched.
-- Edit prompt, frame-relative inside that crop: `From {fix_start}s to {fix_end}s in this {duration}s video segment: {instruction}.` Names replacement plates as identity and the moodboard as style only. Keep camera, place, light, and motion outside the edited subject.
-- Dispatch the cropped clip as the video reference, plus replacement plates, through Seedance 2.5 `video_edit` at 480p, standard bitrate, native audio on. Kling video edit is the fallback. Moodboard last.
+- Edit prompt, frame-relative inside that crop: `From {fix_start}s to {fix_end}s in this {duration}s video segment: {instruction}.` Names replacement plates as identity and the STYLE REFERENCE as style only. Keep camera, place, light, and motion outside the edited subject.
+- Dispatch the cropped clip as the video reference, plus replacement plates, through Seedance 2.5 `video_edit` at 480p, standard bitrate, native audio on. Kling video edit is the fallback. STYLE REFERENCE last.
 - Splice on the same frame boundaries. Master track A1 and dialogue outside the window are not regenerated.
 - A request that covers the whole clip is refused toward a video redo. `clip_edit` is only for a scoped window.
 
@@ -356,7 +356,7 @@ git -C <electron-repo> pull --ff-only
 node scripts/pin-reference.mjs <electron-repo> --add pipeline/media/audio_tracks.py --add pipeline/media/clip_audio.py --add pipeline/media/higgsfield_cli_adapter.py --add pipeline/media/higgsfield_ratios.py
 ```
 
-Already done, uncommitted, on branch `feat/six-level-story-vault`: `scripts/pin-reference.mjs` and 29 more pinned files (352 total; the 323 originals are byte-identical). They are `storyatom/context/*`, `canon.py`, `policy.py`, `graph/derive.py`, `media_style.py`, `local_runner.py`, `llm/director_chat.py`, `directing/{director_boards,director_runtime,story_context,cut}.py`, `ensemble/edit_presets.py`, and `media/{higgsfield_routes,reference_prompts,reference_plates,moodboard,cover_art,clip_edit,voiceover}.py`. `tests/reference-git.test.js` now reads the count from the manifest. Step 0 only adds the four files above.
+Already done, uncommitted, on branch `feat/six-level-story-vault`: `scripts/pin-reference.mjs` and 29 more pinned files (352 total; the 323 originals are byte-identical). They are `storyatom/context/*`, `canon.py`, `policy.py`, `graph/derive.py`, `media_style.py`, `local_runner.py`, `llm/director_chat.py`, `directing/{director_boards,director_runtime,story_context,cut}.py`, `ensemble/edit_presets.py`, and `media/{higgsfield_routes,reference_prompts,reference_plates,cover_art,clip_edit,voiceover}.py`. `tests/reference-git.test.js` now reads the count from the manifest. Step 0 only adds the four files above.
 
 Add any further imports those files need; if `git cat-file` says a path is missing at the commit, stop and list it. `scripts/pin-reference.mjs` reads `git cat-file` and rewrites `reference/` only.
 
@@ -472,7 +472,7 @@ PGlite (`tests/stack.js`, `tests/helpers.js`). Add `tests/vault.test.js` and `te
 
 **Generation parity**
 
-Compile a fixture through the ported planner and assert model, fallback, aspect, quality, preset lead, detail lines, base asset, and ingredient order for: person base, age, wardrobe state, condition over that wardrobe, prop and its mode, place, sublocation, tour, moodboard sample, director board, clip, comic page. A state plate with no base is refused. A plate/board/clip/page planned before L6 is complete is refused with the missing expression notes, and no provider job is prepared.
+Compile a fixture through the ported planner and assert model, fallback, aspect, quality, preset lead, detail lines, base asset, and ingredient order for: person base, age, wardrobe state, condition over that wardrobe, prop and its mode, place, sublocation, tour, media style sample, director board, clip, comic page. A state plate with no base is refused. A plate/board/clip/page planned before L6 is complete is refused with the missing expression notes, and no provider job is prepared.
 
 **Clip edit and audio**
 
@@ -490,7 +490,7 @@ Browser: drive ChatGPT through the browser tools available in the session — in
 
 Verified means: each ChatGPT action is matched to dev-database rows (`mwcp_story_nodes`, `mwcp_level_pass`, stage state) and server log lines by project id. Write `<stamp>_verify-summary.md` under the project logs.
 
-Walk one short story L1 through L6 (one confirmation per level, graphic after each), then one later organic edit, and check that `get_project_state` still offers the same next production stage the desktop app would (moodboard after story).
+Walk one short story L1 through L6 (one confirmation per level, graphic after each), then one later organic edit, and check that `get_project_state` still offers the same next production stage the desktop app would (media style after story).
 
 ---
 

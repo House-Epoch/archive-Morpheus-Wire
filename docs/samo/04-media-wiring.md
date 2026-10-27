@@ -13,7 +13,7 @@ Each generation: READ schema fields → FILL template ([slots] by code) → ROUT
 | Comic page | GPT Image 2.5 flare high | fallback nano_banana_2_1, 2:3 |
 | Video clip | Seedance 2.5 omni_reference | 480p, native audio, ≤30 s |
 | Voiceover | Higgsfield text2speech_v2 elevenlabs | |
-Already applied on Morpheus `samo` (commit 48d9851, `src/core/execution/plates.js`, provider-execution SKILL). Still to sweep: director-boards, moodboard, reference-plates, workflow-orchestrator, state-reference-plates skills, `src/core/tools/production.js`.
+Already applied on Morpheus `samo` (commit 48d9851, `src/core/execution/plates.js`, provider-execution SKILL). Still to sweep: director-boards, media-style, reference-plates, workflow-orchestrator, state-reference-plates skills, `src/core/tools/production.js`.
 
 ## Cast · identity — one-shot turnaround
 Template: `[STYLE LINE] Character turnaround sheet of [NAME]: [age], [hair], [clothing], [face], [condition]. Panel A full body front, B full body back, C head-and-shoulders icon, D both-eyes close-up strip, E [mark close-up | mini head turnaround]. Plain white, no text.` 16:9, 2048×1152 → dissect A 648×1152 · B 648×1152 · C icon 752² · D 752×197 · E 752×197. Writes identity.media (sheet, front, back, icon, eyes, strip). Age variant = edit of base sheet. Strip E = head trio by default; notable mark → close-up of mark.

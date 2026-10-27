@@ -8,11 +8,9 @@ import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 // The desktop production sequence, media stages only: the story graph, projects, workspaces and flags live in Story Atom
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
-  { id: 'media_style', name: 'Media style', prefixes: ['skills/media_style_moodboard/'], outputs: ['the explored style trial and the approved STYLE REFERENCE'] },
-  // SAMO AGENT.md/03 §6: cover discovery is a natural, conversational task, not a hard reference-generation gate.
-  { id: 'project_cover', name: 'Explore project cover', prefixes: [], discovery_task: true, recommended_after: ['media_style'],
-    outputs: ['the creator-selected 2:3 project cover, promoted media, and its link to the Story Atom project'],
-    limitation: 'Lead an open conversation using visual options for story tone, places and primary cast looks. Promote only creator-chosen images. Cover completion is not required to begin or continue references. This task has no dedicated desktop doctrine files; do not claim images were generated or approved from metadata.' },
+  // The media style is its own skill (morpheus_media_style, get_skill); there are no desktop doctrine files for it.
+  { id: 'media_style', name: 'Media style', prefixes: [], outputs: ['the explored style trial and the approved STYLE REFERENCE sheet'],
+    limitation: 'The media style procedure is the morpheus_media_style skill: read it with get_skill. The STYLE REFERENCE sheet is made with compose_style_sheet from the pictures the person chose. There are no desktop doctrine files for this stage.' },
   { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
@@ -20,8 +18,8 @@ export const stages = [
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];
 
-// Only actual technical production dependencies belong in requires. The cover is a recommended conversational discovery task, never a paid-wave blocker.
-const REQUIRES = { media_style: [], project_cover: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+// Only actual technical production dependencies belong in requires. The project cover belongs to Story Atom and the Studio, not here.
+const REQUIRES = { media_style: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
 
 // Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
 const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',
@@ -37,8 +35,8 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 export function workflowContract(config = {}) {
   return {
     version: '0.8.2', source_commit: reference.source_commit, execution_mode: 'workspace_waves', story_owner: 'story_atom',
-    media_planning: ['estimate_wave', 'request_wave_approval', 'read_wave'],
-    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES),
+    media_planning: ['request_wave_approval', 'read_wave'],
+    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES).filter(r => !(config.routesNotReady?.has(r))), routes_not_ready: [...(config.routesNotReady ?? [])],
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [

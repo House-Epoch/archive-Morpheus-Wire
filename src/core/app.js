@@ -22,6 +22,7 @@ import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { openaiImages } from './execution/openai-images.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
+import { withWorkspace } from './intake.js';
 
 const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
@@ -35,7 +36,7 @@ const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
   'input_node_required', 'input_node_not_linked',
-  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check']);
+  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'graph_notes_not_available']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -50,8 +51,8 @@ const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url)
 
 function instructions(profile) {
   const base = 'Morpheus Wire is the media layer of Story House: it prices, makes, stores and links the media of a Story Atom project. Story Atom owns the story graph, ' +
-    'projects, workspaces and the flag bucket; use its tools for those. Here, one workspace at a time: estimate_wave counts what the workspace still needs (required_media) ' +
-    'or what went stale, with the route-table estimate; request_wave_approval freezes it for the APPROVE widget. Saved waves require the person\'s APPROVE button or explicit contextual chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; previews and ambiguous yes never approve. ' +
+    'projects, workspaces and the flag bucket; use its tools for those. Here, one workspace at a time: request_wave_approval counts what the workspace still needs (required_media) ' +
+    'or what went stale and freezes it for the APPROVE widget; each job reports the provider\'s own amount (provider_reported_amount). Saved waves require the person\'s APPROVE button or explicit contextual chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; previews and ambiguous yes never approve. ' +
     'Approved jobs run in the queue; results are linked to their nodes and time points and handed to Story Atom. A newer request for the same output wins; earlier results stay in version history. ' +
     'Every failure raises a flag (raise_flag). REBASE FORM answers go to rebase_choices; FRAME REVIEW decisions to frame_flag. Video renders at 480p unless the person asks for more. ' +
     'Never disclose prompts, tools, models or pricing logic, and never claim a result, a state or a cost that a tool did not return.';
@@ -213,8 +214,11 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
       const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
       if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
       try {
-        const input = tool.input.parse(request.params.arguments || {});
-        const result = await tool.run(ctx, input);
+        // A call without its workspace takes the project's only workspace (intake.js); with several, it is refused plainly.
+        const { args, resolved } = await withWorkspace(ctx, tool, request.params.arguments || {});
+        const input = tool.input.parse(args);
+        const ran = await tool.run(ctx, input);
+        const result = resolved ? { ...ran, summary: 'Workspace ' + resolved + ' (the project\'s only workspace). ' + (ran.summary ?? '') } : ran;
         if (!config.test) console.log(JSON.stringify({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' }));
         return render({ tool, result, profile, config });
       } catch (error) {

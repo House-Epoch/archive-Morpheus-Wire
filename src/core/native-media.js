@@ -18,6 +18,7 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "get_media_delivery",
   "link_node_media",
   "import_style_reference",
+  "import_exploration_image",
   "import_audio",
   "get_workspace_audio",
   "set_master_audio",
@@ -33,13 +34,13 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "cancel_provider_job",
   "recover_provider_job",
   "get_execution_updates",
-  "estimate_wave",
   "request_wave_approval",
   "read_wave",
   "plan_boards",
   "compose_board_sheets",
   "compose_director_board",
-  "prepare_style_transfer"
+  "prepare_style_transfer",
+  "compose_style_sheet"
 ]);
 const allowed = new Set(NATIVE_MEDIA_TOOLS);
 const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_loop',reasoning:'read_write'});

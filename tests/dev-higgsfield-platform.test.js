@@ -169,11 +169,10 @@ test('storyboard wave through the platform path: one flare submission per board,
   // Story Atom says one board of three time points needs its storyboard.
   const tps = [1, 2, 3].map(n => 'time_point_000' + n);
   sa.state.required.set(users[0] + ':' + PROJECT + ':' + WS, [{ node: tps[0], slot: 'storyboard', kind: 'board', time_point: tps[0], time_points: tps }]);
-  const est = ok(await call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards' }));
-  assert.deepEqual(est.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), [[tps[0] + ':storyboard:' + tps[0], 'storyboard', 'nano_banana_2_1', 3, 3]]);
   const req = ok(await call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'dev-platform-wave-01' }));
+  assert.deepEqual(req.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), [[tps[0] + ':storyboard:' + tps[0], 'storyboard', 'nano_banana_2_1', 3, 3]]);
   assert.equal(req.state, 'pending_approval');
-  assert.equal(mock.calls.length, 0, 'estimating and freezing the wave reach no provider');
+  assert.equal(mock.calls.length, 0, 'freezing the wave reaches no provider');
 
   // The person's APPROVE press (verified by Story Atom in the real flow) ends in this wave approval.
   await s.db.query('select public.mwcp_wave_approve($1,$2,$3,$4)', [users[0], req.wave_id, req.manifest_hash, req.version]);
@@ -232,7 +231,7 @@ test('platform path: a lost submit (503 or network) is recorded as an unknown ou
   t.after(s.close);
   await s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: users[0], provider: 'higgsfield', authorization_server: PLATFORM_AS, client_id: 'dev-local',
     access_enc: sealer(tokenKey).seal(platformToken), scope: 'openid' })]);
-  const prep = (await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'cover_edit', tool: 'generate_image', prompt_field: 'params.prompt',
+  const prep = (await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'style_transfer', tool: 'generate_image', prompt_field: 'params.prompt',
     prompt: 'A lighthouse in a storm, poster.', arguments: { params: { model: 'nano_banana_2_1' } }, idempotency_key: 'dev-platform-lost-01' }))._meta['mw/execution'];
   assert.equal(prep.state, 'prepared');
   // An unapproved job never reaches the adapter.

@@ -83,7 +83,7 @@ export async function stack({ service = mcpService, env = {}, discover, fetchOut
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
-  const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
+  const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ROUTES_NOT_READY: '', ...env };
   const base = makeRepo(db);
   // waveFor(wave) wraps the wave gateway for one test (the app copies the repo, so the wrap must be made here).
   const repo = waveFor ? { ...base, wave: waveFor(base.wave) } : base;

@@ -3,8 +3,9 @@ import { KINDS, WAVES, assertStyleConfirmed, estimate, selected, waveItems } fro
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
 
-// required_media, scoped to one workspace (docs/samo 01 §3): estimate the media the workspace still needs (or the stale
-// media to rebuild), freeze it for the APPROVE widget, and read it. Conversation confirmation is a separate Story Atom operation; previews never approve.
+// required_media, scoped to one workspace (docs/samo 01 §3): count the media the workspace still needs (or the stale media
+// to rebuild), freeze it for the APPROVE widget, and read it. There is no separate estimate tool (Rule-Clear-Authority detail 8):
+// the amount spent is what each provider reports on its own jobs (provider_reported_amount). Conversation confirmation is a separate Story Atom operation; previews never approve.
 const scope = { project_id: projectId, workspace_id: workspaceId };
 const wave = z.enum(Object.keys(WAVES));
 const keys = z.array(z.string().regex(/^[a-z0-9_]+(:[a-z0-9_*]*){0,4}$/).max(200)).max(200).default([]);
@@ -23,19 +24,6 @@ async function count(ctx, p) {
 const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: w.version, estimate_credits: Number(w.estimate_credits) });
 
 export const waveTools = [
-  {
-    name: 'estimate_wave', title: 'Estimate required media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
-    description: 'The required media of one workspace for one wave, from Story Atom\'s required_media (or its stale_set for rebuild), each slot with its route, model and ' +
-      'route-table price, and the estimate in Higgsfield credits. Waves: references, cover, storyboards, output (clips with their one dialogue extension, comic pages, voiceover), rebuild. ' +
-      'Scope: all (leave kinds, include and exclude empty), by kind (kinds: any of cast, location, prop, identity, state), or chosen (include and exclude take item keys or prefixes ending in ":"). Writes nothing.',
-    input: z.object(shape).strict(),
-    run: async (ctx, p) => {
-      if (p.wave === 'references') await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
-      const e = await count(ctx, p);
-      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, title: WAVES[p.wave].title, ...e },
-        summary: WAVES[p.wave].title + ' for ' + p.workspace_id + ': ' + plural(e.items.length, 'item') + (e.all > e.items.length ? ' of ' + e.all : '') + ', about ' + fmt(e.estimate_credits) + ' credits.' };
-    },
-  },
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
     description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. The person may approve by APPROVE button or contextual Story Atom chat/voice confirmation of the presented canonical wave estimate; ' +

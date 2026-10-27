@@ -30,7 +30,7 @@ test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop gri
   assert.equal(ROUTES.cast_turnaround.model, 'seedream_5_flash'); assert.equal(ROUTES.prop_grid.model, 'seedream_5_flash');
   assert.equal(ROUTES.prop_base.model, 'seedream_5_flash'); assert.equal(ROUTES.location_draft.model, 'seedream_5_flash');
   for (const name of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'prop_mode', 'location_icon', 'location_final', 'location_state',
-    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'cover_edit', 'storyboard', 'frame_edit', 'frame_regenerate']) {
+    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'storyboard', 'frame_edit', 'frame_regenerate']) {
     assert.equal(ROUTES[name].model, 'nano_banana_2_1', name);
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'medium'], name);
   }
@@ -88,7 +88,7 @@ test('every tool a skill names exists, and no skill names a deleted graph, vault
   for (const s of SKILLS) {
     const named = [...s.text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]).filter(n => TOOL_LIKE.test(n) && !Object.keys(ROUTES).includes(n) && !/_(credits|id|key|version|field|hash)$/.test(n));
     for (const n of named) assert.ok(tools.has(n) || PROVIDER_TOOLS.has(n), s.name + ' names `' + n + '`, which is not a tool');
-    assert.ok(!/`(graph_node|save_graph|run_graph_batch|read_graph|query_graph|get_chr_window_graph|get_time_window|get_story_node|write_story_node|update_story_node|vault_[a-z_]+|list_documents|read_document|write_document|start_agent_task|plan_moodboard|plan_board)`/.test(s.text), s.name + ' names a deleted tool');
+    assert.ok(!/`(graph_node|save_graph|run_graph_batch|read_graph|query_graph|get_chr_window_graph|get_time_window|get_story_node|write_story_node|update_story_node|vault_[a-z_]+|list_documents|read_document|write_document|start_agent_task|plan_board)`/.test(s.text), s.name + ' names a deleted tool');
   }
   for (const n of ROUTE_OR_FIELD) assert.ok(tools.has(n) || ROUTES[n], n);
 });
@@ -110,7 +110,7 @@ test('the provider skill hands inputs to the service, sends tagged copies and ne
   assert.ok(!/ceiling_credits|WAVE_BUDGET_EXCEEDED/.test(text), 'no budget ceiling');
 });
 
-// Contract §7 renames: reference-plates → generate-references · moodboard → media-style · moodboard_sample → media_style_sample.
+// Contract §7 names: generate-references · media-style · media_style_sample (old names stay out).
 test('repo renames: generate references and media style; the old names are gone from skills, code and policy', async () => {
   const { readdirSync, readFileSync } = await import('node:fs');
   const { SKILL_NAMES } = await import('../src/core/orchestration-skills.js');
@@ -118,13 +118,13 @@ test('repo renames: generate references and media style; the old names are gone 
   for (const name of ['morpheus_generate_references', 'morpheus_media_style', 'morpheus_base_references', 'morpheus_state_references']) assert.ok(SKILL_NAMES.includes(name), name);
   const dirs = readdirSync(new URL('../skills/', import.meta.url));
   for (const dir of ['morpheus-generate-references', 'morpheus-media-style', 'morpheus_base_references', 'morpheus_state_references']) assert.ok(dirs.includes(dir), dir);
-  assert.ok(!dirs.some(d => /reference.plates|moodboard/.test(d)));
+  assert.ok(!dirs.some(d => /reference.plates/.test(d)));
   assert.equal(ROUTES.media_style_sample, undefined, 'the media style trial is native and free: no paid route');
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + e.name + '/') : [dir + e.name]);
   const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
   const files = [...walk(root + 'skills/'), ...walk(root + 'src/')].filter(f => /\.(md|js)$/.test(f));
-  const OLD = /reference[-_ ]plates?|moodboard_sample|morpheus[-_]moodboard/i;
-  for (const f of files) assert.ok(!OLD.test(readFileSync(f, 'utf8').replace(/skills\/(media_style_moodboard|swap_reference_plate)\//g, '')), f);
+  const OLD = /reference[-_ ]plates?/i;
+  for (const f of files) assert.ok(!OLD.test(readFileSync(f, 'utf8').replace(/skills\/(swap_reference_plate)\//g, '')), f);
 });
 
 // AGENTS.md describes the samo media-only role (served by get_agent_policy): no graph workflow, only real tools and skills.
@@ -135,12 +135,12 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
   const tools = new Set(TOOLS.map(t => t.name));
-  const known = new Set([...tools, ...SKILL_NAMES, 'cover_edit', 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
+  const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
   for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
-  for (const t of ['estimate_wave', 'request_wave_approval', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
+  for (const t of ['request_wave_approval', 'read_wave', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);
   assert.ok(!/open_workspace|graph_node|save_graph|vault_|morpheus_story_atom|write_story_node|create_project|verify_workspace|six-level|complete_level/.test(text));
   assert.match(text, /Story Atom\*\* owns users, projects, the graph/);
   assert.match(text, /never "director board"/);
-  for (const f of ['../AGENTS.md', '../README.md']) assert.ok(!/reference[-_ ]plates?|moodboard/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f);
+  for (const f of ['../AGENTS.md', '../README.md']) assert.ok(!/reference[-_ ]plates?/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f);
 });

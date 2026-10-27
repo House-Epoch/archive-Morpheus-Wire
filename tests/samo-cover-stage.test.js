@@ -1,21 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {stages, workflowContract} from '../src/core/tools/doctrine.js';
+import {ROUTES} from '../src/core/execution/routes.js';
+import {WAVES, STAGE} from '../src/core/execution/waves.js';
 
-test('SAMO cover remains a conversational discovery task, not a hard reference-wave prerequisite', () => {
-  const ids=stages.map(s=>s.id);
-  assert.ok(ids.indexOf('media_style')<ids.indexOf('project_cover'));
-  assert.ok(ids.indexOf('project_cover')<ids.indexOf('references'));
+// The project cover lives in the graph, owned by Story Atom; the Studio runs it (Rule-Clear-Authority detail 10).
+// Morpheus Wire has no cover stage, route or wave.
+test('no cover stage, route or wave in Morpheus Wire; references still wait only for the media style', () => {
+  assert.ok(!stages.some(s=>s.id==='project_cover'));
+  assert.equal(ROUTES.cover_edit,undefined);
+  assert.equal(WAVES.cover,undefined);
+  assert.equal(STAGE.cover,undefined);
+  assert.deepEqual([STAGE.references,STAGE.storyboards,STAGE.output],[1,3,4],'stored stage numbers keep their meaning');
   const contract=workflowContract({executionEnabled:true,queueRunner:true});
-  const cover=contract.stages.find(s=>s.id==='project_cover');
-  const references=contract.stages.find(s=>s.id==='references');
-  assert.deepEqual(cover.requires,[],'cover discovery must not impose a technical prerequisite');
-  assert.deepEqual(cover.recommended_after,['media_style'],'the agent should naturally lead with style and cover ideas');
-  assert.equal(cover.discovery_task,true,'cover is an agent task, not a mandatory media job');
-  assert.ok(references.requires.includes('media_style'));
-  assert.ok(!references.requires.includes('project_cover'),'reference work must not wait for a finalized cover');
-  assert.match(cover.outputs.join(' '),/2:3 project cover/);
-  assert.match(cover.limitation,/Cover completion is not required/);
+  assert.ok(!contract.routes.includes('cover_edit'));
+  assert.deepEqual(contract.stages.find(s=>s.id==='references').requires,['media_style']);
   assert.equal(contract.queue_runner_enabled,true);
   assert.equal(contract.provider_dispatch,true);
   assert.ok(contract.approval_options.actions.includes('retry_delivery'));
@@ -27,12 +26,11 @@ test('queue and dispatch status stay independent and never imply approved spend'
   assert.equal(contract.native_engine_execution,false);
 });
 
-test('the deployed agent skill drives cover discovery and cast references together without a hard gate', async()=>{
+test('the deployed agent skill keeps cast references free of any cover gate and names the cover\'s owner', async()=>{
   const {readFileSync}=await import('node:fs');
   const content=readFileSync(new URL('../skills/morpheus-workflow-orchestrator/SKILL.md',import.meta.url),'utf8');
-  assert.match(content,/Ask open questions about tone/);
-  assert.match(content,/show exploratory images/);
   assert.match(content,/cast references can be proposed, approved and produced while the cover is still being explored/);
   assert.match(content,/Never demand cover completion/);
-  assert.match(content,/paid.*cover_edit/);
+  assert.match(content,/The project cover belongs to Story Atom and the Studio/);
+  assert.doesNotMatch(content,/cover_edit/);
 });

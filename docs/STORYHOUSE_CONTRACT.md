@@ -76,7 +76,7 @@ L5 Goals ← Characters · Conflicts ← Characters, Factions · Arcs ← Charac
 L6 Color ← Genre, Tone · Media Style ← Genre · Sound ← Tone, Locations · Ambience ← Locations, Tone · Wardrobe ← Characters, Culture, Factions · Camera ← Perspective · Movement ← Characters, Locations · Dialogue ← Characters, Relationships · Narrative Voice ← Narrator, Tone · Progression ← Plot, Arcs, Conflicts, Relationships, Perspective
 
 ## 7. Migration
-Snapshot → `details`→`appearance` → wardrobe kind → wardrobe nodes + `worn_by` → one default workspace per project (all time points, story order) → link existing media to time point + default workspace → remove MW vault after copy → run validator (mismatch = flag, never silent fix) → repo renames (reference-plates → generate references, moodboard → media style, moodboard_sample → media_style_sample).
+Snapshot → `details`→`appearance` → wardrobe kind → wardrobe nodes + `worn_by` → one default workspace per project (all time points, story order) → link existing media to time point + default workspace → remove MW vault after copy → run validator (mismatch = flag, never silent fix) → repo renames (reference-plates → generate references, media style, media_style_sample).
 
 ## 8. Acceptance test (Julie, end to end)
 1 source → extract → cleanup → L5 pass → living stage via forms, 0 validator rejects · 2 open a trailer workspace, style trial · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 clip → link_media with snap-back · 6 editor hair change → rebase form → all stale rebuilt · 7 savings banner + download · 8 forced provider failure → flag. PASS = graph and flags consistent at every step.

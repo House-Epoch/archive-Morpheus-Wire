@@ -1,27 +1,27 @@
 import { createHash } from 'node:crypto';
-import { EXTEND_TAIL_SECONDS, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { EXTEND_TAIL_SECONDS, notReadyOf, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 
-// Generation waves of ONE workspace (docs/samo 01 §3: required_media = estimate_wave / request_wave_approval / read_wave
+// Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
 // Morpheus prices each slot from its route table and freezes the list for the APPROVE widget. No ceiling, no ledger:
 // the estimate is the only cost shown (01 rules 5, 12).
 //   references   identities, states, locations, props, style transfer
-//   cover        the 2:3 project cover
 //   storyboards  one 21:9 generation per board
 //   output       clips (with their one dialogue extension), comic pages, voiceover
 //   rebuild      every stale media item of the workspace, by the route that made it
 export const WAVES = Object.freeze({
-  references: { title: 'References' }, cover: { title: 'Project cover' }, storyboards: { title: 'Storyboards' },
+  references: { title: 'References' }, storyboards: { title: 'Storyboards' },
   output: { title: 'Output media' }, rebuild: { title: 'Rebuild stale media' },
 });
 export const UNIT = 'Higgsfield credits';
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
 // A refusal whose message is its own code (style_not_confirmed, storyboard_not_approved, ...), with the reason in details.
 export const coded = (code, status = 409, details = {}) => Object.assign(Error(code), { status, category: 'invalid_input', details: { reason: code, ...details } });
-// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → cover → storyboards → video / comic → audio.
+// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → storyboards → video / comic → audio. The project cover
+// belongs to Story Atom (Rule-Clear-Authority detail 10); stage 2 stays unused so stored stage numbers keep their meaning.
 // A later stage of a rebuild wave starts only when every earlier item has run (mwcp_execution claim, REBUILD_WAITING).
-export const STAGE = Object.freeze({ references: 1, cover: 2, storyboards: 3, output: 4, audio: 5 });
+export const STAGE = Object.freeze({ references: 1, storyboards: 3, output: 4, audio: 5 });
 export const stageOf = name => {
   const route = routeOf(name);
   if (!route) return null;
@@ -78,7 +78,7 @@ export function assertCastSheets(bi) {
 }
 
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
-  if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
+  if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
   const items = [], unrouted = [];
@@ -89,7 +89,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
       const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
-      item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+      else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
     for (const required of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
@@ -97,6 +98,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       const r = required.slot === 'cast_turnaround' && !required.route ? { ...required, slot: 'cast_cells' } : required;
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
+      // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
+      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'route_not_ready' }); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }
