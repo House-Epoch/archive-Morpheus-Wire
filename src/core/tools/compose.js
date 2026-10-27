@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { assembleWorkspace, composeBoardSheets, directorBoard, splitBoards } from '../compose/service.js';
 import { renderAssembly } from '../compose/assembly.js';
 import { styleTransferRequests } from '../compose/style-transfer.js';
+import { styleSheetTool } from '../compose/style-sheet.js';
 import { prepareProviderJob } from '../execution/jobs.js';
 import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
 
@@ -26,6 +27,7 @@ const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], re
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 
 export const composeTools = [
+  styleSheetTool,
   {
     ...read, name: 'plan_boards', title: 'Plan storyboards',
     description: 'One board per 6 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 6; ' +

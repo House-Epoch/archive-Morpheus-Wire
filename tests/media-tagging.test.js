@@ -57,6 +57,10 @@ test('a stored tagged copy carrying the same tag is read back, not stamped; a ne
   assert.equal(copy.label, 'JULES');
   assert.deepEqual(renamed.calls.filter(c => c[0] === 'store').map(c => c[1]), ['p/media_tag/tagged.png'], 'replaced in place, no new row');
   assert.equal(renamed.calls.some(c => c[1] === 'derive_reserve'), false);
+  // EJ Q4: the row records the tag the replaced copy now carries (derive_retag, v21), so a restart never serves the old tag.
+  const retag = renamed.calls.find(c => c[1] === 'derive_retag')[2];
+  assert.deepEqual([retag.media_id, retag.metadata.label, retag.sha256], ['media_tag', 'JULES', copy.sha256]);
+  assert.notEqual(retag.metadata.tag_key, key);
 });
 
 test('a tagged copy that cannot be stored is still handed to the generation', async () => {

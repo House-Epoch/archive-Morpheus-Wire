@@ -97,8 +97,15 @@ export async function generationCopy(ctx, project_id, media_id, { role, node, la
     : await tagReference(bytes, { label: label || nameOf(node), cid: node, sourceRevision: media.sha256 || media.media_id });
   const copy = { bytes: tag.bytes, mime_type: tag.mime_type, label: tag.label, sha256: tag.sha256 };
   try {
-    if (stored) { await ctx.repo.store(stored.object_path, tag.bytes, tag.mime_type); RETAGGED.set(stored.media_id, key); }
-    else {
+    if (stored) {
+      // Replaced in place (EJ Q4: the copy is replaced with its original). The row records the tag it now carries (derive_retag,
+      // v21); until that lands the key is also held here, so a copy is never served under the tag it had before.
+      await ctx.repo.store(stored.object_path, tag.bytes, tag.mime_type);
+      RETAGGED.set(stored.media_id, key);
+      await ctx.repo.media(ctx.owner, 'derive_retag', { project_id, media_id: stored.media_id, sha256: tag.sha256, size: tag.bytes.length,
+        metadata: { ...(stored.metadata ?? {}), kind: 'morpheus.tagged_copy/v1', internal: true, tag_key: key, role, node: node ?? null, label: tag.label ?? null } })
+        .catch(error => ctx.log?.({ level: 'warn', event: 'tag_copy_retag_not_recorded', media_id: stored.media_id, error: error.message }));
+    } else {
       const slot = await ctx.repo.media(ctx.owner, 'derive_reserve', { project_id, clean_media_id: media_id, size: tag.bytes.length,
         metadata: { kind: 'morpheus.tagged_copy/v1', internal: true, tag_key: key, role, node: node ?? null, label: tag.label ?? null } });
       await ctx.repo.store(slot.object_path, tag.bytes, tag.mime_type);
