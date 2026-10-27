@@ -30,6 +30,7 @@ export function ingestRecovery(row) {
 export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
+    ...(row.kind === 'pregraph_build' ? { completion_scope: 'graph_workflow', graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown') } : {}),
     ...(row.kind === 'ingest_source' ? { completion_scope: 'ingestion', graph_status: 'not_checked',
       ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };
 }
@@ -52,7 +53,7 @@ export async function startBackgroundRun(store, { project_id = null, kind, jobs 
   const task = (async () => {
     await new Promise(resolve => setImmediate(resolve));   // never run work inside the caller's request
     try {
-      const result = await work({ progress });
+      const result = await work({ progress, run: id });
       await finish({ status: 'done', result: result ?? null, ...(jobs ? { job: jobs } : {}) });
     } catch (e) {
       const code = codeOf(e);
