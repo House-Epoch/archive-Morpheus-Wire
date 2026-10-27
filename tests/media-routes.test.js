@@ -54,7 +54,7 @@ test('time-point frame routes take the workspace aspect; storyboard keeps its 21
   }
   assert.equal(ROUTES.storyboard.aspect, undefined);
   assert.equal(ROUTES.storyboard.args.aspect_ratio, '21:9');
-  assert.equal(ROUTES.cover_edit.aspect, undefined);
+  assert.equal(ROUTES.cover_edit, undefined, 'the project cover belongs to Story Atom');
 });
 
 test('one cast fills OPTION 2 exactly: A B C across, D eyes full width, E profiles full width, in 1479 × 1274', () => {

@@ -60,7 +60,6 @@ export const ROUTES = Object.freeze({
   sublocation: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  cover_edit: edit('2:3', { wave: 'cover', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
   storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '21:9' }, max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the

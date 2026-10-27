@@ -30,7 +30,7 @@ test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop gri
   assert.equal(ROUTES.cast_turnaround.model, 'seedream_5_flash'); assert.equal(ROUTES.prop_grid.model, 'seedream_5_flash');
   assert.equal(ROUTES.prop_base.model, 'seedream_5_flash'); assert.equal(ROUTES.location_draft.model, 'seedream_5_flash');
   for (const name of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'prop_mode', 'location_icon', 'location_final', 'location_state',
-    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'cover_edit', 'storyboard', 'frame_edit', 'frame_regenerate']) {
+    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'storyboard', 'frame_edit', 'frame_regenerate']) {
     assert.equal(ROUTES[name].model, 'nano_banana_2_1', name);
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'medium'], name);
   }
@@ -135,7 +135,7 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
   const tools = new Set(TOOLS.map(t => t.name));
-  const known = new Set([...tools, ...SKILL_NAMES, 'cover_edit', 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
+  const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
   for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
   for (const t of ['estimate_wave', 'request_wave_approval', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);

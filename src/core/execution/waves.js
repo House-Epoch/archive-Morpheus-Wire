@@ -7,21 +7,21 @@ import { reuseFor } from '../compose/reference-sheets.js';
 // Morpheus prices each slot from its route table and freezes the list for the APPROVE widget. No ceiling, no ledger:
 // the estimate is the only cost shown (01 rules 5, 12).
 //   references   identities, states, locations, props, style transfer
-//   cover        the 2:3 project cover
 //   storyboards  one 21:9 generation per board
 //   output       clips (with their one dialogue extension), comic pages, voiceover
 //   rebuild      every stale media item of the workspace, by the route that made it
 export const WAVES = Object.freeze({
-  references: { title: 'References' }, cover: { title: 'Project cover' }, storyboards: { title: 'Storyboards' },
+  references: { title: 'References' }, storyboards: { title: 'Storyboards' },
   output: { title: 'Output media' }, rebuild: { title: 'Rebuild stale media' },
 });
 export const UNIT = 'Higgsfield credits';
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
 // A refusal whose message is its own code (style_not_confirmed, storyboard_not_approved, ...), with the reason in details.
 export const coded = (code, status = 409, details = {}) => Object.assign(Error(code), { status, category: 'invalid_input', details: { reason: code, ...details } });
-// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → cover → storyboards → video / comic → audio.
+// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → storyboards → video / comic → audio. The project cover
+// belongs to Story Atom (Rule-Clear-Authority detail 10); stage 2 stays unused so stored stage numbers keep their meaning.
 // A later stage of a rebuild wave starts only when every earlier item has run (mwcp_execution claim, REBUILD_WAITING).
-export const STAGE = Object.freeze({ references: 1, cover: 2, storyboards: 3, output: 4, audio: 5 });
+export const STAGE = Object.freeze({ references: 1, storyboards: 3, output: 4, audio: 5 });
 export const stageOf = name => {
   const route = routeOf(name);
   if (!route) return null;
@@ -78,7 +78,7 @@ export function assertCastSheets(bi) {
 }
 
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
-  if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
+  if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
   const items = [], unrouted = [];

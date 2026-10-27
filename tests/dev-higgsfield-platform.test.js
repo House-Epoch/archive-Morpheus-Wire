@@ -232,7 +232,7 @@ test('platform path: a lost submit (503 or network) is recorded as an unknown ou
   t.after(s.close);
   await s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: users[0], provider: 'higgsfield', authorization_server: PLATFORM_AS, client_id: 'dev-local',
     access_enc: sealer(tokenKey).seal(platformToken), scope: 'openid' })]);
-  const prep = (await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'cover_edit', tool: 'generate_image', prompt_field: 'params.prompt',
+  const prep = (await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'style_transfer', tool: 'generate_image', prompt_field: 'params.prompt',
     prompt: 'A lighthouse in a storm, poster.', arguments: { params: { model: 'nano_banana_2_1' } }, idempotency_key: 'dev-platform-lost-01' }))._meta['mw/execution'];
   assert.equal(prep.state, 'prepared');
   // An unapproved job never reaches the adapter.

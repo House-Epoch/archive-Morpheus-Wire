@@ -9,10 +9,6 @@ import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
   { id: 'media_style', name: 'Media style', prefixes: ['skills/media_style_moodboard/'], outputs: ['the explored style trial and the approved STYLE REFERENCE'] },
-  // SAMO AGENT.md/03 §6: cover discovery is a natural, conversational task, not a hard reference-generation gate.
-  { id: 'project_cover', name: 'Explore project cover', prefixes: [], discovery_task: true, recommended_after: ['media_style'],
-    outputs: ['the creator-selected 2:3 project cover, promoted media, and its link to the Story Atom project'],
-    limitation: 'Lead an open conversation using visual options for story tone, places and primary cast looks. Promote only creator-chosen images. Cover completion is not required to begin or continue references. This task has no dedicated desktop doctrine files; do not claim images were generated or approved from metadata.' },
   { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
@@ -20,8 +16,8 @@ export const stages = [
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];
 
-// Only actual technical production dependencies belong in requires. The cover is a recommended conversational discovery task, never a paid-wave blocker.
-const REQUIRES = { media_style: [], project_cover: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+// Only actual technical production dependencies belong in requires. The project cover belongs to Story Atom and the Studio, not here.
+const REQUIRES = { media_style: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
 
 // Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
 const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',

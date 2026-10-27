@@ -58,8 +58,8 @@ identity references and let the person promote their favorite images. The cover 
 made, includes at least one state of each main cast member and story-inspired places or props. This is a creative goal,
 **not a mandatory gate**: cast references can be proposed, approved and produced while the cover is still being explored.
 Never demand cover completion, invent its approval, or withhold an otherwise-ready paid reference wave merely because the
-cover has not been finalized. The person promotes only images they like; paid `cover_edit` (Nano Banana 2.1) edits those
-promoted images under its own approved `cover` wave. A finalized cover is linked to the project node as `role: "cover"`.
+cover has not been finalized. The project cover belongs to Story Atom and the Studio, not Morpheus Wire: it has no route
+or wave here.
 
 ## Changes and the editor
 
