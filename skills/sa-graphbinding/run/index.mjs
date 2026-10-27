@@ -3,10 +3,11 @@
 // The engine code is shared in pregraph/skill/ (binding.mjs, mentions.mjs, names.mjs, merge-rules.mjs, places.mjs,
 // slice-tool.mjs, context-block.mjs, prompts binding_*.md).
 import { CONFIG, callModel } from '../../../pregraph/pregraph.mjs';
+import { BINDING_STEPS } from '../../../pregraph/skill/binding.mjs';
 import { startEngineRun } from '../../../service/sa/pregraph_runs.mjs';
 
 export async function startGraphBindingRun(store, user, project_id, { config = CONFIG } = {}) {
-  return startEngineRun(store, user, project_id, { config, kind: 'graphbinding_build',
+  return startEngineRun(store, user, project_id, { config, kind: 'graphbinding_build', steps: BINDING_STEPS,
     work: async ({ client, report }) => {
       const { runBinding } = await import('../../../pregraph/skill/binding.mjs');
       report({ type: 'stage2_mode', mode: 'binding' });

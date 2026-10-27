@@ -2,7 +2,7 @@
 // through a user-scoped adapter; no Homepage code or external MCP client is used.
 // startPregraphRun is Nik's (PR #41); startEngineRun is its runner, shared by the sa-* skills
 // (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
-import { CONFIG, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
+import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns } from './runs.mjs';
 
@@ -27,9 +27,9 @@ export function engineClient(store, user, project_id, run) {
 
 /**
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
- * its result gets graph_status from Story Atom's canonical story_atom_next readback.
+ * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
  */
-export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, work }) {
+export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
@@ -38,7 +38,7 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   const running = (await listRuns(store, project_id)).find(r => ENGINE_KINDS.includes(r.kind) && r.status === 'running');
   if (running) return { run: running.run, kind: running.kind, status: 'running', done: false, already_running: true };
 
-  return startBackgroundRun(store, {
+  const started = await startBackgroundRun(store, {
     project_id,
     kind,
     work: async ({ progress, run }) => {
@@ -59,12 +59,13 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
           : canonical.done === true || canonical.graph_done === true ? 'satisfied'
             : result.story_atom_stage === 'repair' ? 'repair'
               : 'unfinished';
-      return { ...result, completion_scope: 'graph_workflow', graph_status };
+      return { ...result, steps, completion_scope: 'graph_workflow', graph_status };
     },
   });
+  return { ...started, kind, steps };
 }
 
 export async function startPregraphRun(store, user, project_id, { config = CONFIG } = {}) {
-  return startEngineRun(store, user, project_id, { config, kind: 'pregraph_build',
+  return startEngineRun(store, user, project_id, { config, kind: 'pregraph_build', steps: PREGRAPH_STEPS,
     work: ({ client, report }) => runPregraph({ client, project: project_id, config, report }) });
 }

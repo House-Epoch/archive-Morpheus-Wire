@@ -78,3 +78,23 @@ test('a second build start on the same project returns the build already running
   await settled(first.run);
   assert.equal((await callTool(ctx, user.id, 'story_atom_run', { run: first.run })).graph_status, 'satisfied');
 });
+
+test('a build run reports the PLAN-010 step names, running and done', async () => {
+  const { PREGRAPH_STEPS } = await import('../../pregraph/pregraph.mjs');
+  const { BINDING_STEPS } = await import('../../pregraph/skill/binding.mjs');
+  const { ENGINE_STEPS } = await import('../../service/sa/runs.mjs');
+  assert.deepEqual(ENGINE_STEPS.pregraph_build, [...PREGRAPH_STEPS]);
+  assert.deepEqual(ENGINE_STEPS.addsource_build, [...PREGRAPH_STEPS]);
+  assert.deepEqual(ENGINE_STEPS.graphbinding_build, [...BINDING_STEPS]);
+  const { store, user, project_id } = await projectWithTimePoints(1);
+  const config = { provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 }) };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  assert.deepEqual(started.steps, ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.deepEqual((await callTool(ctx, user.id, 'story_atom_run', { run: started.run })).steps, started.steps);
+  await settled(started.run);
+  const done = await callTool(ctx, user.id, 'story_atom_run', { run: started.run });
+  assert.deepEqual(done.steps, started.steps);
+  assert.deepEqual(done.result.steps, started.steps);
+});

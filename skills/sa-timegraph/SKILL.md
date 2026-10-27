@@ -8,6 +8,10 @@ plan: PLAN-009 B2 (Rule-Clear-Authority detail 3)
 
 The Time Graph is a Story Atom function and a premier tool of this repo. Callers only call the tool.
 
+## PLAN-010 steps
+
+The build runs three named steps in order (`PREGRAPH_STEPS`, `pregraph/pregraph.mjs`): **`time_graph`** (this skill), then **`inverted_collision_binding`** and **`parallel_2_wave_micro`** (sa-graphbinding). Every run answer and `story_atom_run` lists the steps it covers in `steps`: `story_atom_timegraph_start` covers `["time_graph"]`, `story_atom_pregraph_start` all three.
+
 ## Tools
 
 | Tool | What it does |

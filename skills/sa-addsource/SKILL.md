@@ -9,7 +9,7 @@ plan: PLAN-009 B2 (Rule-Clear-Authority detail 6)
 ## Flow
 
 1. The calling agent proposes where the new text goes (after which time point) and the person confirms it. Only the person confirms.
-2. `story_atom_addsource_build {project_id, text | file | source_path, after_time_point, context?}`: Story Atom inserts the text after the confirmed time point (suffixed ids such as `time_point_0151_01`, existing time points unchanged) and runs the engine scoped to the new time points, as one background run (`kind: addsource_build`). `context` is the confirmed placement in plain words (who and where), prepended to the scoped calls.
+2. `story_atom_addsource_build {project_id, text | file | source_path, after_time_point, context?}`: Story Atom inserts the text after the confirmed time point (suffixed ids such as `time_point_0151_01`, existing time points unchanged) and runs the engine scoped to the new time points through the same PLAN-010 steps (`time_graph`, `inverted_collision_binding`, `parallel_2_wave_micro`), as one background run (`kind: addsource_build`). `context` is the confirmed placement in plain words (who and where), prepended to the scoped calls.
 3. Poll `story_atom_run {run}`: `graph_status`, and when done `result.added_time_points`, `result.ingest_run`, the scoped build result. One engine run per project (`already_running: true`).
 
 `story_atom_add_source` (insert only, the job loop path; prompt `skill/ADD-SOURCE.md`) stays available for callers that fill the forms themselves.

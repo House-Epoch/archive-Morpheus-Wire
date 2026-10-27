@@ -1,10 +1,19 @@
 ---
 name: sa-graphbinding
-description: Story Atom Graph Binding. Stage 2 of the graph build, run by Story Atom behind its own tool. The name merge pre-binding, then two passes of Round 1 (identities, places, time of day, mentions) and Round 2 (owners of dialogue, action and wardrobe).
+description: Story Atom Graph Binding. Stage 2 of the graph build (PLAN-010), run by Story Atom behind its own tool. Two named steps after time_graph: inverted_collision_binding (collision buckets) and parallel_2_wave_micro (two-wave location consolidation with the Planetary Guard).
 owner: story-atom
 plan: PLAN-009 B2 (Rule-Clear-Authority detail 4); B3 (EXP-022) is re-applied here as a story-atom experiment
 ---
 # sa-graphbinding
+
+## PLAN-010 steps
+
+The build runs `PREGRAPH_STEPS` in order: `time_graph` (sa-timegraph), then this skill's two steps (`BINDING_STEPS`, `pregraph/skill/binding.mjs`):
+
+1. **`inverted_collision_binding`**: characters and locations split into bounded parallel collision buckets (`buildCollisionBuckets`: lexical and scene co-presence collisions), effort low.
+2. **`parallel_2_wave_micro`**: surviving locations in two parallel micro-call waves: Wave 1 (`parallel_2_wave_micro_w1`, local scene stamp, `prompts/binding_locations_wave1.md`) and Wave 2 (`parallel_2_wave_micro_w2`, surviving container reduce, `prompts/binding_locations_wave2.md`), with the Planetary Guard (`isWorldLocation`).
+
+Defaults (`CONFIG`): `bindingEffort` low, `bindingPasses` 1, code name-merges off (`noCodeMerges`, `PREGRAPH_CODE_MERGES=1` turns them on), collision buckets on (`PREGRAPH_COLLISION_BUCKETS`, max `PREGRAPH_COLLISION_BUCKET_MAX` 18), two-wave locations on (`PREGRAPH_TWO_WAVE_LOCATIONS`). The Planetary Guard, the collision buckets and the `noCodeMerges` default were placed and approved by EJ. `story_atom_graphbinding_start` runs answer and `story_atom_run` list `steps: ["inverted_collision_binding", "parallel_2_wave_micro"]`.
 
 ## Tools
 
@@ -18,10 +27,10 @@ Same answer and polling as sa-timegraph: `{project_id, run, status: "running"}` 
 ## Execution
 
 - `run/index.mjs`: `startGraphBindingRun`, the tool's entry (`runBinding` through `service/sa/pregraph_runs.mjs` `startEngineRun`).
-- Engine code (shared, not copied): `pregraph/skill/binding.mjs`, `mentions.mjs`, `names.mjs` and `merge-rules.mjs` (the name merge pre-binding), `places.mjs`, `slice-tool.mjs` (`read_slices`), `context-block.mjs`, prompts `pregraph/skill/prompts/binding_*.md`.
-- Model: `PREGRAPH_REPAIR_MODEL` (default gpt-6-luna), effort `PREGRAPH_REPAIR_EFFORT`; passes `BINDING_PASSES` (2).
+- Engine code (shared, not copied): `pregraph/skill/binding.mjs` (`BINDING_STEPS`, `buildCollisionBuckets`, `runTwoWaveLocations`, `isWorldLocation`), `mentions.mjs`, `names.mjs` and `merge-rules.mjs` (the name merge pre-binding, off by default), `places.mjs`, `slice-tool.mjs` (`read_slices`), `context-block.mjs`, prompts `pregraph/skill/prompts/binding_*.md`.
+- Model: `PREGRAPH_REPAIR_MODEL` (default gpt-6-luna), effort `PREGRAPH_BINDING_EFFORT` / `PREGRAPH_REPAIR_EFFORT` (default low); passes `BINDING_PASSES` (default 1).
 - Binding only, on a local file store, outside the server: `pregraph/skill/run-binding-only.mjs`.
 
 ## Rules
 
-The name merge pre-binding is the one allowed deterministic step; nothing deterministic runs after a model answer (Rule-No-Code-Checks). The code checks still in the engine are listed in `docs/reports/engine-code-checks.md` (report only; removal needs EJ's approval).
+The name merge pre-binding is the one allowed deterministic step, and under PLAN-010 it is off by default (`noCodeMerges`). The PLAN-010 guards above are EJ's own and approved. Otherwise nothing deterministic runs after a model answer (Rule-No-Code-Checks). The code checks still in the engine are listed in `docs/reports/engine-code-checks.md` (report only; removal needs EJ's approval).
