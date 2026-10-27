@@ -1,3 +1,21 @@
+> ## MANDATORY RULE: CLEAR AUTHORITY, one owner per job, never intertwined (EJ, 2026-10-26)
+> - **Story Atom (`story-atom`) owns and runs the story engine:** the graph, the source cut, the Time Graph, the name merge pre-binding, binding, every graph prompt, the build.
+> - **Morpheus Wire media (`morpheus-media`, `morpheus-media-sdk`) makes the media from that graph.** It reads Story Atom's graph and never writes the story.
+> - **Story House Studio (`cloud-studio`, `local-studio`) owns the chat agent integration and every external service, SDK and app surface, nothing more.** It calls Story Atom and Morpheus Wire media through their tools; it holds no engine and no media code.
+> - **Never intertwined.** No repo imports, copies or reads another repo's code or files; they meet only through the owner's tools and APIs. Work lands only in the repo that owns it. Wiring the repos into each other breaks things the same way code validators around the LLM do.
+>
+> Full rule: business-vault `Projects/MorpheusWire/Rule-Clear-Authority.md`.
+
+> ## MANDATORY RULE: no code checks on LLM output (EJ, 2026-10-26)
+> Applies to every agent and every change in Story Atom and Morpheus Wire. Read it before writing any code that touches an LLM call or a graph write.
+> - **The graph is purely semantic.** Every merge, edge, parent and owner is a meaning the LLM decided. Code never computes, infers, adds, splits or removes a relation.
+> - **Never** write code that checks, verifies, validates, gates, filters, ranks away, corrects or overrides what an LLM returned, or what it does to the graph.
+> - What the LLM **leaves out stays out**. What it **merges is merged**; what it **edges is edged**. A node it creates **incomplete stays incomplete**.
+> - **No deterministic checks.** The one allowed deterministic step is the **name merge PRE-BINDING**, which shrinks the blast radius for the LLM's investigation. Nothing deterministic runs after an LLM answer.
+> - **Code changes only from experiments EJ explicitly approved.** A mechanical guardrail for these operations is impossible and must never be attempted. A wrong LLM result is fixed in the prompt, never by code around the answer.
+>
+> Full rule: business-vault `Projects/MorpheusWire/Rule-No-Code-Checks.md`.
+
 # Story Atom Cloud MCP
 
 ## Story Atom: Core Foundation
