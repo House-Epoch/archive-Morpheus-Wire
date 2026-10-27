@@ -20,6 +20,10 @@ Models: OpenAI `gpt-6-luna` by default (`CONFIG` in `pregraph.mjs`). Story Atom'
 - **Tests:** `npm run test:pregraph` (part of `npm test`).
 - **Binding only, in process, on a file store:** `skill/run-binding-only.mjs` (see its header).
 
+## Service-owned build
+
+`story_atom_pregraph_start {project_id}` starts the build for an owned project as a durable `sa_runs` record. Poll the owner-scoped `story_atom_run {run}` tool for execution status and `graph_status`; the latter is set only after a canonical `story_atom_next` readback. The worker calls Story Atom's own project tools with the requesting user identity and skips its own run while polling the project cursor.
+
 ## Where it came from
 Moved from `House-Epoch/morpheuswire-homepage` `studio/` at `3ee5fb8` (homepage `main`, 2026-10-26), where it had grown since 2026-10-22, mostly without PRs. The engine files and prompts are unchanged.
 

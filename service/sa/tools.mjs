@@ -6,6 +6,13 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
+import { startPregraphRun } from './pregraph_runs.mjs';
+import { setCover } from './cover.mjs';
+import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
+import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
+import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
+import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
+import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
@@ -96,11 +103,33 @@ export const TOOLS = [
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps, after_time_point: s('Optional time point id (time_point_0140) to insert the new source after. Its time points land strictly between that one and the next existing time point; existing time points are not changed. Omit to append at the end of the story.') }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
-  { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
+  { name: 'story_atom_run', annotations: READ, description: 'Status of an owned background run: job / jobs, done, result or error code. Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
+  { name: 'story_atom_pregraph_start', annotations: WRITE,
+    description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_timegraph_start', annotations: WRITE,
+    description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_graphbinding_start', annotations: WRITE,
+    description: 'sa-graphbinding: run Graph Binding alone (name merge pre-binding, identities, places, time of day, mentions, owners) on a project whose Time Graph is written, as a background run. Poll story_atom_run {run}.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_addsource_build', annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
+    description: 'sa-addsource: add a source after the time point the person confirmed and build the graph for its new time points only (place reading, Time Graph, Binding), as one background run. Poll story_atom_run {run}; result.added_time_points lists the new time points.',
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps,
+      after_time_point: s('Time point id the person confirmed; the new time points land right after it. Omit to append at the end.'),
+      context: s('Optional context block for the scoped build: who and where, from the placement the person confirmed.') }, required: ['project_id'] } },
+  { name: 'story_atom_graph_note_write', annotations: WRITE, inputSchema: GRAPH_NOTE_WRITE_INPUT,
+    description: 'Graph note, path (a) DIRECT WRITE, for a small, simple note you can already express: give the note (the person’s words) and, when you can, the change as Story Atom forms (story_atom_change shape). The forms are written exactly as given and the note is kept as a notes line on every node in about. You choose this path; for anything moderate, larger or complex use story_atom_graph_note_inbox.' },
+  { name: 'story_atom_graph_note_inbox', annotations: WRITE, inputSchema: GRAPH_NOTE_INBOX_INPUT,
+    description: 'Graph note, path (b) INBOX HANDOFF, for a moderate, larger or complex request: the item goes to the inbox, Postman splits it per level and each level specialist writes its part. Returns inbox_id / run at once; poll story_atom_run {run} for the receipt (deliveries, what each level wrote, changed). You choose this path; small simple notes can use story_atom_graph_note_write.' },
+  { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
+    description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
-      'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story'] }, name: s('Name for create.'), project_id: project }, ['action']) },
+      'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
+      'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id.',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story', 'cover'] }, name: s('Name for create.'), project_id: project,
+      cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
     description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
     inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
@@ -188,6 +217,20 @@ export async function callTool(ctx, user, name, a = {}) {
   };
   switch (name) {
     case 'story_atom_skill': return SKILL();
+    case 'story_atom_pregraph_start': {
+      await owned();
+      return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    }
+    case 'story_atom_timegraph_start': await owned(); return { project_id: a.project_id, ...(await startTimeGraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    case 'story_atom_graphbinding_start': await owned(); return { project_id: a.project_id, ...(await startGraphBindingRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    case 'story_atom_addsource_build': {
+      await owned();
+      await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before starting
+      return { project_id: a.project_id, ...(await startAddSourceBuild(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps })) };
+    }
+    case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
+    case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
+    case 'story_atom_graph_note_investigate': await owned(); return { project_id: a.project_id, ...(await startInvestigation(store, user, a, { config: deps.pregraphConfig })) };
     case 'story_atom_start': {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
@@ -202,7 +245,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_next': {
       await owned();
       const runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running');
+      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_'));   // graph notes run beside the loop
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
@@ -240,6 +283,7 @@ export async function callTool(ctx, user, name, a = {}) {
         const p = await markStoryConfirmed(store, user, a.project_id);
         return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };
       }
+      if (a.action === 'cover') { await owned(); return setCover(store, a.project_id, a.cover); }
       fail('UNKNOWN_ACTION');
     }
     case 'story_atom_workspace': {

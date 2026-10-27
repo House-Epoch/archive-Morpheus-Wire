@@ -828,12 +828,13 @@ export async function runPregraph({ client, project, report = () => {}, record =
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true, ...placeOf(place) }, summary); }
 
   // ---- Stage 2: Graph Binding (studio/skill/binding.mjs) --------------------------------------------------------------
+  let binding = null;   // runBinding's answer: its per-step stats travel on the result (binding_round1), nothing else changes
   if (!done(job)) {
     const { runBinding } = await import('./skill/binding.mjs');
     const t2 = Date.now();
     // 'stage2_mode' is the event Binding starts with (the Studio's progress and resume key on it)
     report({ type: 'stage2_mode', mode: 'binding' });
-    await runBinding({ client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
+    binding = await runBinding({ client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
     await record({ kind: 'stage2_mode_done', mode: 'binding', project, ms: Date.now() - t2 });
     // Close-out: Binding writes through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
@@ -852,5 +853,5 @@ export async function runPregraph({ client, project, report = () => {}, record =
   for (const p of job.validation?.problems ?? []) validator[p.kind] = (validator[p.kind] || 0) + 1;
   const info = { story_atom_stage: done(job) ? 'satisfied' : job.stage, validator };
   report({ type: 'done', ...info, ...tally });
-  return result({ done: true, ...info, ...placeOf(place) }, summary);
+  return result({ done: true, ...info, ...placeOf(place), ...(binding?.round1 ? { binding_round1: binding.round1 } : {}) }, summary);
 }

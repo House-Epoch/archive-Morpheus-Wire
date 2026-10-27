@@ -11,5 +11,7 @@ RUN npm ci --omit=dev --workspaces=false
 COPY service ./service
 COPY config ./config
 COPY skill ./skill
+COPY pregraph ./pregraph
+COPY skills ./skills
 COPY --from=widget /build/dist ./dist
 CMD ["node","service/server.mjs"]
