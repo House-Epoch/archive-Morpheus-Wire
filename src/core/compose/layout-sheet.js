@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { fitText, svgText } from './text.js';
 import { GUIDE_LINE, guideBytes } from './guides.js';
+import { subtractDialogue } from '../prompts/presets.js';
 
 // Program-built layout sheets (04 Storyboard + Comic page, 12 MEDIA WIRING BOARD · 6 TIME POINTS). Image 1 of a storyboard
 // generation, the CELL GUIDE: white with black lines, cells known, each cell holding its number, that time point's verbatim
@@ -19,15 +20,17 @@ const list = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => String(x).trim(
 // A time point's cell, one paragraph each (TIME POINT form, 01 §5): number, location, time of day, cast, props, action, verbatim source.
 // Dialogue rides in the prompt only.
 export function cellParagraphs(tp, number) {
+  const act = tp.action ? (subtractDialogue(tp.action, tp.dialogue) || String(tp.action).trim()) : '';
+  const src = tp.source ? (subtractDialogue(tp.source, tp.dialogue) || String(tp.source).trim()) : '';
   return [
     number + (tp.time_point ? ' · ' + tp.time_point : ''),
     tp.location ? 'LOCATION: ' + tp.location : '',
     tp.time_of_day ? 'TIME OF DAY: ' + tp.time_of_day : '',
     list(tp.cast).length ? 'CAST: ' + list(tp.cast).join(', ') : '',
     list(tp.props).length ? 'PROPS: ' + list(tp.props).join(', ') : '',
-    tp.action ? 'ACTION: ' + tp.action : '',
+    act ? 'ACTION: ' + act : '',
     // Last, so a crowded cell loses the end of the source, never the action (blind audit).
-    tp.source ? 'SOURCE: ' + (String(tp.source).replace(/[“"][^”"]*[”"]/g, ' ').replace(/\s+/g, ' ').trim() || String(tp.source).trim()) : '',
+    src ? 'SOURCE: ' + src : '',
   ].filter(Boolean);
 }
 

@@ -185,3 +185,15 @@ test('location state: an edit of image 1 (the base top-down) that changes only t
   assert.equal(s, 'Edit image 1. Image 1 is the top-down dollhouse cutaway of THE LAST LIGHT BAR. Change only the physical state of the space: bar shutters nailed closed. Keep the layout, walls, objects and placement exactly as in image 1, seen from exactly 90 degrees above. Physical change only: no change of time of day, light, weather or people. No labels, plain white surround.');
   assert.ok(!s.includes('image 2'));
 });
+
+test('subtractDialogue subtracts explicit dialogue lines, voiceover asterisks, and quotes from time-point source', () => {
+  const source = 'The glass door chimes. *The pale one has opened. Bring the ledger.* Mei steps over the threshold and says, "I came for the slip."';
+  const dialogue = [
+    { speaker: 'person_lin', line: 'The pale one has opened. Bring the ledger.', position: 'off_screen' },
+    { speaker: 'person_mei', line: 'I came for the slip.', position: 'on_screen' },
+  ];
+  const cleaned = P.subtractDialogue(source, dialogue);
+  assert.equal(cleaned, 'The glass door chimes. Mei steps over the threshold and says');
+  assert.ok(!cleaned.includes('pale one'));
+  assert.ok(!cleaned.includes('came for the slip'));
+});

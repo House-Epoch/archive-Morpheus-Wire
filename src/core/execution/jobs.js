@@ -8,7 +8,7 @@ import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
 import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill } from '../prompts/route-prompts.js';
-import { locationContentsTags } from '../prompts/presets.js';
+import { locationContentsTags, subtractDialogue } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
@@ -287,7 +287,11 @@ export async function prepareProviderJob(ctx, p) {
       if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
       route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
     }
-    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.action || tp.verbatim, ...(tp.action && tp.verbatim ? { verbatim: tp.verbatim } : {}) })) : undefined;
+    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => {
+      const cleanVrb = subtractDialogue(tp.verbatim, tp.dialogue);
+      const cleanAct = subtractDialogue(tp.action, tp.dialogue) || cleanVrb || tp.action || tp.verbatim;
+      return { action: cleanAct, ...(tp.action && cleanVrb && cleanAct !== cleanVrb ? { verbatim: cleanVrb } : {}) };
+    }) : undefined;
     // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
     const chosen = await requestedInputs(ctx, p, answer);
     readInputs = chosen;

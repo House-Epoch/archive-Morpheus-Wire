@@ -225,12 +225,30 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
 // INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 6 frames.
 // A frame's dialogue is a list of { speaker, line } (a storyboard's text bands), or the single speaker/line pair.
 export const BOARD_TAIL = 'Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
-const stripDialogueQuotes = s => clean(String(s ?? '').replace(/[“"][^”"]*[”"]/g, ' ').replace(/\s+/g, ' '));
+export function subtractDialogue(excerpt = '', dialogue = []) {
+  let out = String(excerpt ?? '');
+  const list = Array.isArray(dialogue) ? dialogue : (dialogue ? [dialogue] : []);
+  for (const d of list) {
+    const line = typeof d === 'string' ? d : String(d?.line ?? d?.text ?? d?.verbatim ?? '');
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pat = new RegExp(`["\\u201C'*]?\\s*${escaped}\\s*["\\u201D'*]?`, 'gi');
+    out = out.replace(pat, ' ');
+  }
+  return clean(
+    out
+      .replace(/[“"][^”"]*[”"]/g, ' ')
+      .replace(/\*[^*]{1,300}\*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[,;:\-\u2014\s]+|[,;:\-\u2014\s]+$/g, '')
+  );
+}
 export function boardEditPrompt({ frames = [] }) {
   if (frames.length < 1 || frames.length > 6) throw new Error('board_frames_out_of_range');
   const scenes = frames.map((f, i) => {
     const act = clean(f.action);
-    const vrb = stripDialogueQuotes(f.verbatim);
+    const vrb = subtractDialogue(f.verbatim, f.dialogue);
     const body = act && vrb && act !== vrb ? `${act.replace(/[\s.]+$/, '')} (${vrb.replace(/[\s.]+$/, '')})` : (act || vrb || clean(f.verbatim));
     return `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
   });
