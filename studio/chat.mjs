@@ -701,7 +701,7 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
     if (e.role === 'user') {
-      const earlier = (e.files || []).map(f => `[Earlier ${f.kind} "${f.name}" (${f.id}${f.media_id ? ', media_id ' + f.media_id : ''})]`);
+      const earlier = (e.files || []).map(f => `[Earlier ${f.kind} "${f.name}" (${f.id}${f.media_id ? ', media_id ' + f.media_id : ''})${f.vision_summary ? ' ? Visual cache: ' + f.vision_summary : ''}]`);
       out.push({ role: 'user', content: e === live ? liveContent : [String(e.content ?? ''), ...earlier].filter(Boolean).join('\n\n') });
       continue;
     }
@@ -823,6 +823,28 @@ export const lookDescriber = opts => {
   const describe = pictureDescriber(opts);
   return media_id => describe(media_id, 'look');
 };
+
+const VISION_CACHE_SYSTEM = 'Describe this reference image in two dense plain-English clauses (at most 65 words total): (1) Visual style & medium (photograph/35mm film/2D animation/3D render/painting, lighting, color palette, lens & surface texture); (2) Subject (who or what is shown, estimated age, hair, facial features, clothing/wardrobe, and setting). Never invent names.';
+export async function describeAttachmentImage({ call, bytes, type }) {
+  if (typeof call !== 'function' || !bytes?.length || !type) return '';
+  const b64 = Buffer.from(bytes).toString('base64');
+  const r = await within(call({
+    messages: [
+      { role: 'system', content: VISION_CACHE_SYSTEM },
+      { role: 'user', content: [{ type: 'text', text: 'Reference image:' }, { type: 'image_url', image_url: { url: `data:${type};base64,${b64}` } }] },
+    ],
+    onText: () => undefined,
+  }), 15000);
+  return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+export function uploadedImagesNote(entries = []) {
+  const imgs = entries.filter(e => e?.role === 'user' && Array.isArray(e.files))
+    .flatMap(e => e.files.filter(f => f?.kind === 'image' && f.vision_summary));
+  if (!imgs.length) return '';
+  const lines = imgs.map(f => `- "${f.name}" (${f.id}${f.media_id ? ', media_id: ' + f.media_id : ''}): ${f.vision_summary}`);
+  return 'Cached reference images provided by the person in this chat (use their visual style, medium, lighting, palette, and character appearance; NEVER propose an unrelated look like "painterly" when they provided specific reference images):\n' + lines.join('\n');
+}
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */
 // The story's world before the build: one low-effort call per person, project and document, from the story's own text only.
@@ -1834,6 +1856,28 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if (phase.ready) startStep = yesStep;
     else waitFor = phase.missing[0];
   }
+  if (typeof dispatch?.call === 'function' || typeof store?.getAttachment === 'function') {
+    await Promise.all([
+      ...files.filter(f => f?.kind === 'image' && !f.vision_summary && f.bytes?.length && typeof dispatch?.call === 'function').map(async f => {
+        const vs = await describeAttachmentImage({ call: dispatch.call, bytes: f.bytes, type: f.type }).catch(() => '');
+        if (vs) {
+          f.vision_summary = vs;
+          await store.attachMedia?.(user, project, f.id, { vision_summary: vs }).catch(() => {});
+        }
+      }),
+      ...stored.filter(e => e?.role === 'user' && Array.isArray(e.files)).flatMap(e => e.files.filter(f => f?.kind === 'image' && !f.vision_summary)).map(async f => {
+        const att = typeof store?.getAttachment === 'function' ? await store.getAttachment(user, project, f.id).catch(() => null) : null;
+        if (att?.vision_summary) { f.vision_summary = att.vision_summary; return; }
+        if (att?.bytes?.length && typeof dispatch?.call === 'function') {
+          const vs = await describeAttachmentImage({ call: dispatch.call, bytes: att.bytes, type: att.type }).catch(() => '');
+          if (vs) {
+            f.vision_summary = vs;
+            await store.attachMedia?.(user, project, f.id, { vision_summary: vs }).catch(() => {});
+          }
+        }
+      }),
+    ]);
+  }
   // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
   const held = attachment ? await store.getSource(user, project) : null;
   const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
@@ -1949,7 +1993,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const taken = takeFoldedNow();
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
-    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []),
+    const imgNote = uploadedImagesNote(entries);
+    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []), ...(imgNote ? [{ role: 'system', content: imgNote }] : []),
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();

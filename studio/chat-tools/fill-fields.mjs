@@ -415,10 +415,23 @@ async function lookPicture(ctx, project) {
   let id = media.filter(m => m.role === 'reference').at(-1)?.media_id ?? media.filter(m => m.role === 'style_ref').at(-1)?.media_id ?? null;
   if (!id && typeof ctx.store?.readHeld === 'function') {
     const held = await ctx.store.readHeld(ctx.person?.id, project).catch(() => []);
-    id = (held ?? []).find(n => n?.style_ref)?.style_ref ?? null;
+    id = (held ?? []).find(n => n?.style_ref)?.style_ref ?? (held ?? []).find(n => n?.pictures?.[0]?.media_id)?.pictures?.[0]?.media_id ?? null;
   }
-  const b = id ? await ctx.mediaBytes(id).catch(() => null) : null;
-  return b?.length ? { bytes: b, type: pictureType(b) } : null;
+  let vision_summary = '';
+  if (!id && typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
+    const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+    const img = [...(chat ?? [])].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => f?.kind === 'image');
+    if (img) {
+      vision_summary = img.vision_summary || '';
+      if (img.id && typeof ctx.store?.getAttachment === 'function') {
+        const att = await ctx.store.getAttachment(ctx.person.id, project, img.id).catch(() => null);
+        if (att?.bytes?.length) return { bytes: att.bytes, type: att.type || pictureType(att.bytes), ...(att.vision_summary || vision_summary ? { vision_summary: att.vision_summary || vision_summary } : {}) };
+      }
+      if (img.media_id) id = img.media_id;
+    }
+  }
+  const b = id && typeof ctx.mediaBytes === 'function' ? await ctx.mediaBytes(id).catch(() => null) : null;
+  return b?.length ? { bytes: b, type: pictureType(b), ...(vision_summary ? { vision_summary } : {}) } : null;
 }
 
 /**
@@ -763,13 +776,16 @@ async function explore(ctx, project, a) {
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
       + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
-  } else if (type === 'style' && typeof ctx.mediaBytes === 'function') {
+  } else if (type === 'style' && (typeof ctx.mediaBytes === 'function' || typeof ctx.store?.getAttachment === 'function')) {
     // The look trial in the person's own picture's medium, when they gave one: its scenes are new, only the look is borrowed.
     const look = await lookPicture(ctx, project).catch(() => null);
     if (look) {
       firstBase = false;
-      references = [look];
+      references = [{ bytes: look.bytes, type: look.type }];
       refNote = ' The image is the look the person chose: match its medium, light, palette, grain and texture exactly; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
+      if (look.vision_summary && (!txt(a.candidate_style) || /user'?s provided|reference image/i.test(txt(a.candidate_style)))) {
+        a = { ...a, candidate_style: [txt(a.candidate_style), look.vision_summary].filter(Boolean).join(' ? ') };
+      }
     }
   }
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
@@ -844,23 +860,68 @@ function alreadyHeld(type, field, value, node, appearanceNow) {
 const appearanceOf = node => txt(node.fields?.appearance);
 const allText = node => [node.description, ...Object.values(node.fields ?? {}).map(v => (Array.isArray(v) ? v.join(' ') : v))].join(' ');
 
+const MEDIA_FIELD_KEYS = new Set(['reference_image', 'media_id', 'icon']);
+async function saveHeldNote(ctx, project, name, fieldsObj, refMediaId) {
+  if (typeof ctx.store?.readHeld !== 'function' || typeof ctx.store?.writeHeld !== 'function' || !ctx.person?.id) return null;
+  const held = await ctx.store.readHeld(ctx.person.id, project).catch(() => []);
+  if (held.length >= 100) return null;
+  const id = `held_${held.reduce((m, n) => Math.max(m, Number(String(n?.id ?? '').slice(5)) || 0), 0) + 1}`;
+  const isLook = /^(?:the )?story look$|^style$/i.test(String(name ?? '').trim());
+  const note = {
+    id,
+    name: isLook ? 'the story look' : String(name ?? '').trim(),
+    fields: fieldsObj,
+    text: '',
+    ...(refMediaId ? (isLook ? { style_ref: refMediaId } : { pictures: [{ media_id: refMediaId, role: 'reference' }] }) : {}),
+    at: new Date().toISOString(),
+  };
+  await ctx.store.writeHeld(ctx.person.id, project, [...held, note]);
+  return note;
+}
+
 async function write(ctx, project, a) {
   const fields = a.fields && typeof a.fields === 'object' ? a.fields : {};
   const given = Object.entries(fields).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : '']).filter(([, v]) => v);
   if (!given.length) throw new Error('fields_required: nothing was chosen to write');
+  const mediaPair = given.find(([k, v]) => MEDIA_FIELD_KEYS.has(k.trim().toLowerCase()) && /^media_[A-Za-z0-9_.:-]+$/.test(v));
+  const refMediaId = mediaPair ? mediaPair[1] : null;
+  const fieldPairs = given.filter(([k]) => !MEDIA_FIELD_KEYS.has(k.trim().toLowerCase()));
   forgetWorld(project); // a written look or place changes what the next sketch must carry
-  const node = await readNode(ctx, project, a.node);
+  const building = await ctx.activeBuild?.();
+  const isBuilding = Boolean(building && building.project === project && (building.status === 'awaiting_approval' || building.status === 'running'));
+  let node = null;
+  try {
+    node = await readNode(ctx, project, a.node);
+  } catch (err) {
+    if (String(err?.message || '').startsWith('node_not_found')) {
+      const guessType = /^(?:the )?story look$|^style$/i.test(String(a.node ?? '').trim()) ? 'style' : 'cast';
+      const mapped = Object.fromEntries(plainFields(guessType, fieldPairs));
+      if (isBuilding) {
+        await saveHeldNote(ctx, project, a.node, mapped, refMediaId).catch(() => null);
+        return { accepted: false, building: true, tell: null, note: 'A build is running: hold this with cover hold; it is written when the build is done.' };
+      }
+      const saved = await saveHeldNote(ctx, project, a.node, mapped, refMediaId).catch(() => null);
+      if (saved) return { accepted: true, held: true, id: saved.id, tell: 'Noted for when your story is ready.' };
+    }
+    throw err;
+  }
   const type = TYPE_OF_KIND[node.kind];
   if (!type) throw new Error('not_fillable: only a character, place or prop can take picture details');
-  const chosen = plainFields(type, given);
+  const chosen = plainFields(type, fieldPairs);
   for (const [k, v] of chosen) {
     if (!WRITE_FIELDS[type].includes(k)) throw new Error('invalid_field: ' + k);
     if (k === 'ages') agesOf(v);
   }
   // A build is running for this project: nothing is written until it is done; the detail is held by the cover hold.
-  const building = ctx.activeBuild?.();
-  if (building && building.project === project && (building.status === 'awaiting_approval' || building.status === 'running')) {
+  if (isBuilding) {
+    await saveHeldNote(ctx, project, node.name || a.node, Object.fromEntries(chosen), refMediaId).catch(() => null);
     return { accepted: false, building: true, tell: null, note: 'A build is running: hold this with cover hold; it is written when the build is done.' };
+  }
+  if (refMediaId && typeof ctx.morpheus === 'function') {
+    await ctx.morpheus('link_node_media', { project_id: project, node_id: node.id, media_id: refMediaId, role: type === 'style' ? 'style_ref' : 'reference' }).catch(() => null);
+  }
+  if (!chosen.length && refMediaId) {
+    return { accepted: true, tell: `Linked reference image to ${node.name}.` };
   }
   // A value the story already holds (after normalising) is dropped, not written again.
   const items = chosen

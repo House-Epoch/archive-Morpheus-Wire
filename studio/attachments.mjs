@@ -64,7 +64,7 @@ export function attachmentMeta({ name, type, bytes }) {
 }
 
 /** The metadata a transcript and the stored chat entry keep (never bytes). */
-export const attachmentRef = ({ id, name, type, size, kind, media_id }) => ({ id, name, type, size, kind, ...(media_id ? { media_id } : {}) });
+export const attachmentRef = ({ id, name, type, size, kind, media_id, vision_summary }) => ({ id, name, type, size, kind, ...(media_id ? { media_id } : {}), ...(vision_summary ? { vision_summary } : {}) });
 
 // Morpheus Wire takes these image types only (its mime enum has no GIF).
 const MEDIA_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
@@ -74,13 +74,16 @@ const MEDIA_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.w
  * uploadMedia bound to the person's session. Whatever fails, the attachment stays usable: media_id or media_error is
  * stored on it (the error is the coded reason, such as media_upload_unavailable).
  */
-export async function storeAttachmentMedia({ store, user, project, attachment, bytes, type, upload }) {
+export async function storeAttachmentMedia({ store, user, project, attachment, bytes, type, upload, describeImage }) {
   let media;
   if (!MEDIA_EXT[type]) media = { media_error: 'media_type_unsupported' };
   else {
     try {
-      const stored = await upload({ bytes, mime_type: type, filename: attachment.id + MEDIA_EXT[type], idempotency_key: 'attachment-upload-' + attachment.id });
-      media = { media_id: stored.media_id };
+      const [stored, vision_summary] = await Promise.all([
+        upload({ bytes, mime_type: type, filename: attachment.id + MEDIA_EXT[type], idempotency_key: 'attachment-upload-' + attachment.id }),
+        typeof describeImage === 'function' ? Promise.resolve(describeImage({ bytes, type })).catch(() => '') : Promise.resolve(''),
+      ]);
+      media = { media_id: stored.media_id, ...(vision_summary ? { vision_summary } : {}) };
     } catch (error) { media = { media_error: error?.message || 'media_upload_failed' }; }
   }
   await store.attachMedia(user, project, attachment.id, media);

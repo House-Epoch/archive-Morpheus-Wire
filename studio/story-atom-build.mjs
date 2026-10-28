@@ -20,11 +20,15 @@ export async function runStoryAtomBuild({ call, project, report = () => undefine
   const run = started?.run;
   if (!run) throw new Error('story_atom_pregraph_start: no run');
   report({ type: 'build_started', run });
-  let job = null;
+  let job = null, stage = null;
   for (;;) {
     if (signal?.aborted) return { result: { done: false, stopped: true, run } };
     const r = (await call('story_atom_run', { run })) ?? {};
-    if (r.job && r.job !== job) { job = r.job; report({ type: 'build_job', job }); }
+    if ((r.job && r.job !== job) || (r.stage && r.stage !== stage)) {
+      if (r.job) job = r.job;
+      if (r.stage) stage = r.stage;
+      report({ type: 'build_job', ...(job != null ? { job } : {}), ...(r.stage ? { stage: r.stage } : {}) });
+    }
     if (r.status === 'failed') throw new Error(String(r.error?.message ?? r.error ?? 'build_failed'));
     if (r.done || r.status === 'done') {
       if (r.graph_status === 'satisfied') report({ type: 'mvg' });

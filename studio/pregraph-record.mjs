@@ -15,6 +15,10 @@ export function seenKey(e) {
   if (type === 'progress') return `progress:${typeof e.stage === 'string' ? e.stage : ''}`;
   if (type === 'binding_write') return `binding_write:${String(e.round ?? '')}`;
   if (type === 'binding_loop') return `binding_loop:${String(e.loop ?? '')}`;
+  if (type === 'build_job') {
+    const s = typeof e.stage === 'string' ? e.stage : typeof e.job === 'string' ? e.job : '';
+    return s ? `build_job:${s}` : 'build_job';
+  }
   return type;
 }
 

@@ -24,10 +24,10 @@ const COMPLETE_STAGES = ['cleanup', 'l5_pass', 'living_stage'];
 // binding pass 1 (R0 is the row before it); Verifying is binding pass 2 (R1 ends pass 1); Complete starts when pass 2
 // finishes (R2 or binding_loops_done) and is active until the done event.
 const STEP_OF_KEY = new Map<string, number>([
-  ...['stage1', 'windows_done', 'stage1_wave_done', 'stage1_batch_saved', 'place', 'stage1_done', 'progress:stage1'].map(k => [k, 0] as const),
-  ...['stage2_mode', 'binding_write:1', 'binding_loop:R0', ...BINDING_1_STAGES.map(s => `progress:${s}`)].map(k => [k, 1] as const),
-  ...['binding_write:2', 'binding_loop:R1', ...BINDING_2_STAGES.map(s => `progress:${s}`)].map(k => [k, 2] as const),
-  ...['binding_loop:R2', 'binding_loops_done', 'mvg', ...COMPLETE_STAGES.map(s => `progress:${s}`)].map(k => [k, 3] as const),
+  ...['stage1', 'windows_done', 'stage1_wave_done', 'stage1_batch_saved', 'place', 'stage1_done', 'progress:stage1', 'build_started', 'build_job', 'build_job:stage1'].map(k => [k, 0] as const),
+  ...['stage2_mode', 'binding_write:1', 'binding_loop:R0', 'build_job:binding', 'build_job:binding_1', ...BINDING_1_STAGES.map(s => `progress:${s}`)].map(k => [k, 1] as const),
+  ...['binding_write:2', 'binding_loop:R1', 'build_job:binding_2', ...BINDING_2_STAGES.map(s => `progress:${s}`)].map(k => [k, 2] as const),
+  ...['binding_loop:R2', 'binding_loops_done', 'mvg', 'build_job:complete', ...COMPLETE_STAGES.map(s => `progress:${s}`)].map(k => [k, 3] as const),
 ]);
 // The events that turn the active step red. Every other event (waiting, submit_answer_lost, internal_error_recovered...) is neutral.
 const STOPS = new Set(['blocked', 'windows_failed']);
@@ -49,6 +49,11 @@ export function keyOf(e: unknown): string {
   if (type === 'progress') return `progress:${typeof ev.stage === 'string' ? ev.stage : ''}`;
   if (type === 'binding_write') return `binding_write:${String(ev.round ?? '')}`;
   if (type === 'binding_loop') return `binding_loop:${String(ev.loop ?? '')}`;
+  if (type === 'build_job') {
+    const jb = ev as { stage?: unknown; job?: unknown };
+    const s = typeof jb.stage === 'string' ? jb.stage : typeof jb.job === 'string' ? jb.job : '';
+    return s ? `build_job:${s}` : 'build_job';
+  }
   return type;
 }
 

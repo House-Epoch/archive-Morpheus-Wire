@@ -348,7 +348,7 @@ export function createFileStore(dir) {
       try {
         const meta = JSON.parse(await readFile(attachmentFile(user, project, id, '.json'), 'utf8'));
         const bytes = await readFile(attachmentFile(user, project, id, '.bin'));
-        return { name: meta.name, type: meta.type, size: meta.size, kind: meta.kind, ...(meta.media_id ? { media_id: meta.media_id } : {}), ...(meta.media_error ? { media_error: meta.media_error } : {}), bytes };
+        return { name: meta.name, type: meta.type, size: meta.size, kind: meta.kind, ...(meta.media_id ? { media_id: meta.media_id } : {}), ...(meta.media_error ? { media_error: meta.media_error } : {}), ...(meta.vision_summary ? { vision_summary: meta.vision_summary } : {}), bytes };
       } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
     async getComicOrder(user, project, workspace) {
@@ -755,6 +755,7 @@ export function createSupabaseStore({ db }) {
       const patch = {};
       if ('media_id' in media) patch.media_id = media.media_id ?? null;
       if ('media_error' in media) patch.media_error = media.media_error ?? null;
+      if ('vision_summary' in media) patch.body = media.vision_summary ?? null;
       await db.update('studio_attachments', { user_id: user, project_id: project, id }, patch);
     },
     async getAttachment(user, project, id) {
@@ -766,7 +767,8 @@ export function createSupabaseStore({ db }) {
       if (!bytes) return null;
       return {
         name: row.name, type: row.type, size: row.size, kind: row.kind,
-        ...(row.media_id ? { media_id: row.media_id } : {}), ...(row.media_error ? { media_error: row.media_error } : {}), bytes,
+        ...(row.media_id ? { media_id: row.media_id } : {}), ...(row.media_error ? { media_error: row.media_error } : {}),
+        ...(row.kind === 'image' && row.body ? { vision_summary: row.body } : {}), bytes,
       };
     },
     async getComicOrder(user, project, workspace) {

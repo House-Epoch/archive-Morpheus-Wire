@@ -32,6 +32,7 @@ import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
+import { describeAttachmentImage } from './chat.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
@@ -915,7 +916,8 @@ app.post('/studio-api/attachments',
     // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
     if (saved.kind !== 'image') return res.json(saved);
     res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
-      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file) }));
+      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file),
+      describeImage: env.OPENAI_API_KEY ? ({ bytes: b, type: t }) => describeAttachmentImage({ call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), bytes: b, type: t }) : undefined }));
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);
