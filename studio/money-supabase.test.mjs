@@ -108,9 +108,9 @@ test('images: request, approve, done, and bytes served from the Supabase store w
   await images.approve('u1', v.image_id, { person: 'p1' });
   await images.jobOf(v.image_id);
   const done = await images.get('u1', v.image_id);
-  assert.equal(done.status, 'done'); assert.equal(done.credits_spent, 0.5); assert.equal(done.has_file, true);
+  assert.equal(done.status, 'done'); assert.equal(done.credits_spent, 2.75); assert.equal(done.has_file, true);
   const summary = await wallet.summary('u1');
-  assert.equal(summary.balance, 9.5); assert.equal(summary.held, 0);
+  assert.equal(summary.balance, 7.25); assert.equal(summary.held, 0);
   const f = await images.filePath('u1', v.image_id);
   assert.deepEqual(f.bytes, PNG); assert.equal(f.contentType, 'image/png');
   await assert.rejects(images.get('intruder', v.image_id), { status: 404 });

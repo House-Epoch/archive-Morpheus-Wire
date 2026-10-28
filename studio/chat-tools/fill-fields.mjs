@@ -754,6 +754,37 @@ async function resolveExploreWorldContext(ctx, project, node) {
   return worldContext;
 }
 
+async function priorExplorePicture(ctx, project, node, type, a = {}) {
+  if (a.fresh === true) return null;
+  if (typeof ctx.exploreBytes !== 'function') return null;
+  if (typeof a.explore_id === 'string' && /^ex_[0-9a-f]{12}$/i.test(a.explore_id.trim())) {
+    const bytes = await ctx.exploreBytes(a.explore_id.trim()).catch(() => null);
+    if (bytes?.length) return { bytes, type: 'image/png', id: a.explore_id.trim() };
+  }
+  if (typeof ctx.store?.readChat !== 'function' || !ctx.person?.id) return null;
+  const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+  const targetName = normName(node?.name || '');
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.role === 'user' && !e.notice && /\b(start over|brand new|completely different|scrap that|none of these|hate all|totally different|all wrong)\b/i.test(String(e.content || ''))) {
+      return null;
+    }
+    if (e?.role === 'tool' && e.name === 'fill_fields' && e.ok && Array.isArray(e.structured?.explore) && e.structured.explore.length) {
+      const st = e.structured;
+      const sameTarget = type === 'style'
+        ? st.type === 'style'
+        : (st.type === type && targetName && normName(st.node_name || '') === targetName);
+      if (!sameTarget) continue;
+      const chosenId = st.explore[0]?.id;
+      if (typeof chosenId === 'string' && /^ex_[0-9a-f]{12}$/i.test(chosenId)) {
+        const bytes = await ctx.exploreBytes(chosenId).catch(() => null);
+        if (bytes?.length) return { bytes, type: 'image/png', id: chosenId };
+      }
+    }
+  }
+  return null;
+}
+
 async function explore(ctx, project, a) {
   let options = a.options;
   let node = null, type = null;
@@ -775,8 +806,11 @@ async function explore(ctx, project, a) {
       node = { name: cleanName, description: '', fields: {} };
     }
   }
+  // Resolve any prior existing exploration image when iterating (unless fresh: true was requested after a rejection).
+  const isFresh = a.fresh === true;
+  const priorPic = await priorExplorePicture(ctx, project, node, type, a).catch(() => null);
   // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
-  // sheet (and the subject's own picture, when the person gave one) as input pictures.
+  // sheet (and the subject's own picture or prior sketch when iterating) as input pictures.
   let references = [], refNote = '', firstBase = type === 'style';
   if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
     const refs = await sketchReferences(ctx, project, node);
@@ -784,20 +818,25 @@ async function explore(ctx, project, a) {
       return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
         tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
     }
-    firstBase = !refs.subject;
-    references = [refs.style, ...(refs.subject ? [refs.subject] : [])];
+    const subjectRef = isFresh ? null : (refs.subject ?? priorPic);
+    firstBase = !subjectRef;
+    references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
-      + (refs.subject ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
-  } else if (type === 'style' && (typeof ctx.mediaBytes === 'function' || typeof ctx.store?.getAttachment === 'function')) {
-    // The look trial in the person's own picture's medium, when they gave one: its scenes are new, only the look is borrowed.
-    const look = await lookPicture(ctx, project).catch(() => null);
+      + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+  } else if (type !== 'style' && priorPic && !isFresh) {
+    firstBase = false;
+    references = [{ bytes: priorPic.bytes, type: priorPic.type || 'image/png' }];
+    refNote = ` The first image is ${node?.name || 'the subject'}'s prior picture: keep that identity and look while applying the requested changes.`;
+  } else if (type === 'style' && (typeof ctx.mediaBytes === 'function' || typeof ctx.store?.getAttachment === 'function' || priorPic)) {
+    // The look trial in the person's own picture's medium, when they gave one (or when iterating on a prior style sketch, unless fresh: true).
+    const look = isFresh ? null : (priorPic ?? await lookPicture(ctx, project).catch(() => null));
     if (look) {
       firstBase = false;
-      references = [{ bytes: look.bytes, type: look.type }];
+      references = [{ bytes: look.bytes, type: look.type || 'image/png' }];
       refNote = ' Image 1 is the style reference: match its exact medium (whether live-action 35mm film photography/cinematography, 2D/3D animation, or illustration), lighting, color grading, palette, lens depth of field, grain and surface texture; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
       if (look.vision_summary && (!txt(a.candidate_style) || /user'?s provided|reference image/i.test(txt(a.candidate_style)))) {
-        a = { ...a, candidate_style: [txt(a.candidate_style), look.vision_summary].filter(Boolean).join(' ? ') };
+        a = { ...a, candidate_style: [txt(a.candidate_style), look.vision_summary].filter(Boolean).join(' — ') };
       }
     }
   }
@@ -999,6 +1038,8 @@ export const TOOLS = [
       fields: { type: 'object', additionalProperties: { type: 'string' } },
       options: { type: 'array', maxItems: 6, items: { type: 'object' } },
       candidate_style: { type: 'string' },
+      explore_id: { type: 'string' },
+      fresh: { type: 'boolean' },
       note_id: { type: 'string' },
     }, ['action']),
     async handler(ctx, a) {
@@ -1022,7 +1063,7 @@ export const TOOLS = [
       if (options.length > maxOpts) throw new Error('options_required: 1 to 4 options');
       if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');
-      return explore(ctx, project, { options, node: a.node, candidate_style: a.candidate_style });
+      return explore(ctx, project, { options, node: a.node, candidate_style: a.candidate_style, explore_id: a.explore_id, fresh: a.fresh });
     },
   },
 ];

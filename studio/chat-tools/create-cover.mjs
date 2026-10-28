@@ -163,8 +163,8 @@ async function plan(ctx, project) {
   // The main places, the most used first, with what they look like.
   const places = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 6);
   const placeNodes = await Promise.all(places.map(async p => ({ name: p.name, node: await readFull(ctx, project, p.id) })));
-  // EJ: the cover waits until the main cast's appearance and a main place are locked in (saved, or a picture given); the rest is optional.
-  const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured || !c.missing.includes('look'));
+  // The cover CANNOT be made without the Style Reference Sheet AND every main character's identity picture set (by showing & iterating images).
+  const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured);
   // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: a place's saved look
   // was asked for again).
   const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(describeOf(p.node)) || hasText(p.node?.fields?.lighting));
@@ -174,6 +174,7 @@ async function plan(ctx, project) {
   if (!placeLocked) needs.push(placeNodes[0] ? `how ${placeNodes[0].name} looks` : 'a main place');
   if (!toned) needs.push('genre and tone');
   for (const c of main_cast) { const rest = c.missing.filter(m => m !== 'look'); if (rest.length) needs.push(`${c.name}'s ${words(rest)}`); }
+  for (const c of main_cast) if (!c.pictured && !c.missing.includes('look')) needs.push(`${c.name}'s identity picture`);
   const ready = styled && castLocked && placeLocked;
   // A picture already on a cast member or place before its words were kept (or whose reading failed) is read now, in the background.
   for (const { node } of [...castNodes, ...placeNodes]) if (node && pictureOf(node) && !hasPictureWords(node)) describeOnto(ctx, project, node, pictureOf(node));
@@ -190,11 +191,19 @@ async function plan(ctx, project) {
   const placeOf = p => ({ name: p.name, looks: describeOf(p.node) });
   const cover_place = (placeNodes.find(p => pictureOf(p.node)) ?? placeNodes.find(p => describeOf(p.node)) ?? placeNodes[0]);
   const coverPlace = cover_place ? placeOf(cover_place) : null;
+  const nextUnsetCast = main_cast.find(c => !c.pictured);
+  const next_step = !styled
+    ? 'Step 1 (Style Reference Sheet): Show 6 style exploration images with fill_fields(action: "explore", node: "the story look"), iterate if needed, and lock the chosen one with cover(action: "style_ref") plus genre and tone.'
+    : nextUnsetCast
+      ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover.`
+      : !placeLocked
+        ? `Step 3 (Main Place — ${placeNodes[0]?.name ?? 'the main place'}): Confirm how ${placeNodes[0]?.name ?? 'the main place'} looks and save with fill_fields(action: "write") before making the cover.`
+        : 'Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait cover options, then cover(action: "set") once picked.';
   const tell = ready
-    ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open but optional: ${words(needs.slice(0, 2))}` : ''}.`
+    ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open: ${words(needs.slice(0, 2))}` : ''}.`
     // Worded as the next thing to propose, not a status (loop 7: relayed as "<place>'s look hasn't been saved yet").
     : `Before the cover: ${words(needs.slice(0, 3))}. Propose the first from the story; never call it unsaved.`;
-  return { building: false, ready, needs, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
+  return { building: false, ready, needs, next_step, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing, pictured: c.pictured })), tell };
 }
 
 // EJ loop 8: reference pictures are made from the graph's words (look, age, outfit; a place's description), so the chat adds those notes
@@ -775,6 +784,13 @@ async function setCover(ctx, project, a) {
   if (!media_id) throw new Error('media_id_required');
   const style = (await nodesOf(ctx, project, 'media_style')).find(n => String(n.kind ?? '') === 'media_style') ?? await ensureStyleNode(ctx, project).catch(() => null);
   if (!style) return { linked: false, tell: null, note: 'no style node yet' };
+  const castInGraph = await mainCast(ctx, project).catch(() => []);
+  if (castInGraph.length > 0) {
+    const p = await plan(ctx, project);
+    if (!p.ready) {
+      return { linked: false, ready: false, needs: p.needs, next_step: p.next_step, tell: p.tell.replace(/^Before the cover:/, 'Before setting the cover:') };
+    }
+  }
   // A look already set from the person's picture stays the look: the cover only joins it (EJ: the cover must not replace the style picture).
   const styled = Boolean(latestLink((await readFull(ctx, project, style.id))?.media, 'style_ref'));
   const roles = styled ? ['cover'] : ['cover', 'style_ref'];

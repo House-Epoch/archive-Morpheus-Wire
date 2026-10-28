@@ -800,3 +800,55 @@ test('explore style: prioritizes an existing character reference image as Image 
   }
   forgetWorld('project_style_copy');
 });
+
+test('explore iteration routing: first & fresh uses Z-Image (first_base: true), iterating on explore_id or prior sketch uses gpt-image-2 edit (first_base: false with reference image), and fresh: true resets to Z-Image', async () => {
+  const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  forgetWorld('project_iter');
+  const PNG_STYLE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 1, 1]);
+  const PNG_PRIOR = Buffer.from([0x89, 0x50, 0x4e, 0x47, 2, 2, 2]);
+  const STYLE_ID = 'media_' + '1'.repeat(32);
+  const sent = [];
+  const chatHistory = [];
+  const ctx = {
+    project: 'project_iter',
+    person: { id: 'u1' },
+    mediaBytes: async id => (id === STYLE_ID ? PNG_STYLE : null),
+    exploreBytes: async id => (id === 'ex_000000000001' ? PNG_PRIOR : null),
+    store: { readChat: async () => chatHistory },
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') {
+        return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: { style_line: '35mm film' } }, media: [{ role: 'style_ref', media_id: STYLE_ID }] } };
+      }
+      if (name === 'story_atom_node') {
+        return { structuredContent: { node: { node: 'character_mei', kind: 'characters', name: 'Mei', fields: { appearance: '24, indigo coat' } }, media: [] } };
+      }
+      return { structuredContent: {} };
+    },
+    explore: async options => {
+      sent.push(options);
+      return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label }));
+    },
+  };
+
+  // 1. First & fresh character exploration -> first_base: true (Z-Image)
+  const first = await tool.handler(ctx, { action: 'explore', node: 'Mei' });
+  assert.equal(sent.at(-1)[0].first_base, true, 'first and fresh character image uses first_base: true (Z-Image)');
+  assert.equal(sent.at(-1)[0].references.length, 1, 'only style sheet is attached on first call');
+
+  // Record the exploration tool result in chat history
+  chatHistory.push({ role: 'tool', name: 'fill_fields', ok: true, structured: first });
+
+  // 2. Iterating on the character (auto-detected from chat history or explicit explore_id) -> first_base is undefined/false and prior sketch is passed in references[1] for OpenAI gpt-image-2 edit
+  await tool.handler(ctx, { action: 'explore', node: 'Mei', explore_id: 'ex_000000000001', options: [{ label: 'Closer', prompt: 'warmer lantern light on her face' }] });
+  assert.equal(sent.at(-1)[0].first_base, undefined, 'iterating on prior image uses OpenAI gpt-image-2 edit (not first_base)');
+  assert.equal(sent.at(-1)[0].references.length, 2, 'style sheet + prior exploration sketch passed as references');
+  assert.deepEqual(sent.at(-1)[0].references[1].bytes, PNG_PRIOR);
+
+  // 3. User completely denies the prior image and asks for a brand-new fresh one (fresh: true) -> resets to first_base: true (Z-Image)
+  await tool.handler(ctx, { action: 'explore', node: 'Mei', fresh: true });
+  assert.equal(sent.at(-1)[0].first_base, true, 'fresh: true resets to Z-Image (first_base: true)');
+  assert.equal(sent.at(-1)[0].references.length, 1, 'prior rejected sketch is excluded');
+  forgetWorld('project_iter');
+});

@@ -852,3 +852,41 @@ test('identity = image: referencesNeeds is empty when a cast member or place alr
   const needs = await referencesNeeds(ctx, P, ['character_lin', 'location_orchid_shop']);
   assert.deepEqual(needs, []);
 });
+
+test('cover cannot be sketched or set until every main character has a locked identity picture (even when written appearance is present)', async () => {
+  const STYLE = 'media_' + '1'.repeat(32), HERO_PIC = 'media_' + '2'.repeat(32), RIVAL_PIC = 'media_' + '3'.repeat(32), COVER_PIC = 'media_' + '9'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful', genre: 'drama', tone: 'wistful' });
+  look.media = [{ role: 'style_ref', media_id: STYLE }];
+  const hero = N('character_hero', 'characters', 'Mei', { appearance: 'Aged 24, wearing an indigo silk coat, thin scar on wrist.' }, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: HERO_PIC }];
+  const rival = N('character_rival', 'characters', 'Min-jun', { appearance: 'Aged 28, wearing a charcoal scholar robe, jade ring.' }, { time_points: 7 });
+  // rival has full written details (appearance, age, outfit, marks) but NO identity picture yet!
+  const hall = N('location_hall', 'locations', 'Grand Hall', { description: 'a lantern-lit pavilion' }, { time_points: 5 });
+  const ctx = fakeCtx({ graph: [look, hero, rival, hall], overview: { time_points: 9 } });
+  ctx.explore = async options => options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label }));
+  ctx.exploreMedia = async () => ({ media_id: COVER_PIC });
+
+  const p1 = await run(ctx, { action: 'plan' });
+  assert.equal(p1.ready, false, 'not ready when Min-jun lacks a locked identity picture');
+  assert.ok(p1.needs.includes("Min-jun's identity picture"));
+  assert.match(p1.next_step, /Step 2 \(Main Character Identity — Min-jun\)/);
+
+  const sk1 = await run(ctx, { action: 'sketch' });
+  assert.equal(sk1.ready, false, 'sketch refused while Min-jun has no identity picture');
+
+  const set1 = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
+  assert.equal(set1.linked, false, 'set refused while Min-jun has no identity picture');
+  assert.equal(set1.ready, false);
+
+  // Once Min-jun's identity picture is locked, plan, sketch, and set all succeed.
+  rival.media = [{ role: 'icon', media_id: RIVAL_PIC }];
+  const p2 = await run(ctx, { action: 'plan' });
+  assert.equal(p2.ready, true);
+  assert.match(p2.next_step, /^Step 4 \(Cover\)/);
+
+  const sk2 = await run(ctx, { action: 'sketch' });
+  assert.ok(Array.isArray(sk2.explore) && sk2.explore.length > 0);
+
+  const set2 = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
+  assert.equal(set2.linked, true);
+});

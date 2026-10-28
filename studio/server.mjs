@@ -719,20 +719,59 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   }
 
   let characters = [], locations = [], props = [], styles = [], overview = null;
+  let activeStepNote = '';
   try {
     const saClient = await mcp(person, 'sa');
-    const [ovRes, charRes, locRes, propRes, styleRes] = await Promise.all([
+    const [ovRes, charRes, locRes, propRes, styleRes, heldNotes] = await Promise.all([
       saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+      store.readHeld(person.id, project).catch(() => []),
     ]);
     overview = ovRes?.structuredContent ?? null;
     characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
     locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
     props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
     styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
+
+    const rankOf = n => Number(n?.count ?? n?.time_points ?? 0);
+    const topChars = [...characters].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 3);
+    const topPlace = [...locations].sort((a, b) => rankOf(b) - rankOf(a))[0] ?? null;
+    const styleNode = styles[0] ?? null;
+    const readNode = id => id ? saClient.call('story_atom_node', { project_id: project, node: id }).then(r => r?.structuredContent ?? null).catch(() => null) : Promise.resolve(null);
+    const [styleFull, placeFull, ...charFulls] = await Promise.all([
+      readNode(styleNode?.node ?? styleNode?.id),
+      readNode(topPlace?.node ?? topPlace?.id),
+      ...topChars.map(c => readNode(c?.node ?? c?.id)),
+    ]);
+    const mediaOf = full => Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : [];
+    const hasRole = (full, roles) => mediaOf(full).some(m => !m?.superseded && roles.includes(m?.role) && m?.media_id);
+    const heldList = Array.isArray(heldNotes) ? heldNotes : [];
+    const styleSheetLocked = hasRole(styleFull, ['style_ref']) || heldList.some(h => Boolean(h?.style_ref));
+    const castStatus = topChars.map((c, idx) => {
+      const full = charFulls[idx];
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: c.name, pictured: hasRole(full, ['icon', 'reference']) || heldPic };
+    });
+    const placeNodeObj = placeFull?.node ?? placeFull ?? topPlace;
+    const placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
+    const coverLocked = Boolean(overview?.cover?.media_id) || hasRole(styleFull, ['cover']);
+    const nextUnsetChar = castStatus.find(c => !c.pictured);
+
+    if (!styleSheetLocked) {
+      activeStepNote = 'Step 1 (Style Reference Sheet): Confirm visual style/medium, genre & tone, show 6 style exploration images with fill_fields(action: "explore", node: "the story look"), iterate if asked, and lock the chosen one with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
+    } else if (nextUnsetChar) {
+      const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
+      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (first & fresh uses Z-Image; pass explore_id to edit/iterate a prior image via gpt-image-2, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
+    } else if (!placeLocked && topPlace?.name) {
+      activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks and save with fill_fields(action: "write") before making the cover.`;
+    } else if (!coverLocked && castStatus.length > 0) {
+      activeStepNote = `Step 4 (Cover Image): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to show portrait cover options, iterate if requested, and lock the chosen cover with cover(action: "set").`;
+    } else if (coverLocked) {
+      activeStepNote = 'Step 5 (Production Waves Ready): Style Reference Sheet, Main Character Identities, and Cover are all locked. Fill any remaining secondary cast/place/prop details, then run Morpheus Wire waves (references -> storyboards -> output).';
+    }
   } catch {}
 
   const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
@@ -752,6 +791,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
   if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
   if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+  if (activeStepNote) noteLines.push(`- Active Step Gate (strict order — finish this step 100% before moving forward): ${activeStepNote}`);
 
   const data = {
     project,

@@ -571,8 +571,8 @@ const RULES = [
 const PHASES = [
   '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
-  '3 LOOK: (Style Sheet First) checkpoint 1. Prioritize any existing style-bearing reference image the user provided as Image 1 so the exploration copies its style (`Create a new image, copy style from image 1.`), and write an explicit actual description of the medium (e.g. live-action 35mm film photography/cinematography vs. 2D hand-drawn cel animation vs. 3D CG animation vs. illustration), lens/camera rendering, lighting, color grading, and surface texture (actual descriptions, never rigid presets). Sketch candidate looks (fill_fields explore, node "the story look"); on a pick, cover style_ref composes the 6-cell Style Sheet. Exit: style reference set.',
-  '4 COVER: making the cover gathers the settings, cast bases and main places: save their details; approved pictures go to the story; then the cover image. Exit: cover approved.',
+  '3 LOOK: (Style Sheet First) checkpoint 1. Describe the medium, light & grading; sketch looks (fill_fields explore, node "the story look"); on a pick, cover style_ref locks the 6-cell Style Sheet. Exit: style reference set.',
+  '4 COVER: making the cover gathers the settings, cast bases and main places in order: for each main character one by one, save details, show & iterate sketches (fill_fields explore) and lock their picture (media link, role icon); lock main place; then cover sketch -> set. Exit: cover approved.',
   '5 GAPS: fill the remaining cast and place details (props only when asked). Exit: minimum details present.',
   '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed with the person (keep or redo). Exit: storyboard approved.',
   '7 VIDEO + FINAL CUT: later. Exit: final cut.',
@@ -580,18 +580,18 @@ const PHASES = [
 ];
 // Tier 1 of the skills: one trigger line each, in phase order. Full steps load through the skill tool (Tier 2).
 const CATALOG = [
-  ['story-first', 'no story yet, or only an idea: write the treatment with the person first.'],
-  ['pre-graph', 'a full script or an approved treatment: build the graph.'],
-  ['graph-note', 'story details or corrections once the graph is built.'],
-  ['graph-edit', 'rename, merge, nest, link, unlink, retire or move a part of the story once built.'],
-  ['add-source', 'new pages or a new scene for a built graph.'],
-  ['create-cover', 'the cover right after the graph: style, style reference, main cast.'],
+  ['story-first', 'no story or only an idea: write the treatment first.'],
+  ['pre-graph', 'full script or approved treatment: build the graph.'],
+  ['graph-note', 'story details or corrections once built.'],
+  ['graph-edit', 'rename, merge, nest, link, unlink, retire or move once built.'],
+  ['add-source', 'new pages or scene for a built graph.'],
+  ['create-cover', 'style sheet, main cast identities, then cover.'],
   ['fill-media-fields', 'details a character, place or prop needs before its picture.'],
   ['suggest-states', 'looks per character.'],
   ['generate-cast-references', 'cast picture sheets.'],
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
-  ['make-references', 'all pictures in one pass, once look and style are confirmed.'],
+  ['make-references', 'all pictures in one pass, once look is set.'],
   ['build-storyboard', 'six frames, then review-storyboard with the person.'],
 ];
 
