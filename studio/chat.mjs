@@ -571,7 +571,7 @@ const RULES = [
 const PHASES = [
   '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
-  '3 LOOK: (Style Sheet First) checkpoint 1. Identify target medium (live action, animation, 3D render, artistic). Sketch candidate looks (fill_fields explore, node "the story look"); on a pick, cover style_ref composes the 6-cell Style Sheet. Exit: style reference set.',
+  '3 LOOK: (Style Sheet First) checkpoint 1. Prioritize any existing style-bearing reference image the user provided as Image 1 so the exploration copies its style (`Create a new image, copy style from image 1.`), and write an explicit actual description of the medium (e.g. live-action 35mm film photography/cinematography vs. 2D hand-drawn cel animation vs. 3D CG animation vs. illustration), lens/camera rendering, lighting, color grading, and surface texture (actual descriptions, never rigid presets). Sketch candidate looks (fill_fields explore, node "the story look"); on a pick, cover style_ref composes the 6-cell Style Sheet. Exit: style reference set.',
   '4 COVER: making the cover gathers the settings, cast bases and main places: save their details; approved pictures go to the story; then the cover image. Exit: cover approved.',
   '5 GAPS: fill the remaining cast and place details (props only when asked). Exit: minimum details present.',
   '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed with the person (keep or redo). Exit: storyboard approved.',
@@ -791,7 +791,7 @@ function attachedNote(attachment, text) {
 // A look picture in words (EJ loop 7): when a picture becomes the story's look with no words for it, its style is read from the picture
 // once (medium, light, palette, texture; never its subject), so the look line every sketch and reply reads matches the picture (the chat
 // had offered "painterly" textures against a sunlit film-photograph reference).
-const LOOK_SYSTEM = 'Describe only the visual style of this picture in one dense line of plain words (MEDIA_STYLE_PREFIX): the medium (photograph, 35mm film stock, 2D cel animation, oil painting, ink illustration), lens and lighting geometry, color palette and contrast, and surface grain or linework texture. Never describe who or what is in it, and never name a person or place. At most 45 words.';
+const LOOK_SYSTEM = 'Describe only the visual style of this picture in one dense line of plain words (MEDIA_STYLE_PREFIX): start with an explicit actual description of the medium (whether live-action 35mm film photography/cinematography, 2D hand-drawn cel animation, 3D CG animation, oil painting, or ink illustration), then lens depth-of-field and lighting geometry, color palette and grading contrast, and surface grain or linework texture. Never describe who or what is in it, and never name a person or place. At most 55 words.';
 // EJ: a person's, place's or object's picture is also kept in words on its record, so the story can be drawn again from text alone
 // (and the chat reads the look without the picture). What is in it only, never its style, which the look line holds.
 const SUBJECT_SYSTEM = {
@@ -824,7 +824,7 @@ export const lookDescriber = opts => {
   return media_id => describe(media_id, 'look');
 };
 
-const VISION_CACHE_SYSTEM = 'Describe this reference image in two dense plain-English clauses (at most 65 words total): (1) Visual style & medium (photograph/35mm film/2D animation/3D render/painting, lighting, color palette, lens & surface texture); (2) Subject (who or what is shown, estimated age, hair, facial features, clothing/wardrobe, and setting). Never invent names.';
+const VISION_CACHE_SYSTEM = 'Describe this reference image in two dense plain-English clauses (at most 75 words total): (1) Explicit medium and visual style description (state clearly whether it is live-action photography/35mm cinematography, 2D hand-drawn animation, 3D CG render, or illustration/painting, plus camera lens rendering, lighting geometry, color grading/palette, and surface texture/grain); (2) Subject (who or what is shown, estimated age, hair, facial features, clothing/wardrobe, and setting). Never invent names.';
 export async function describeAttachmentImage({ call, bytes, type }) {
   if (typeof call !== 'function' || !bytes?.length || !type) return '';
   const b64 = Buffer.from(bytes).toString('base64');

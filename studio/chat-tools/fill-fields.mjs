@@ -430,6 +430,19 @@ async function lookPicture(ctx, project) {
       if (img.media_id) id = img.media_id;
     }
   }
+  if (!id) {
+    for (const kind of ['characters', 'locations', 'props']) {
+      const found = await sa(ctx, 'story_atom_find', { project_id: project, kind }).catch(() => null);
+      const nodes = Array.isArray(found?.nodes) ? found.nodes : Array.isArray(found?.items) ? found.items : [];
+      for (const n of nodes) {
+        const full = await sa(ctx, 'story_atom_node', { project_id: project, node: n.node ?? n.id }).catch(() => null);
+        const mList = (Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : []).filter(m => m && !m.superseded);
+        const refId = mList.filter(m => m.role === 'reference' || m.role === 'icon').at(-1)?.media_id ?? null;
+        if (refId) { id = refId; break; }
+      }
+      if (id) break;
+    }
+  }
   const b = id && typeof ctx.mediaBytes === 'function' ? await ctx.mediaBytes(id).catch(() => null) : null;
   return b?.length ? { bytes: b, type: pictureType(b), ...(vision_summary ? { vision_summary } : {}) } : null;
 }
@@ -782,7 +795,7 @@ async function explore(ctx, project, a) {
     if (look) {
       firstBase = false;
       references = [{ bytes: look.bytes, type: look.type }];
-      refNote = ' The image is the look the person chose: match its medium, light, palette, grain and texture exactly; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
+      refNote = ' Image 1 is the style reference: match its exact medium (whether live-action 35mm film photography/cinematography, 2D/3D animation, or illustration), lighting, color grading, palette, lens depth of field, grain and surface texture; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
       if (look.vision_summary && (!txt(a.candidate_style) || /user'?s provided|reference image/i.test(txt(a.candidate_style)))) {
         a = { ...a, candidate_style: [txt(a.candidate_style), look.vision_summary].filter(Boolean).join(' ? ') };
       }
@@ -812,7 +825,10 @@ async function explore(ctx, project, a) {
     const candSuffix = type === 'style' && txt(a.candidate_style) ? ` (Candidate media style: ${txt(a.candidate_style)})` : '';
     options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place}${candSuffix} ${sketchContext(context)}` }));
   }
-  if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));
+  if (references.length) {
+    const stylePrefix = type === 'style' ? 'Create a new image, copy style from image 1. ' : '';
+    options = options.map(o => ({ ...o, prompt: `${stylePrefix}${o.prompt}${refNote}`, references }));
+  }
   if (firstBase) options = options.map(o => ({ ...o, first_base: true }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
