@@ -277,12 +277,12 @@ export function boardEditPrompt({ frames = [] }) {
     BOARD_TAIL);
 }
 
-// Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order (EJ, 2026-10-26):
-// 1 the cell guide, 2 the location sheet, 3 the cast sheet, then the prop sheet. The style is returned as text, not as an image.
-export function boardInputOrder({ template, cast = [], location, props = [], style_line }) {
+// Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order (Nik 2026-10-28, D-20261028-016):
+// 1 the cell guide (grid input png), 2 the location sheet, 3 the cast sheet, 4 the prop sheet, 5 the style reference sheet (when present).
+export function boardInputOrder({ template, cast = [], location, props = [], style_ref, style_line }) {
   if (!template) throw new Error('board_template_required');
   return {
-    images: [template, ...(location ? [location] : []), ...cast, ...props],
+    images: [template, ...(location ? [location] : []), ...cast, ...props, ...(style_ref ? [style_ref] : [])],
     style_sentence: clean(style_line),
   };
 }

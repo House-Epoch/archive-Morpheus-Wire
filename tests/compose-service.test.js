@@ -70,6 +70,14 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   // EJ 2026-10-26: the cell guide (layout sheet) → location → cast → props; the style is a sentence, not an image.
   assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop], 'cell guide → location → cast → props');
   assert.equal(r.style_sentence, 'Hand-inked noir, rain-soaked streets.');
+  // When style_ref is passed, it becomes the 5th input image (after layout, location, cast, prop) tagged with media_style.
+  const styleRefId = await crop(1024, 1024, '#555');
+  const rWithStyle = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', time_points: tps,
+    cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie }],
+    location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }],
+    style_ref: styleRefId, style_line: 'Hand-inked noir, rain-soaked streets.' }));
+  assert.deepEqual(rWithStyle.generation_inputs, [rWithStyle.sheets.layout, rWithStyle.sheets.location, rWithStyle.sheets.cast, rWithStyle.sheets.prop, styleRefId]);
+  assert.deepEqual(rWithStyle.provider_inputs[4], { media_id: styleRefId, role: 'image_references', node: 'media_style' });
   // The served compositor output must be usable by the real strict provider tool schema without caller conversion.
   const prepare = executionTools.find(tool => tool.name === 'prepare_provider_job');
   const request = { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',

@@ -152,7 +152,17 @@ export async function storyboardPlan(bi, slotsOf) {
       ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(cleanSource ? { source: cleanSource } : {}), ...(t.dialogue?.length ? { dialogue: t.dialogue } : {}),
       cast: t.cast ?? [], props: t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}) };
   });
-  const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
+  const compose = {
+    node: bi.node,
+    layout: 'shots',
+    time_points,
+    cast,
+    ...(location ? { location } : {}),
+    props,
+    ...(bi.style_ref ? { style_ref: bi.style_ref } : {}),
+    ...(bi.media_style ? { media_style: bi.media_style } : {}),
+    ...(bi.style_line ? { style_line: bi.style_line } : {}),
+  };
   const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), dialogue: t.dialogue ?? [] })),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
   return { compose, dissect, omitted };
@@ -164,6 +174,13 @@ async function prepareStoryboardItem(ctx, p, request) {
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
   const { compose, dissect, omitted } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
+    const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
+    if (gf?.style_ref && /^media_[0-9a-f]{32}$/i.test(gf.style_ref)) {
+      compose.style_ref = gf.style_ref;
+      compose.media_style = gf.media_style ?? 'media_style';
+    }
+  }
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });

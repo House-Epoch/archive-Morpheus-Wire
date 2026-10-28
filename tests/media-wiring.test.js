@@ -181,9 +181,11 @@ test('round 2: prop base is text only: no input, no style image, and the prop se
 });
 
 // ---------------------------------------------------------------- item 4: board one-shot inputs and sentence style
-test('item 4: board inputs are the cell guide, location, cast, props with the style as a sentence', () => {
-  const r = boardInputOrder({ template: 'T', cast: ['C'], location: 'L', props: ['P1', 'P2'], style_line: '  Noir, rain.  ' });
-  assert.deepEqual(r.images, ['T', 'L', 'C', 'P1', 'P2']);
+test('item 4: board inputs are the cell guide (grid input png), location, cast, props, and style reference sheet with the style as a sentence', () => {
+  const r = boardInputOrder({ template: 'T', cast: ['C'], location: 'L', props: ['P1', 'P2'], style_ref: 'S', style_line: '  Noir, rain.  ' });
+  assert.deepEqual(r.images, ['T', 'L', 'C', 'P1', 'P2', 'S']);
+  const rNoStyle = boardInputOrder({ template: 'T', cast: ['C'], location: 'L', props: ['P1', 'P2'], style_line: '  Noir, rain.  ' });
+  assert.deepEqual(rNoStyle.images, ['T', 'L', 'C', 'P1', 'P2']);
   assert.equal(r.style_sentence, 'Noir, rain.');
   assert.throws(() => boardInputOrder({ cast: ['C'] }), /board_template_required/);
 });

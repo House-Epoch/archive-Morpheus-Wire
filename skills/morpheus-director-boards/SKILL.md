@@ -22,12 +22,13 @@ free) groups the workspace's time points into boards by these rules; use it, nev
 
 ## Inputs, in order (04 media wiring)
 
-1. The CELL GUIDE (code-built 3×2, 3024×1296): each cell holds its number, that time point's graph details and its verbatim source text (last).
+1. The CELL GUIDE / grid input PNG (code-built 3×2, 3024×1296): each cell holds its number, that time point's graph details and its verbatim source text (last).
 2. The location sheet (the perspective icon first, then sub-locations; the dollhouse top-down last, cut first when crowded).
 3. The cast sheet (billing order; a state at the time point replaces its identity crops).
 4. The prop sheet (each prop's cell at the time point).
-The inputs are, in order: 1 the cell guide, 2 the location sheet, 3 the cast sheet, then the prop sheet.
-The style is a sentence, never an image.
+5. The style reference sheet (the 6-cell project/workspace style reference sheet).
+The inputs are, in order: 1 the cell guide (grid input PNG), 2 the location sheet, 3 the cast sheet, 4 the prop sheet, 5 the style reference sheet.
+The STYLE LINE sentence is also included in the prompt.
 
 **The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
 frame's verbatim text and dialogue, one per cell, in order). Send `graph: {style_line}` and the frames in `dissect`; a
@@ -67,7 +68,7 @@ are stitched from the TAGGED copies of the references.
 ## Never
 
 - Never mix two locations on one board, and never put more than nine cast on a cast sheet.
-- Never send the style as an image: it is a sentence in the storyboard prompt, built by the service.
+- Never omit any of the five available reference sheets (1: cell guide / grid input PNG, 2: location sheet, 3: cast sheet, 4: prop sheet, 5: style reference sheet) or the STYLE LINE sentence.
 - Never show the person the internal director board, a tagged copy or the layout sheet.
 - Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
 

@@ -43,7 +43,7 @@ export const composeTools = [
     description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
       '(the cell guide: each cell its number, that time point\'s graph details and its verbatim source, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
       'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
-      'plus generation_inputs media ids in the one-shot order (layout sheet as the cell guide → location → cast → prop); the STYLE LINE is a sentence in the prompt, not an image (style_sentence) ' +
+      'plus generation_inputs media ids in the one-shot order (1: layout sheet / grid input png as the cell guide → 2: location sheet → 3: cast sheet → 4: prop sheet → 5: style reference sheet) ' +
       'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
@@ -54,7 +54,10 @@ export const composeTools = [
         sublocations: z.array(z.object({ node: nodeId, icon: mediaId, connections: z.number().int().min(0).default(0) }).strict()).max(30).default([]) }).strict().optional(),
       props: z.array(z.object({ node: nodeId, name: name.optional(), connections: z.number().int().min(0).default(0), cell: mediaId,
         states: z.array(z.object({ node: nodeId, time_points: timePoints, cell: mediaId }).strict()).max(20).default([]) }).strict()).max(60).default([]),
-      // The project STYLE LINE, as the sentence the board prompt carries (the style is text, not a reference image).
+      // Optional style reference sheet media id (5th board input image) and its media_style node id.
+      style_ref: mediaId.optional(),
+      media_style: nodeId.optional(),
+      // The project STYLE LINE, as the sentence the board prompt carries.
       style_line: z.string().trim().min(1).max(2000).optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point'),
     run: async (ctx, p) => {
       const data = await composeBoardSheets(ctx, p);

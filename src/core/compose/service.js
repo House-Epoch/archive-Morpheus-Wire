@@ -130,17 +130,24 @@ export async function composeBoardSheets(ctx, p) {
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.prop = s.cut;
   }
-  // One-shot board inputs (spec 165): the cell guide (layout sheet), then location, cast, props (EJ 2026-10-26). The style is a sentence in
-  // the prompt (style_sentence), never an image.
+  // One-shot board inputs (Nik 2026-10-28, D-20261028-016): 1 the cell guide (layout sheet / grid input png), 2 location sheet,
+  // 3 cast sheet, 4 prop sheet, 5 style reference sheet (when passed as p.style_ref).
+  const styleRef = p.style_ref ?? null;
+  const styleNode = p.media_style ?? (styleRef ? 'media_style' : null);
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
-    location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_line: p.style_line });
+    location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_ref: styleRef, style_line: p.style_line });
   // The video's inputs after the director board keep their own order: location → cast → prop.
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
+    ...(styleRef ? { style_ref: styleRef } : {}),
     // Keep the media-id list for existing consumers; provider requests require typed input objects.
     generation_inputs, style_sentence,
-    provider_inputs: generation_inputs.map(media_id => ({ media_id, role: 'image_references' })),
+    provider_inputs: generation_inputs.map(media_id => ({
+      media_id,
+      role: 'image_references',
+      ...(styleRef && media_id === styleRef && styleNode ? { node: styleNode } : {}),
+    })),
     video_inputs_after_board: order,
     layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow })),
   };
