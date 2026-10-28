@@ -1261,7 +1261,7 @@ app.post('/studio-api/waves/preview', route(async (req, res) => {
 function waveTableItems(table) {
   return String(table ?? '').split('\n').map(l => l.split('|').map(c => c.trim()))
     .filter(c => c.length >= 4 && /^[a-z0-9_]+ · /.test(c[1]) && /^[a-z0-9_]+$/.test(c[2]))
-    .map(c => c[1].split(' · ')[0] + ':' + c[2]);
+    .map(c => { const parts = c[1].split(' · '); const tp = parts[2]?.split(/\s+/)[0]; return parts[0] + ':' + c[2] + (tp && /^[a-z0-9_]+$/.test(tp) ? ':' + tp : ''); });
 }
 /** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
 async function prepareWaveItems(person, project_id, wave_id) {

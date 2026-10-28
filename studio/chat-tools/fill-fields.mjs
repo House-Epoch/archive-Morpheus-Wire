@@ -619,7 +619,7 @@ export const forgetWorld = project => { for (const key of worlds.keys()) if (key
 export function sketchContext({ world = '', look = '' } = {}) {
   return [
     world ? `The story's world: ${world}.` : '',
-    look ? `The chosen look: ${look}.` : 'Render as a rough color concept frame of a film still, not a pencil drawing.',
+    look ? `The chosen look: ${look}.` : 'Render as a clean visual frame in the target medium (live action cinema, 2D/3D animation, Unreal/3D render, or stylistic art — never painterly concept art unless requested), not a pencil drawing.',
     'Keep faces, hair, clothing, buildings and objects true to this world and its period; nothing modern unless the story is set now.',
   ].filter(Boolean).join(' ');
 }

@@ -685,7 +685,7 @@ async function styleRefOnce(ctx, project, a) {
       .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
       .catch(() => undefined);
   }
-  return { linked: true, roles: ['style_ref'], tell: 'That picture is now the look of the story.' };
+  return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), tell: 'That picture is now the look of the story.' };
 }
 /** The look's clean picture: its plain reference (kept beside the sheet), else its style reference; null when the story has none. */
 async function currentLookPicture(ctx, project) {
@@ -706,7 +706,6 @@ const sheetPicture = bytes => {
  */
 async function styleSheet(ctx, project, a, media_id) {
   const workspace_id = await workspaceOf(ctx, project);
-  if (!workspace_id) return null;
   const picked = EXPLORE_ID.test(String(a.explore_id ?? '')) ? a.explore_id : null;
   const first = picked && typeof ctx.exploreBytes === 'function' ? await ctx.exploreBytes(picked) : null;
   const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
@@ -715,8 +714,8 @@ async function styleSheet(ctx, project, a, media_id) {
   const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
   const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture)];
   // Same pick, same trial, same workspace: the same sheet (Morpheus Wire answers a repeated key with the sheet it made).
-  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id, media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
-  const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, workspace_id, pictures, selected_by_person: true, idempotency_key: key }));
+  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
+  const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, ...(workspace_id ? { workspace_id } : {}), pictures, selected_by_person: true, idempotency_key: key }));
   return MEDIA_ID.test(String(out?.media_id ?? '')) ? out.media_id : null;
 }
 const isLookNote = n => isStyleNote(n?.fields) || Boolean(n?.style_ref) || String(n?.name ?? '').trim().toLowerCase() === STORY_LOOK;

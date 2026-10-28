@@ -140,6 +140,10 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   // is read from the text when the structured data has none (live 2026-10-25: reserve succeeded, the Studio recorded upload_reserve_failed).
   const media_id = data(reserved).media_id ?? mediaIdInText(reserved);
   if (!isMediaId(media_id)) throw coded('upload_reserve_failed', 502);
+  if (data(reserved).status === 'ready') {
+    const size = imageSize(bytes) || {};
+    return { media_id, width: size.width || null, height: size.height || null };
+  }
   const target = reserved?._meta?.upload;
   if (typeof target?.signedUrl !== 'string' || !target.signedUrl) throw coded('upload_capability_missing', 502);
   let put;

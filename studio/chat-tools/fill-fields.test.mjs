@@ -535,7 +535,7 @@ test('explore: every sketch carries the story world and the chosen look; with no
     assert.match(o.prompt, /The chosen look: weathered live-action period drama; brooding\./);
     assert.doesNotMatch(o.prompt, /pencil|sketch/i);
   }
-  assert.match(sketchContext({}), /^Render as a rough color concept frame of a film still, not a pencil drawing\./);
+  assert.match(sketchContext({}), /^Render as a clean visual frame in the target medium \(live action cinema, 2D\/3D animation, Unreal\/3D render, or stylistic art — never painterly concept art unless requested\), not a pencil drawing\./);
   forgetWorld('project_world');
 });
 

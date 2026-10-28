@@ -30,7 +30,7 @@ test('ok path: calls gpt-image-2 low 1024, writes the PNGs and returns urls', as
     assert.match(img.id, /^ex_[0-9a-f]{12}$/);
     assert.equal(img.url, '/studio-api/explore/' + img.id);
     assert.equal(img.label, 'Option ' + (i + 1));
-    assert.equal(img.prompt, 'Rough concept frame from the story, low detail, not final art: warm film look ' + (i + 1));
+    assert.equal(img.prompt, 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): warm film look ' + (i + 1));
   }
   assert.equal(calls.length, 2);
   for (const c of calls) {

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const MODEL = 'gpt-image-2';
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
 // No word that names a drawing medium ("sketch" made gpt-image-2 draw grey pencil): the medium comes from the prompt's chosen look.
-const PREFIX = 'Rough concept frame from the story, low detail, not final art: ';
+const PREFIX = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
 // Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
 const MAX_PER_CALL = 6;
 // Images made at once, and the wait before the one retry of a rate-limited or failed call.
