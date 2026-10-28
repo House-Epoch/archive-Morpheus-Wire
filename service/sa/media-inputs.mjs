@@ -88,12 +88,39 @@ export async function locationSlice(store, project_id, nodeId) {
   const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
   const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
     .map(p => ({ node: p.id, name: clean(p.name), description: text(p.description), appearance: text(p.fields?.appearance) }));
-  const slice = { ...place(loc), sub_locations: subs.map(place), props };
+  // Parent locations & surrounding world environment on the outside perimeter of this location slice
+  const parentNodes = [];
+  const seenParents = new Set([loc.id]);
+  for (let cur = loc; cur?.fields?.parent;) {
+    const pid = canonOf(cur.fields.parent);
+    if (!pid || seenParents.has(pid)) break;
+    seenParents.add(pid);
+    const pNode = nodes.find(n => n.id === pid && n.kind === LOCATION);
+    if (!pNode) break;
+    parentNodes.push(pNode);
+    cur = pNode;
+  }
+  const parentPlaces = parentNodes.map(place);
+  const worldSurround = nodes.filter(n => n.kind === 'setting' || n.kind === 'world')
+    .map(w => ({ node: w.id, name: clean(w.name), description: text(w.description) }))
+    .filter(w => w.description);
+  const parentTags = [
+    ...parentPlaces.map(p => {
+      const details = [p.interior_exterior, p.description, p.appearance, p.layout_notes, ...(p.fixtures || [])].filter(Boolean).join('; ');
+      return `Surrounding parent environment (${p.name ?? p.node})${details ? `: ${details}` : ''}`;
+    }),
+    ...worldSurround.map(w => `Surrounding world environment (${w.name ?? w.node}): ${w.description}`),
+  ];
+  const parent_slice = parentPlaces.length || worldSurround.length
+    ? { parents: parentPlaces, surrounding: worldSurround }
+    : null;
+  const slice = { ...place(loc), sub_locations: subs.map(place), props, ...(parent_slice ? { parent_slice } : {}) };
   const tags = [
     slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
     ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
+    ...parentTags,
   ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
   // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words (description, appearance, contents) that says how it is lit,
   // else the time of day from its time points (12-master-plan-board-verbatim: lighting from time point).

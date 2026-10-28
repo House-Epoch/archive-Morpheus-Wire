@@ -115,6 +115,10 @@ test('a location slice is the full place (fields, description, sub-locations, co
   assert.ok(!out.contents.some(t => /Julie|Ren/.test(t)));
   assert.equal(out.lighting, 'Brass lamps on the walls.', 'a place lit only in its appearance still has lighting');
   assert.equal(await locationSlice(store, project_id, 'character_ren'), null, 'a cast node is not a location');
+  const subSlice = await locationSlice(store, project_id, 'location_stair');
+  assert.ok(subSlice.slice.parent_slice, 'sub-location carries its parent_slice on the outside');
+  assert.equal(subSlice.slice.parent_slice.parents[0].node, 'location_lantern_room');
+  assert.ok(subSlice.contents.some(t => t.startsWith('Surrounding parent environment (Lantern room):')));
 });
 
 test('an identity maps CHARACTER NAME, APPEARANCE, AGE, WARDROBE and NOTABLE MARK; an age variant keeps its own age and its base wardrobe', async () => {

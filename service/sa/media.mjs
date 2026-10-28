@@ -83,6 +83,10 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
 
   if (target.table === 'sa_nodes') slot ??= locationSlot(target.row, role);
   if (target.table === 'sa_nodes' && LOCATION_SLOTS.includes(slot) && (role === 'icon') !== (slot === 'location_icon')) fail('SLOT_ROLE_MISMATCH');
+  if (role === 'style_ref' && target.table === 'sa_nodes' && target.row.kind === 'media_style') {
+    const proj = await getProject(store, project_id);
+    if (!proj.default_media_style) await store.update('sa_projects', { id: project_id }, { default_media_style: node });
+  }
   const at = new Date().toISOString();
   const link = { link_id, node, media_id, role, ...(slot ? { slot } : {}), workspace_id, time_point, rebase, at, stale: false };
   const result = { ok: true, node, media_id, snap_back: null, stale: [] };
