@@ -263,3 +263,17 @@ test('time points are numbered by position for the navigator, input untouched', 
   assert.deepEqual(s.graph.timepoints.map((t) => [t.id, t.index]), [['tp1', 0], ['tp2', 1], ['tp3', 2]]);
   assert.deepEqual(g.timepoints.map((t) => t.index), [3, 1, 2]);
 });
+
+test('internal time_point notes scratchpad nodes are filtered from the visual graph', () => {
+  const g: G = {
+    timepoints: [tp(1)],
+    nodes: [
+      node('character_lin', 'L4.CAST', 'Lin'),
+      node('information_time_point_0001_notes', 'L7.INFORMATION', 'time_point_0001 notes'),
+      node('information_validator', 'L7.INFORMATION', 'validator'),
+    ],
+    edges: [tpe('character_lin', 1), tpe('information_time_point_0001_notes', 1)],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.id), ['character_lin']);
+});

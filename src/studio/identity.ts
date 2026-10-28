@@ -255,11 +255,15 @@ export function shapeIdentities(g: Graph): Shaped {
   }
   for (const a of areaById.values()) for (const p of a.present) p.timepoints.sort(byIndex);
 
-  // output nodes
+  // output nodes (internal per-time-point pronoun mention scratchpads and validator reports are hidden from the visual graph)
+  const isInternalScratchNode = (n: GNodeT) =>
+    /^information_time_point_\d+_notes$/i.test(n.id) ||
+    /^time_point_\d+\s+notes$/i.test(String(n.label ?? '')) ||
+    n.id === 'information_validator';
   const outNodes: GNodeT[] = [];
   const outIds = new Set<string>();
   for (const n of nodes) {
-    if (canon(n.id) !== n.id) continue;
+    if (canon(n.id) !== n.id || isInternalScratchNode(n)) continue;
     const props = cleanProps(n.props as Record<string, unknown> | undefined);
     const names = memberLabels.get(n.id);
     if (names && names.length) props[NAMES_PROP] = names;
