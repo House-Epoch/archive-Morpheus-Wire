@@ -57,7 +57,7 @@ MCP catalog ids.
 | `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k, quality=high, thinking=high | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |

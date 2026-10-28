@@ -38,7 +38,7 @@ const TERMINAL = new Set(['completed', 'failed', 'nsfw', 'canceled', 'cancelled'
 
 // The live Higgsfield tool shapes Morpheus checks (params is "an object or a string"; medias[].{role,value}).
 const params = { anyOf: [{ type: 'object', additionalProperties: {}, required: ['model'], properties: { model: { type: 'string' }, prompt: { type: 'string' },
-  aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, quality: { type: 'string' },
+  aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, quality: { type: 'string' }, thinking: { type: 'string' },
   mode: { type: 'string' }, bitrate_mode: { type: 'string' }, generate_audio: { type: 'boolean' }, duration: { type: 'integer' },
   variant: { type: 'string' }, voice_type: { type: 'string' },
   medias: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, value: { type: 'string' } }, required: ['value', 'role'] } } } }, { type: 'string' }] };

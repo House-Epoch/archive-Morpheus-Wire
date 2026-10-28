@@ -27,6 +27,7 @@ test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a c
   assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 1.5, 'gpt_image_2_5']);
   assert.equal(price('cast_state').fallback_params.quality, 'high');
   assert.equal(price('storyboard').credits, 3);
+  assert.deepEqual([price('storyboard').params.resolution, price('storyboard').params.quality, price('storyboard').params.thinking], ['4k', 'high', 'high']);
   assert.deepEqual([price('comic_page').model, price('comic_page').params.variant, price('comic_page').params.quality, price('comic_page').params.aspect_ratio, price('comic_page').credits], ['gpt_image_2_5', 'flare', 'high', '2:3', 2.75]);
   const clip = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] });
   assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 15, 9, 54]);

@@ -34,6 +34,7 @@ test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop gri
     assert.equal(ROUTES[name].model, 'nano_banana_2_1', name);
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'high'], name);
   }
+  assert.deepEqual([ROUTES.storyboard.model, ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution, ROUTES.storyboard.args.quality, ROUTES.storyboard.args.thinking], ['nano_banana_2_1', '21:9', '4k', 'high', 'high']);
   assert.deepEqual([ROUTES.comic_page.model, ROUTES.comic_page.args.variant, ROUTES.comic_page.args.quality, ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.fallback], ['gpt_image_2_5', 'flare', 'high', '2:3', 'nano_banana_2_1']);
   for (const name of ['clip', 'clip_extend']) {
     assert.equal(ROUTES[name].model, 'seedance_2_5');

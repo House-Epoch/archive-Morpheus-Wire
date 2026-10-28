@@ -84,7 +84,7 @@ export function routeArguments(name, route, args, promptField) {
   }
   if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
   const aspect = params.aspect_ratio ?? ratio;
-  return { ...args, params: { ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+  return { ...args, params: { ...(route.args || {}), ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
 }
 const VIDEO_TOOL = /video/i;
 // Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.

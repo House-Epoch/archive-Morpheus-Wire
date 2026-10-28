@@ -31,7 +31,7 @@ The style is a sentence, never an image.
 
 **The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
 frame's verbatim text and dialogue, one per cell, in order). Send `graph: {style_line}` and the frames in `dissect`; a
-prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 21:9
+prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 21:9, resolution 4k, quality high, thinking high
 (3024×1296), dissected by code into six frames (1008×648, trimmed to 1008×567, upscaled to 1088×612). Reference sheets
 are stitched from the TAGGED copies of the references.
 
