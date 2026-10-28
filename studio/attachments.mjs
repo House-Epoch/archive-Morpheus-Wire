@@ -1,7 +1,37 @@
 // Chat attachments: the upload allowlist, the stored metadata, and what each kind becomes in the chat model's turn.
 //   Images go to the model as image parts (data URLs), PDFs, Word documents, Final Draft files and text files as the text
 //   the Studio converted once at upload (studio/convert.mjs, studio/store.mjs), audio and video as a note.
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { isFdx } from './convert.mjs';
+
+/**
+ * Inspects a real audio attachment buffer (>= 256 bytes) with ffprobe to extract duration_s,
+ * 5-second beat count (ceil(duration_s / 5)), and any embedded ID3 lyrics. Returns null on fake/tiny buffers.
+ */
+export function inspectAudio(bytes) {
+  if (!bytes || bytes.length < 256) return null;
+  const tmp = path.join(os.tmpdir(), 'mw-audio-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.mp3');
+  try {
+    writeFileSync(tmp, bytes);
+    const out = execFileSync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', tmp], { encoding: 'utf8', timeout: 4000 });
+    const fmt = JSON.parse(out)?.format;
+    const dur = Number(fmt?.duration);
+    if (!Number.isFinite(dur) || dur <= 0) return null;
+    const duration_s = Math.round(dur * 10) / 10;
+    const beats = Math.max(1, Math.ceil(dur / 5));
+    const tags = fmt?.tags || {};
+    const lyricsKey = Object.keys(tags).find(k => k.toLowerCase().startsWith('lyrics') || k.toLowerCase() === 'uslt');
+    const lyrics = lyricsKey && typeof tags[lyricsKey] === 'string' ? tags[lyricsKey].trim().slice(0, 6000) : null;
+    return { duration_s, beats, lyrics };
+  } catch {
+    return null;
+  } finally {
+    try { unlinkSync(tmp); } catch {}
+  }
+}
 
 export const ATTACHMENT_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENT_ID = /^att_[0-9a-f]{16}$/;
