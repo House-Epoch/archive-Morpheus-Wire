@@ -67,7 +67,7 @@ test('platform adapter: import uploads through a presigned URL (no key on the PU
   assert.deepEqual(r, { job_id: id, status: 'queued' }, 'the request id is the receipt job id Morpheus records');
   const flare = mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT);
   assert.equal(flare.length, 1);
-  assert.deepEqual(flare[0].body, { prompt: 'Noir. Six panels.', aspect_ratio: '21:9', resolution: '2k', quality: 'medium', image_urls: ['https://cdn.higgsfield.test/uploads/1.png'] });
+  assert.deepEqual(flare[0].body, { prompt: 'Noir. Six panels.', aspect_ratio: '21:9', resolution: '2k', quality: 'high', image_urls: ['https://cdn.higgsfield.test/uploads/1.png'] });
   assert.equal(flare[0].headers.authorization, 'Key ' + KEY);
   assert.match(flare[0].headers['idempotency-key'], /^[0-9a-f-]{36}$/);
   assert.ok(logs.some(l => l.event === 'dev_hf_platform_submit' && l.route_model === 'nano_banana_2_1' && l.substituted === true));
@@ -202,7 +202,7 @@ test('storyboard wave through the platform path: one flare submission per board,
   const flare = mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT);
   assert.equal(flare.length, 1);
   assert.equal(flare[0].body.aspect_ratio, '21:9');
-  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['2k', 'medium', 2]);
+  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['2k', 'high', 2]);
   assert.match(flare[0].body.prompt, /^Ink and watercolour, storm light\./);
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'response_received');
 

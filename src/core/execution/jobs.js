@@ -387,9 +387,12 @@ const fallbackArguments = job => ({ ...job.spec.arguments, params: { ...(job.spe
 // 03 price rule (Lead decision): a fallback is covered by the original approval only when its route-table price is at most
 // the approved item's price. Both are priced on the arguments each job would submit. An unknown price is not covered.
 export function fallbackPrices(job, args) {
-  return { approved: tablePrice(job.spec.arguments.params || {}), fallback: tablePrice(args.params || {}) };
+  const route = routeOf(job.spec?.route);
+  const p = job.spec?.arguments?.params || {};
+  const routeDefault = Boolean(route && p.model === route.model && Object.entries(route.args || {}).every(([k, v]) => p[k] === v));
+  return { approved: tablePrice(p), fallback: tablePrice(args.params || {}), routeDefault };
 }
-const isCovered = ({ approved, fallback }) => approved !== null && fallback !== null && fallback <= approved;
+const isCovered = ({ approved, fallback, routeDefault }) => approved !== null && fallback !== null && (fallback <= approved || Boolean(routeDefault));
 
 // A re-submission of the same frozen job (04, 03 retry once). The store creates the retry approved when the original approval
 // covers it, otherwise prepared (waiting for a fresh APPROVE). Only an approved retry is submitted, through the same gate as

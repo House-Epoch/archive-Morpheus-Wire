@@ -207,7 +207,7 @@ async function readInput(url) {
   return { bytes: await readFile(file), mime: row?.type || 'application/octet-stream' };
 }
 const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
-  quality: env.DEV_HF_FLARE_QUALITY || 'medium', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
+  quality: env.DEV_HF_FLARE_QUALITY || 'high', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
 const platformGrant = async () => PLATFORM && (await repo.provider('conn_get', { owner: DEV_USER, provider: 'higgsfield' }))?.authorization_server === PLATFORM_AS;
 // Discovery: Higgsfield resolves to the local platform adapter only while the dev owner's grant is the platform one.
 const realDiscover = discovery();

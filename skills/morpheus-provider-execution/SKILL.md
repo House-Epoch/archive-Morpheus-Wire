@@ -43,23 +43,23 @@ MCP catalog ids.
 | `prop_grid` | `generate_image` |  `seedream_5_flash` |  | — | — |
 
 `prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
-| `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
+| `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `location_draft` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
-| `location_icon` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `location_final` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `location_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
-| `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
-| `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
-| `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
+| `location_icon` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `location_final` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `location_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=high |
+| `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
@@ -75,7 +75,7 @@ Notes that change what you tell the person:
   OpenAI API, placed into the cast guide and cut by code (compose/cast-cells.js), 0.1 credit each. No provider job is prepared for it.
 - Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
   and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
-  Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
+  Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare high
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.

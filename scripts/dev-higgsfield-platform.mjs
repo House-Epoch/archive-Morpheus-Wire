@@ -14,7 +14,7 @@
 //   generate_image {params}       POST {base}/marketing-studio/image/flare {prompt, aspect_ratio, resolution, quality, image_urls}
 //                                 (THE PAID CALL). Every image route goes to this one endpoint (GPT Image 2.5 Flare): the route's
 //                                 model is not available on this path and is logged as substituted. resolution 4k/2k -> 2k,
-//                                 1k -> 1k; quality from params, else DEV_HF_FLARE_QUALITY (default medium). Returns
+//                                 1k -> 1k; quality from params, else DEV_HF_FLARE_QUALITY (default high). Returns
 //                                 { job_id: <request_id> }, the receipt Morpheus records.
 //   jobs_wait {jobs, timeout_seconds}  GET {base}/requests/{request_id}/status (free), mapped to Higgsfield's jobs_wait shape.
 // When replicateKey / openaiKey are provided by dev-local.mjs, generate_video (Seedance 2.5 480p with native audio on Replicate)
@@ -79,7 +79,7 @@ export function memoryMediaStore() { const m = new Map(); return { get: async id
  * storage (throws for anything else); media: fileMediaStore / memoryMediaStore; outputHostAllowed(host) -> bool (logged only).
  */
 export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fetchImpl = fetch, base = 'https://api.higgsfield.ai', readInput, media = memoryMediaStore(), log = () => {},
-  quality = 'medium', outputHostAllowed = () => true, sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
+  quality = 'high', outputHostAllowed = () => true, sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
   if (!key) throw Error('higgsfieldPlatform: key required');
   if (!['medium', 'high'].includes(quality)) throw Error('DEV_HF_FLARE_QUALITY must be medium or high');
   const auth = () => ({ Authorization: 'Key ' + key, Accept: 'application/json' });

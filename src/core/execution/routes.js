@@ -3,7 +3,7 @@
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
 //   Seedream 5 Flash      cast turnaround (EDIT of the template: image 1 template, image 2 style, optional image 3 photo; 1 credit) + prop grid (text-only, 1 credit)
 //                         + location step 1 draft (text only, or image 1 = the picked exploration picture of the place; 1 credit)
-//   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare medium is its fallback
+//   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare high is its fallback
 //   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
@@ -20,7 +20,7 @@ const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 const aspectArgs = ratio => (ratio === 'workspace' ? {} : { aspect_ratio: ratio });
 const text = (ratio, extra = {}) => ({ ...IMAGE, model: SEEDREAM, args: aspectArgs(ratio), fallback: null, ...extra });
 // Nik 2026-10-18: Nano Banana 2.1 for every edit / multi-ingredient image, even at 1.5 vs GPT medium.
-const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: aspectArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', ...aspectArgs(ratio) },
+const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: aspectArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'high', ...aspectArgs(ratio) },
   ...(ratio === 'workspace' ? { aspect: 'workspace' } : {}), ...extra });
 // Source sizes (Figma 413:2401): cast/location views 16:9 2048×1152, icon and prop 1:1 2048×2048. Recorded as `size` on the
 // route; the provider tool takes aspect_ratio, not a pixel size, so `size` is not sent with the job.
@@ -63,7 +63,7 @@ export const ROUTES = Object.freeze({
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
-  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '21:9' }, max_jobs: 2 }),
+  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'high', aspect_ratio: '21:9' }, max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 21:9 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
@@ -101,6 +101,7 @@ export const PRICE_TABLE = Object.freeze({
     { model: NANO, credits: 1.5 },
     { model: GPT, match: { quality: 'high', resolution: '4k' }, credits: 4.25 },
     { model: GPT, match: { quality: 'high', resolution: '2k' }, credits: 2.75 },
+    { model: GPT, match: { quality: 'high' }, credits: 2.75 },
     { model: GPT, match: { quality: 'medium' }, credits: 0.5 },
   // EJ 2026-10-26: one low-quality OpenAI picture (about $0.006 at cost).
   { model: OPENAI_GPT, match: { quality: 'low' }, credits: 0.1 },
