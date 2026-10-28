@@ -604,7 +604,7 @@ var f = [
 	}
 	snapAppearance() {
 		let e = this.selected ?? this.hover, t = e ? this.scopedNeighbours(e) : null;
-		for (let n of this.sim.nodes()) n.r = n.type === b ? n.act ? 7 : 4 : n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6, n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
+		for (let n of this.sim.nodes()) n.r = n.type === b ? mwTpR(n, this) : mwR(n, this), n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
 	}
 	freezeLayout(e = new Set(this.sim.nodes().map((e) => e.id))) {
 		this.keepLayout = !0, this.boost = !1, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
@@ -770,6 +770,7 @@ var f = [
 		return t;
 	}
 	visible(e) {
+		if (/(^|\.)(note|notes|tp_?note|time_?point_?note|explore_note)$/i.test(e.type || "")) return !1; // MW patch (navigator, 2026-10-28, Nik): time point notes are for the model only
 		return e.type === b ? !0 : this.solo.size ? this.solo.has(e.type) || this.solo.has(e.level) || this.solo.has(e.id) : !this.hiddenLevels.has(e.level) && !this.hiddenTypes.has(e.type) && !this.hiddenNodes.has(e.id);
 	}
 	releaseFrame(e) {
@@ -777,6 +778,7 @@ var f = [
 		t && (this.frameImages.delete(e), t.image.onload = t.image.onerror = null, t.container.destroy({ children: !0 }), t.texture?.destroy(!0));
 	}
 	frameSize(e) {
+		{ const q = mwFrame(e, this); if (q) return q; }
 		let t = this.W / Math.max(1, this.span), n = e.type === b ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2), r = e.thumbnail_ratio, i = typeof r == "number" && Number.isFinite(r) && r > 0 ? Math.max(.44, Math.min(2.5, r)) : 16 / 9, a = e.type === b ? 54 : 82, o = Math.max(18, Math.min(n, a * i));
 		return {
 			w: o,
@@ -849,7 +851,7 @@ var f = [
 		}
 		let a = this.selected ?? this.hover, o = a ? this.scopedNeighbours(a) : null;
 		for (let e of i) {
-			let t = e.act ? Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0)) : 2.6, n = e.act ? 7 : 4, r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
+			let t = mwR(e, this), n = mwTpR(e, this), r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
 			e.r += ((e.type === b ? n : t) - e.r) * lk, e.a += (r - e.a) * lk;
 		}
 		let s = this.edgeG.clear(), c = this.nodeG.clear(), l = new Set(i);
@@ -895,7 +897,7 @@ var f = [
 			if (o) {
 				let { w: a, h: s } = this.frameSize(e);
 				o.container.visible = !0, o.container.position.set(r, i), o.container.alpha = e.a, o.sprite.scale.set(Math.max(a / o.texture.width, s / o.texture.height));
-				let l = Math.min(8, s / 5);
+				let l = mwIsCast(e.type) ? Math.min(a, s) / 2 : Math.min(8, s / 5);
 				o.mask.clear().roundRect(-a / 2, -s / 2, a, s, l).fill(16777215);
 				let u = e === this.selected || e === this.hover, d = E(t, O(e, n), n ? 62 : 42);
 				c.roundRect(r - a / 2, i - s / 2, a, s, l).stroke({
@@ -1012,6 +1014,8 @@ var f = [
 		});
 		let o = /* @__PURE__ */ new Set();
 		// MW patch: a node's name is its own title, shown on the node when selected or hovered.
+		// MW patch (navigator, 2026-10-28, Nik): every visible node shows its name at all times.
+		for (let q of this.sim.nodes()) q.act && q.a > .15 && q.type !== b && !S(q.type) && o.add(q);
 		t && !S(t.type) && o.add(t);
 		this.hover && this.hover.type !== b && !S(this.hover.type) && o.add(this.hover);
 		for (let e of o) a.push({
@@ -1584,3 +1588,54 @@ function hiddenProp(key, value) {
 	return key === "identities" || /(^|_)(media|ids?)($|_)/i.test(key) || JSON.stringify(value ?? null).includes("media_id");
 }
 export { k as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, y as esc, h as levelOf, v as typeHue, g as typeName, castLooksHtml, hiddenProp };
+
+// MW patch (navigator, 2026-10-28, Nik): node size follows the free space around each node.
+// Characters up to a 512 px circle (r 256), locations up to 512 on the long side, time points with media up to 1K;
+// never below the old size; shrinks when neighbours compete (collision keeps comfortable spacing).
+const MW_MAX = { cast: 256, place: 256, tp: 512, other: 90 };
+const mwIsCast = (t) => /(^|\.)(cast|character)$/i.test(t || "");
+const mwIsPlace = (t) => /(^|\.)(location|place|setting)$/i.test(t || "");
+function mwGap(nav) {
+  const now = Math.floor(performance.now() / 250);
+  if (nav._mwGapT === now && nav._mwGap) return nav._mwGap;
+  nav._mwGapT = now; nav._mwGap = nav._mwGap || new Map();
+  try {
+    const all = nav.sim && typeof nav.sim.nodes === "function" ? nav.sim.nodes() : [];
+    const act = all.filter((q) => q.act && Number.isFinite(q.x) && (mwIsCast(q.type) || mwIsPlace(q.type) || q.type === "TIME_POINT"));
+    const pts = all.filter((q) => q.act && Number.isFinite(q.x)), gap = new Map();
+    if (pts.length > 4000) return nav._mwGap;
+    for (const a of act) {
+      let d = Infinity;
+      for (const o of pts) if (o !== a) { const h = Math.hypot(o.x - a.x, o.y - a.y) - (o._mwR ?? o.r ?? 4); if (h < d) d = h; }
+      gap.set(a.id, d);
+    }
+    nav._mwGap = gap;
+  } catch (err) { console.warn("mwGap", err); }
+  return nav._mwGap;
+}function mwFit(e, nav, min, max) {
+  const g = mwGap(nav).get(e.id); const room = Number.isFinite(g) ? g * 0.45 : max;
+  const prev = e._mwR ?? min, want = Math.max(min, Math.min(max, room));
+  const r = prev + (want - prev) * 0.08; e._mwR = r; return r;
+}
+function mwR(e, nav) {
+  if (!e.act) return 2.6;
+  const base = Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0));
+  const w = Math.min(1, 0.35 + Math.sqrt(e.sdeg ?? 0) / 6);
+  if (!mwIsCast(e.type) && !mwIsPlace(e.type)) return base;
+  const max = mwIsCast(e.type) ? MW_MAX.cast : MW_MAX.place * w;
+  return mwFit(e, nav, base, Math.max(base, max));
+}
+function mwTpR(e, nav) {
+  if (!e.act) return 4;
+  const media = nav.frameImages && nav.frameImages.has && nav.frameImages.has(e.id);
+  return media ? mwFit(e, nav, 7, MW_MAX.tp) : 7;
+}// MW patch (navigator, 2026-10-28, Nik): frames. Cast = circle up to 512; locations = native aspect, long side up to 512;
+// time points with media = native aspect, long side up to 1024. Everything else keeps its old frame.
+function mwFrame(e, nav) {
+  const r0 = e.thumbnail_ratio, ratio = typeof r0 == "number" && Number.isFinite(r0) && r0 > 0 ? Math.max(.44, Math.min(2.5, r0)) : 16 / 9;
+  const side = (L) => ratio >= 1 ? { w: L, h: L / ratio } : { w: L * ratio, h: L };
+  if (mwIsCast(e.type)) { const d = Math.max(34, Math.min(512, (e.r || 17) * 2)); return { w: d, h: d }; }
+  if (mwIsPlace(e.type)) return side(Math.max(34, Math.min(512, (e.r || 17) * 2)));
+  if (e.type === "TIME_POINT" && (e._mwR ?? 0) > 12) return side(Math.max(54, Math.min(1024, e._mwR * 2)));
+  return null;
+}
