@@ -15,7 +15,7 @@ export const MAX_OUTPUT_BYTES = 52428800; // the mwcp-media bucket and mwcp_medi
 // Higgsfield result CDNs. A leading dot allows any subdomain. Deployments can extend this with PROVIDER_OUTPUT_HOSTS_JSON;
 // the live list must be confirmed in the first paid acceptance run.
 export const OUTPUT_HOSTS = Object.freeze({
-  higgsfield: ['.higgsfield.ai', 'd8j0ntlcm91z4.cloudfront.net', 'd3u0tzju9qaucj.cloudfront.net'],
+  higgsfield: ['.higgsfield.ai', 'd8j0ntlcm91z4.cloudfront.net', 'd3u0tzju9qaucj.cloudfront.net', 'd3snorpfx4xhv8.cloudfront.net', '.replicate.delivery', 'replicate.delivery'],
   runway: [],
 });
 

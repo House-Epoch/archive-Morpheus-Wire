@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, routeOf } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, clipSeconds, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
-import { subtractDialogue } from '../prompts/presets.js';
+import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
@@ -63,6 +63,7 @@ export async function prepareWaveItem(ctx, p) {
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  if (request.route === 'clip') return prepareClipItem(ctx, p, request);
   if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
   const graph = await itemGraph(ctx, p, request);
   // The prompt field is the provider's default: a wave item never names its own.
@@ -170,6 +171,62 @@ async function prepareStoryboardItem(ctx, p, request) {
   const count = kind => omitted.filter(o => o.kind === kind).length;
   const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(', ');
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
+}
+
+async function prepareClipItem(ctx, p, request) {
+  const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  const now = (bi.time_points ?? []).map(t => t.time_point);
+  if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
+  const { compose } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
+  const { slot } = await currentSlots(ctx, p.project_id, bi.node, request.workspace_id);
+  const dirBoard = slot('director_board');
+  for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
+    await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
+  }
+  const orderedIds = [...(dirBoard ? [dirBoard] : []), ...(sheets.video_inputs_after_board ?? [])];
+  const inputs = orderedIds.map(media_id => ({ media_id, role: 'image_references' }));
+  const seconds = clipSeconds(bi.time_points?.length);
+  const refHeader = [
+    dirBoard && '[Image1] is the 6-panel Director Board showing the sequential scene compositions and character/location reference sidebar.',
+    sheets.sheets?.location && `[Image${dirBoard ? 2 : 1}] is the Location Reference Sheet (${bi.location?.name ?? 'location'}).`,
+    sheets.sheets?.cast && `The Cast Reference Sheet shows ${(bi.cast ?? []).map(c => c.name).join(', ')}.`,
+    sheets.sheets?.prop && `The Prop Reference Sheet shows ${(bi.props ?? []).map(pr => pr.name).join(', ')}.`,
+  ].filter(Boolean).join(' ');
+  const beats = (bi.time_points ?? []).map((tp, idx) => {
+    const t0 = idx * 5, t1 = (idx + 1) * 5;
+    const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
+    const lines = (tp.dialogue ?? []).map(d => {
+      const spk = d.speaker ? String(d.speaker).trim() : 'Character';
+      const isVo = /v\.?o\.?|voiceover|narrat/i.test(spk);
+      return isVo ? `${spk} voiceover narration: "${String(d.line ?? '').trim()}"` : `${spk} speaks aloud on camera: "${String(d.line ?? '').trim()}"`;
+    }).join(' ');
+    return `${t0}–${t1}s: ${act}${lines ? ' ' + lines : ''}`.trim();
+  }).join(' ');
+  const hasDialogue = (bi.time_points ?? []).some(tp => (tp.dialogue ?? []).length > 0);
+  const prompt = videoClipPrompt({
+    action: [refHeader, beats].filter(Boolean).join(' '),
+    lipsync: hasDialogue ? false : null,
+    maintain_sample_audio: false,
+    style_line: bi.style_line ?? '',
+  });
+  const dialogue = (bi.time_points ?? []).map(tp => ({
+    time_point: tp.time_point,
+    lines: (tp.dialogue ?? []).map(d => String(d.line ?? '').trim()).filter(Boolean),
+  }));
+  const params = { ...(request.arguments?.params ?? {}), duration: seconds };
+  return prepareProviderJob(ctx, {
+    ...request,
+    node: bi.node,
+    prompt,
+    inputs,
+    dialogue,
+    arguments: { params },
+    association: { node: bi.node, role: 'clip', slot: 'clip', time_point: bi.node, workspace_id: request.workspace_id },
+    provider: p.provider,
+    idempotency_key: p.idempotency_key,
+    prompt_field: 'params.prompt',
+  });
 }
 
 // A stored result that was never linked (its job carried no association, or its cut failed) is linked where its route says and

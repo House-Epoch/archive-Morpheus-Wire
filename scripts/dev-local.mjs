@@ -71,7 +71,7 @@ if (!isUserId(DEV_USER)) die('DEV_USER must look like user_<name> (Story Atom us
 
 // Keys are read once into this process and removed from the environment, so child processes (ffmpeg) never inherit
 // them and nothing here can reach a cloud database: the Supabase variables of a shared .env are dropped unused.
-const keys = { openai: env.OPENAI_API_KEY || '', higgsfield: env.HIGGSFIELD_API_KEY || '', higgsfieldMcp: env.HIGGSFIELD_MCP_ACCESS_TOKEN || '', service: env.DEV_SERVICE_TOKEN || '' };
+const keys = { openai: env.OPENAI_API_KEY || '', higgsfield: env.HIGGSFIELD_API_KEY || '', higgsfieldMcp: env.HIGGSFIELD_MCP_ACCESS_TOKEN || '', replicate: env.REPLICATE_API_TOKEN || '', service: env.DEV_SERVICE_TOKEN || '' };
 const PLATFORM = Boolean(keys.higgsfield) && env.DEV_HIGGSFIELD_PLATFORM !== '0';
 for (const k of Object.keys(env)) if (/^SUPABASE_/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD)$/.test(k)) delete env[k];
 
@@ -185,7 +185,7 @@ const appEnv = {
   PUBLIC_ORIGIN: 'https://localhost', // loadConfig accepts only https origins; nothing listens there.
   PROVIDER_TOKEN_KEY: providerTokenKey,
   PROVIDER_DISPATCH_ENABLED: 'true',
-  QUEUE_RUNNER_ENABLED: 'true',
+  QUEUE_RUNNER_ENABLED: 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
   ...(keys.service ? { SERVICE_TOKEN: keys.service } : {}),
   ...(keys.openai ? { OPENAI_API_KEY: keys.openai, ...(env.OPENAI_IMAGE_MODEL ? { OPENAI_IMAGE_MODEL: env.OPENAI_IMAGE_MODEL } : {}) } : {}),
   ...(keys.openai ? { WHISPER_URL: 'https://api.openai.com/v1/audio/transcriptions', WHISPER_API_KEY: keys.openai, WHISPER_MODEL: env.WHISPER_MODEL || 'whisper-1' } : {}),
@@ -206,13 +206,13 @@ async function readInput(url) {
   const row = (await db.query("select metadata->>'mimetype' type from storage.objects where bucket_id=$1 and name=$2", [BUCKET, path])).rows[0];
   return { bytes: await readFile(file), mime: row?.type || 'application/octet-stream' };
 }
-const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
+const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
   quality: env.DEV_HF_FLARE_QUALITY || 'medium', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
 const platformGrant = async () => PLATFORM && (await repo.provider('conn_get', { owner: DEV_USER, provider: 'higgsfield' }))?.authorization_server === PLATFORM_AS;
 // Discovery: Higgsfield resolves to the local platform adapter only while the dev owner's grant is the platform one.
 const realDiscover = discovery();
 const discover = async p => (p.id === 'higgsfield' && await platformGrant() ? { resource: LOCAL + PLATFORM_PATH, issuer: PLATFORM_AS, as: {} } : realDiscover(p));
-const app = createApp({ env: appEnv, service: { ...service, ui: null }, repo, discover, storyAtom });
+const app = createApp({ env: appEnv, service: { ...service, ui: service.ui || '<!doctype html><title>Morpheus Wire</title>' }, repo, discover, storyAtom });
 
 // The provider OAuth client for the dev connect flow: same store and sealing, callback on this loopback server. The sign-in
 // always uses the provider's real discovery; checks use the app's (which may be the platform adapter).
