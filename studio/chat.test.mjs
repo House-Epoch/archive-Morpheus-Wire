@@ -925,7 +925,7 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   assert.match(s, /graph, held, pipeline, node, time-point counts/);
   // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
   assert.match(s, /2 WORKSPACE: what we make \(a video or a comic\), its scope and its shape \(aspect\); set it first, even while the story builds\./);
-  assert.match(s, /3 LOOK: checkpoint 1\. Sketch candidate looks \(fill_fields explore, node "the story look"\); on a pick, cover style_ref\./);
+  assert.match(s, /3 LOOK: \(Style Sheet First\) checkpoint 1\./);
   assert.match(s, /4 COVER: making the cover gathers the settings, cast bases and main places/);
   assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile phases 2-5/);
 });

@@ -69,10 +69,11 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
 }
 
 // The sizes the image model makes: square, portrait (a cover, 2:3) and landscape (3:2).
-export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024'];
+export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024', '1:1', '9:16', '16:9'];
 // With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
 // the edit endpoint is used: the pictures go in as images, the prompt says what to make from them. Low quality, as for every sketch.
 const EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+const REPLICATE_ENDPOINT = 'https://api.replicate.com/v1/models/prunaai/p-image/predictions';
 // Reference pictures go in at most 1024 px on the long side (loop 7: a 1920 px sheet and a full portrait made three sketches take over
 // 30 s, past the turn); a picture that cannot be read is sent as it is.
 const REF_MAX_PX = 1024;
@@ -83,16 +84,58 @@ async function shrink(r) {
     return { bytes, type: 'image/jpeg', ext: 'jpg' };
   } catch { return { ...r, ext: 'png' }; }
 }
-async function generate(key, fetchImpl, prompt, size = '1024x1024', references = []) {
+
+async function generateWithReplicate(token, fetchImpl, prompt, aspectRatio = '1:1') {
+  const res = await fetchImpl(REPLICATE_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Token ' + token,
+      'Content-Type': 'application/json',
+      Prefer: 'wait=60',
+    },
+    body: JSON.stringify({
+      input: {
+        prompt,
+        aspect_ratio: aspectRatio,
+      },
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.text().catch(() => '');
+    throw explore('explore_failed', `Replicate failed (${res.status}): ${err}`);
+  }
+  const body = await res.json();
+  const output = Array.isArray(body?.output) ? body.output[0] : body?.output;
+  if (!output || typeof output !== 'string') {
+    throw explore('explore_failed', 'Replicate did not return an output URL');
+  }
+  const imgRes = await fetchImpl(output);
+  const imgBytes = Buffer.from(await imgRes.arrayBuffer());
+  const { default: sharp } = await import('sharp');
+  const png = await sharp(imgBytes).png().toBuffer();
+  return { png, outputTokens: 0, usd: 0.001 };
+}
+
+async function generate(key, fetchImpl, prompt, size = '1024x1024', references = [], options = {}) {
   let res;
   const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
+  const replicateToken = options.replicateToken ?? (process.env.TEST_OPENAI_ONLY ? null : process.env.REPLICATE_API_TOKEN);
+  if (!references.length && replicateToken) {
+    const ratio = (sized === '1024x1536' || sized === '9:16') ? '9:16' : ((sized === '1536x1024' || sized === '16:9') ? '16:9' : '1:1');
+    try {
+      return await generateWithReplicate(replicateToken, fetchImpl, prompt, ratio);
+    } catch (e) {
+      if (!key) throw e;
+    }
+  }
+  const stdSize = sized.includes('x') ? sized : (sized === '9:16' ? '1024x1536' : (sized === '16:9' ? '1536x1024' : '1024x1024'));
   try {
     if (references.length) {
       const form = new FormData();
       form.append('model', MODEL);
       form.append('prompt', prompt);
       form.append('quality', 'low');
-      form.append('size', sized);
+      form.append('size', stdSize);
       form.append('n', '1');
       const small = await Promise.all(references.map(shrink));
       small.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.${r.ext}`));
@@ -101,7 +144,7 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
       res = await fetchImpl(ENDPOINT, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: sized, n: 1 }),
+        body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: stdSize, n: 1 }),
       });
     }
   } catch { throw explore('explore_failed', 'The image could not be made.'); }
@@ -118,7 +161,7 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
  */
 export async function makeExploreImages({ person, project, prompts: asked, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
   if (!Array.isArray(asked) || asked.length < 1) throw explore('explore_failed', 'No options were given.');
-  if (!key) throw explore('explore_unavailable', 'Image examples are not available right now.');
+  if (!key && !process.env.REPLICATE_API_TOKEN) throw explore('explore_unavailable', 'Image examples are not available right now.');
   // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds four.
   const prompts = asked.slice(0, MAX_PER_CALL);
   const hash = String(person);

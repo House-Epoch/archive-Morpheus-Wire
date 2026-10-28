@@ -504,17 +504,30 @@ async function check(ctx, project, a) {
 
 // Sketch framings per type: each shows only what the story says, framed a different way (Nik 2026-10-25: demonstrate from context).
 const FRAMES = {
-  cast: [['Full figure', 'full-body character concept, standing, plain background'], ['Portrait', 'head-and-shoulders portrait, natural light'], ['In the story', 'in a moment from the story, in their setting']],
-  location: [['Wide view', 'wide establishing view'], ['Ground level', 'eye-level view, as a person in the scene sees it'], ['Detail', 'close detail of what defines the place']],
-  prop: [['Hero shot', 'the object alone, clear studio light'], ['In use', 'the object in use in its story moment'], ['Detail', 'close detail of its material and marks']],
-  // The style trial (morpheus-media-style, the six-cell style reference sheet): one look across the same six test scenes, people and
-  // places of this world but never the story's own characters or places, so the person judges coverage, not one lucky image.
-  style: [['Wide exterior', 'a wide exterior of this world in this look, not a named place of the story'],
-    ['Interior', 'an interior of this world in this look, not a named place of the story'],
-    ['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story'],
-    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story'],
-    ['Night light', 'a scene of this world at night or by lamplight, in this look, not a named place of the story'],
-    ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story']],
+  cast: [
+    ['Full figure', 'full-body character concept, standing, head-to-toe, plain background', '9:16'],
+    ['Portrait', 'head-and-shoulders portrait, natural light', '1:1'],
+    ['In the story', 'in a moment from the story, in their setting', '16:9'],
+  ],
+  location: [
+    ['Perspective view', 'eye-level perspective view inside the space, architectural depth', '1:1'],
+    ['Wide view', 'wide establishing perspective view', '1:1'],
+    ['Detail', 'close architectural detail of what defines the place', '1:1'],
+  ],
+  prop: [
+    ['Hero shot', 'the object alone, clear studio light', '1:1'],
+    ['In use', 'the object in use in its story moment', '1:1'],
+    ['Detail', 'close detail of its material and marks', '1:1'],
+  ],
+  // The style trial: six 1:1 scenarios testing one locked media style (lighting, color grading, animation/medium) across varied scenes.
+  style: [
+    ['Wide exterior', 'a wide exterior of this world in this look, not a named place of the story', '1:1'],
+    ['Interior', 'an interior of this world in this look, not a named place of the story', '1:1'],
+    ['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story', '1:1'],
+    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story', '1:1'],
+    ['Night light', 'a scene of this world at night or by lamplight, in this look, not a named place of the story', '1:1'],
+    ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story', '1:1'],
+  ],
 };
 const STORY_MAX = 900;
 const ERA_CUES_RE = /\b(Ming(?:\s+Dynasty)?|Qing(?:\s+Dynasty)?|Tang(?:\s+Dynasty)?|Song(?:\s+Dynasty)?|Han(?:\s+Dynasty)?|Joseon|Edo(?:\s+period)?|Meiji|Feudal|Medieval|Renaissance|Victorian|Edwardian|Regency|Ancient\s+[A-Z][a-z]+|Imperial\s+[A-Z][a-z]+|1[5-9]\d0s|20\d0s|cyberpunk|steampunk|post-apocalyptic|noir|western)\b/gi;
@@ -647,8 +660,9 @@ export function sketchOptions(node, type, context = {}) {
   const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
   // The story's setting (lane-chat D-20261025-017) when the world read gave none, so a sketch is never placed outside its story.
   const setting = !context.world && String(context.setting ?? '').trim() ? ` Story world & setting: ${String(context.setting).trim()}.` : '';
-  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame]) => ({
+  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame, size]) => ({
     label,
+    ...(size ? { size } : {}),
     prompt: `${node.name}, ${what}. ${frame}. ${facts}${setting} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
   }));
 }
