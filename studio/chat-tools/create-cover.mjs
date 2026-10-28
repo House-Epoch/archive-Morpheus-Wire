@@ -113,6 +113,7 @@ const yearsOf = said => {
   return n || null;
 };
 export function minorOf(node) {
+  const explicitAge = yearsOf(node?.fields?.age); if (explicitAge !== null) return explicitAge < 18;
   const text = [node?.fields?.age, node?.fields?.appearance, node?.description].filter(Boolean).join('. ');
   if (/\b(?:teenage|teenager|child)\b/i.test(text)) return true;
   const age = yearsOf(node?.fields?.age) ?? yearsOf(ageIn(text));
