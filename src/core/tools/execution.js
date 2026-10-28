@@ -5,6 +5,7 @@ import { ROUTES, assertRouteReady, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
 import { linkMedia } from '../execution/links.js';
+import { subtractDialogue } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
@@ -142,8 +143,13 @@ export async function storyboardPlan(bi, slotsOf) {
     if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
     else omitted.push({ node: pr.node, kind: 'prop' });
   }
-  const time_points = bi.time_points.map(t => ({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
-    ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.source ? { source: t.source } : {}), cast: t.cast ?? [], props: t.props ?? [], ...(t.action ? { action: t.action } : {}) }));
+  const time_points = bi.time_points.map(t => {
+    const cleanSource = t.source ? subtractDialogue(t.source, t.dialogue) : '';
+    const cleanAction = t.action ? (subtractDialogue(t.action, t.dialogue) || t.action) : '';
+    return { time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
+      ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(cleanSource ? { source: cleanSource } : {}), ...(t.dialogue?.length ? { dialogue: t.dialogue } : {}),
+      cast: t.cast ?? [], props: t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}) };
+  });
   const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
   const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), dialogue: t.dialogue ?? [] })),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
