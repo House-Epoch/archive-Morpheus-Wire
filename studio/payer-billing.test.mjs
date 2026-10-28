@@ -116,7 +116,7 @@ test('wallet picked: the image holds and settles the Morpheus Wallet, submitted 
   await images.approve('u1', v.image_id, { person: 'p1' });
   await images.jobOf(v.image_id);
   assert.deepEqual(wallet.calls.hold, [{ user: 'u1', amount: 5, ref: v.image_id }]);
-  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 2.75 }]);
   assert.equal(wallet.calls.release.length, 0);
   assert.equal(stub.submits().length, 1);
   assert.equal(stub.submits()[0].headers.Authorization, 'Key ' + KEY);
@@ -312,7 +312,7 @@ test('higgsfield card: frozen on the free image route, showing Morpheus Wire\'s 
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(mw.calls[0].args.route, 'image_free');
-  assert.deepEqual(mw.calls[0].args.arguments, { params: { aspect_ratio: '1:1', resolution: '1k', quality: 'medium' } });
+  assert.deepEqual(mw.calls[0].args.arguments, { params: { aspect_ratio: '1:1', resolution: '1k', quality: 'high' } });
   assert.equal(v.estimate_credits, 0.5);
   assert.equal(v.manifest_hash, CARD_HASH);
   assert.equal((await images.get('u1', v.image_id)).manifest_hash, CARD_HASH);
@@ -324,7 +324,7 @@ test('wallet card: no manifest hash and no press involved', async () => {
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'wallet' });
   const v = await images.request('u1', base);
   assert.equal(v.manifest_hash, null);
-  assert.equal(v.estimate_credits, 0.5);
+  assert.equal(v.estimate_credits, 2.75);
 });
 
 test('higgsfield press: only the card owner presses it, with the hash shown; a different or missing hash is refused and nothing runs', async () => {
@@ -373,16 +373,14 @@ test('higgsfield with no press configured: refused with higgsfield_press_unset b
   assert.equal(stub.calls.length, 0);
 });
 
-test('higgsfield: quality high at 1k is never offered (refused before any card); high at 2k and medium at 1k still are', async () => {
+test('higgsfield: quality high at 1k and 2k and medium at 1k are offered and prepared cleanly', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-hi-'));
   const stub = stubFetch(), mw = stubMw();
   const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
-  assert.deepEqual(await codeOf(images.request('u1', { ...base, quality: 'high', resolution: '1k' }, { person: 'P' })), { code: 'price_not_in_table', status: 409 });
-  assert.equal(mw.calls.length, 0);
-  assert.equal(stub.calls.length, 0);
+  assert.equal((await images.request('u1', { ...base, quality: 'high', resolution: '1k' }, { person: 'P' })).status, 'awaiting_approval');
   assert.equal((await images.request('u1', { ...base, quality: 'high', resolution: '2k' }, { person: 'P' })).status, 'awaiting_approval');
   assert.equal((await images.request('u1', { ...base, quality: 'medium', resolution: '1k' }, { person: 'P' })).status, 'awaiting_approval');
-  assert.equal(mw.count('prepare_provider_job'), 2);
+  assert.equal(mw.count('prepare_provider_job'), 3);
 });
 
 test('the press call: POST to Morpheus Wire\'s /internal/job_approve with the service token and the owner, no Studio key; returns the approved version', async () => {

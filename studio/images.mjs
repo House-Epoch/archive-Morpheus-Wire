@@ -352,7 +352,7 @@ export function createImages({
   return {
     async request(user, opts = {}, { person } = {}) {
       okUser(user);
-      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'medium', reference_media_ids = [] } = opts;
+      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [] } = opts;
       const { payer, usable } = await payerOf(user, person);
       payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
@@ -370,8 +370,7 @@ export function createImages({
       if (payer === 'higgsfield') {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
-        // Quality high at 1k has no price row on Morpheus Wire, so the Higgsfield payer never offers it (refused before any card).
-        if (quality === 'high' && resolution === '1k') throw fail(409, 'price_not_in_table');
+        // Quality high at 1k and 2k are priced at 2.75 credits on Morpheus Wire's PRICE_TABLE.
         if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
         if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');

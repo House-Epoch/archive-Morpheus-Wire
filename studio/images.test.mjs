@@ -59,7 +59,7 @@ test('request holds and submits nothing', async () => {
   const { wallet, higgsfield, images } = await setup();
   const v = await images.request('u1', base);
   assert.equal(v.status, 'awaiting_approval');
-  assert.equal(v.estimate_credits, 0.5);
+  assert.equal(v.estimate_credits, 2.75);
   assert.equal(wallet.calls.hold.length + wallet.calls.settle.length + wallet.calls.release.length, 0);
   assert.equal(higgsfield.calls.submit.length + higgsfield.calls.status, 0);
 });
@@ -75,10 +75,10 @@ test('approve happy path', async () => {
   assert.equal(higgsfield.calls.submit[0].key, v.image_id);
   assert.ok(!('image_urls' in higgsfield.calls.submit[0].body));
   assert.equal(higgsfield.calls.status, 3);
-  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 2.75 }]);
   const done = await images.get('u1', v.image_id);
   assert.equal(done.status, 'done');
-  assert.equal(done.credits_spent, 0.5);
+  assert.equal(done.credits_spent, 2.75);
   assert.equal(done.has_file, true);
   const f = await images.filePath('u1', v.image_id);
   assert.equal(f.contentType, 'image/png');
@@ -255,14 +255,14 @@ test('with the real wallet: approve -> hold 5, settle 0.5; nsfw -> everything re
   await ok.images.approve('u1', v.image_id, {});
   await ok.images.jobOf(v.image_id);
   let s = await wallet.summary('u1');
-  assert.deepEqual([s.balance, s.available, s.held], [99.5, 99.5, 0]);
-  assert.deepEqual(s.entries.map(e => [e.label, e.amount]), [['Returned', 4.5], ['Image', 0.5], ['Held for an image', 5], ['Test credits added', 100]]);
+  assert.deepEqual([s.balance, s.available, s.held], [97.25, 97.25, 0]);
+  assert.deepEqual(s.entries.map(e => [e.label, e.amount]), [['Returned', 2.25], ['Image', 2.75], ['Held for an image', 5], ['Test credits added', 100]]);
   const blocked = await setup({ wallet, higgsfield: fakeHiggs({ statuses: ['nsfw'] }) });
   const w = await blocked.images.request('u1', base);
   await blocked.images.approve('u1', w.image_id, {});
   await blocked.images.jobOf(w.image_id);
   s = await wallet.summary('u1');
-  assert.deepEqual([s.balance, s.available, s.held], [99.5, 99.5, 0]);
+  assert.deepEqual([s.balance, s.available, s.held], [97.25, 97.25, 0]);
   assert.equal((await blocked.images.get('u1', w.image_id)).status, 'failed');
 });
 
@@ -279,7 +279,7 @@ test('approved image is stored in Morpheus Wire: media_id on the done job, charg
   assert.equal(done.error, null);
   assert.equal(done.media_id, 'media_' + 'd'.repeat(32));
   assert.equal(done.media_error, null);
-  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 2.75 }]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].person, 'p1');
   assert.equal(calls[0].project, 'project_one');
@@ -301,7 +301,7 @@ test('a failed Morpheus Wire upload leaves the job done with media_error and the
   assert.equal(done.media_id, null);
   assert.equal(done.media_error, 'upload_put_failed');
   assert.equal(done.has_file, true);
-  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 0.5 }]);
+  assert.deepEqual(wallet.calls.settle, [{ user: 'u1', hold_id: 'hold_1', actual: 2.75 }]);
   assert.deepEqual(wallet.calls.release, []);
   const f = await images.filePath('u1', v.image_id);
   assert.deepEqual(await readFile(f.path), PNG);
