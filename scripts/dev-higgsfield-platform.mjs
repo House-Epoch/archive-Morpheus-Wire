@@ -271,13 +271,14 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
         if (st !== 'succeeded') {
           if (st === 'failed' && !custom.retried && /sensitive|E005|copyright/i.test(String(pred.error || '')) && custom.repInput) {
             const origImgs = Array.isArray(custom.repInput.reference_images) ? custom.repInput.reference_images : [];
+            const envImgs = origImgs.length === 5 ? [origImgs[1], origImgs[3]] : origImgs.filter((_, i) => i === 1 || i === 3);
             const safePrompt = String(custom.repInput.prompt || '')
               .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
               .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
               .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
               .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
               .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
-            const retryInput = { ...custom.repInput, prompt: safePrompt, reference_images: origImgs };
+            const retryInput = { ...custom.repInput, prompt: safePrompt, ...(envImgs.length ? { reference_images: envImgs } : {}) };
             log({ event: 'dev_seedance_2_5_e005_fallback', job_id: j.job_id, old_replicate_id: custom.replicate_id, reference_images: envImgs.length });
             const rRes = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
               method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
