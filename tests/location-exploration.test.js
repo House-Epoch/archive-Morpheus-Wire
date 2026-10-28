@@ -51,7 +51,7 @@ const prep = (extra = {}) => ({ project_id: PROJECT, idempotency_key: 'explore-p
   prompt_field: 'params.prompt', arguments: { params: {} }, node: 'location_bar', graph: GRAPH, ...extra });
 const pick = (media_id, extra = {}) => ({ slot: EXPLORATION_SLOT, role: 'reference', media_id, rebase: true, is_stale: false, ...extra });
 
-const TEXT_ONLY = 'Graphic noir, muted teal. Dollhouse cutaway seen from exactly 90 degrees above: THE LAST LIGHT BAR, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: jukebox, stairs, taps. Neutral overcast light, no shadows, no people, plain white surround, no labels.';
+const TEXT_ONLY = 'Graphic noir, muted teal. Full-environment top-down orthographic map grounded in its continuous surrounding world and parent exterior — never an isolated floating room or cutout in empty space. Dollhouse cutaway seen from exactly 90 degrees above: THE LAST LIGHT BAR, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: jukebox, stairs, taps. Include all details of the entire environment inside and outside the perimeter so the location sits naturally within its surrounding area and parent environment, never floating in the middle of nowhere. Neutral overcast light, no shadows, no people, no labels.';
 const SENTENCE = 'Use image 1, the place the person chose, as the visual reference: preserve its recognisable layout and style, and redraw it as this top-down view.';
 
 // (a) the prompt
@@ -64,7 +64,7 @@ test('locationDraftPrompt without an exploration picture is the text-only draft,
 test('locationDraftPrompt with an exploration picture puts the image 1 sentence straight after the style line', () => {
   const s = P.locationDraftPrompt({ style_line: STYLE, name: NAME, contents: ['jukebox', 'stairs', 'taps'], exploration: true });
   assert.equal(s, TEXT_ONLY.replace(STYLE + ' ', STYLE + ' ' + SENTENCE + ' '));
-  assert.ok(s.startsWith(STYLE + ' ' + SENTENCE + ' Dollhouse cutaway'));
+  assert.ok(s.startsWith(STYLE + ' ' + SENTENCE + ' ' + P.TOP_DOWN_ENV_PREFIX + ' Dollhouse cutaway'));
 });
 
 test('presetPrompt passes the exploration flag to the draft prompt', () => {

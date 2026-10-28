@@ -75,7 +75,7 @@ const keys = { openai: env.OPENAI_API_KEY || '', higgsfield: env.HIGGSFIELD_API_
 const PLATFORM = Boolean(keys.higgsfield) && env.DEV_HIGGSFIELD_PLATFORM !== '0';
 for (const k of Object.keys(env)) if (/^SUPABASE_/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD)$/.test(k)) delete env[k];
 
-const BASE = 'http://localhost:' + PORT; // signed storage URLs
+const BASE = 'http://' + (HOST === '::1' ? '[::1]' : HOST) + ':' + PORT; // signed storage URLs on exact bound host
 const LOCAL = 'http://127.0.0.1:' + PORT; // provider OAuth callback (RFC 8252 loopback literal)
 
 await mkdir(join(DIR, 'storage'), { recursive: true });

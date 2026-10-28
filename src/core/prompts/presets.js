@@ -17,13 +17,19 @@ const tags = list => (list || []).map(clean).filter(Boolean).join(', ');
 // INFERRED: with no contents, the "Contents: ." sentence is dropped rather than left empty.
 // EXPLORATION (EJ 2026-10-27): when the person picked an exploration picture of the place, it is image 1 and the sentence after the
 // style line says so. Without it the prompt is the text-only draft above, unchanged.
-export function locationDraftPrompt({ style_line, name, contents = [], exploration = false }) {
+export const TOP_DOWN_ENV_PREFIX = 'Full-environment top-down orthographic map grounded in its continuous surrounding world and parent exterior — never an isolated floating room or cutout in empty space.';
+export const TOP_DOWN_SURROUND_APPENDIX = 'Include all details of the entire environment inside and outside the perimeter so the location sits naturally within its surrounding area and parent environment, never floating in the middle of nowhere. Neutral overcast light, no shadows, no people, no labels.';
+
+export function locationDraftPrompt({ style_line, name, contents = [], parent_contents = [], exploration = false }) {
   const c = tags(contents);
+  const p = tags(parent_contents);
   return join(style_line,
     exploration && 'Use image 1, the place the person chose, as the visual reference: preserve its recognisable layout and style, and redraw it as this top-down view.',
+    TOP_DOWN_ENV_PREFIX,
     `Dollhouse cutaway seen from exactly 90 degrees above: ${clean(name)}, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin.`,
     c && `Contents: ${c}.`,
-    'Neutral overcast light, no shadows, no people, plain white surround, no labels.');
+    p && `Surrounding parent environment outside perimeter: ${p}.`,
+    TOP_DOWN_SURROUND_APPENDIX);
 }
 
 // Spec 168:2304, line 379, "STEP 2 · PERSPECTIVE = ICON · 1:1 · input: STEP 1":
@@ -77,14 +83,28 @@ export function locationContentsTags(slice = {}) {
   };
   const list = key => [].concat(slice[key] ?? []).filter(keep).map(text).filter(Boolean);
   const kind = clean(slice.interior_exterior ?? slice.type).toLowerCase();
+  const parentItems = [].concat(
+    slice.parent_slice?.parents ?? [],
+    slice.parent_slice?.surrounding ?? [],
+    slice.parents ?? [],
+    slice.parent && typeof slice.parent === 'object' ? [slice.parent] : [],
+    slice.surrounding ?? [],
+    slice.environment ?? []
+  ).filter(keep).map(p => {
+    const t = text(p);
+    return t ? `Surrounding parent environment: ${t}` : '';
+  }).filter(Boolean);
   const out = [
     kind === 'interior' || kind === 'exterior' ? kind : '',
     dropPeopleSentences(slice.description, names),
+    dropPeopleSentences(slice.appearance, names),
     ...list('fixtures'),
     ...list('props'),
     ...list('objects'),
     ...list('sublocations'),
+    ...list('sub_locations'),
     dropPeopleSentences(slice.layout_notes ?? slice.layout, names),
+    ...parentItems,
   ].map(clean).filter(Boolean);
   return [...new Set(out)];
 }

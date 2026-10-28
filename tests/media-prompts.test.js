@@ -4,14 +4,14 @@ import * as P from '../src/core/prompts/presets.js';
 
 test('location step 1 draft is the spec sentence with name, style and contents filled',()=>{
   assert.equal(P.locationDraftPrompt({style_line:'Graphic noir, muted teal.', name:'THE LAST LIGHT BAR', contents:['jukebox','stairs','taps']}),
-    'Graphic noir, muted teal. Dollhouse cutaway seen from exactly 90 degrees above: THE LAST LIGHT BAR, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: jukebox, stairs, taps. Neutral overcast light, no shadows, no people, plain white surround, no labels.');
+    'Graphic noir, muted teal. Full-environment top-down orthographic map grounded in its continuous surrounding world and parent exterior — never an isolated floating room or cutout in empty space. Dollhouse cutaway seen from exactly 90 degrees above: THE LAST LIGHT BAR, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: jukebox, stairs, taps. Include all details of the entire environment inside and outside the perimeter so the location sits naturally within its surrounding area and parent environment, never floating in the middle of nowhere. Neutral overcast light, no shadows, no people, no labels.');
 });
 
 test('location step 1 drops the contents sentence when there are no contents',()=>{
   const s = P.locationDraftPrompt({style_line:'', name:'ALLEY', contents:[]});
   assert.ok(!s.includes('Contents'));
-  assert.ok(s.startsWith('Dollhouse cutaway seen from exactly 90 degrees above: ALLEY, with the roof lifted off'));
-  assert.ok(s.endsWith('plain white surround, no labels.'));
+  assert.ok(s.startsWith(P.TOP_DOWN_ENV_PREFIX + ' Dollhouse cutaway seen from exactly 90 degrees above: ALLEY, with the roof lifted off'));
+  assert.ok(s.endsWith(P.TOP_DOWN_SURROUND_APPENDIX));
 });
 
 test('location step 2 perspective is the spec sentence with name, contents and lighting',()=>{

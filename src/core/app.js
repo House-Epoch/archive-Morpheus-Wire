@@ -118,7 +118,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     if ((oauth || req.path === '/mcp' || req.path.startsWith('/operations')) && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
     next();
   });
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '64mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
   oauthRoutes(app, repo, config);

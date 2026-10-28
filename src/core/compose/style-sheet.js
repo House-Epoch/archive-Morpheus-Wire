@@ -42,7 +42,7 @@ const picture = z.union([
   z.object({ data_base64: z.string().min(16).max(Math.ceil(MAX_PICTURE_BYTES * 4 / 3) + 8), mime_type: z.enum(['image/png', 'image/jpeg', 'image/webp']) }).strict(),
 ]);
 export const styleSheetInput = z.object({
-  project_id: projectId, workspace_id: workspaceId, pictures: z.array(picture).min(1).max(CELLS),
+  project_id: projectId, workspace_id: workspaceId.optional(), pictures: z.array(picture).min(1).max(CELLS),
   selected_by_person: z.literal(true), idempotency_key: z.string().min(8).max(100),
 }).strict();
 
@@ -72,12 +72,14 @@ async function bytesOf(ctx, project_id, pic) {
 
 export async function makeStyleSheet(ctx, p) {
   // Story Atom confirms the person owns the project and the workspace before anything is read or stored (as the style import does).
-  await ctx.storyAtom.requiredMedia(ctx.owner, p.project_id, p.workspace_id);
+  if (p.workspace_id) await ctx.storyAtom.requiredMedia(ctx.owner, p.project_id, p.workspace_id);
+  else if (ctx.storyAtom?.graphFields) await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id });
   const sources = [];
   for (const pic of p.pictures) sources.push(await bytesOf(ctx, p.project_id, pic));
   const sheet = await composeStyleSheet(sources.map(s => s.bytes));
-  const key = hash(JSON.stringify([ctx.owner, p.project_id, p.workspace_id, p.idempotency_key]));
-  const metadata = { kind: 'morpheus.style_sheet/v1', workspace_id: p.workspace_id, source: 'style_sheet', grid: sheet.grid,
+  const wsId = p.workspace_id ?? null;
+  const key = hash(JSON.stringify([ctx.owner, p.project_id, wsId, p.idempotency_key]));
+  const metadata = { kind: 'morpheus.style_sheet/v1', workspace_id: wsId, source: 'style_sheet', grid: sheet.grid,
     pictures: sources.map(s => ({ media_id: s.media_id ?? null, sha256: s.sha256 ?? null })), selection_asserted_by: 'agent_after_person_pick' };
   const reservation = await ctx.repo.media(ctx.owner, 'reserve_media_upload', { project_id: p.project_id, idempotency_key: 'style-sheet-reserve-' + key,
     filename: 'style_reference_sheet.png', mime_type: 'image/png', size: sheet.bytes.length, metadata });
@@ -90,10 +92,10 @@ export async function makeStyleSheet(ctx, p) {
   }
   if (media.status !== 'ready' || media.variant !== 'clean') throw fail('style_import_not_ready', 409);
   return {
-    data: { project_id: p.project_id, workspace_id: p.workspace_id, media_id: media.media_id, status: 'ready', mime_type: 'image/png',
+    data: { project_id: p.project_id, workspace_id: wsId, media_id: media.media_id, status: 'ready', mime_type: 'image/png',
       width: sheet.width, height: sheet.height, grid: sheet.grid, pictures: p.pictures.length, url: await ctx.repo.preview(media.object_path), expires_in: 300,
       linked: false, paid: false,
-      next_action: { kind: 'link_media', tool: 'link_node_media', arguments: { project_id: p.project_id, workspace_id: p.workspace_id, node: p.workspace_id,
+      next_action: { kind: 'link_media', tool: 'link_node_media', arguments: { project_id: p.project_id, ...(wsId ? { workspace_id: wsId } : {}), node: wsId ?? 'media_style_the_story_look',
         media_id: media.media_id, role: 'style_ref', slot: 'style_reference', idempotency_key: 'style-sheet-link-' + key } } },
     summary: 'The STYLE REFERENCE sheet is ready (' + p.pictures.length + ' picture' + (p.pictures.length === 1 ? '' : 's') + '). Link it to the workspace, then record the workspace style in Story Atom. No paid job ran.',
   };

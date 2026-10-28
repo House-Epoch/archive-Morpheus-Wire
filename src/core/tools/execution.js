@@ -114,7 +114,8 @@ export async function storyboardPlan(bi, slotsOf) {
     const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
     const states = await statesOf('cast', c, slotsOf);
     cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
-    sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}) });
+    const sheetId = slot('cast_turnaround') || (typeof c.sheet === 'string' && c.sheet !== 'skip' ? c.sheet : undefined);
+    sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) });
   }
   let location;
   if (bi.location) {
