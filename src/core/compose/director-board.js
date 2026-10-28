@@ -47,12 +47,16 @@ export function castSidebarLayout(n) {
   return out;
 }
 
-// The text band under a frame: dialogue (speaker and line), the verbatim source of that time point, the time point.
+// The text band under a frame: action, dialogue (speaker and line), and clean source text.
+// Stripped of 'time point' and 'SOURCE (verbatim, this time point):' boilerplate per Nik directive.
 export function bandParagraphs(tp) {
+  const act = tp.action ? String(tp.action).trim() : '';
+  const dlg = (tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"');
+  const src = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
   return [
-    ...(tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"'),
-    tp.verbatim ? 'SOURCE (verbatim, this time point): ' + tp.verbatim : '',
-    'time point ' + tp.time_point + ' · 5 s',
+    act,
+    ...dlg,
+    src,
   ].filter(Boolean);
 }
 
