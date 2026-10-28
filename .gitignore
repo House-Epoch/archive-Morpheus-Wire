@@ -20,3 +20,6 @@ Thumbs.db
 
 # Story Atom runtime data
 story-atom-data/
+
+.worktrees/
+.dev-local-store.json*

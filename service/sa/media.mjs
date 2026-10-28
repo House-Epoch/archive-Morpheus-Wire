@@ -209,8 +209,11 @@ export async function requiredMedia(store, project_id, workspace_id) {
   const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
     has_media: has(currentLinks(s.media), ['state', 'reference'], workspace_id), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
       .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference'], workspace_id) })) });
-  // a location step is filled only by a link of that very slot (one draft never fills the final)
-  const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
+  // a location step is filled only by a link of that very slot (one draft never fills the final; Morpheus Wire links location_final under slot location_topdown)
+  const needSlot = (n, slot) => {
+    const matchSlot = l => l.slot === slot || (slot === 'location_final' && l.slot === 'location_topdown');
+    if (!currentLinks(n.media).some(l => matchSlot(l) && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' });
+  };
   // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
   // route prop_grid) over the base and every CONFIRMED, not-dropped state, required only while a confirmed state has no cell
   // image. Never prop_mode: a prop state is a cell of its grid. states = the ordered state ids, n = how many states (the base is cell 1).

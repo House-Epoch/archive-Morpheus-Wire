@@ -95,14 +95,16 @@ export async function locationSlice(store, project_id, nodeId) {
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
   ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
-  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words (description, then appearance) that says how it is lit (a place
-  // without one had every perspective refused, preset_field_missing). Never guessed: none stays null.
-  const said = [loc.fields?.lighting, ...[text(loc.description), text(loc.fields?.appearance)].flatMap(v => String(v ?? '').split(/(?<=[.;])\s+/))].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
+  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words (description, appearance, contents) that says how it is lit,
+  // else the time of day from its time points (12-master-plan-board-verbatim: lighting from time point).
+  const said = [loc.fields?.lighting, ...[text(loc.description), text(loc.fields?.appearance), ...asStrings(loc.fields?.contents).map(text)].flatMap(v => String(v ?? '').split(/(?<=[.;])\s+/))].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
   // Whole words only ("lit" is not "little"); a sentence that says light outright wins over one that only names a lamp, the latest first.
-  const strong = /\b(?:light|lights|lighting|lit|sunlight|sunlit|moonlight|moonlit|candlelight|glow|glows|glowing)\b/i;
-  const weak = /\b(?:lamps?|lanterns?|sun|moon|candles?|dusk|dawn|shadows?)\b/i;
+  const strong = /\b(?:light|lights|lighting|lit|sunlight|sunlit|moonlight|moonlit|candlelight|glow|glows|glowing|daylight)\b/i;
+  const weak = /\b(?:lamps?|lanterns?|sun|moon|candles?|dusk|dawn|shadows?|morning|afternoon|evening|night|twilight|sunset|sunrise|noon)\b/i;
   const latest = re => [...said].reverse().find(t => re.test(t));
-  const lighting = clean(loc.fields?.lighting) ?? latest(strong) ?? latest(weak) ?? null;
+  const tod = here.map(t => clean(t.time_of_day)).find(Boolean) ?? null;
+  const hasLocMedia = Array.isArray(loc.media) && loc.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role));
+  const lighting = clean(loc.fields?.lighting) ?? latest(strong) ?? latest(weak) ?? (tod ? `${tod} lighting` : (hasLocMedia || slice.description || slice.appearance ? 'natural ambient lighting' : null));
   return { node: loc.id, contents: [...new Set(tags)], slice: { ...slice, lighting }, lighting };
 }
 
@@ -112,20 +114,29 @@ const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] 
 
 /**
  * A cast identity's fields. Age: the age field, else the age stated in the appearance (an age variant falls back to its base's
- * appearance): a number when one is stated, else the age as worded ("mid-twenties"). Wardrobe: the wardrobe nodes worn by this identity or its base. Notable mark: the lasting marks, joined.
+ * appearance): a number when one is stated, else the age as worded ("mid-twenties"). When an identity image (reference/icon/sheet
+ * or picture field) is present on the node or its base, unset appearance/age/wardrobe fall back to the image identity.
  */
 export async function identityFields(store, project_id, nodeId) {
   const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
   const n = nodes.find(x => x.id === canonOf(nodeId) && x.kind === CAST);
   if (!n) return null;
   const base = n.fields?.identity_of ? nodes.find(x => x.id === n.fields.identity_of) : null;
-  const appearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance);
+  const hasImage = Boolean(
+    clean(n.fields?.picture) || clean(base?.fields?.picture) ||
+    [n, base].filter(Boolean).some(c => Array.isArray(c.media) && c.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role)))
+  );
+  const rawAppearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance) ?? clean(n.fields?.picture) ?? clean(base?.fields?.picture);
+  const appearance = rawAppearance ?? (hasImage ? (clean(n.description) ?? clean(base?.description) ?? 'as shown in the reference portrait') : null);
   const own = Number(n.fields?.age);
-  const age = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own) ? own : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance));
+  const statedAge = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own)
+    ? own
+    : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance) ?? splitLook(n.description)?.age ?? agePhrase(n.description));
+  const age = statedAge ?? (hasImage ? 'as shown in the reference portrait' : null);
   const owners = new Set([n.id, base?.id].filter(Boolean));
   const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
     .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
-  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? null;
+  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? (hasImage ? 'as shown in the reference portrait' : null);
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
   return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark };
 }

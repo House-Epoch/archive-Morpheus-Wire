@@ -80,3 +80,15 @@ test('the sheet field: filled when the front piece lands (also when an old link 
   const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(1) });
   assert.deepEqual(b.cast.map(c => [c.node, c.sheet]), [['character_ivo', m('a')]]);
 });
+
+test('identity = image: a cast member with a linked reference portrait resolves appearance, age and wardrobe from the image identity when unset', async () => {
+  const { graphFields } = await import('../../service/sa/media-inputs.mjs');
+  const store = await seed([
+    { id: 'character_lin', kind: 'characters', name: 'Lin', fields: {}, media: [{ link_id: 'l_lin', media_id: 'media_' + 'b'.repeat(32), role: 'reference', slot: 'exploration_base' }] },
+  ]);
+  const id = (await graphFields(store, { project_id: P, node: 'character_lin' })).identity;
+  assert.equal(id.character_name, 'Lin');
+  assert.equal(id.appearance, 'as shown in the reference portrait');
+  assert.equal(id.age, 'as shown in the reference portrait');
+  assert.equal(id.wardrobe, 'as shown in the reference portrait');
+});
