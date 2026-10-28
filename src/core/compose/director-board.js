@@ -62,6 +62,9 @@ export function bandParagraphs(tp) {
 
 const piece = async (cast, name) => {
   const im = cast.images || {};
+  if (name === 'sheet') {
+    return im.sheet || im.icon || im.front || null;
+  }
   if (name.startsWith('strip_')) {
     // The head trio strip, cut in three for E1 · E2 · E3.
     if (!im.strip) return null;
@@ -87,11 +90,23 @@ export async function composeDirectorBoard({ frames, cast = [], location = null 
   }
   svg += '</svg>';
   const shown = cast.slice(0, BOARD.max_cast);
-  for (const p of castSidebarLayout(shown.length)) {
+  const castParts = castSidebarLayout(shown.length);
+  let usedCastBottom = BOARD.cast.y;
+  for (const p of castParts) {
     const bytes = await piece(shown[p.cast], p.piece);
-    if (bytes) layers.push({ input: await fitInto(bytes, p.width, p.height), left: BOARD.cast.x + p.x, top: BOARD.cast.y + p.y });
+    if (bytes) {
+      layers.push({ input: await fitInto(bytes, p.width, p.height), left: BOARD.cast.x + p.x, top: BOARD.cast.y + p.y });
+      usedCastBottom = Math.max(usedCastBottom, BOARD.cast.y + p.y + p.height);
+    }
   }
-  if (location) layers.push({ input: await fitInto(location, BOARD.location.w, BOARD.location.h), left: BOARD.location.x, top: BOARD.location.y });
+  if (location) {
+    const locTop = castParts.length ? Math.min(BOARD.location.y, usedCastBottom + 16) : BOARD.cast.y;
+    const availH = BOARD.height - 16 - locTop;
+    const locW = availH > BOARD.location.h ? BOARD.sidebar.w : BOARD.location.w;
+    const locX = availH > BOARD.location.h ? BOARD.sidebar.x : BOARD.location.x;
+    const locH = Math.max(BOARD.location.h, availH);
+    layers.push({ input: await fitInto(location, locW, locH), left: locX, top: locTop });
+  }
   layers.push({ input: Buffer.from(svg), left: 0, top: 0 });
   const bytes = await sharp({ create: { width: BOARD.width, height: BOARD.height, channels: 3, background: '#fff' } }).composite(layers).png().toBuffer();
   return { bytes, mime_type: 'image/png', width: BOARD.width, height: BOARD.height, frames: frames.length, cast: shown.map(c => c.node), dropped_cast: cast.slice(BOARD.max_cast).map(c => c.node) };

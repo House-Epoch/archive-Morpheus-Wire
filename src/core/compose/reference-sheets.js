@@ -112,10 +112,14 @@ export const CAST_ORDER = Object.freeze(['front', 'back', 'icon', 'back_of_head'
 export function castItems(cast) {
   const billed = [...cast].sort((a, b) => (a.billing ?? 999) - (b.billing ?? 999) || String(a.node).localeCompare(String(b.node))).slice(0, CAST_CAP);
   const items = [];
-  billed.forEach((c, b) => {
-    const pieces = [...CAST_ORDER.map(name => [name, c.images?.[name]]), ...(c.images?.rest || []).map((img, k) => ['rest_' + (k + 1), img])].filter(([, img]) => img);
-    pieces.forEach(([name, bytes], rank) => items.push({ key: c.node + ':' + name, node: c.node, bytes, priority: rank * CAST_CAP + b }));
-  });
+  const maxPieces = Math.max(1, ...billed.map(c => CAST_ORDER.length + (c.images?.rest?.length ?? 0)));
+  for (let rank = 0; rank < maxPieces; rank++) {
+    billed.forEach((c, b) => {
+      const name = rank < CAST_ORDER.length ? CAST_ORDER[rank] : 'rest_' + (rank - CAST_ORDER.length + 1);
+      const bytes = rank < CAST_ORDER.length ? c.images?.[name] : c.images?.rest?.[rank - CAST_ORDER.length];
+      if (bytes) items.push({ key: c.node + ':' + name, node: c.node, bytes, priority: rank * CAST_CAP + b });
+    });
+  }
   return { items, dropped: cast.length > CAST_CAP ? [...cast].sort((a, b) => (a.billing ?? 999) - (b.billing ?? 999)).slice(CAST_CAP).map(c => c.node) : [] };
 }
 export async function castSheet(cast) {
@@ -140,7 +144,78 @@ export function locationItems(location) {
 export async function locationSheet(location) {
   const items = locationItems(location);
   if (!items.length) throw fail('invalid_sheet');
-  return { ...(await render(items)), kind: 'location' };
+  const rendered = await render(items);
+  // Maximize the top-down view inside its available space when placed last so there is no unused canvas space.
+  const topKey = location.node + ':topdown';
+  const topItem = items.find(it => it.key === topKey);
+  const topPlaced = rendered.placed.find(p => p.key === topKey);
+  if (topItem && topPlaced) {
+    const meta = await sharp(topItem.bytes, { failOn: 'error', limitInputPixels: 80_000_000 }).metadata();
+    if (meta.width && meta.height) {
+      const others = rendered.placed.filter(p => p.key !== topKey);
+      const sameRowRight = others.some(p => p.y === topPlaced.y && p.x > topPlaced.x);
+      let best = { x: topPlaced.x, y: topPlaced.y, width: topPlaced.width, height: topPlaced.height, area: topPlaced.width * topPlaced.height };
+      let moveOthers = null;
+
+      if (!sameRowRight) {
+        const maxW = SHEET.width - SHEET.gap - topPlaced.x;
+        const maxH = SHEET.height - SHEET.gap - topPlaced.y;
+        const scale = Math.min(maxW / meta.width, maxH / meta.height);
+        const w = Math.min(maxW, Math.round(meta.width * scale));
+        const h = Math.min(maxH, Math.round(meta.height * scale));
+        if (w * h > best.area) best = { x: topPlaced.x, y: topPlaced.y, width: w, height: h, area: w * h };
+      }
+
+      if (others.length >= 1 && others.length <= 4) {
+        const rows = others.length;
+        const maxColH = Math.floor((SHEET.height - SHEET.gap * (rows + 1)) / rows);
+        const capH = rows === 1 ? 420 : 560;
+        const iconH = Math.max(SHEET.min_height, Math.min(capH, maxColH));
+        const totalColH = rows * iconH + (rows - 1) * SHEET.gap;
+        const startY = Math.round((SHEET.height - totalColH) / 2);
+        const colPlaced = [];
+        let colW = 0;
+        for (let i = 0; i < others.length; i++) {
+          const op = others[i];
+          const w = Math.round(iconH * (op.width / op.height));
+          colW = Math.max(colW, w);
+          colPlaced.push({ key: op.key, x: SHEET.gap, y: startY + i * (iconH + SHEET.gap), width: w, height: iconH });
+        }
+        const candX = SHEET.gap + colW + SHEET.gap;
+        const maxW = SHEET.width - SHEET.gap - candX;
+        const maxH = SHEET.height - 2 * SHEET.gap;
+        if (maxW > 0 && maxH > 0) {
+          const scale = Math.min(maxW / meta.width, maxH / meta.height);
+          const w = Math.min(maxW, Math.round(meta.width * scale));
+          const h = Math.min(maxH, Math.round(meta.height * scale));
+          if (w * h > best.area) {
+            best = { x: candX, y: Math.round((SHEET.height - h) / 2), width: w, height: h, area: w * h };
+            moveOthers = colPlaced;
+          }
+        }
+      }
+
+      if (best.area > topPlaced.width * topPlaced.height) {
+        if (moveOthers) {
+          for (const mp of moveOthers) {
+            const target = rendered.placed.find(p => p.key === mp.key);
+            if (target) Object.assign(target, mp);
+          }
+        }
+        topPlaced.x = best.x;
+        topPlaced.y = best.y;
+        topPlaced.width = best.width;
+        topPlaced.height = best.height;
+        const layers = [];
+        for (const p of rendered.placed) {
+          const src = items.find(it => it.key === p.key);
+          layers.push({ input: await sharp(src.bytes).resize(p.width, p.height, { fit: 'contain', background: '#fff' }).png().toBuffer(), left: p.x, top: p.y });
+        }
+        rendered.bytes = await sharp({ create: { width: SHEET.width, height: SHEET.height, channels: 3, background: '#fff' } }).composite(layers).png().toBuffer();
+      }
+    }
+  }
+  return { ...rendered, kind: 'location' };
 }
 
 // PROP SHEET: the resolved state cell of each prop at T, ordered by connection count, lowest cut first.

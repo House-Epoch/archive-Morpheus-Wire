@@ -243,3 +243,33 @@ test('the cell guide holds each cell number and its verbatim source text', async
   const p = cellParagraphs({ time_point: 'time_point_0003', source: '  A cup slides along the bar. ', action: 'The cup slides.' }, 3);
   assert.deepEqual(p, ['3 · time_point_0003', 'ACTION: The cup slides.', 'SOURCE: A cup slides along the bar.'], 'source last, so crowding never cuts the action');
 });
+
+test('location sheet maximizes top-down width to fill remaining space when placed last on its row, and castItems interleaves by piece rank', async () => {
+  const topdown = await solid(2048, 1152, '#f0f');
+  const icon = await solid(752, 752, '#0ff');
+  const loc = { node: 'location_grand_hall', topdown, icon, sublocations: [] };
+  const sheet = await locationSheet(loc);
+  const placedIcon = sheet.placed.find(p => p.key === 'location_grand_hall:icon');
+  const placedTop = sheet.placed.find(p => p.key === 'location_grand_hall:topdown');
+  assert.ok(placedIcon && placedTop);
+  assert.ok(placedTop.width > 1200, 'top-down expands to fill remaining horizontal width');
+  assert.ok(placedTop.height > 700, 'top-down expands to fill available height');
+
+  const front = await solid(644, 1146, '#0f0');
+  const back = await solid(645, 1146, '#0a0');
+  const eyes = await solid(747, 196, '#ff0');
+  const { items } = castItems([
+    { node: 'character_mei', billing: 1, images: { front, back, icon, eyes } },
+    { node: 'character_min_ju', billing: 2, images: { front, back, icon, eyes } },
+  ]);
+  assert.deepEqual(
+    items.map(i => i.key),
+    [
+      'character_mei:front', 'character_min_ju:front',
+      'character_mei:back', 'character_min_ju:back',
+      'character_mei:icon', 'character_min_ju:icon',
+      'character_mei:eyes', 'character_min_ju:eyes',
+    ],
+    'cast items interleave by piece rank so all cast fronts/backs stay together on the top row'
+  );
+});

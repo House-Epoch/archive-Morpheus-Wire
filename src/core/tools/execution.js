@@ -184,15 +184,23 @@ async function prepareClipItem(ctx, p, request) {
   for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
     await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
   }
-  const orderedIds = [...(dirBoard ? [dirBoard] : []), ...(sheets.video_inputs_after_board ?? [])];
-  const inputs = orderedIds.map(media_id => ({ media_id, role: 'image_references' }));
+  let styleRef = bi.style_ref ?? null;
+  let styleNode = bi.media_style ?? null;
+  if (!styleRef && typeof ctx.storyAtom?.graphFields === 'function') {
+    const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
+    styleRef = gf?.style_ref ?? null;
+    styleNode = gf?.media_style ?? 'media_style';
+  }
+  const orderedInputs = [
+    ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
+    ...(sheets.sheets?.location ? [{ media_id: sheets.sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
+    ...(sheets.sheets?.cast ? [{ media_id: sheets.sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
+    ...(sheets.sheets?.prop ? [{ media_id: sheets.sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
+    ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
+  ];
+  const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
   const seconds = clipSeconds(bi.time_points?.length);
-  const refHeader = [
-    dirBoard && '[Image1] is the 6-panel Director Board showing the sequential scene compositions and character/location reference sidebar.',
-    sheets.sheets?.location && `[Image${dirBoard ? 2 : 1}] is the Location Reference Sheet (${bi.location?.name ?? 'location'}).`,
-    sheets.sheets?.cast && `The Cast Reference Sheet shows ${(bi.cast ?? []).map(c => c.name).join(', ')}.`,
-    sheets.sheets?.prop && `The Prop Reference Sheet shows ${(bi.props ?? []).map(pr => pr.name).join(', ')}.`,
-  ].filter(Boolean).join(' ');
+  const refHeader = orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`).join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
     const t0 = idx * 5, t1 = (idx + 1) * 5;
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';

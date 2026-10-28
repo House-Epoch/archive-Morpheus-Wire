@@ -20,6 +20,7 @@
 // When replicateKey / openaiKey are provided by dev-local.mjs, generate_video (Seedance 2.5 480p with native audio on Replicate)
 // and generate_audio (text2speech_v2 via OpenAI TTS uploaded to Higgsfield CDN) are also enabled on the dev adapter.
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import sharp from 'sharp';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -109,13 +110,23 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
   async function importUrl(a) {
     let file;
     try { file = await readInput(String(a?.url || '')); } catch (error) { return refusal('import_source_invalid', { reason: error.message }); }
-    const content_type = String(file.mime || '').toLowerCase();
+    let content_type = String(file.mime || '').toLowerCase();
     if (!UPLOAD_TYPES.includes(content_type)) return refusal('import_type_unsupported', { content_type });
-    const up = await uploadBytesToHiggsfieldCdn(file.bytes, content_type);
+    let uploadBytes = file.bytes;
+    if (content_type.startsWith('image/')) {
+      try {
+        const meta = await sharp(uploadBytes).metadata();
+        if ((meta.width && meta.width > 2048) || (meta.height && meta.height > 2048) || uploadBytes.length > 8 * 1024 * 1024) {
+          uploadBytes = await sharp(uploadBytes).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+          content_type = 'image/png';
+        }
+      } catch {}
+    }
+    const up = await uploadBytesToHiggsfieldCdn(uploadBytes, content_type);
     if (!up.ok) return refusal(up.error, { status: up.status });
     const media_id = 'hfp_' + randomUUID().replace(/-/g, '');
-    await media.put(media_id, { public_url: up.public_url, content_type, size: file.bytes.length, at: new Date(now()).toISOString() });
-    log({ event: 'dev_hf_platform_import', media_id, content_type, size: file.bytes.length });
+    await media.put(media_id, { public_url: up.public_url, content_type, size: uploadBytes.length, at: new Date(now()).toISOString() });
+    log({ event: 'dev_hf_platform_import', media_id, content_type, size: uploadBytes.length });
     return json({ media_id, type: a?.type || 'image' });
   }
 
@@ -260,14 +271,13 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
         if (st !== 'succeeded') {
           if (st === 'failed' && !custom.retried && /sensitive|E005|copyright/i.test(String(pred.error || '')) && custom.repInput) {
             const origImgs = Array.isArray(custom.repInput.reference_images) ? custom.repInput.reference_images : [];
-            const envImgs = origImgs.length >= 4 ? [origImgs[1], origImgs[3]] : origImgs.slice(0, 1);
             const safePrompt = String(custom.repInput.prompt || '')
               .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
               .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
               .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
               .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
               .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
-            const retryInput = { ...custom.repInput, prompt: safePrompt, reference_images: envImgs };
+            const retryInput = { ...custom.repInput, prompt: safePrompt, reference_images: origImgs };
             log({ event: 'dev_seedance_2_5_e005_fallback', job_id: j.job_id, old_replicate_id: custom.replicate_id, reference_images: envImgs.length });
             const rRes = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
               method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
