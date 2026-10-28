@@ -842,3 +842,13 @@ test('a minor character takes a picture only when the safety look finds nothing 
   const unchecked = await pictureTo(ctx, P, { name: 'Nora', media_id: 'media_' + '4'.repeat(32), role: 'reference' });
   assert.equal(unchecked.linked, false);
 });
+
+test('identity = image: referencesNeeds is empty when a cast member or place already has a linked reference picture', async () => {
+  const { referencesNeeds } = await import('./create-cover.mjs');
+  const pic = [{ media_id: 'media_' + '9'.repeat(32), role: 'reference' }];
+  const lin = { ...N('character_lin', 'characters', 'Lin', {}, { count: 9 }), media: pic };
+  const shop = { ...N('location_orchid_shop', 'locations', 'Orchid shop', {}, { count: 5 }), media: pic };
+  const ctx = fakeCtx({ graph: [lin, shop], overview: { time_points: 5 } });
+  const needs = await referencesNeeds(ctx, P, ['character_lin', 'location_orchid_shop']);
+  assert.deepEqual(needs, []);
+});
