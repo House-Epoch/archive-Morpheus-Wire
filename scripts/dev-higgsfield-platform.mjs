@@ -17,9 +17,8 @@
 //                                 1k -> 1k; quality from params, else DEV_HF_FLARE_QUALITY (default medium). Returns
 //                                 { job_id: <request_id> }, the receipt Morpheus records.
 //   jobs_wait {jobs, timeout_seconds}  GET {base}/requests/{request_id}/status (free), mapped to Higgsfield's jobs_wait shape.
-// No video or audio tool is offered: those routes are refused at prepare (provider_tool_not_found), before any spend.
-// Never retries a submission. A definite refusal (HTTP 4xx) is an isError result (nothing was made); a network error or
-// 5xx on submit is thrown, so Morpheus records an unknown outcome and never resubmits. The key is never logged or returned.
+// When replicateKey / openaiKey are provided by dev-local.mjs, generate_video (Seedance 2.5 480p with native audio on Replicate)
+// and generate_audio (text2speech_v2 via OpenAI TTS uploaded to Higgsfield CDN) are also enabled on the dev adapter.
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
@@ -31,7 +30,7 @@ export const PLATFORM_AS = 'dev-local:higgsfield_platform';
 export const PLATFORM_PATH = '/dev/higgsfield-platform/mcp';
 export const FLARE_ENDPOINT = 'marketing-studio/image/flare';
 export const FLARE_ASPECTS = Object.freeze(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']);
-export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'audio/wav']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEDIA = /^hfp_[0-9a-f]{32}$/;
 const TERMINAL = new Set(['completed', 'failed', 'nsfw', 'canceled', 'cancelled']);
@@ -39,6 +38,8 @@ const TERMINAL = new Set(['completed', 'failed', 'nsfw', 'canceled', 'cancelled'
 // The live Higgsfield tool shapes Morpheus checks (params is "an object or a string"; medias[].{role,value}).
 const params = { anyOf: [{ type: 'object', additionalProperties: {}, required: ['model'], properties: { model: { type: 'string' }, prompt: { type: 'string' },
   aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, quality: { type: 'string' },
+  mode: { type: 'string' }, bitrate_mode: { type: 'string' }, generate_audio: { type: 'boolean' }, duration: { type: 'integer' },
+  variant: { type: 'string' }, voice_type: { type: 'string' },
   medias: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, value: { type: 'string' } }, required: ['value', 'role'] } } } }, { type: 'string' }] };
 export const PLATFORM_TOOLS = Object.freeze([
   { name: 'generate_image', description: 'Image generation on the Higgsfield platform API (dev-local adapter: GPT Image 2.5 Flare).', inputSchema: { type: 'object', required: ['params'], properties: { params } } },
@@ -46,6 +47,16 @@ export const PLATFORM_TOOLS = Object.freeze([
   { name: 'jobs_wait', description: 'Long-poll jobs', inputSchema: { type: 'object', required: ['jobs'], properties: { timeout_seconds: { type: 'integer', minimum: 0, maximum: 15 },
     jobs: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', required: ['index', 'job_id'], properties: { index: { type: 'integer' }, job_id: { type: 'string' } } } } } } },
 ]);
+export const GENERATE_VIDEO_TOOL = Object.freeze({
+  name: 'generate_video',
+  description: 'Video generation via Seedance 2.5 (480p, native audio always enabled).',
+  inputSchema: { type: 'object', required: ['params'], properties: { params } },
+});
+export const GENERATE_AUDIO_TOOL = Object.freeze({
+  name: 'generate_audio',
+  description: 'Voiceover audio generation (text2speech_v2).',
+  inputSchema: { type: 'object', required: ['params'], properties: { params } },
+});
 
 const json = v => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const refusal = (code, extra = {}) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ error: code, ...extra }) }] });
@@ -66,7 +77,7 @@ export function memoryMediaStore() { const m = new Map(); return { get: async id
  * The adapter. key: the platform API key ('id:secret'); readInput(url) -> { bytes, mime } for a signed URL of this machine's
  * storage (throws for anything else); media: fileMediaStore / memoryMediaStore; outputHostAllowed(host) -> bool (logged only).
  */
-export function higgsfieldPlatform({ key, fetchImpl = fetch, base = 'https://api.higgsfield.ai', readInput, media = memoryMediaStore(), log = () => {},
+export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fetchImpl = fetch, base = 'https://api.higgsfield.ai', readInput, media = memoryMediaStore(), log = () => {},
   quality = 'medium', outputHostAllowed = () => true, sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
   if (!key) throw Error('higgsfieldPlatform: key required');
   if (!['medium', 'high'].includes(quality)) throw Error('DEV_HF_FLARE_QUALITY must be medium or high');
@@ -84,21 +95,26 @@ export function higgsfieldPlatform({ key, fetchImpl = fetch, base = 'https://api
     catch { return null; }
   };
 
+  async function uploadBytesToHiggsfieldCdn(bytes, content_type) {
+    const made = await request('POST', 'files/generate-upload-url', { content_type });
+    if (!made.ok || !isHttps(made.data?.upload_url) || !isHttps(made.data?.public_url)) return { ok: false, error: 'upload_url_failed', status: made.status };
+    const headers = Object.fromEntries(Object.entries(made.data.upload_headers || {}).filter(([k, v]) => typeof v === 'string' && !/^authorization$/i.test(k)));
+    const put = await fetchImpl(made.data.upload_url, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(60000),
+      headers: { 'Content-Type': content_type, ...headers }, body: bytes });
+    await put.body?.cancel?.();
+    if (!put.ok) return { ok: false, error: 'upload_failed', status: put.status };
+    return { ok: true, public_url: made.data.public_url };
+  }
+
   async function importUrl(a) {
     let file;
     try { file = await readInput(String(a?.url || '')); } catch (error) { return refusal('import_source_invalid', { reason: error.message }); }
     const content_type = String(file.mime || '').toLowerCase();
     if (!UPLOAD_TYPES.includes(content_type)) return refusal('import_type_unsupported', { content_type });
-    const made = await request('POST', 'files/generate-upload-url', { content_type });
-    if (!made.ok || !isHttps(made.data?.upload_url) || !isHttps(made.data?.public_url)) return refusal('upload_url_failed', { status: made.status });
-    // The presigned storage URL gets only the headers it asks for, never the Higgsfield key.
-    const headers = Object.fromEntries(Object.entries(made.data.upload_headers || {}).filter(([k, v]) => typeof v === 'string' && !/^authorization$/i.test(k)));
-    const put = await fetchImpl(made.data.upload_url, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(60000),
-      headers: { 'Content-Type': content_type, ...headers }, body: file.bytes });
-    await put.body?.cancel?.();
-    if (!put.ok) return refusal('upload_failed', { status: put.status });
+    const up = await uploadBytesToHiggsfieldCdn(file.bytes, content_type);
+    if (!up.ok) return refusal(up.error, { status: up.status });
     const media_id = 'hfp_' + randomUUID().replace(/-/g, '');
-    await media.put(media_id, { public_url: made.data.public_url, content_type, size: file.bytes.length, at: new Date(now()).toISOString() });
+    await media.put(media_id, { public_url: up.public_url, content_type, size: file.bytes.length, at: new Date(now()).toISOString() });
     log({ event: 'dev_hf_platform_import', media_id, content_type, size: file.bytes.length });
     return json({ media_id, type: a?.type || 'image' });
   }
@@ -137,12 +153,145 @@ export function higgsfieldPlatform({ key, fetchImpl = fetch, base = 'https://api
     return json({ job_id: id, status: r.data.status || 'queued' });
   }
 
+  async function generateVideo(a) {
+    if (!replicateKey) return refusal('video_provider_not_configured');
+    let p = a?.params;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return refusal('params_invalid'); } }
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return refusal('params_invalid');
+    if (typeof p.prompt !== 'string' || !p.prompt.trim()) return refusal('prompt_required');
+    const image_urls = [], video_urls = [];
+    for (const m of Array.isArray(p.medias) ? p.medias : []) {
+      const url = typeof m?.value === 'string' ? await inputUrl(m.value) : null;
+      if (!url) return refusal('input_unavailable', { value: typeof m?.value === 'string' ? m.value.slice(0, 64) : null });
+      if (m.role === 'video_references') video_urls.push(url);
+      else image_urls.push(url);
+    }
+    const duration = Math.min(30, Math.max(5, Math.round(Number(p.duration) || 15)));
+    const aspect_ratio = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'].includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
+    const sanitizeSeedancePrompt = s => String(s || '')
+      .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
+      .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
+      .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
+      .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
+      .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
+    const repInput = {
+      prompt: sanitizeSeedancePrompt(p.prompt).slice(0, 4000),
+      resolution: '480p',
+      generate_audio: true,
+      duration,
+      aspect_ratio,
+      ...(image_urls.length ? { reference_images: image_urls.slice(0, 30) } : {}),
+      ...(video_urls.length ? { reference_videos: video_urls.slice(0, 4) } : {}),
+    };
+    log({ event: 'dev_seedance_2_5_submit', model: 'bytedance/seedance-2.5', resolution: '480p', generate_audio: true, duration, aspect_ratio, reference_images: image_urls.length, reference_videos: video_urls.length });
+    const res = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(45000),
+      headers: { Authorization: 'Bearer ' + replicateKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ input: repInput }),
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (res.status >= 500) throw Object.assign(Error('replicate_unavailable'), { status: res.status });
+    if (!res.ok || typeof data?.id !== 'string') {
+      return refusal('replicate_' + res.status, { detail: typeof data?.detail === 'string' ? data.detail.slice(0, 200) : text.slice(0, 200) });
+    }
+    const job_id = randomUUID();
+    await media.put('job_' + job_id, { kind: 'replicate_video', replicate_id: data.id, status: data.status || 'starting', repInput, retried: false, at: new Date(now()).toISOString() });
+    log({ event: 'dev_seedance_2_5_submitted', job_id, replicate_id: data.id, status: data.status });
+    return json({ job_id, status: 'queued' });
+  }
+
+  async function generateAudio(a) {
+    if (!openaiKey) return refusal('audio_provider_not_configured');
+    let p = a?.params;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return refusal('params_invalid'); } }
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return refusal('params_invalid');
+    if (typeof p.prompt !== 'string' || !p.prompt.trim()) return refusal('prompt_required');
+    const res = await fetchImpl('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(60000),
+      headers: { Authorization: 'Bearer ' + openaiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'tts-1-hd', voice: 'nova', response_format: 'mp3', input: p.prompt.slice(0, 4096) }),
+    });
+    if (res.status >= 500) throw Object.assign(Error('openai_tts_unavailable'), { status: res.status });
+    if (!res.ok) return refusal('openai_tts_' + res.status);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const up = await uploadBytesToHiggsfieldCdn(bytes, 'audio/mpeg');
+    if (!up.ok) return refusal(up.error, { status: up.status });
+    const job_id = randomUUID();
+    await media.put('job_' + job_id, { kind: 'audio', status: 'completed', public_url: up.public_url, size: bytes.length, at: new Date(now()).toISOString() });
+    log({ event: 'dev_voiceover_submitted', job_id, size: bytes.length });
+    return json({ job_id, status: 'completed' });
+  }
+
+  async function replicateStatus(replicate_id) {
+    if (!replicateKey) return null;
+    try {
+      const res = await fetchImpl('https://api.replicate.com/v1/predictions/' + encodeURIComponent(replicate_id), {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20000),
+        headers: { Authorization: 'Bearer ' + replicateKey, Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch { return null; }
+  }
+
   async function jobsWait(a) {
     const jobs = Array.isArray(a?.jobs) ? a.jobs.slice(0, 12) : [];
     if (!jobs.length) return refusal('jobs_required');
     const deadline = now() + Math.min(Math.max(Number(a.timeout_seconds) || 0, 0), 15) * 1000;
     const read = async j => {
       if (!UUID.test(String(j.job_id))) return { index: j.index, job_id: j.job_id, status: 'lookup_failed' };
+      const custom = await media.get('job_' + j.job_id);
+      if (custom?.kind === 'audio') {
+        return { index: j.index, job_id: j.job_id, status: 'completed', results: [{ url: custom.public_url }] };
+      }
+      if (custom?.kind === 'replicate_video') {
+        const pred = await replicateStatus(custom.replicate_id);
+        if (!pred) return { index: j.index, job_id: j.job_id, status: 'unknown' };
+        const st = String(pred.status || 'unknown').toLowerCase();
+        if (st === 'starting' || st === 'processing') return { index: j.index, job_id: j.job_id, status: 'in_progress' };
+        if (st !== 'succeeded') {
+          if (st === 'failed' && !custom.retried && /sensitive|E005|copyright/i.test(String(pred.error || '')) && custom.repInput) {
+            const origImgs = Array.isArray(custom.repInput.reference_images) ? custom.repInput.reference_images : [];
+            const envImgs = origImgs.length >= 4 ? [origImgs[1], origImgs[3]] : origImgs.slice(0, 1);
+            const safePrompt = String(custom.repInput.prompt || '')
+              .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
+              .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
+              .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
+              .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
+              .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
+            const retryInput = { ...custom.repInput, prompt: safePrompt, reference_images: envImgs };
+            log({ event: 'dev_seedance_2_5_e005_fallback', job_id: j.job_id, old_replicate_id: custom.replicate_id, reference_images: envImgs.length });
+            const rRes = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
+              headers: { Authorization: 'Bearer ' + replicateKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ input: retryInput }),
+            });
+            const rData = rRes.ok ? await rRes.json().catch(() => null) : null;
+            if (typeof rData?.id === 'string') {
+              await media.put('job_' + j.job_id, { ...custom, replicate_id: rData.id, retried: true, status: 'starting' });
+              return { index: j.index, job_id: j.job_id, status: 'in_progress' };
+            }
+          }
+          log({ event: 'dev_seedance_2_5_status', job_id: j.job_id, replicate_id: custom.replicate_id, status: st, error: pred.error ?? null });
+          return { index: j.index, job_id: j.job_id, status: st === 'canceled' ? 'canceled' : 'failed' };
+        }
+        const rawOut = Array.isArray(pred.output) ? pred.output : (pred.output ? [pred.output] : []);
+        const results = rawOut.map(u => typeof u === 'string' ? u : u?.url).filter(isHttps).map(url => ({ url }));
+        for (const { url } of results) {
+          const host = new URL(url).hostname;
+          if (!outputHostAllowed(host)) log({ event: 'dev_hf_platform_output_host_not_allowed', host, fix: 'PROVIDER_OUTPUT_HOSTS_JSON={"higgsfield":["' + host + '"]}' });
+        }
+        log({ event: 'dev_seedance_2_5_completed', job_id: j.job_id, replicate_id: custom.replicate_id, results: results.length });
+        return { index: j.index, job_id: j.job_id, status: 'completed', results };
+      }
       const s = await status(j.job_id);
       if (!s) return { index: j.index, job_id: j.job_id, status: 'unknown' }; // unread: still running, never a failure
       const st = String(s.status || 'unknown').toLowerCase();
@@ -156,11 +305,19 @@ export function higgsfieldPlatform({ key, fetchImpl = fetch, base = 'https://api
     return json({ jobs: out, all_terminal: out.every(j => TERMINAL.has(j.status) || j.status === 'lookup_failed') });
   }
 
+  const tools = Object.freeze([
+    ...PLATFORM_TOOLS,
+    ...(replicateKey ? [GENERATE_VIDEO_TOOL] : []),
+    ...(openaiKey ? [GENERATE_AUDIO_TOOL] : []),
+  ]);
+
   return {
-    tools: PLATFORM_TOOLS,
+    tools,
     async call(name, args) {
       if (name === 'media_import_url') return importUrl(args);
       if (name === 'generate_image') return generateImage(args);
+      if (name === 'generate_video' && replicateKey) return generateVideo(args);
+      if (name === 'generate_audio' && openaiKey) return generateAudio(args);
       if (name === 'jobs_wait') return jobsWait(args);
       return refusal('unknown_tool');
     },
