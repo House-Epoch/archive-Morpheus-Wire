@@ -130,7 +130,10 @@ export const TOOLS = [
         return { run_id: r.id, project_id: r.project, status: r.status, resume: true, tell: TELL.resumeReady() };
       }
       // from_message: the script is the person's pasted message of this turn, so the model never re-types it. Then it is the same as text.
-      const a = input.from_message === true ? { ...input, text: messageScript(ctx) } : input;
+      const msgText = input.from_message === true ? messageScript(ctx) : undefined;
+      const a = input.from_message === true
+        ? { ...input, text: (typeof input.text === 'string' && wordsOf(input.text) >= MIN_WORDS && wordsOf(msgText) < MIN_WORDS) ? input.text : msgText }
+        : input;
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
         return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
