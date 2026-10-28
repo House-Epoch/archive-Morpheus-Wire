@@ -14,5 +14,5 @@ server.keepAliveTimeout = 5000;
 process.on('SIGTERM', () => {
   app.locals.queue.stop();
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 10000).unref();
+  setTimeout(() => process.exit(0), 8000).unref();
 });
