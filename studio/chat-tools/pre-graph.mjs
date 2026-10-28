@@ -90,8 +90,8 @@ function alreadyBuilding(ctx, a, active, sent) {
 const MIN_WORDS = 150;
 const wordsOf = text => text.trim().split(/\s+/).filter(Boolean).length;
 
-/** A lead-in the person types before a pasted script: "Here's my script, build it: " (only that shape is cut). */
-const LEAD_IN = /^\s*here(?:'s|’s| is) my (?:script|treatment|story)\b[^:\n]{0,30}:\s*/i;
+/** A lead-in the person types before a pasted script: "Here's my script, build it: " or "Here is the story! Let's build it: ". */
+const LEAD_IN = /^\s*here(?:'s|’s| is) (?:my|the) (?:script|treatment|story)\b[^:\n]{0,40}:\s*/i;
 
 /** The script the person pasted in this message, lead-in cut. Refused when this turn has no message text. */
 function messageScript(ctx) {
