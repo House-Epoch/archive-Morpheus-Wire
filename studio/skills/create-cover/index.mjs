@@ -9,8 +9,8 @@ export const COVER_STEPS = [
   '4. Lock each character before moving on: keep iterating on the current character\'s image and details until the person approves one, then lock their identity picture onto their card with media link (name, explore_id, role icon) and save any updated details with fill_fields write. Never move to the next character or the cover until the current character has both their locked identity picture and details.',
   '5. While the graph is still building: save every stated detail with cover hold, and call cover progress on later turns to weave new character or place names into the conversation naturally.',
   '6. When the build finishes: call cover match first to write all held notes onto the story records. If match returns ask, ask the person to disambiguate before writing.',
-  '7. Step C — Main Place & Cover Image: Once the Style Reference Sheet and every main character\'s identity picture + details are locked, confirm/lock the main cover location look (and optional concept image), then call cover sketch to generate portrait cover options from the locked Style Sheet, main cast identity pictures, and main place. Show the cover options, iterate if requested, and when the person approves one, call cover set to lock the cover.',
-  '8. Done when: Style Reference Sheet is set, every main character\'s identity picture and details are locked, main place is set, and the cover is approved and set. Only then move on to remaining secondary gaps and Morpheus Wire production waves (references, storyboards, video).',
+  '7. Step C — Main Location Identity & Movie Cover Image: Confirm and lock the main cover location\'s look and identity picture (fill_fields write -> fill_fields explore -> media link, role icon). Then call cover sketch to generate portrait movie cover options with the project title written on the cover, drawn from the locked Style Sheet, main cast identity pictures, and main location. Show the movie cover options, iterate if requested, and when the person approves one, call cover set to lock the movie cover (which populates the project selection page).',
+  '8. Step D — Remaining Cast & Location Identities (Hard Gate Before Final Output Movement): After the cover is set, walk through every remaining cast node and every remaining location node one by one (fill_fields write -> fill_fields explore -> media link, role icon) until 100% of cast and location nodes have a locked identity picture. You are FORBIDDEN from talking about final output movement (storyboard frames, camera motion, shots, or video) until ALL cast and location nodes have their identity locked.',
 ].join('\n');
 
 /** What the cover still needs, in plain labels (the plan returns these while a build runs). */
@@ -23,6 +23,6 @@ export const COVER_NEEDS = [
 
 export const CREATE_COVER = {
   name: 'create-cover',
-  description: 'Puts a cover on a story: the look, genre and tone, the main characters, props and places, then the approved cover picture. Works through the cover tool and fill_fields.',
+  description: 'Puts a movie cover (with the project title written on it) on a story and locks every cast and location identity before final output movement. Works through the cover tool and fill_fields.',
   steps: COVER_STEPS,
 };

@@ -143,14 +143,25 @@ const hasPictureWords = node => /From the picture: /.test([node?.description, ..
 async function plan(ctx, project) {
   if (await buildFor(ctx, project)) return { building: true, needs: COVER_NEEDS, main_cast: [], tell: null };
   const ov = await overviewOf(ctx, project);
+  const storedProjects = typeof ctx.store?.getProjects === 'function' && ctx.person?.id
+    ? await ctx.store.getProjects(ctx.person.id).catch(() => ({}))
+    : {};
+  const title = txt(storedProjects?.[project]?.name) || txt(ov.name) || txt(ov.title) || 'Untitled';
+  const allCastList = await nodesOf(ctx, project, 'characters').catch(() => []);
+  const mainList = await mainCast(ctx, project);
+  const mainIds = new Set(mainList.map(c => c.id));
   const main_cast = [];
   const castNodes = [];
-  for (const c of await mainCast(ctx, project)) {
+  for (const c of mainList) {
     const chk = (await fill().handler(ctx, { action: 'check', node: c.id, project_id: project })) ?? {};
     const node = await readFull(ctx, project, c.id);
-    castNodes.push({ name: c.name, node });
+    castNodes.push({ id: c.id, name: c.name, node });
     main_cast.push({ name: c.name, missing: (chk.missing ?? []).map(f => LABEL[f] ?? f), pictured: Boolean(pictureOf(node)) });
   }
+  const extraCastNodes = await Promise.all(
+    allCastList.filter(c => !mainIds.has(c.id)).map(async c => ({ id: c.id, name: c.name, node: await readFull(ctx, project, c.id) }))
+  );
+  const allCastNodes = [...castNodes, ...extraCastNodes];
   // The look lives on the story's look node (its style reference picture, style line, genre and tone), not on the project: loop 7's
   // plan said "style" was missing after the person's picture became the look, and the chat told them it was not saved.
   const lookNode = (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
@@ -160,14 +171,18 @@ async function plan(ctx, project) {
   // Genre and tone: the project's, the look's own fields, the look line that carries them, or the story's tone node.
   const toneNode = (await nodesOf(ctx, project, 'tone').catch(() => [])).some(n => n.kind === 'tone');
   const toned = ((hasText(ov.genre) || hasText(lf.genre)) && (hasText(ov.tone) || hasText(lf.tone))) || /\btone\b/i.test(txt(lf.style_line)) || toneNode;
-  // The main places, the most used first, with what they look like.
-  const places = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 6);
-  const placeNodes = await Promise.all(places.map(async p => ({ name: p.name, node: await readFull(ctx, project, p.id) })));
+  // All places, the most used first, with what they look like.
+  const allPlacesList = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0));
+  const allPlaceNodes = await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) })));
+  const placeNodes = allPlaceNodes.slice(0, 6);
   // The cover CANNOT be made without the Style Reference Sheet AND every main character's identity picture set (by showing & iterating images).
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured);
   // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: a place's saved look
   // was asked for again).
   const placeLocked = placeNodes.some(p => Boolean(pictureOf(p.node)) || hasText(describeOf(p.node)) || hasText(p.node?.fields?.lighting));
+  const missing_cast_identities = allCastNodes.filter(c => !pictureOf(c.node)).map(c => c.name);
+  const missing_location_identities = allPlaceNodes.filter(p => !pictureOf(p.node)).map(p => p.name);
+  const all_identities_locked = missing_cast_identities.length === 0 && missing_location_identities.length === 0;
   const needs = [];
   if (!styled) needs.push('style (look, palette, rendering)');
   for (const c of main_cast) if (!c.pictured && c.missing.includes('look')) needs.push(`${c.name}'s look`);
@@ -177,7 +192,7 @@ async function plan(ctx, project) {
   for (const c of main_cast) if (!c.pictured && !c.missing.includes('look')) needs.push(`${c.name}'s identity picture`);
   const ready = styled && castLocked && placeLocked;
   // A picture already on a cast member or place before its words were kept (or whose reading failed) is read now, in the background.
-  for (const { node } of [...castNodes, ...placeNodes]) if (node && pictureOf(node) && !hasPictureWords(node)) describeOnto(ctx, project, node, pictureOf(node));
+  for (const { node } of [...allCastNodes, ...allPlaceNodes]) if (node && pictureOf(node) && !hasPictureWords(node)) describeOnto(ctx, project, node, pictureOf(node));
   // The pictures and words a cover is made from: the look's style reference first, then the cast's and places' pictures, four at most.
   const styleRefId = latestLink(look?.media, 'style_ref');
   // A cast picture goes in only when it may be that character's reference (a minor's passes the safety look first).
@@ -198,12 +213,50 @@ async function plan(ctx, project) {
       ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover.`
       : !placeLocked
         ? `Step 3 (Main Place — ${placeNodes[0]?.name ?? 'the main place'}): Confirm how ${placeNodes[0]?.name ?? 'the main place'} looks and save with fill_fields(action: "write") before making the cover.`
-        : 'Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait cover options, then cover(action: "set") once picked.';
+        : `Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
   const tell = ready
     ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open: ${words(needs.slice(0, 2))}` : ''}.`
     // Worded as the next thing to propose, not a status (loop 7: relayed as "<place>'s look hasn't been saved yet").
     : `Before the cover: ${words(needs.slice(0, 3))}. Propose the first from the story; never call it unsaved.`;
-  return { building: false, ready, needs, next_step, references, cover_cast, cover_place: coverPlace, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing, pictured: c.pictured })), tell };
+  return {
+    building: false,
+    title,
+    ready,
+    needs,
+    next_step,
+    references,
+    cover_cast,
+    cover_place: coverPlace,
+    main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing, pictured: c.pictured })),
+    missing_cast_identities,
+    missing_location_identities,
+    all_identities_locked,
+    tell,
+  };
+}
+
+/**
+ * Checks that EVERY cast node and EVERY location node in the project has a locked identity picture (icon/reference/sheet)
+ * before the chat agent is allowed to move to storyboards or final output movement.
+ */
+export async function allIdentitiesNeeds(ctx, project) {
+  const [castList, locList] = await Promise.all([
+    nodesOf(ctx, project, 'characters').catch(() => []),
+    nodesOf(ctx, project, 'locations').catch(() => []),
+  ]);
+  const [castFulls, locFulls] = await Promise.all([
+    Promise.all(castList.map(c => readFull(ctx, project, c.id))),
+    Promise.all(locList.map(l => readFull(ctx, project, l.id))),
+  ]);
+  const cast = castList.map((c, i) => ({ id: c.id, name: c.name, pictured: Boolean(pictureOf(castFulls[i])) }));
+  const locations = locList.map((l, i) => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(locFulls[i])) }));
+  const missing_cast = cast.filter(c => !c.pictured).map(c => c.name);
+  const missing_locations = locations.filter(l => !l.pictured).map(l => l.name);
+  const needs = [
+    ...missing_cast.map(n => `${n}'s identity picture`),
+    ...missing_locations.map(n => `${n}'s identity picture`),
+  ];
+  return { cast, locations, missing_cast, missing_locations, needs, ready: needs.length === 0 };
 }
 
 // EJ loop 8: reference pictures are made from the graph's words (look, age, outfit; a place's description), so the chat adds those notes
@@ -240,8 +293,8 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
   return needs;
 }
 
-// Cover options (EJ): cheap portrait sketches from what is locked in (the look, the main cast's appearance, the main place), shown as a card
-// the person picks from; the picked one becomes the cover (set with its explore_id). Nothing is spent.
+// Cover options (EJ): portrait movie cover sketches with the project title written on the cover, drawn from what is locked in
+// (the look, the main cast's identity pictures & appearance, the main place), shown as a card the person picks from.
 async function coverSketch(ctx, project) {
   if (typeof ctx.explore !== 'function') throw new Error('explore_unavailable');
   const p = await plan(ctx, project);
@@ -250,11 +303,12 @@ async function coverSketch(ctx, project) {
   const { world, look } = await storyWorld(ctx, project).catch(() => ({ world: '', look: '' }));
   const cast = p.cover_cast.slice(0, 2).map(c => `${c.name} (${c.looks})`);
   const place = p.cover_place ? `${p.cover_place.name}${p.cover_place.looks ? ` (${p.cover_place.looks})` : ''}` : 'the main place';
-  const base = `A film cover in portrait format, one strong image, no text or lettering. ${sketchContext({ world, look })}`;
+  const title = p.title || 'Untitled';
+  const base = `A cinematic movie cover poster in portrait format with the project title "${title}" prominently written on the cover in bold movie-poster typography, one strong image. ${sketchContext({ world, look })}`;
   const options = [
-    { label: 'The lead in front', prompt: `${base} ${cast[0] ?? 'The lead'} in the foreground, ${place} behind.`, size: '1024x1536' },
-    ...(cast[1] ? [{ label: 'Two of them', prompt: `${base} ${cast[0]} and ${cast[1]} together, ${place} around them.`, size: '1024x1536' }] : []),
-    { label: 'The place', prompt: `${base} ${place} at its most telling moment, ${cast[0] ?? 'the lead'} small within it.`, size: '1024x1536' },
+    { label: 'The lead in front', prompt: `${base} ${cast[0] ?? 'The lead'} in the foreground, ${place} behind, with the movie title "${title}" written on the cover.`, size: '1024x1536' },
+    ...(cast[1] ? [{ label: 'Two of them', prompt: `${base} ${cast[0]} and ${cast[1]} together, ${place} around them, with the movie title "${title}" written on the cover.`, size: '1024x1536' }] : []),
+    { label: 'The place', prompt: `${base} ${place} at its most telling moment, ${cast[0] ?? 'the lead'} small within it, with the movie title "${title}" written on the cover.`, size: '1024x1536' },
   ];
   // EJ: the cover is drawn from pictures, not words alone: the style reference sheet first, then the cast's and place's pictures.
   let references = [];
@@ -262,11 +316,11 @@ async function coverSketch(ctx, project) {
     references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
     if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
   }
-  const note = references.length ? ' The first image is the style reference only: match its medium, light, palette and texture exactly; never draw the sheet, its band or its text. The other images are the cast and the place as they look: keep those looks.' : '';
+  const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the 6-cell reference grid or header band, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
   const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
   const images = Array.isArray(got) ? got : got?.explore ?? [];
-  return { node_name: 'the cover', type: 'cover', explore: images.map(({ id, label }) => ({ id, label })),
-    tell: 'Here are cover options. The images show on a card by themselves; never write links or ids. The card has no pick button: ask the person to name the one they like; it becomes the cover: cover set with its explore_id.' };
+  return { node_name: 'the cover', type: 'cover', title, explore: images.map(({ id, label }) => ({ id, label })),
+    tell: 'Here are movie cover options with your project title on the cover. The images show on a card by themselves; never write links or ids. The card has no pick button: ask the person to name the one they like; it becomes the cover: cover set with its explore_id.' };
 }
 
 const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
@@ -805,6 +859,9 @@ async function setCover(ctx, project, a) {
   }
   await sa(ctx, 'story_atom_projects', { action: 'cover', project_id: project, cover: { media_id } })
     .catch(error => { if (COVER_ERRORS.test(String(error?.message ?? ''))) throw error; });
+  if (ctx.person?.id && typeof ctx.store?.setProject === 'function') {
+    await ctx.store.setProject(ctx.person.id, project, { cover_media_id: media_id }).catch(() => {});
+  }
   return { linked: true, roles, tell: styled ? 'That picture is now the cover of the story.' : 'The picture is now the cover and the look of the story.' };
 }
 

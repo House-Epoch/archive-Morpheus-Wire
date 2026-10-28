@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
-import { describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
+import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
@@ -199,7 +199,7 @@ export function mergeProjects(saList, storeMap = {}) {
     const own = storeMap[p.project_id] || {};
     return {
       project_id: p.project_id, name: own.name || p.name || p.project_id, source_name: p.source_name ?? p.name ?? null,
-      cover_media_id: p.cover_media_id ?? null, archived: Boolean(own.archived),
+      cover_media_id: p.cover_media_id ?? own.cover_media_id ?? null, archived: Boolean(own.archived),
       added_rank, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null,
     };
   });
@@ -498,6 +498,16 @@ const BASE_TOOLS = [
         const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
+      }
+      if ((args.wave === 'storyboards' || args.wave === 'output') && action !== 'read' && ctx.checkIdentities) {
+        const idCheck = await allIdentitiesNeeds(ctx, args.project_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
+        if ((idCheck.cast.length > 0 || idCheck.locations.length > 0) && !idCheck.ready) {
+          return {
+            ready: false,
+            needs: idCheck.needs,
+            tell: `Before moving to storyboards or final output movement, every cast and location node must have a locked identity picture: ${idCheck.needs.slice(0, 5).join(', ')}. Show and lock each identity picture first (fill_fields explore -> media link), then ask again.`,
+          };
+        }
       }
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);

@@ -11,9 +11,35 @@ function coverTitle(name: string): { label: string | null; title: string } {
   return { label: parts[0], title: parts.slice(1).join(' · ') };
 }
 
-/** One project's 2:3 cover: always the art generated from its title, with the title on its foot. */
-function Cover({ project }: { project: StudioProject }) {
+/** Optional fields the project data may carry; read defensively because the type does not promise them. */
+function extra(p: StudioProject, keys: string[]): unknown {
+  const r = p as unknown as Record<string, unknown>;
+  for (const k of keys) if (r[k] !== undefined && r[k] !== null && r[k] !== '') return r[k];
+  return undefined;
+}
+/** A direct cover or latest-image address already present in the project data, if any. */
+function directCover(p: StudioProject): string | null {
+  const v = extra(p, ['cover_url', 'latest_image_url', 'image_url', 'thumbnail_url']);
+  return typeof v === 'string' && /^(https?:\/\/|\/)/.test(v) ? v : null;
+}
+
+/** One project's 2:3 movie cover on the shelf: loads its generated movie cover from Morpheus Wire when set, else falls back to CoverArt. */
+function Cover({ token, project }: { token: string; project: StudioProject }) {
+  const direct = directCover(project);
+  const [src, setSrc] = useState<string | null>(direct);
+  useEffect(() => {
+    setSrc(direct);
+    if (direct || !project.cover_media_id) return;
+    let live = true;
+    studio<{ url: string | null }>(token, '/projects/' + encodeURIComponent(project.project_id) + '/cover')
+      .then(r => { if (live) setSrc(r.url && /^(https?:\/\/|\/)/.test(r.url) ? r.url : null); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [token, project.project_id, project.cover_media_id, direct]);
   const t = coverTitle(project.name);
+  if (src) {
+    return <img className="st-cover-img" src={src} alt={project.name} loading="lazy" onError={() => setSrc(null)} data-testid={'cover-img-' + project.project_id} />;
+  }
   return (
     <span className="st-standin" aria-hidden="true">
       <CoverArt title={project.name} />
@@ -286,7 +312,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             <div className={'st-item' + (p.archived ? ' is-archived' : '')} key={p.project_id}>
               <div className="st-cover-wrap" data-menu-root>
                 <button type="button" className="st-tape" title={p.name} onClick={() => onOpen(p.project_id)} aria-label={'Open ' + p.name + (p.archived ? ' (archived)' : '')} data-testid={'tape-' + p.project_id}>
-                  <Cover project={p} />
+                  <Cover token={token} project={p} />
                   <span className="st-gloss" aria-hidden="true" />
                 </button>
                 {p.archived ? <span className="st-tag" aria-hidden="true">Archived</span> : null}

@@ -501,3 +501,39 @@ test('media list: director board rows never reach the person; a frame row is kep
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
 });
+
+test('wave: storyboards and output waves are blocked until all cast and location nodes have a locked identity picture', async () => {
+  const nodesByKind = {
+    characters: [{ id: 'character_mei', name: 'Mei', kind: 'characters' }],
+    locations: [{ id: 'location_hall', name: 'Grand Hall', kind: 'locations' }],
+  };
+  const mediaByNode = {
+    character_mei: [{ role: 'icon', media_id: 'media_' + '1'.repeat(32) }],
+    location_hall: [], // Grand Hall has no identity picture yet!
+  };
+  const ctx = stubCtx({
+    checkIdentities: true,
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_find') return ok({ nodes: nodesByKind[args.kind] ?? [] });
+      if (name === 'story_atom_node') return ok({ id: args.node, name: args.node === 'character_mei' ? 'Mei' : 'Grand Hall', kind: args.node.startsWith('character_') ? 'characters' : 'locations', media: mediaByNode[args.node] ?? [] });
+      return ok({ project_id: P, current_workspace_id: 'ws_1' });
+    },
+  });
+
+  const sbBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(sbBlocked.ok, true);
+  assert.equal(sbBlocked.data.ready, false);
+  assert.deepEqual(sbBlocked.data.needs, ["Grand Hall's identity picture"]);
+
+  const outBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output', workspace_id: 'ws_1' }));
+  assert.equal(outBlocked.ok, true);
+  assert.equal(outBlocked.data.ready, false);
+  assert.deepEqual(outBlocked.data.needs, ["Grand Hall's identity picture"]);
+
+  // Once Grand Hall has a locked identity picture, storyboards and output waves proceed
+  mediaByNode.location_hall = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
+  const sbOk = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(sbOk.ok, true);
+  assert.notEqual(sbOk.data.ready, false);
+});

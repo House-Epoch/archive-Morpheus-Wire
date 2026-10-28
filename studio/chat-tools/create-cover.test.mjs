@@ -638,7 +638,7 @@ test('cover sketch: portrait options from the locked look, cast and place; refus
   assert.ok(sent.every(o => o.size === '1024x1536'), 'portrait');
   assert.match(sent[0].prompt, /Hero \(tall, grey coat\)/);
   assert.match(sent[0].prompt, /Hall \(a lantern-lit hall\)/);
-  assert.match(sent[0].prompt, /no text or lettering/);
+  assert.match(sent[0].prompt, /movie cover poster in portrait format with the project title/);
   const bare = fakeCtx({ graph: [look, N('character_x', 'characters', 'X', {}, { time_points: 3 })], overview: { time_points: 3 } });
   bare.explore = async () => { throw new Error('not called'); };
   const no = await run(bare, { action: 'sketch' });
@@ -889,4 +889,53 @@ test('cover cannot be sketched or set until every main character has a locked id
 
   const set2 = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.equal(set2.linked, true);
+});
+
+test('movie cover includes project title written on the cover, set persists cover_media_id, and allIdentitiesNeeds requires all cast & location identities', async () => {
+  const { allIdentitiesNeeds } = await import('./create-cover.mjs');
+  const STYLE = 'media_' + '1'.repeat(32), HERO_PIC = 'media_' + '2'.repeat(32), GUARD_PIC = 'media_' + '4'.repeat(32), HALL_PIC = 'media_' + '5'.repeat(32), GARDEN_PIC = 'media_' + '6'.repeat(32), COVER_PIC = 'media_' + '9'.repeat(32);
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: STYLE }];
+  const hero = N('character_hero', 'characters', 'Mei', { appearance: 'Aged 24, indigo coat.' }, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: HERO_PIC }];
+  const guard = N('character_guard', 'characters', 'Guard Chen', { appearance: 'Aged 40, bronze armor.' }, { time_points: 2 });
+  const hall = N('location_hall', 'locations', 'Grand Hall', { description: 'a lantern-lit pavilion' }, { time_points: 5 });
+  const garden = N('location_garden', 'locations', 'Orchid Garden', { description: 'a misty courtyard' }, { time_points: 3 });
+
+  const sent = [];
+  const ctx = fakeCtx({ graph: [look, hero, guard, hall, garden], overview: { name: "The Orchid's Gambit", time_points: 9 } });
+  const storedMap = {};
+  ctx.store.getProjects = async () => storedMap;
+  ctx.store.setProject = async (_u, projId, patch) => { storedMap[projId] = { ...(storedMap[projId] || {}), ...patch }; };
+  ctx.explore = async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
+  ctx.exploreMedia = async () => ({ media_id: COVER_PIC });
+
+  // Guard Chen lacks an identity picture -> allIdentitiesNeeds is not ready
+  const idCheck1 = await allIdentitiesNeeds(ctx, P);
+  assert.equal(idCheck1.ready, false);
+  assert.deepEqual(idCheck1.missing_cast, ['Guard Chen']);
+  assert.deepEqual(idCheck1.missing_locations, ['Grand Hall', 'Orchid Garden']);
+
+  // Once Guard Chen has an identity picture, cover sketch includes the project title "The Orchid's Gambit"
+  guard.media = [{ role: 'icon', media_id: GUARD_PIC }];
+  const sk = await run(ctx, { action: 'sketch' });
+  assert.equal(sk.title, "The Orchid's Gambit");
+  assert.match(sent[0].prompt, /The Orchid's Gambit/);
+  assert.match(sent[0].prompt, /movie cover poster/);
+
+  // cover set persists cover_media_id into ctx.store.setProject so the project selection page shows the movie cover
+  const setRes = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
+  assert.equal(setRes.linked, true);
+  assert.equal(storedMap[P]?.cover_media_id, COVER_PIC);
+
+  // Still not ready for final output movement until ALL location nodes also have identity pictures
+  const idCheck2 = await allIdentitiesNeeds(ctx, P);
+  assert.equal(idCheck2.ready, false);
+  assert.deepEqual(idCheck2.missing_locations, ['Grand Hall', 'Orchid Garden']);
+
+  hall.media = [{ role: 'icon', media_id: HALL_PIC }];
+  garden.media = [{ role: 'icon', media_id: GARDEN_PIC }];
+  const idCheck3 = await allIdentitiesNeeds(ctx, P);
+  assert.equal(idCheck3.ready, true);
+  assert.deepEqual(idCheck3.needs, []);
 });

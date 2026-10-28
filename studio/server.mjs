@@ -903,6 +903,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
+    checkIdentities: true,
     storyContext: () => getProjectStoryContext(person, project),
     invalidateStoryCache: () => invalidateStoryCache(project),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
@@ -1147,12 +1148,17 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
   const person = await personFor(req);
   try {
     const project = await findProject(person, req.params.id);
-    if (!project.cover_media_id) return res.json({ url: null });
-    const key = person.id + ':' + project.cover_media_id;
+    let coverId = project.cover_media_id;
+    if (!coverId) {
+      const opened = unwrap(await chatCtx(person, project.project_id).sa('story_atom_projects', { action: 'open', project_id: project.project_id }).catch(() => null));
+      coverId = opened?.cover_media_id ?? opened?.cover?.media_id ?? null;
+    }
+    if (!coverId) return res.json({ url: null });
+    const key = person.id + ':' + coverId;
     const held = coverCache.get(key);
     if (held && held.until > Date.now()) return res.json({ url: held.url });
-    const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project.project_id, media_id: project.cover_media_id });
-    const url = firstHttps(result?.structuredContent) || firstHttps(result?._meta);
+    const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project.project_id, media_id: coverId });
+    const url = deliveryUrlOf(result) || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
     if (url) coverCache.set(key, { url, until: Date.now() + 240000 });
     res.json({ url: url || null });
   } catch { if (!res.headersSent) res.json({ url: null }); }
