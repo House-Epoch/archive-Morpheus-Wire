@@ -701,3 +701,55 @@ test('explore: a minor character\'s own picture is used only when the safety loo
   await tool.handler(ctx, { action: 'explore', node: 'character_kid' });
   assert.ok(sent.every(o => o.references.length === 2), 'a clean picture is used');
 });
+
+test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with graph-sampled anthology demographics without pre-locking', async () => {
+  const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  forgetWorld('project_anth');
+  const sent = [];
+  const ctx = {
+    project: 'project_anth',
+    person: { id: 'u1' },
+    sa: async (name, args) => {
+      if (name === 'story_atom_find' && args.kind === 'characters') {
+        return { structuredContent: { nodes: [
+          { node: 'character_elena', kind: 'characters', name: 'Elena' },
+          { node: 'character_leo', kind: 'characters', name: 'Leo' },
+        ] } };
+      }
+      if (name === 'story_atom_node' && args.node === 'character_elena') {
+        return { structuredContent: { node: { node: 'character_elena', kind: 'characters', name: 'Elena', fields: { appearance: 'Woman in her early thirties, wearing a linen coat.' } } } };
+      }
+      if (name === 'story_atom_node' && args.node === 'character_leo') {
+        return { structuredContent: { node: { node: 'character_leo', kind: 'characters', name: 'Leo', fields: { appearance: 'Teenage boy aged sixteen, wearing a wool vest.' } } } };
+      }
+      return { structuredContent: { nodes: [] } };
+    },
+    explore: async options => {
+      sent.push(...options);
+      return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label }));
+    },
+  };
+  const candidate = 'Anamorphic 35mm shot, warm amber tungsten lighting, teal-and-ochre color grading, stylized 2.5D hand-painted cel animation';
+  const out = await tool.handler(ctx, {
+    action: 'explore',
+    node: 'the story look',
+    candidate_style: candidate,
+  });
+  assert.equal(out.type, 'style');
+  assert.equal(out.candidate_style, candidate);
+  assert.equal(out.style_locked, false);
+  assert.match(out.anthology_demographics, /adult human/);
+  assert.match(out.anthology_demographics, /teen human/);
+  assert.equal(sent.length, 6);
+  for (const o of sent) {
+    assert.equal(o.size, '1:1');
+    assert.equal(o.first_base, true);
+    assert.ok(o.prompt.includes(candidate), 'consistent candidate style prompt across all 6 scenarios');
+  }
+  const workPrompt = sent.find(o => o.label === 'A person at work').prompt;
+  const twoPrompt = sent.find(o => o.label === 'Two people').prompt;
+  assert.match(workPrompt, /adult human/);
+  assert.match(twoPrompt, /teen human/);
+  forgetWorld('project_anth');
+});

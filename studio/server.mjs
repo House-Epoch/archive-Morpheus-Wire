@@ -845,7 +845,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),
-    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, store: money.explore }),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore }),
     // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
     exploreMedia: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });

@@ -627,10 +627,18 @@ const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 // sheets were made and uploaded; the last landed). Calls for sketches of the same trial share the first call's run for a short while.
 const SHEET_RUNS = new Map();
 const SHEET_RUN_MS = 120000;
+async function latestStyleTrialOf(ctx, project) {
+  const chat = await ctx?.store?.readChat?.(ctx.person?.id, project).catch(() => []);
+  return [...(Array.isArray(chat) ? chat : [])].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length) ?? null;
+}
 async function trialIdsOf(ctx, project) {
-  const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
-  const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
+  const trial = await latestStyleTrialOf(ctx, project);
   return (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)));
+}
+async function trialCandidateStyleOf(ctx, project) {
+  const trial = await latestStyleTrialOf(ctx, project);
+  const cand = txt(trial?.structured?.candidate_style);
+  return cand && !/^Fluid candidate style:/i.test(cand) ? cand : '';
 }
 async function styleRef(ctx, project, a) {
   if (EXPLORE_ID.test(String(a.explore_id ?? ''))) {
@@ -659,12 +667,14 @@ async function styleRefOnce(ctx, project, a) {
   let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
   // A built story has no look node of its own (the build makes none): the chosen look is filed as one now, so the picture is linked
   // where Story Atom reads a style reference. The link goes through Morpheus, which checks the picture is this person's.
-  if (!style && !building) style = await ensureStyleNode(ctx, project, a.fields?.style_line ?? a.text).catch(() => null);
+  const loggedCandidate = await trialCandidateStyleOf(ctx, project).catch(() => '');
+  const styleLineCandidate = txt(a.fields?.style_line ?? a.text) || loggedCandidate;
+  if (!style && !building) style = await ensureStyleNode(ctx, project, styleLineCandidate).catch(() => null);
   if (!style) {
     const held = await ctx.store.readHeld(ctx.person.id, project);
     const at = held.findIndex(n => isLookNote(n));
-    const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id } : n))
-      : [...held, { id: nextId(held), name: STORY_LOOK, fields: {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
+    const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id, ...(styleLineCandidate && !n.fields?.style_line ? { fields: { ...n.fields, style_line: styleLineCandidate } } : {}) } : n))
+      : [...held, { id: nextId(held), name: STORY_LOOK, fields: styleLineCandidate ? { style_line: styleLineCandidate } : {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
     await ctx.store.writeHeld(ctx.person.id, project, next);
     return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
@@ -674,9 +684,8 @@ async function styleRefOnce(ctx, project, a) {
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
   // The clean pick stays beside the sheet (Story Atom keeps a look's pictures current when its words change; the newest one counts).
   if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
-  // The look's words: given with the pick, they are written now. With none, the line is read from the picture in the background, but only
-  // when the look has no real line yet or its picture changed (loop 7: a description overwrote the person's own words for the same look).
-  const said = txt(a.fields?.style_line ?? a.text);
+  // The look's words: given with the pick (or logged fluidly during the 6-image style trial), they are locked in now upon user confirmation.
+  const said = styleLineCandidate;
   if (said) await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: said.slice(0, 500) }, project_id: project }).catch(() => null);
   const lineNow = txt((await readFull(ctx, project, style.id))?.fields?.style_line);
   const describe = !said && (!lineNow || lineNow === PLAIN_LOOK_LINE || (before && before !== media_id));

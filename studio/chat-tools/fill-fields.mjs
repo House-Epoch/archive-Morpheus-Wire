@@ -652,6 +652,32 @@ export function personOf(node) {
   return null;
 }
 
+/** Samples character demographics touched by the graph (adult human, teen human, attire/species cues) so the 6 style reference scenes serve as an anthology reference without copying named character identities. */
+export async function sampleGraphAnthology(ctx, project) {
+  try {
+    const res = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'characters' });
+    const list = (Array.isArray(res?.nodes) ? res.nodes : []).slice(0, 4);
+    if (!list.length) return { adult: '', teen: '', summary: '' };
+    const reads = await Promise.all(list.map(c => readNode(ctx, project, c.node ?? c.id).catch(() => null)));
+    const adults = [], teens = [];
+    for (const n of reads.filter(Boolean)) {
+      const who = personOf(n) || 'human';
+      const age = txt(n.fields?.age) || ageIn(txt(n.fields?.appearance)) || '';
+      const cloth = txt(n.fields?.wardrobe) || clothingIn(txt(n.fields?.appearance)) || clothingIn(txt(n.description)) || '';
+      const isTeen = /\b(teen|teenage|teenager|thirteen|fourteen|fifteen|sixteen|seventeen|1[3-7]\b|girl|boy|youth)\b/i.test([age, n.fields?.appearance, n.description].join(' '));
+      const desc = [who, age ? `aged ${age}` : '', cloth ? `wearing ${cloth}` : ''].filter(Boolean).join(', ');
+      if (isTeen) teens.push(desc);
+      else adults.push(desc);
+    }
+    const adult = adults[0] || '';
+    const teen = teens[0] || '';
+    const summary = [adult ? `adult human (${adult})` : '', teen ? `teen human (${teen})` : ''].filter(Boolean).join('; ');
+    return { adult, teen, summary };
+  } catch {
+    return { adult: '', teen: '', summary: '' };
+  }
+}
+
 /** Sketch options for a node from the story alone: one per framing. A node the story says nothing about still gets its name and type. */
 export function sketchOptions(node, type, context = {}) {
   const said = storyLine(node);
@@ -660,11 +686,26 @@ export function sketchOptions(node, type, context = {}) {
   const facts = said ? `The story says: ${said}` : 'The story gives no description yet; keep it plain.';
   // The story's setting (lane-chat D-20261025-017) when the world read gave none, so a sketch is never placed outside its story.
   const setting = !context.world && String(context.setting ?? '').trim() ? ` Story world & setting: ${String(context.setting).trim()}.` : '';
-  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame, size]) => ({
-    label,
-    ...(size ? { size } : {}),
-    prompt: `${node.name}, ${what}. ${frame}. ${facts}${setting} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
-  }));
+  const candClause = type === 'style' && String(context.candidateStyle ?? '').trim()
+    ? ` Candidate media style (scene/shot, lighting, coloring, color grading, animation/medium): ${String(context.candidateStyle).trim()}.`
+    : '';
+  const anth = context.anthology ?? {};
+  return (FRAMES[type] ?? FRAMES.cast).map(([label, frame, size]) => {
+    let enrichedFrame = frame;
+    if (type === 'style' && label === 'A person at work') {
+      const demo = anth.adult ? `an adult human (${anth.adult})` : 'an adult human of this world';
+      enrichedFrame = `one person (${demo}) doing an everyday action in this look; anyone of this world, not a character of the story`;
+    } else if (type === 'style' && label === 'Two people') {
+      const demoA = anth.adult ? `an adult human (${anth.adult})` : 'an adult human';
+      const demoB = anth.teen ? `a teen human (${anth.teen})` : 'a teen or younger human of this world';
+      enrichedFrame = `two people (${demoA} and ${demoB}) talking in this look; anyone of this world, not characters of the story`;
+    }
+    return {
+      label,
+      ...(size ? { size } : {}),
+      prompt: `${node.name}, ${what}. ${enrichedFrame}. ${facts}${setting}${candClause} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
+    };
+  });
 }
 
 async function resolveExploreWorldContext(ctx, project, node) {
@@ -710,13 +751,14 @@ async function explore(ctx, project, a) {
   }
   // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
   // sheet (and the subject's own picture, when the person gave one) as input pictures.
-  let references = [], refNote = '';
+  let references = [], refNote = '', firstBase = type === 'style';
   if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
     const refs = await sketchReferences(ctx, project, node);
     if (!refs.style) {
       return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
         tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
     }
+    firstBase = !refs.subject;
     references = [refs.style, ...(refs.subject ? [refs.subject] : [])];
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
@@ -725,6 +767,7 @@ async function explore(ctx, project, a) {
     // The look trial in the person's own picture's medium, when they gave one: its scenes are new, only the look is borrowed.
     const look = await lookPicture(ctx, project).catch(() => null);
     if (look) {
+      firstBase = false;
       references = [look];
       refNote = ' The image is the look the person chose: match its medium, light, palette, grain and texture exactly; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
     }
@@ -732,12 +775,17 @@ async function explore(ctx, project, a) {
   // Every sketch carries the story's world and chosen look (a failed read leaves them out; the sketch still comes).
   const world = await storyWorld(ctx, project).catch(() => ({}));
   const setting = await resolveExploreWorldContext(ctx, project, node).catch(() => '');
-  const context = { ...world, ...(setting ? { setting } : {}) };
+  const anthology = type === 'style' ? await sampleGraphAnthology(ctx, project) : null;
   // Details the person gave while the story was building wait as held notes (cover hold): they belong in the sketch too.
   if (node) {
     const held = await heldFor(ctx, project, node.name).catch(() => []);
     if (held.length) node = { ...node, fields: { ...node.fields, ...Object.assign({}, ...held.map(h => h.fields ?? {})) } };
   }
+  // Fluid candidate style prompt: logged across the 6 exploration images, never pre-locked until the user confirms.
+  const candidateStyle = type === 'style'
+    ? (txt(a.candidate_style) || txt(world?.look) || (node ? storyLine(node) : '') || 'Fluid candidate style: cinematic shot framing, cohesive lighting, color palette, color grading, and animation/medium')
+    : '';
+  const context = { ...world, ...(setting ? { setting } : {}), ...(anthology ? { anthology } : {}), ...(txt(a.candidate_style) ? { candidateStyle: txt(a.candidate_style) } : {}) };
   if (!options.length) {
     if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
     options = sketchOptions(node, type, context);
@@ -745,9 +793,11 @@ async function explore(ctx, project, a) {
     // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
     const said = node ? [type === 'cast' && personOf(node) ? `a ${personOf(node)}` : '', storyLine(node)].filter(Boolean).join('; ') : '';
     const place = !context.world && setting ? ` (Story world & setting: ${setting})` : '';
-    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place} ${sketchContext(context)}` }));
+    const candSuffix = type === 'style' && txt(a.candidate_style) ? ` (Candidate media style: ${txt(a.candidate_style)})` : '';
+    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place}${candSuffix} ${sketchContext(context)}` }));
   }
   if (references.length) options = options.map(o => ({ ...o, prompt: `${o.prompt}${refNote}`, references }));
+  if (firstBase) options = options.map(o => ({ ...o, first_base: true }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
@@ -764,6 +814,11 @@ async function explore(ctx, project, a) {
   const savedDetails = node ? sketchFields(node).map(([k]) => k) : [];
   return {
     ...about,
+    ...(type === 'style' ? {
+      candidate_style: candidateStyle,
+      style_locked: false,
+      ...(anthology?.summary ? { anthology_demographics: anthology.summary } : {}),
+    } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon.'
@@ -865,7 +920,8 @@ export const TOOLS = [
       action: { type: 'string', enum: ACTIONS },
       node: { type: 'string' },
       fields: { type: 'object', additionalProperties: { type: 'string' } },
-      options: { type: 'array', maxItems: OPTIONS_MAX, items: { type: 'object' } },
+      options: { type: 'array', maxItems: 6, items: { type: 'object' } },
+      candidate_style: { type: 'string' },
       note_id: { type: 'string' },
     }, ['action']),
     async handler(ctx, a) {
@@ -880,14 +936,16 @@ export const TOOLS = [
         if (typeof a.note_id !== 'string' || !/^inbox_\d+$/.test(a.note_id)) throw new Error('invalid_id');
         return receipt(ctx, project, a);
       }
-      // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4.
+      // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4 (up to 6 for style trial).
       // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
+      const isStyleExplore = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
+      const maxOpts = isStyleExplore ? 6 : OPTIONS_MAX;
       const options = (Array.isArray(a.options) ? a.options : []).map(o => (o && typeof o === 'object'
         ? { ...o, label: o.label ?? o.name, prompt: o.prompt ?? o.description } : o));
-      if (options.length > OPTIONS_MAX) throw new Error('options_required: 1 to 4 options');
+      if (options.length > maxOpts) throw new Error('options_required: 1 to 4 options');
       if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');
-      return explore(ctx, project, { options, node: a.node });
+      return explore(ctx, project, { options, node: a.node, candidate_style: a.candidate_style });
     },
   },
 ];

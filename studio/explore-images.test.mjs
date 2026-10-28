@@ -196,3 +196,46 @@ test('explore: a refused or rate-limited image is retried once, and the images t
   ] });
   assert.deepEqual(out.map(o => o.label).sort(), ['A', 'C']);
 });
+
+test('explore: first-base generation uses Replicate prunaai/p-image when replicateToken is provided, and edits use OpenAI gpt-image-2', async () => {
+  const dir = await tempDir();
+  const sharp = (await import('sharp')).default;
+  const realPng = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 40, b: 80 } } }).png().toBuffer();
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, init });
+    if (String(url).includes('replicate.com/v1/models/prunaai/p-image/predictions')) {
+      return { ok: true, status: 201, json: async () => ({ status: 'succeeded', output: ['https://replicate.delivery/p-image-out.png'] }) };
+    }
+    if (String(url).includes('replicate.delivery/p-image-out.png')) {
+      return { ok: true, status: 200, arrayBuffer: async () => realPng };
+    }
+    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: realPng.toString('base64') }], usage: { output_tokens: 100 } }) };
+  };
+  const firstOut = await makeExploreImages({
+    person: 'u1',
+    project: 'p',
+    key: KEY,
+    replicateToken: 'r8_test_token',
+    fetchImpl,
+    dir,
+    prompts: [{ label: 'Full figure', prompt: 'hero standing', size: '9:16', first_base: true, references: [{ bytes: realPng, type: 'image/png' }] }],
+  });
+  assert.equal(firstOut.length, 1);
+  assert.ok(seen.some(s => String(s.url).includes('prunaai/p-image')), 'first-base uses prunaai/p-image');
+  const repCall = seen.find(s => String(s.url).includes('prunaai/p-image'));
+  assert.equal(JSON.parse(repCall.init.body).input.aspect_ratio, '9:16');
+
+  seen.length = 0;
+  const editOut = await makeExploreImages({
+    person: 'u1',
+    project: 'p',
+    key: KEY,
+    replicateToken: 'r8_test_token',
+    fetchImpl,
+    dir,
+    prompts: [{ label: 'Portrait', prompt: 'hero close-up', size: '1:1', first_base: false, references: [{ bytes: realPng, type: 'image/png' }] }],
+  });
+  assert.equal(editOut.length, 1);
+  assert.ok(seen.some(s => String(s.url).includes('/v1/images/edits')), 'established subject reference uses OpenAI edits');
+});

@@ -1,10 +1,10 @@
-// Film look exploration images (OpenAI gpt-image-2, low quality). Concept sketches for the chat only.
-//   makeExploreImages({ person, project, prompts, key, fetchImpl, dir, store }) -> [{ id, url, prompt, label }]
+// Film look exploration images (OpenAI gpt-image-2, low quality, and Replicate prunaai/p-image for first-base exploration). Concept sketches for the chat only.
+//   makeExploreImages({ person, project, prompts, key, replicateToken, fetchImpl, dir, store }) -> [{ id, url, prompt, label }]
 //   exploreFilePath({ person, id, dir }) -> absolute path | null (the owner's files only, file backend)
 //   exploreFile({ person, id, store }) -> { path, contentType } | { bytes, contentType } | null (any backend)
 //   createFileExploreStore(dir) -> { usedToday, save, read }; the Supabase store is in db/money.mjs
 // Never uploaded to Morpheus Wire, never linked, never a reference or job input. File storage is <repo>/.data/explore/<owner>/.
-// Errors carry .code: explore_unavailable | explore_failed (no daily cap; more than four prompts keeps the first four). The key never appears in logs or errors.
+// Errors carry .code: explore_unavailable | explore_failed (no daily cap; more than six prompts keeps the first six). The key never appears in logs or errors.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -104,7 +104,16 @@ async function generateWithReplicate(token, fetchImpl, prompt, aspectRatio = '1:
     const err = await res.text().catch(() => '');
     throw explore('explore_failed', `Replicate failed (${res.status}): ${err}`);
   }
-  const body = await res.json();
+  let body = await res.json();
+  let attempts = 0;
+  while ((body?.status === 'starting' || body?.status === 'processing') && body?.urls?.get && attempts < 15) {
+    attempts++;
+    await new Promise(r => setTimeout(r, 1500));
+    const pollRes = await fetchImpl(body.urls.get, {
+      headers: { Authorization: 'Token ' + token },
+    });
+    if (pollRes.ok) body = await pollRes.json();
+  }
   const output = Array.isArray(body?.output) ? body.output[0] : body?.output;
   if (!output || typeof output !== 'string') {
     throw explore('explore_failed', 'Replicate did not return an output URL');
@@ -119,8 +128,8 @@ async function generateWithReplicate(token, fetchImpl, prompt, aspectRatio = '1:
 async function generate(key, fetchImpl, prompt, size = '1024x1024', references = [], options = {}) {
   let res;
   const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
-  const replicateToken = options.replicateToken ?? (process.env.TEST_OPENAI_ONLY ? null : process.env.REPLICATE_API_TOKEN);
-  if (!references.length && replicateToken) {
+  const replicateToken = options.replicateToken ?? null;
+  if ((!references.length || options.firstBase) && replicateToken) {
     const ratio = (sized === '1024x1536' || sized === '9:16') ? '9:16' : ((sized === '1536x1024' || sized === '16:9') ? '16:9' : '1:1');
     try {
       return await generateWithReplicate(replicateToken, fetchImpl, prompt, ratio);
@@ -156,13 +165,14 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
 }
 
 /**
- * Makes up to four concept images for one person and one project. Saves each PNG under the owner's folder,
+ * Makes up to six concept images for one person and one project. Saves each PNG under the owner's folder,
  * logs one cost row per image, and returns the records the chat card needs (URL, label, prompt).
  */
-export async function makeExploreImages({ person, project, prompts: asked, key, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
+export async function makeExploreImages({ person, project, prompts: asked, key, replicateToken, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
   if (!Array.isArray(asked) || asked.length < 1) throw explore('explore_failed', 'No options were given.');
-  if (!key && !process.env.REPLICATE_API_TOKEN) throw explore('explore_unavailable', 'Image examples are not available right now.');
-  // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds four.
+  const repToken = replicateToken ?? (fetchImpl === fetch && !process.env.TEST_OPENAI_ONLY ? process.env.REPLICATE_API_TOKEN : null);
+  if (!key && !repToken) throw explore('explore_unavailable', 'Image examples are not available right now.');
+  // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds up to six.
   const prompts = asked.slice(0, MAX_PER_CALL);
   const hash = String(person);
   const reserved = pending.get(hash) || 0;
@@ -173,21 +183,22 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
     const slots = Array.from({ length: Math.min(EXPLORE_PARALLEL, prompts.length) }, (_, i) => i);
     const results = new Array(prompts.length);
     let next = slots.length;
-    const one = async ({ label, prompt, subject, iteration_of, size, references }) => {
+    const one = async ({ label, prompt, subject, iteration_of, size, references, first_base }) => {
       const full = PREFIX + String(prompt);
       const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
+      const genOpts = { replicateToken: repToken, firstBase: Boolean(first_base) };
       let made;
-      try { made = await generate(key, fetchImpl, full, size, refs); }
+      try { made = await generate(key, fetchImpl, full, size, refs, genOpts); }
       catch (err) {
         // A refusal by the image safety check is not the prompt's fault every time (loop 8: three of six identical edits were refused at
         // random), so it is retried once too.
         if (!(err.status === 429 || err.status >= 500 || err.reason === 'moderation_blocked')) throw err;
         await new Promise(r => setTimeout(r, RETRY_MS));
-        made = await generate(key, fetchImpl, full, size, refs);
+        made = await generate(key, fetchImpl, full, size, refs, genOpts);
       }
       const { png, outputTokens } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
-      const usd = outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN;
+      const usd = made.usd ?? (outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN);
       await store.save({ person, project, id, label, prompt: full, png, outputTokens, usd });
       return {
         id,
