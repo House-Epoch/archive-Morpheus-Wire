@@ -256,5 +256,5 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs }, [place]) : null;
   const style = await styleReference(store, project_id, workspace_id);
-  return { project_id, workspace_id, node: board[0], time_points, cast, props, location, style_line: style.style_line };
+  return { project_id, workspace_id, node: board[0], time_points, cast, props, location, style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style };
 }
