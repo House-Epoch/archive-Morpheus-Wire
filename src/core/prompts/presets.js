@@ -286,3 +286,22 @@ export function boardInputOrder({ template, cast = [], location, props = [], sty
     style_sentence: clean(style_line),
   };
 }
+
+// Video clip lip-sync & audio preservation presets (Nik 2026-10-27, D-20261027-039 & D-20261027-040):
+// Boolean lipsync selector: true = singing lip-sync pre-prompt, false = spoken acting lip-sync pre-prompt.
+// Maintain sample audio skill string preserves reference vocal timing; style_line is always placed last.
+export const LIPSYNC_SINGING_PREPROMPT = 'Singing lip-sync performance: synchronize mouth movements, vowel shapes, breath phrasing, and rhythmic cadence precisely to the vocal melody and lyrics.';
+export const LIPSYNC_ACTING_PREPROMPT = 'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.';
+export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain sample audio';
+
+export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, style_line = '' } = {}) {
+  const pre = lipsync === true ? LIPSYNC_SINGING_PREPROMPT : (lipsync === false ? LIPSYNC_ACTING_PREPROMPT : '');
+  const audioSkill = (maintain_sample_audio || lipsync === true) ? `${MAINTAIN_SAMPLE_AUDIO_SKILL}.` : '';
+  return join(
+    pre,
+    audioSkill,
+    clean(action),
+    clean(dialogue),
+    clean(style_line),
+  );
+}

@@ -29,7 +29,7 @@ test('a storyboard plan reads cast sheet crops, the location icon and top-down, 
   assert.equal(compose.style_line, 'Warm film.');
   assert.deepEqual(dissect.board.time_points.map(t => t.verbatim), ['Ada sets the tray down.', 'The oven opens.']);
   assert.deepEqual(dissect.board.time_points[1].dialogue, [{ speaker: 'Ada', line: 'Now.' }]);
-  assert.deepEqual(dissect.board.cast, [{ node: 'character_ada', front: m('1'), back: m('2'), icon: m('3'), strip: m('6') }]);
+  assert.deepEqual(dissect.board.cast, [{ node: 'character_ada', sheet: m('1'), front: m('1'), back: m('2'), icon: m('3'), strip: m('6') }]);
   assert.equal(dissect.board.location_topdown, m('a'));
 });
 

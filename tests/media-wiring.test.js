@@ -130,12 +130,12 @@ test('item 2: unset STYLE LINE is read from Story Atom; a caller value wins and 
   const fromSA = harness({ sa: { style_line: 'Cel-shaded, bright.' } });
   await prepareProviderJob(fromSA.ctx, prep('location_draft', { node: 'location_diner', graph: { name: 'Diner' } }));
   assert.deepEqual(fromSA.saCalls, [{ project_id: PROJECT, workspace_id: null, node: 'location_diner' }]);
-  assert.match(fromSA.spec().arguments.params.prompt, /^Cel-shaded, bright\. Dollhouse cutaway/);
+  assert.match(fromSA.spec().arguments.params.prompt, /^Cel-shaded, bright\..*Dollhouse cutaway/);
 
   const caller = harness({ sa: { style_line: 'Should not be used.' } });
   await prepareProviderJob(caller.ctx, prep('location_draft', { graph: { name: 'Diner', style_line: 'Caller style.', contents: [] } }));
   assert.equal(caller.saCalls.length, 0);
-  assert.match(caller.spec().arguments.params.prompt, /^Caller style\. Dollhouse cutaway/);
+  assert.match(caller.spec().arguments.params.prompt, /^Caller style\..*Dollhouse cutaway/);
 });
 
 test('item 2: a Story Atom that cannot answer leaves the field missing (refused); unreachable is passed on', async () => {

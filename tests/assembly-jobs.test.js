@@ -26,7 +26,7 @@ test('real native render has a durable receipt, frozen audio, safe replay and do
   await exec('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','1','-y',songPath]);
   let n = 0;
   const put = async (path, mime_type) => { const b = await readFile(path), key = 'fixture-put-' + ++n;
-    const m = await repo.media(users[0], 'reserve_media_upload', { project_id: PROJECT, filename: path.split('/').at(-1), mime_type, size: b.length, idempotency_key: key });
+    const m = await repo.media(users[0], 'reserve_media_upload', { project_id: PROJECT, filename: path.split(/[\\/]/).at(-1), mime_type, size: b.length, idempotency_key: key });
     await repo.store(m.object_path,b,mime_type); await repo.media(users[0], 'finalize_media_upload', { project_id: PROJECT, media_id: m.media_id, idempotency_key: key+'-done' }); return m.media_id; };
   const clip = await put(clipPath,'video/mp4'), song = await put(songPath,'audio/wav');
   let runs = 0, release;

@@ -125,3 +125,16 @@ export function providerArguments(name, extra = {}, { fallback = false } = {}) {
   if (fallback && !r.fallback) return null;
   return { tool: r.tool, prompt_field: 'params.prompt', arguments: { params: fallback ? { model: r.fallback, ...r.fallback_args, ...extra } : { model: r.model, ...r.args, ...extra } } };
 }
+
+// Cheaper Nano Banana 2.1 provider selector (Nik 2026-10-27, D-20261027-046 & D-20261027-049):
+// - 4K grids ($0.099 / 3.0 credits vs Replicate $0.136+): Higgsfield API nano_banana_2_1
+// - 2K resolution ($0.066 / 2.0 credits tie): Higgsfield API nano_banana_2_1
+// - 1K multi-image edits (with image_references): Higgsfield API nano_banana_2_1 ($0.0495 / 1.5 credits)
+// - 1K single-image text-only upgrade (no reference images): Replicate google/nano-banana-2.1 ($0.034 vs $0.0495)
+export function selectNanoBananaProvider({ resolution = '1k', hasReferenceImages = false } = {}) {
+  const res = String(resolution || '1k').toLowerCase();
+  if (res === '4k' || res === '2k' || hasReferenceImages) {
+    return { provider: 'higgsfield', model: NANO, resolution: res };
+  }
+  return { provider: 'replicate', model: 'google/nano-banana-2.1', resolution: '1k' };
+}

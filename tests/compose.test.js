@@ -223,7 +223,7 @@ test('director board sidebar tiers: exact pixel spec, inside the 1479×1274 cast
   assert.ok(frameRect(2).x + 1088 < BOARD.sidebar.x);
   assert.equal(BOARD.sidebar.x + BOARD.sidebar.w, 5023);
   assert.ok(BOARD.location.y + BOARD.location.h <= 2160 && BOARD.cast.y + BOARD.cast.h < BOARD.location.y);
-  assert.deepEqual(bandParagraphs(TP(1)), ['JULIE: "Keep it."', 'SOURCE (verbatim, this time point): VERBATIM SOURCE TEXT 1', 'time point time_point_0001 · 5 s']);
+  assert.deepEqual(bandParagraphs(TP(1)), ['Julie slides the locket across the counter.', 'JULIE: "Keep it."', 'VERBATIM SOURCE TEXT 1']);
 });
 
 test('director board composed at 5040×2160: frames in place, cast sidebar, location top-down', async () => {

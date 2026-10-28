@@ -121,7 +121,8 @@ test('repo renames: generate references and media style; the old names are gone 
   assert.ok(!dirs.some(d => /reference.plates/.test(d)));
   assert.equal(ROUTES.media_style_sample, undefined, 'the media style trial is native and free: no paid route');
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + e.name + '/') : [dir + e.name]);
-  const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\\/g, '/');
   const files = [...walk(root + 'skills/'), ...walk(root + 'src/')].filter(f => /\.(md|js)$/.test(f));
   const OLD = /reference[-_ ]plates?/i;
   for (const f of files) assert.ok(!OLD.test(readFileSync(f, 'utf8').replace(/skills\/(swap_reference_plate)\//g, '')), f);

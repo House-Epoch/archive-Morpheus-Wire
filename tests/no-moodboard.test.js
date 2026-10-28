@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // folders, the pinned desktop copy (reference/), applied migrations and the verbatim board records (docs/samo/*verbatim*).
 const WORD = ['mood', 'board'].join('');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build-data', '.dev-local', '.claude', 'evidence', 'reference', 'migrations']);
+const SKIP_DIRS = new Set(['.git', '.worktrees', 'node_modules', 'dist', 'build-data', '.dev-local', '.claude', 'evidence', 'reference', 'migrations']);
 const BINARY = /\.(png|jpe?g|webp|gif|mp4|mp3|wav|ico|woff2?|ttf|zip|gz|tar)$/i;
 const EXEMPT = [/^docs\/samo\/.*verbatim/, /^\.env/];
 
