@@ -11,6 +11,7 @@ import { getProject, reopenLivingStage } from './projects.mjs';
 
 export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
+const runStage = new Map();
 const codeOf = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 
 export function ingestRecovery(row) {
@@ -37,6 +38,7 @@ export const ENGINE_STEPS = Object.freeze({
 });
 export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
+    ...(runStage.has(row.id) ? { stage: runStage.get(row.id) } : {}),
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
     ...(['pregraph_build', 'timegraph_build', 'graphbinding_build', 'addsource_build'].includes(row.kind) ? { completion_scope: 'graph_workflow', steps: row.result?.steps ?? ENGINE_STEPS[row.kind], graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown') } : {}),
     ...(row.kind.startsWith('graph_note_') ? { completion_scope: 'graph_note' } : {}),
@@ -57,7 +59,7 @@ export async function startBackgroundRun(store, { project_id = null, kind, jobs 
   }
   const id = row.id;
   runEvents.emit('update', { type: 'run-start', ...view(row) });
-  const progress = async job => { const r = await store.update('sa_runs', { id }, { job }); runEvents.emit('update', { type: 'job-done', ...view(r) }); };
+  const progress = async (job, stage) => { if (stage) runStage.set(id, stage); const r = await store.update('sa_runs', { id }, { job }); runEvents.emit('update', { type: 'job-done', ...view(r) }); };
   const finish = async patch => { const r = await store.update('sa_runs', { id }, { ...patch, finished_at: new Date().toISOString() }); runEvents.emit('update', { type: 'run-finished', ...view(r) }); return r; };
   const task = (async () => {
     await new Promise(resolve => setImmediate(resolve));   // never run work inside the caller's request
@@ -75,7 +77,7 @@ export async function startBackgroundRun(store, { project_id = null, kind, jobs 
         runEvents.emit('update', { type: 'run-store-error', run: id, kind, error: code, store_error: codeOf(storeError) });
       }
     }
-  })().catch(() => {}).finally(() => inflight.delete(id));
+  })().catch(() => {}).finally(() => { inflight.delete(id); runStage.delete(id); });
   inflight.set(id, task);
   return { run: id, status: 'running', done: false };
 }

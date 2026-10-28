@@ -25,17 +25,35 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
   async function call(method, table, params, body, prefer) {
     keyCols(table);
     const qs = params.toString();
-    const res = await fetchImpl(base + table + (qs ? '?' + qs : ''), {
+    const target = base + table + (qs ? '?' + qs : '');
+    const opts = {
       method,
-      signal: AbortSignal.timeout(15000),
       headers: { ...auth, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(prefer ? { Prefer: prefer } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const text = await res.text();
-    const data = text ? JSON.parse(text) : null;
-    if (res.status === 409 || data?.code === '23505') throw new Error('CONFLICT');
-    if (!res.ok) throw Object.assign(new Error('STORE_ERROR'), { status: res.status, detail: data?.message || null });
-    return data;
+    };
+    for (let attempt = 0; ; attempt++) {
+      let res, text;
+      try {
+        res = await fetchImpl(target, { ...opts, signal: AbortSignal.timeout(30000) });
+        text = await res.text();
+      } catch (err) {
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 150 * (attempt + 1)));
+          continue;
+        }
+        throw Object.assign(new Error('STORE_ERROR'), { detail: err?.message || 'fetch_failed' });
+      }
+      const data = text ? JSON.parse(text) : null;
+      if (res.status === 409 || data?.code === '23505') throw new Error('CONFLICT');
+      if (!res.ok) {
+        if (attempt < 2 && (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504 || res.status >= 520)) {
+          await new Promise(r => setTimeout(r, 150 * (attempt + 1)));
+          continue;
+        }
+        throw Object.assign(new Error('STORE_ERROR'), { status: res.status, detail: data?.message || null });
+      }
+      return data;
+    }
   }
   const keyWhere = (table, key) => Object.fromEntries(keyCols(table).map(c => [c, key[c]]));
 

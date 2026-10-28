@@ -38,7 +38,7 @@ export const CONFIG = {
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
   stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
   // Time Graph batch save: the most time points one Story Atom write carries.
-  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 1000),
+  stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 32),
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).

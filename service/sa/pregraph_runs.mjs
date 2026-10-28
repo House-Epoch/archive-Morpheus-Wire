@@ -43,10 +43,20 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
     kind,
     work: async ({ progress, run }) => {
       const client = engineClient(store, user, project_id, run);
-      let step = 0;
+      let step = 0, stage = 'stage1';
       const report = event => {
-        if (event.type === 'progress' || event.type === 'stage1_batch_saved' || event.type === 'stage2_mode_done') {
-          progress(++step).catch(() => {});
+        if (!event || typeof event !== 'object') return;
+        if (event.type === 'stage2_mode' || (event.type === 'binding_loop' && event.loop === 'R0') || (event.type === 'binding_write' && event.round === 1)) {
+          stage = 'binding_1';
+          progress(++step, stage).catch(() => {});
+        } else if ((event.type === 'binding_loop' && event.loop === 'R1') || (event.type === 'binding_write' && event.round === 2) || (event.type === 'progress' && String(event.stage || '').startsWith('binding_2_'))) {
+          stage = 'binding_2';
+          progress(++step, stage).catch(() => {});
+        } else if ((event.type === 'binding_loop' && event.loop === 'R2') || event.type === 'binding_loops_done' || event.type === 'stage2_mode_done') {
+          stage = 'complete';
+          progress(++step, stage).catch(() => {});
+        } else if (event.type === 'progress' || event.type === 'stage1_batch_saved') {
+          progress(++step, stage).catch(() => {});
         }
       };
       const result = await work({ client, report, run });
