@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import * as compose from '../src/core/compose/service.js';
-import { LOCATION_FINAL_PROMPT, boardEditPrompt, boardInputOrder, castTurnaroundPrompt, locationPerspectivePrompt, propBasePrompt, propGridEditPrompt } from '../src/core/prompts/presets.js';
+import { BOARD_TAIL as P_BOARD_TAIL, LOCATION_FINAL_PROMPT, boardEditPrompt, boardInputOrder, castTurnaroundPrompt, locationPerspectivePrompt, propBasePrompt, propGridEditPrompt } from '../src/core/prompts/presets.js';
 import { PRESET_ROUTES, missingPresetFields, orderPresetInputs } from '../src/core/prompts/route-prompts.js';
 import { keepDraftAsTopdown, presetAssociation } from '../src/core/execution/preset-links.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
@@ -195,11 +195,11 @@ test('item 4: the storyboard prompt is the style sentence, then the scene edit b
   const h = harness();
   await prepareProviderJob(h.ctx, prep('storyboard', { dissect, graph: { style_line: 'Hand-inked noir.' } }));
   assert.equal(h.spec().arguments.params.prompt, 'Hand-inked noir. ' + boardEditPrompt({ frames: [
-    { action: 'Julie waits.', dialogue: [{ speaker: 'JULIE', line: 'Where is he?' }] }, { action: 'Evan sits.', dialogue: [] }] }));
+    { action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
   assert.equal(h.spec().arguments.params.aspect_ratio, '21:9');
   assert.equal(h.spec().inputs, undefined, 'the inputs come from compose_board_sheets, not the prompt');
   assert.equal(boardEditPrompt({ frames: [{ action: 'Evan waits', speaker: 'EVAN', line: 'Hi.' }] }),
-    'Edit image, maintain guided cells, paint all 1 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1: Evan waits. EVAN: "Hi."');
+    'Edit image, maintain guided cells, paint all 1 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1: Evan waits. ' + P_BOARD_TAIL);
 });
 
 // ---------------------------------------------------------------- round 2: no drift analysis, no automatic top-down choice

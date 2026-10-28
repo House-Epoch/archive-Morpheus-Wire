@@ -242,8 +242,10 @@ async function requestedInputs(ctx, p, answer) {
     if (!p.parent_node) throw fail('parent_node_required');
     if (given.length) throw fail('identity_variant_input_fixed');
     const sheet = await slotLink(ctx, p.project_id, p.parent_node, 'cast_turnaround');
-    return sheet ? { requested: [{ role: 'image_references', media_id: sheet.media_id, node: p.parent_node }], waiting: [] }
-      : { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
+    if (sheet) return { requested: [{ role: 'image_references', media_id: sheet.media_id, node: p.parent_node }], waiting: [] };
+    const portrait = await approvedPortrait(ctx, { ...p, node: p.parent_node }, answer?.identity);
+    if (portrait) return { requested: [{ role: 'image_references', media_id: portrait, node: p.parent_node }], waiting: [] };
+    return { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
   }
   if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given);
   const steps = CHAINED_STEPS[p.route];
@@ -285,7 +287,7 @@ export async function prepareProviderJob(ctx, p) {
       if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
       route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
     }
-    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.verbatim, dialogue: tp.dialogue ?? [] })) : undefined;
+    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.action || tp.verbatim, ...(tp.action && tp.verbatim ? { verbatim: tp.verbatim } : {}) })) : undefined;
     // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
     const chosen = await requestedInputs(ctx, p, answer);
     readInputs = chosen;

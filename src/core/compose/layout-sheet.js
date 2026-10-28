@@ -27,7 +27,7 @@ export function cellParagraphs(tp, number) {
     list(tp.props).length ? 'PROPS: ' + list(tp.props).join(', ') : '',
     tp.action ? 'ACTION: ' + tp.action : '',
     // Last, so a crowded cell loses the end of the source, never the action (blind audit).
-    tp.source ? 'SOURCE: ' + String(tp.source).trim() : '',
+    tp.source ? 'SOURCE: ' + (String(tp.source).replace(/[“"][^”"]*[”"]/g, ' ').replace(/\s+/g, ' ').trim() || String(tp.source).trim()) : '',
   ].filter(Boolean);
 }
 

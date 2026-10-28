@@ -30,13 +30,18 @@ async function castInputs(ctx, { project_id, workspace_id, node }) {
   const who = answer?.identity;
   if (!who) throw coded('cast_identity_unknown', 409, { node });
   if (!answer.style_ref) throw coded('style_not_confirmed', 409, { node });
+  const portrait = await approvedPortrait(ctx, { project_id, workspace_id, node }, who);
   const fields = { name: who.character_name, appearance: who.appearance, age: who.age == null ? null : String(who.age), wardrobe: who.wardrobe,
     mark: who.notable_mark, style_line: answer.style_line };
+  if (portrait) {
+    for (const k of ['appearance', 'age', 'wardrobe']) {
+      if (!isSet(fields[k])) fields[k] = 'as shown in the reference portrait';
+    }
+  }
   const missing = REQUIRED.filter(k => !isSet(fields[k]));
   if (missing.length) throw coded('preset_field_missing', 409, { route: 'cast_cells', missing });
   // References go in as their name-tagged copies, as every generation input does (the style reference with its band).
   const style = await bytesOf(ctx, project_id, answer.style_ref, { node: answer.media_style ?? null });
-  const portrait = await approvedPortrait(ctx, { project_id, workspace_id, node }, who);
   return { fields, style, photo: portrait ? await bytesOf(ctx, project_id, portrait, { node }) : null, portrait_media_id: portrait };
 }
 

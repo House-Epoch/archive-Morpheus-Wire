@@ -145,7 +145,7 @@ export async function storyboardPlan(bi, slotsOf) {
   const time_points = bi.time_points.map(t => ({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
     ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.source ? { source: t.source } : {}), cast: t.cast ?? [], props: t.props ?? [], ...(t.action ? { action: t.action } : {}) }));
   const compose = { node: bi.node, layout: 'shots', time_points, cast, ...(location ? { location } : {}), props, ...(bi.style_line ? { style_line: bi.style_line } : {}) };
-  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', dialogue: t.dialogue ?? [] })),
+  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), dialogue: t.dialogue ?? [] })),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
   return { compose, dissect, omitted };
 }

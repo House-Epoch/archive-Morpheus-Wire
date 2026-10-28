@@ -139,12 +139,12 @@ test('cast turnaround: the photo line is added only with image 3, straight after
   assert.ok(!P.castTurnaroundPrompt(castFields).includes('image 3'));
 });
 
-test('board edit prompt numbers each scene and quotes dialogue in the spec format',()=>{
+test('board edit prompt numbers each scene as pure action with no dialogue or text allowed',()=>{
   assert.equal(P.boardEditPrompt({frames:[
     {shot:'wide', action:'Evan slides the glass down the bar top', speaker:'EVAN', line:'Sit down.'},
     {shot:'close', action:'Mara looks at the door', speaker:'', line:''},
   ]}),
-    'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. EVAN: "Sit down." Scene 2 (close): Mara looks at the door.');
+    'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. Scene 2 (close): Mara looks at the door. ' + P.BOARD_TAIL);
 });
 
 test('board edit prompt accepts 1 to 6 frames and rejects 0 or 7',()=>{
