@@ -770,7 +770,7 @@ var f = [
 		return t;
 	}
 	visible(e) {
-		if (/(^|\.)(note|notes|tp_?note|time_?point_?note|explore_note)$/i.test(e.type || "")) return !1; // MW patch (navigator, 2026-10-28, Nik): time point notes are for the model only
+		if (/(^|\.)(note|notes|tp_?note|time_?point_?note|explore_note)$/i.test(e.type || "")) return !1; if (/^time_?point_?\d+\s+notes?$/i.test(String(e.label ?? e.name ?? "").trim())) return !1; // MW patch (navigator, 2026-10-28, Nik): time point notes are for the model only
 		return e.type === b ? !0 : this.solo.size ? this.solo.has(e.type) || this.solo.has(e.level) || this.solo.has(e.id) : !this.hiddenLevels.has(e.level) && !this.hiddenTypes.has(e.type) && !this.hiddenNodes.has(e.id);
 	}
 	releaseFrame(e) {
@@ -1592,7 +1592,7 @@ export { k as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ a
 // MW patch (navigator, 2026-10-28, Nik): node size follows the free space around each node.
 // Characters up to a 512 px circle (r 256), locations up to 512 on the long side, time points with media up to 1K;
 // never below the old size; shrinks when neighbours compete (collision keeps comfortable spacing).
-const MW_MAX = { cast: 256, place: 256, tp: 512, other: 90 };
+const MW_MAX = { cast: 256, place: 160, tp: 512, other: 90 };
 const mwIsCast = (t) => /(^|\.)(cast|character)$/i.test(t || "");
 const mwIsPlace = (t) => /(^|\.)(location|place|setting)$/i.test(t || "");
 function mwGap(nav) {
@@ -1613,7 +1613,9 @@ function mwGap(nav) {
   } catch (err) { console.warn("mwGap", err); }
   return nav._mwGap;
 }function mwFit(e, nav, min, max) {
-  const g = mwGap(nav).get(e.id); const room = Number.isFinite(g) ? g * 0.45 : max;
+  // MW patch (navigator, 2026-10-28, Nik): cast wins the space; locations shrink to make room.
+  const share = mwIsCast(e.type) ? 0.6 : mwIsPlace(e.type) ? 0.22 : 0.45;
+  const g = mwGap(nav).get(e.id); const room = Number.isFinite(g) ? g * share : max;
   const prev = e._mwR ?? min, want = Math.max(min, Math.min(max, room));
   const r = prev + (want - prev) * 0.08; e._mwR = r; return r;
 }
