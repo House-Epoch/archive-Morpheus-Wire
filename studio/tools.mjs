@@ -208,9 +208,12 @@ export async function conversationWorkspace(ctx, args) {
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
 export function mergeProjects(saList, storeMap = {}) {
   return (saList || []).map((p, added_rank) => {
-    const own = storeMap[p.project_id] || {};
+    // Story Atom's UUID is the stable identity. Studio still keys chat, images and
+    // project preferences by the pre-existing project row ID, so preserve that key.
+    const project_id = p.storage_project_id ?? p.project_id;
+    const own = storeMap[project_id] || {};
     return {
-      project_id: p.project_id, name: own.name || p.name || p.project_id, source_name: p.source_name ?? p.name ?? null,
+      project_id, name: own.name || p.name || project_id, source_name: p.source_name ?? p.name ?? null,
       cover_media_id: p.cover_media_id ?? own.cover_media_id ?? null, archived: Boolean(own.archived),
       added_rank, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null,
     };

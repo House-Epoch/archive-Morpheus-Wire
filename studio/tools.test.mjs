@@ -256,6 +256,25 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(two[1].created_at, '2026-01-01T00:00:00.000Z');
   assert.equal(two[1].opened_at, '2026-02-01T00:00:00.000Z');
   assert.equal(two[0].opened_at, null);
+
+  const uuid = 'project_' + 'a'.repeat(32);
+  const legacy = 'project_the_orchids_gambit';
+  const restored = mergeProjects([{
+    project_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit',
+  }], { [legacy]: { name: 'Original display name', created_at: '2026-01-01T00:00:00.000Z' } })[0];
+  assert.equal(restored.project_id, legacy, 'the picked Studio project keeps its existing storage key');
+  assert.equal(restored.name, 'Original display name', 'existing Studio project metadata joins by storage key');
+  const listedAgain = await listMerged({
+    person: { id: 'u1' },
+    async sa() { return ok({ projects: [{ project_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit' }] }); },
+    store: { async getProjects(user) { assert.equal(user, 'u1'); return { [legacy]: { name: 'Original display name' } }; } },
+  });
+  assert.equal(listedAgain[0].project_id, legacy, 'the API adapter returns the legacy key used by Studio chat and media records');
+  const newProjectId = 'project_' + 'b'.repeat(32);
+  const newProject = mergeProjects([{
+    project_id: newProjectId, storage_project_id: newProjectId, legacy_project_id: 'project_new_story', name: 'New Story',
+  }], {})[0];
+  assert.equal(newProject.project_id, newProjectId, 'new Studio projects keep their actual storage key');
 });
 
 test('skills: each guide is read through its own service tool, never a file', async () => {
