@@ -78,8 +78,10 @@ async function startOperator({ root, node = process.execPath, env = {}, log = ()
     });
     stream.on('end', () => { if (pending.trim()) log(pending); });
   }
-  child.on('error', (err) => log(`failed to start: ${err.message}`));
-  child.on('exit', (code, signal) => log(`exited (${signal || code})`));
+  // Trust is bound to this child's lifetime: once it is gone, stop sending the secret to whatever takes the port next.
+  const untrust = (why) => { launch.verified = false; launch.error = `The Studio operator ${why}; restart the app`; };
+  child.on('error', (err) => { untrust('failed to start'); log(`failed to start: ${err.message}`); });
+  child.on('exit', (code, signal) => { untrust('exited'); log(`exited (${signal || code})`); });
   // Trust the child only once it answers the nonce check with our secret.
   void (async () => {
     for (let i = 0; i < 100 && child.exitCode === null; i += 1) {
