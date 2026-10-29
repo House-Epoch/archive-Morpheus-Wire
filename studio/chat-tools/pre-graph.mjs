@@ -29,6 +29,15 @@ const TELL = {
   declined: () => 'The build was declined, so nothing was built.',
 };
 
+/** A build the engine aborted (result.abort): why it stopped and what to do, in place of the generic failed tell. */
+const ABORT_TELL = {
+  // In the cloud the engine calls the provider with the service's own key: a refusal is ours to fix, not the person's sign-in.
+  auth_failed: () => 'The build stopped because the model provider refused our service key, so nothing more was spent. This is on our side; please try again later.',
+  quota_exhausted: () => 'The build stopped because the provider has no credit left, so nothing more was spent.',
+  budget_exhausted: () => 'The build stopped at its spending limit, so nothing more was spent.',
+  model_not_allowed: () => 'The build stopped because it asked for a model that is not allowed, so nothing was spent on it.',
+};
+
 /** Counts the status carries, shown only when present: scenes from the run's time points, characters and places when reported. */
 function countsOf(view) {
   const c = view.counts ?? {};
@@ -179,12 +188,15 @@ export const TOOLS = [
       const name = v.name ?? 'your project';
       const counts = countsOf(v);
       const project_id = v.project_id ?? v.project;
+      const abort = status === 'failed' && ABORT_TELL[v.result?.abort] ? v.result.abort : null;
       return {
         run_id: v.run_id ?? v.id,
         project_id,
         status,
         counts,
-        tell: status === 'expired' ? await expiredTell(ctx, project_id)
+        ...(abort ? { reason: abort } : {}),
+        tell: abort ? ABORT_TELL[abort]()
+          : status === 'expired' ? await expiredTell(ctx, project_id)
           : v.awaiting_resume && status === 'awaiting_approval' ? TELL.resumeReady() : tellOf(status, name),
       };
     },

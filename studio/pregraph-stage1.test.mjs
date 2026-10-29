@@ -154,7 +154,7 @@ test('answerFor: keyed by id or bare number; a missing key is an empty answer', 
   assert.equal(answerFor(plain, 'time_point_0007', 1), plain);
 });
 
-test('callModel openai: a 429 is waited out and the same call retried until it answers; headers logged', async () => {
+test('callModel openai: a 429 is waited out and the same call retried (at most 3 times, governor.mjs); headers logged', async () => {
   const h = o => new Headers(o);
   const replies = [
     { status: 429, headers: h({ 'retry-after-ms': '5' }), body: { error: { code: 'rate_limit_exceeded' } } },
@@ -170,9 +170,9 @@ test('callModel openai: a 429 is waited out and the same call retried until it a
   assert.equal(new Set(bodies).size, 1, 'the same request each time');
   assert.deepEqual(hits.map(x => x.code), ['rate_limit_exceeded', 'slow_down']);
   assert.deepEqual(out.limits, { 'limit-requests': '10000', 'remaining-tokens': '999000' });
-  // an empty quota is final, not retried forever
+  // an empty quota is final, not retried, and stops the build (incident 2026-10-29)
   const quota = { ...config, fetch: async () => ({ status: 429, ok: false, headers: h({}), json: async () => ({ error: { code: 'insufficient_quota', message: 'quota' } }) }) };
-  await assert.rejects(callModel({ model: 'm', system: 's', prompt: 'p', maxTokens: 1, config: quota }), /http 429/);
+  await assert.rejects(callModel({ model: 'gpt-6-luna', system: 's', prompt: 'p', maxTokens: 1, config: quota }), { code: 'quota_exhausted' });
 });
 
 test('resetMs and retryWaitMs read OpenAI spellings', () => {

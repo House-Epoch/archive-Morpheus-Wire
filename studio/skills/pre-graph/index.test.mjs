@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRE_GRAPH, preGraph } from './index.mjs';
+import { PRE_GRAPH, preGraph, statusOf } from './index.mjs';
 
 const client = { call: async () => ({}) };
 
@@ -34,6 +34,14 @@ test('no mvg event: mvg false, status mapped', async () => {
   assert.equal(out.mvg, false);
   assert.equal(out.status, 'blocked');
   assert.equal(out.done, false);
+});
+test('a build the engine aborted (abort code) is failed and not done, even when the result also says done', async () => {
+  const out = await preGraph({ client, project: 'project_a', run: async () => ({ done: true, blocked: true, abort: 'auth_failed', graph_status: 'empty' }) });
+  assert.equal(out.status, 'failed');
+  assert.equal(out.done, false);
+  assert.equal(statusOf({ done: false, blocked: true, abort: 'budget_exhausted' }), 'failed');
+  assert.equal(statusOf({ done: false, blocked: true }), 'blocked');
+  assert.equal(statusOf({ done: true, graph_status: 'empty' }), 'graph_missing');
 });
 test('stage1Only and source pass through to run; source is not required', async () => {
   let seen;

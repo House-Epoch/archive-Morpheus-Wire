@@ -440,6 +440,20 @@ test('no tell the person can see says "graph" or carries a digit, whatever the s
   assert.ok(tells.filter(Boolean).length >= 15);
 });
 
+test('a build stopped by an abort tells why and what to do, carries the reason, and never says the story is ready', async () => {
+  const codes = ['auth_failed', 'quota_exhausted', 'budget_exhausted', 'model_not_allowed'];
+  const views = Object.fromEntries(codes.map(abort => [`r_${abort}`, { run_id: `r_${abort}`, project_id: 'project_x', name: 'Julie', status: 'failed', result: { done: false, blocked: true, abort } }]));
+  const ctx = fakeCtx({ views });
+  for (const abort of codes) {
+    const out = await tool('build_graph_status').handler(ctx, { run_id: `r_${abort}` });
+    assert.equal(out.status, 'failed');
+    assert.equal(out.reason, abort);
+    assert.doesNotMatch(out.tell, /ready|graph|\d/i, out.tell);
+    assert.notEqual(out.tell, 'The build stopped before it finished. Do you want me to try again?', abort);
+  }
+  assert.match((await tool('build_graph_status').handler(ctx, { run_id: 'r_auth_failed' })).tell, /on our side/);
+});
+
 test('from_message: the pasted script of this message builds exactly as text would, lead-in cut', async () => {
   const ctx = fakeCtx({ message: `Here's my script, build it: ${TREATMENT}` });
   const out = await tool('build_graph').handler(ctx, { name: 'Julie', from_message: true });
