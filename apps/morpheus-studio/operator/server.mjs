@@ -1,0 +1,1467 @@
+// Studio operator: the web Studio's chat and project calls, run as the signed-in person against the live cloud services.
+//   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3106; Vite proxies /studio-api here)
+// The person's homepage session is verified with Supabase, exchanged at the homepage's /oauth/session for a Story Atom
+// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Luna (OpenAI gpt-6-luna) is the chat operator; it uses the Studio's
+// own tool registry (studio/tools.mjs) and a compact prompt, and loads the services' skills on demand (read_skill).
+// Every model call and tool call is appended to the job cost log (FILE_DIR/studio-costs.jsonl).
+//
+// Session renewal (long pregraph runs outlive the ~1 h Supabase JWT and the 900 s Story Atom token):
+//  - personFor() keeps the freshest JWT per person (latest exp); every page request (chat, /stream, calls) refreshes it,
+//    and a run reads it through a live handle, so it always uses the newest one.
+//  - cloudToken() re-exchanges that JWT at HOMEPAGE/oauth/session (same terms gate as the homepage) when under 120 s
+//    remain on the Story Atom token. Tokens are never minted server-side, so a sign-out or ban stops renewal. A 401
+//    from a service drops that person's cached token and MCP session and retries the call once.
+//  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
+//    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
+import express from 'express';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
+import { createClient } from '@supabase/supabase-js';
+import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
+import { preGraph } from './skills/pre-graph/index.mjs';
+import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
+import { createStudioStore } from './store.mjs';
+import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
+import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
+import { TOOLS, listMerged, unwrap } from './tools.mjs';
+import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
+import { createDrain } from './shutdown.mjs';
+import { turnLog } from './turn-log.mjs';
+import { ATTACHMENT_ID, storeAttachmentMedia, transcribeAudio } from './attachments.mjs';
+import { describeAttachmentImage } from './chat.mjs';
+import { mediaTools, uploadMedia } from './media.mjs';
+import { registerComic } from './comic.mjs';
+import { registerEditor } from './editor/routes.mjs';
+import { createMoney } from './money.mjs';
+import { createRest, studioBackend, studioClient } from './db/client.mjs';
+import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
+import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
+import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
+import { createWaveApprovals } from './waves.mjs';
+import { callAllowed } from './allow.mjs';
+import { errorBody, logLine, safeText } from './toollog.mjs';
+import { recordEvent, seenList } from './pregraph-record.mjs';
+import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
+import { RESUMABLE, canResume, createRunJournal, findRun, throttle } from './run-journal.mjs';
+import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
+import { createSupabaseRunJournal } from './state-supabase.mjs';
+
+const env = process.env;
+const PORT = Number(env.STUDIO_PORT) || 3106;
+const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
+// The chat agent (Nik 2026-10-25): Luna on OpenAI, gpt-6-luna at medium reasoning effort. The question dispatch and the opening message
+// use the same model at a low effort (TASK-215), so they come back in seconds.
+const OPENAI_URL = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+const CHAT_MODEL = env.CHAT_MODEL || 'gpt-6-luna';
+const CHAT_EFFORT = env.CHAT_EFFORT || 'low';
+const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
+// Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
+const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
+// sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
+// whose open_workspace carries the Graph Navigator's data (Story Atom's SDK; MORPHEUS_SDK_ORIGIN is the older name of its setting). The chat uses sa and mw; the views read sdk too.
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STUDIO_SA_DEV_TOKENLESS === '1' ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216') : (env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN) };
+for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+// Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
+const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
+if (SA_TOKENLESS) {
+  let host = '';
+  try { host = new URL(SERVICES.sa).hostname; } catch { /* not a URL: refused below */ }
+  if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) throw new Error('STUDIO_SA_DEV_TOKENLESS needs a local STORY_ATOM_ORIGIN');
+  console.log(JSON.stringify({ studio_sa: 'dev-tokenless' }));
+}
+// sdk follows the same dev path only when its origin is local too; the local Story Atom serves its MCP at /internal/sdk/mcp.
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+const isLocalOrigin = origin => { try { return LOCAL_HOSTS.includes(new URL(origin).hostname); } catch { return false; } };
+const SDK_TOKENLESS = SA_TOKENLESS && isLocalOrigin(SERVICES.sdk);
+if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: 'dev-tokenless' }));
+// Local dev only (temporary, EJ 2026-10-25): STUDIO_DEV_NO_AUTH=1 answers requests from this machine with no sign-in, as one
+// dev person, and only beside a local token-less Story Atom. A local Morpheus Wire (its scripts/dev-local.mjs) is token-less too;
+// a cloud one still needs a real sign-in and fails here.
+const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1';
+if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
+const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
+if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud' }));
+const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
+const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
+const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
+
+const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+// The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
+const studioDb = studioClient(env);
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
+// SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
+const STORE = studioBackend(env);
+const money = createMoney({
+  backend: STORE, dir: path.dirname(COSTS),
+  rest: STORE === 'supabase' ? createRest({ client: studioDb }) : null,
+});
+
+/** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
+async function recordCost(entry) {
+  await money.costs.record(entry);
+}
+
+// Directive 72b (correction.wadd.5): every model answer, raw and whole, beside the cost log. Logging only; no call changes.
+CONFIG.onAnswer = entry => {
+  money.answers.record(entry).catch(() => {});
+};
+
+// Freshest Supabase JWT per person (latest exp wins); the exp is read from the payload, the signature was already
+// verified by supabase.auth.getUser.
+const jwtExp = jwt => { try { return Number(JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url').toString('utf8')).exp) * 1000 || 0; } catch { return 0; } };
+const latestJwt = new Map();
+function noteJwt(id, jwt) {
+  const exp = jwtExp(jwt), held = latestJwt.get(id);
+  if (!held || exp > held.exp) latestJwt.set(id, { jwt, exp });
+}
+const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
+
+// The person: a confirmed homepage session.
+async function personFor(req) {
+  if (DEV_NO_AUTH) {
+    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
+    // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
+    // page served on this machine (security review: a cross-site POST could plant an attachment in a project).
+    const origin = req.get('origin');
+    if (origin !== undefined && !isLocalOrigin(origin)) throw fail(403, 'forbidden');
+    return { ...DEV_PERSON };
+  }
+  const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
+  const { data, error } = await supabase.auth.getUser(jwt);
+  if (error || !data?.user?.email_confirmed_at) throw fail(401, 'unauthorized');
+  noteJwt(data.user.id, jwt);
+  return { id: data.user.id, email: data.user.email, name: data.user.user_metadata?.name, jwt: freshJwt(data.user.id, jwt) };
+}
+// A run's person: same identity, but jwt always reads the freshest one seen since the run began.
+const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); } });
+
+// The person's cloud token, reused until 120 s before it lapses.
+const cloudTokens = new Map();
+async function cloudToken(person) {
+  const held = cloudTokens.get(person.id);
+  if (held && held.until > Date.now()) return held.token;
+  const jwt = person.jwt, exp = jwtExp(jwt);
+  // A lapsed sign-in is never renewed server-side: the run waits for the person's next verified JWT (see header).
+  if (exp && exp - Date.now() < 30000) throw fail(401, 'session_expired');
+  const r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt }, signal: AbortSignal.timeout(15000) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw fail([401, 403].includes(r.status) ? r.status : 502, data.error || 'cloud_session_unavailable');
+  const token = data.access_token, ttl = Number(data.expires_in) || 900;
+  cloudTokens.set(person.id, { token, until: Date.now() + (ttl - 120) * 1000 });
+  return token;
+}
+
+/** One MCP session per person and service over streamable HTTP; answers come as JSON or as an SSE stream. */
+const sessions = new Map();
+let rpcSeq = 0;
+async function rpc(service, token, method, params, sessionId) {
+  const mcpPath = service === 'sdk' && tokenless(service) ? '/internal/sdk/mcp' : '/mcp';
+  const r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
+    method: 'POST', signal: AbortSignal.timeout(120000),
+    headers: {
+      ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
+  });
+  const text = await r.text();
+  // The upstream answer rides on the error as a short body, so a failed chat tool's log line shows it (never the token).
+  if (!r.ok) throw Object.assign(fail(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status)), { body: text.slice(0, 300) });
+  const json = (r.headers.get('content-type') || '').includes('text/event-stream')
+    ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
+    : JSON.parse(text);
+  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message });
+  return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
+}
+async function mcp(person, service, retried = false) {
+  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person);
+  const key = person.id + ':' + service;
+  let s = sessions.get(key);
+  if (!s || s.token !== token) {
+    const init = await rpc(service, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheuswire-studio', version: '0.1.0' } });
+    await rpc(service, token, 'notifications/initialized', {}, init.sessionId).catch(() => undefined);
+    const tools = (await rpc(service, token, 'tools/list', {}, init.sessionId)).result?.tools || [];
+    s = { token, sessionId: init.sessionId, instructions: init.result?.instructions || '', tools };
+    sessions.set(key, s);
+  }
+  // A 401 means the token is stale: drop it and the MCP session, then retry the call once on fresh ones.
+  const call = async (name, args) => {
+    try { return (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId)).result; }
+    catch (error) {
+      if (error.status !== 401 || retried) throw error;
+      cloudTokens.delete(person.id); sessions.delete(key);
+      return (await mcp(person, service, true)).call(name, args);
+    }
+  };
+  return { ...s, call };
+}
+
+const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
+  || JSON.stringify(result?.structuredContent ?? result ?? null);
+
+const app = express();
+// Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
+app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && req.is('application/json') }));
+const route = handler => async (req, res) => {
+  try { await handler(req, res); }
+  catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
+};
+
+app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
+  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
+
+// The services' own tools, as the person sees them.
+app.get('/studio-api/tools', route(async (req, res) => {
+  const person = await personFor(req);
+  const out = {};
+  const full = req.query.full === '1';
+  for (const service of Object.keys(SERVICES)) {
+    out[service] = (await mcp(person, service)).tools.map(t => full ? { name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations } : t.name);
+  }
+  res.json(out);
+}));
+
+// One read-only tool on one service, called as the person. Only the allowlist in studio/allow.mjs passes; approvals,
+// presses and anything that writes or spends answer 404 here (spend approval has its own routes below).
+app.post('/studio-api/call', route(async (req, res) => {
+  const person = await personFor(req);
+  const { service, name, args } = req.body || {};
+  if (!SERVICES[service] || typeof name !== 'string') throw fail(400, 'invalid_request');
+  if (!callAllowed(service, name)) throw fail(404, 'unknown_tool');
+  const client = await mcp(person, service);
+  if (!client.tools.some(t => t.name === name)) throw fail(404, 'unknown_tool');
+  const started = Date.now();
+  const result = await client.call(name, args && typeof args === 'object' ? args : {});
+  await recordCost({ kind: 'tool', user: person.id, service, tool: name, ms: Date.now() - started });
+  res.json(result);
+}));
+
+// The Graph Navigator's live feed: open_workspace issues a short-lived stream ticket; its snapshot and revision-checked
+// patches are relayed to the page as they come. The page reconnects (and so renews the ticket) when it ends.
+// One op-log line per failed stream, so the cause shows without the browser. A token never reaches the log.
+function logStreamFailed(project, step, status, detail, token) {
+  const text = String(detail ?? '').split(token || '\u0000').join('[redacted]').slice(0, 200);
+  console.log(JSON.stringify({ event: 'stream_failed', project, step, status: status ?? null, detail: text }));
+}
+app.get('/studio-api/stream', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = String(req.query.project || '');
+  if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
+  let opened;
+  try { opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project }); }
+  catch (error) { logStreamFailed(project, 'open_workspace', error.status, error.message); throw error; }
+  const spec = opened?._meta?.stream;
+  if (opened?.isError || !spec?.url || !spec.token) { logStreamFailed(project, 'open_workspace', null, resultText(opened) || 'no stream ticket'); throw fail(502, 'stream_unavailable'); }
+  const upstream = await fetch(spec.url, { headers: { Authorization: 'Bearer ' + spec.token }, cache: 'no-store' });
+  if (!upstream.ok || !upstream.body) {
+    logStreamFailed(project, 'upstream', upstream.status, (await upstream.text().catch(() => '')) || upstream.statusText, spec.token);
+    throw fail(502, 'stream_failed');
+  }
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  res.flushHeaders();
+  const reader = upstream.body.getReader();
+  req.on('close', () => { void reader.cancel().catch(() => undefined); });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
+}));
+
+// The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
+app.get('/studio-api/source', route(async (req, res) => {
+  const person = await personFor(req);
+  const project_id = String(req.query.project || '');
+  if (!/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_request');
+  const ids = [...new Set(String(req.query.tps || '').split(',').filter(Boolean))];
+  if (!ids.length || ids.length > 120 || !ids.every(id => /^[a-z0-9_]{1,200}$/i.test(id))) throw fail(400, 'invalid_request');
+  const result = await (await mcp(person, 'sa')).call('story_atom_source', { project_id, time_points: ids });
+  if (result?.isError) throw fail(502, 'source_unavailable');
+  let body = result?.structuredContent;
+  if (!body) { try { body = JSON.parse(resultText(result)); } catch { body = null; } }
+  const slices = (Array.isArray(body?.source) ? body.source : []).map(s => ({ id: String(s.time_point ?? ''), order: Number(s.order) || 0, text: String(s.text ?? '') })).filter(s => s.id);
+  res.json({ slices });
+}));
+
+// The fast pregraph, in the background: a new project from text, its pregraph filled by the configured provider (studio/pregraph.mjs).
+// Validation sources live in STUDIO_SAMPLES_DIR (local runs only); every run starts a fresh, separately named project.
+const SAMPLES = env.STUDIO_SAMPLES_DIR ? path.resolve(env.STUDIO_SAMPLES_DIR) : null;
+const pregraphs = new Map();
+// Runs spend the operator's provider budget: only allowlisted people (STUDIO_PREGRAPH_USERS, emails), one active run
+// each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
+const DEFAULT_PREGRAPH_USERS = [
+  'nikoles@houseepoch.com',
+  'nikoles@housepoch.com',
+  'thrivingnik@gmail.com',
+  'earljarred@gmail.com',
+  'ashleyrico333@gmail.com',
+  'tester@houseepoch.com',
+  'mw-studio-dev-test@example.com',
+];
+const PREGRAPH_USERS = new Set([
+  ...DEFAULT_PREGRAPH_USERS,
+  ...String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
+]);
+if (DEV_NO_AUTH) PREGRAPH_USERS.add(DEV_PERSON.email);
+const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
+// Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
+const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
+// People with a run starting or running: reserved before any await, so two quick requests can't both start one.
+const pregraphActive = new Set();
+const samplesActive = new Set();
+// Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
+// second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
+const journal = studioDb ? createSupabaseRunJournal({ client: studioDb }) : createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
+const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
+const eventSaves = new Map();
+function persistEventsSoon(state) {
+  if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
+  eventSaves.get(state.id)();
+}
+// Every route that reads a run by id goes through this: memory first, then the journal (a run swept from memory one hour after it finished).
+const runOf = id => findRun(pregraphs, journal, id);
+const restored = await Promise.resolve().then(() => journal.load()).catch(error => { logLine({ kind: 'pregraph_journal_load_failed', error: safeText(error.message) }); return []; });
+for (const state of restored) { pregraphs.set(state.id, state); persistRun(state); }
+setInterval(() => {
+  for (const [id, st] of pregraphs) {
+    // An unapproved run lapses after 30 minutes and frees the person's slot.
+    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); persistRun(st); }
+    if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) { pregraphs.delete(id); eventSaves.delete(id); }
+  }
+  skillOps.sweep();
+}, 60000).unref();
+app.get('/studio-api/samples', route(async (req, res) => {
+  await personFor(req);
+  if (!SAMPLES) return res.json({ samples: [] });
+  res.json({ samples: (await readdir(SAMPLES)).filter(f => /^[a-z0-9-]+\.txt$/.test(f)).map(f => f.slice(0, -4)) });
+}));
+/**
+ * Starts a pregraph in the background and answers at once: a new project from a name and source text (or a local
+ * sample), or an existing project by id (its pregraph continues from Story Atom's current job). Shared by the endpoint
+ * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
+ */
+async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
+  // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
+  // Checked before anything is created (a new project is started in Story Atom below).
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
+  pregraphActive.add(person.id);
+  // The step a failure is logged under (see the catch below); project is set once Story Atom has one.
+  let step = 'overview', project = null;
+  try {
+    let words = null, source = null;
+    if (project_id !== undefined) {
+      if (typeof project_id !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_project');
+      // An existing project is held to the same cap, counted from Story Atom's overview (about 25 words per time point).
+      const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id }))?.structuredContent ?? {};
+      if (!overview.project_id) throw fail(404, 'not_found');
+      if (text === undefined) {
+        words = (Number(overview.time_points) || 0) * 25;
+        if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+        project = project_id;
+      } else {
+        // A script builds into a project with no story yet; a project with time points takes new pages by add_source.
+        if ((Number(overview.time_points) || 0) > 0) throw fail(409, 'project_has_story');
+        if (name !== undefined && (typeof name !== 'string' || name.length > 160)) throw fail(400, 'invalid_name');
+        source = typeof text === 'string' ? text : '';
+        step = 'validate';
+        words = checkSource(source);
+        const title = (typeof name === 'string' && name.trim()) || overview.name || 'Untitled project';
+        step = 'story_atom_start';
+        const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
+        project = started?.structuredContent?.project_id;
+        if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+        await store.putSource(person.id, project, { name: title, text: source }).catch(() => {});
+      }
+    } else {
+      if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
+      source = typeof text === 'string' ? text : '';
+      if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
+      step = 'validate';
+      words = checkSource(source);
+      step = 'story_atom_start';
+      const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
+      project = started?.structuredContent?.project_id;
+      if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      await store.putSource(person.id, project, { name: name.trim(), text: source }).catch(() => {});
+    }
+    const id = 'pg_' + randomUUID();
+    // source: the original text for a new project (held for the run, never shown), null for an existing one.
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    pregraphs.set(id, state);
+    // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
+    state.launch = () => launchPregraph(person, state);
+    persistRun(state);
+    if (approved) state.launch();
+    return { id, project, status: state.status };
+  } catch (error) {
+    pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_start_failed', step, status: error.status, error: safeText(error.message), body: errorBody(error), project: project ?? project_id ?? null, user: person.id });
+    throw error;
+  }
+}
+/** The same limits for every script a run takes (new project or an empty one); returns its word count. */
+function checkSource(source) {
+  if (!source.trim()) throw fail(400, 'text_required');
+  const words = source.split(/\s+/).filter(Boolean).length;
+  if (source.length > PREGRAPH_MAX_CHARS || words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+  return words;
+}
+const SESSION_WAIT_MS = Number(env.STUDIO_SESSION_WAIT_MS) || 21600000;
+const isAuthError = e => e?.status === 401 || e?.message === 'session_expired';
+const abortableSleep = (ms, signal) => new Promise(resolve => { const t = setTimeout(resolve, ms); signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
+/**
+ * Runs one call; on an auth failure waits (one report event, retry every retryMs) for a fresher session instead of failing,
+ * until waitMs passes, then throws 'session_expired'. Keeps pregraph.mjs free of auth knowledge.
+ */
+async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, retryMs = 15000, sleep = abortableSleep, now = Date.now }) {
+  let since = null;
+  for (;;) {
+    try { return await fn(); }
+    catch (error) {
+      if (!isAuthError(error) || signal?.aborted) throw error;
+      if (since === null) { since = now(); report({ type: 'waiting_for_session' }); }
+      if (now() - since >= waitMs) throw new Error('session_expired');
+      await sleep(retryMs, signal);
+      if (signal?.aborted) throw error;
+    }
+  }
+}
+/** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
+function launchPregraph(person, state) {
+  Object.assign(state, startedFields()); delete state.launch;
+  persistRun(state);
+  const stop = new AbortController();
+  state.stop = stop;
+  const live = livePerson(person);
+  const record = entry => recordCost({ user: person.id, ...entry });
+  // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
+  const report = e => {
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') {
+      state.stage1_done = true;
+      invalidateStoryCache(state.project);
+    }
+    recordEvent(state, e);
+    persistEventsSoon(state);
+  };
+  const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
+  // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
+  // the Studio's engine copy runs as before (deleted under B7 once it is).
+  const build = async () => {
+    state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
+    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
+    const outcome = await preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal,
+      report: e => e?.type === 'mvg' ? undefined : report(e), record, checkpoint: journal.checkpointFor(state) });
+    if (!outcome.result?.done) return outcome;
+    let readback = null;
+    try { readback = await client.call('story_atom_graph_readback', { project_id: state.project }).then(unwrap); }
+    catch (error) { readback = { status: 'unavailable', error: String(error?.code ?? error?.message ?? 'readback_failed').slice(0, 120) }; }
+    const saved = readback?.status === 'saved' && Number(readback?.counts?.nodes) > 0;
+    if (saved) report({ type: 'mvg' });
+    return { ...outcome, mvg: saved, result: { ...outcome.result, workflow_done: true,
+      graph_status: saved ? 'satisfied' : readback?.status === 'empty' ? 'empty' : 'persistence_pending',
+      graph_readback: readback ? { status: readback.status, counts: readback.counts ?? {} } : null } };
+  };
+  build()
+    .then(({ result: r }) => {
+      state.result = r; state.stage1 = r.stage1 ?? null;
+      state.status = !r.done ? r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'
+        : r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified';
+      state.finished = new Date().toISOString();
+      invalidateStoryCache(state.project);
+      persistRun(state);
+      // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
+      if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
+        skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
+      }
+    })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
+    .finally(() => { delete state.source; pregraphActive.delete(person.id); });
+}
+/**
+ * Holds a run for the person's Approve press (the chat's offer to resume): nothing launches here, the approve route runs `launch`.
+ * The press is the only start, so the hold is stamped as a new request (the 30-minute lapse counts from the offer).
+ */
+function holdForApproval(state, launch) {
+  Object.assign(state, { status: 'awaiting_approval', finished: null, requested: new Date().toISOString(), awaiting_resume: true });
+  state.launch = () => { delete state.awaiting_resume; launch(); };
+  persistRun(state);
+}
+/**
+ * Resumes a run that did not finish, under the same id: the same state and checkpoint, no new project (the run's project
+ * exists). The person's one active run is checked as for a new run; the status must be resumable (studio/run-journal.mjs).
+ * approved: false (the chat) holds the run for the card's press instead of launching it at once.
+ */
+async function resumePregraph(person, id, { approved = true } = {}) {
+  try {
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    const state = await runOf(id);
+    const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
+    if (blocked === 'not_found') throw fail(404, 'not_found');
+    if (blocked) throw fail(409, blocked);
+    pregraphActive.add(person.id);
+    const from_status = state.status;
+    const steps_done = Object.keys(state.checkpoint ?? {});
+    const launch = () => {
+      state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
+      recordEvent(state, { type: 'resumed', from_status, steps_done });
+      launchPregraph(person, state);
+    };
+    if (approved) launch(); else holdForApproval(state, launch);
+    logLine({ kind: 'pregraph_resume', by: 'run', project: state.project, user: person.id, run_id: id, from_status, steps_done, approved });
+    return { id: state.id, project: state.project, status: state.status };
+  } catch (error) {
+    logLine({ kind: 'pregraph_resume_failed', by: 'run', status: error.status, error: safeText(error.message), body: errorBody(error), run_id: id, user: person.id });
+    throw error;
+  }
+}
+/**
+ * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
+ * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
+ */
+async function pregraphView(person, id) {
+  const state = await runOf(id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  return runView(state);
+}
+app.post('/studio-api/pregraph', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await startPregraph(person, req.body || {}));
+}));
+// Stage 1 measurement, written nowhere: 25-token windows extracted in parallel on text alone (a source or a STUDIO_SAMPLES_DIR name, 2,000 words at most).
+app.post('/studio-api/pregraph/sample', route(async (req, res) => {
+  const person = await personFor(req);
+  // Measurements spend provider budget too: the same allowlist as runs, one at a time per person.
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if (samplesActive.has(person.id)) throw fail(409, 'sample_already_running');
+  const { text, sample } = req.body || {};
+  samplesActive.add(person.id);
+  try {
+    let source = typeof text === 'string' ? text : '';
+    if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
+    if (!source.trim()) throw fail(400, 'text_required');
+    if (source.length > 20000 || source.split(/\s+/).filter(Boolean).length > 2000) throw fail(413, 'source_too_long');
+    const stop = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+    res.json(await stage1Windows({ text: source, report: () => undefined, record: entry => recordCost({ user: person.id, ...entry }), signal: stop.signal }));
+  } finally { samplesActive.delete(person.id); }
+}));
+app.get('/studio-api/pregraph/:id', route(async (req, res) => {
+  res.json(await pregraphView(await personFor(req), req.params.id));
+}));
+// Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
+// Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
+// approved: false (the chat) holds the new run for the card's Continue building press; Try again (the default) launches it.
+async function resumeRun(person, project, { approved = true } = {}) {
+  // reserved: this call holds the person's slot (released on a failure here; a launched run releases it when it ends).
+  let reserved = false;
+  try {
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
+    // A held run restored from the journal (no launch function) cannot be approved, so it does not count as the person's build.
+    const active = activeBuildOf(pregraphs, person.id);
+    const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: active && holdsBuild(pregraphs.get(active.run_id)) ? active : null, project });
+    if (blocked) {
+      logLine({ kind: 'pregraph_resume_failed', by: 'project', error: blocked.error, run_id: blocked.id ?? null, project, user: person.id });
+      return { blocked };
+    }
+    // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
+    pregraphActive.add(person.id); reserved = true;
+    const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
+    if (!overview.project_id) throw fail(404, 'not_found');
+    const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
+    if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
+    const id = 'pg_' + randomUUID();
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
+    pregraphs.set(id, state);
+    logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
+    const launch = () => launchPregraph(person, state);
+    if (approved) launch(); else holdForApproval(state, launch);
+    return { run: { id, project, status: state.status } };
+  } catch (error) {
+    if (reserved) pregraphActive.delete(person.id);
+    logLine({ kind: 'pregraph_resume_failed', by: 'project', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
+    throw error;
+  }
+}
+app.post('/studio-api/pregraph/resume', route(async (req, res) => {
+  const r = await resumeRun(await personFor(req), req.body?.project);
+  if (r.blocked) return res.status(409).json(r.blocked);
+  res.json(r.run);
+}));
+app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = await runOf(req.params.id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  // A waiting run restored after a restart lost its launch (never stored): the person's press re-arms it. The build reads the story
+  // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
+  // left the Approve card on the page with nothing behind it).
+  if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
+    // The same gates a resume passes: allowlisted person, provider key ready, not lapsed (30 min, as the sweep), one build at a time.
+    if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const ready = providerReady();
+    if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+    if (Date.now() - Date.parse(state.requested) > 1800000) throw fail(409, 'not_awaiting_approval');
+    if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
+    pregraphActive.add(person.id);
+    state.launch = () => launchPregraph(person, state);
+  }
+  const decision = approveRun(state);
+  if (decision.error) throw fail(409, decision.error);
+  res.json({ id: state.id, project: state.project, status: state.status });
+}));
+app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
+  res.json(await resumePregraph(await personFor(req), req.params.id));
+}));
+app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = await runOf(req.params.id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); persistRun(state); }
+  state.stop?.abort();
+  res.json({ id: state.id, cancelling: state.status === 'running' });
+}));
+
+// Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
+// tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
+const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
+app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
+  res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
+}));
+app.get('/studio-api/graph-note/:project', route(async (req, res) => {
+  res.json(await skillOps.graphNoteStatus(await personFor(req), req.params.project));
+}));
+app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
+  const person = await personFor(req);
+  const out = await skillOps.graphNoteInbox(person, req.params.project, req.body);
+  invalidateStoryCache(req.params.project);
+  res.json(out);
+}));
+app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) => {
+  res.json(await skillOps.graphNoteReceipt(await personFor(req), req.params.project, req.params.id));
+}));
+app.get('/studio-api/story-context/:project', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await getProjectStoryContext(person, req.params.project, { force: req.query.refresh === '1' }));
+}));
+
+// Add Source (directive 62): new source on an existing project. The pre-graph runs on the new time points only, then the result
+// goes to the project's Graph Note inbox as a source. One run per person (shared with the pregraph); answers at once and runs in
+// the background, GET shows its state.
+app.post('/studio-api/add-source/:project', route(async (req, res) => {
+  res.json(await skillOps.addSourceSuggest(await personFor(req), req.params.project, req.body));
+}));
+// Step 2 (directive 70b): the person confirms the placement; see skill-ops.mjs.
+app.post('/studio-api/add-source/:project/submit', route(async (req, res) => {
+  res.json(await skillOps.addSourceSubmit(await personFor(req), req.params.project, req.body));
+}));
+app.get('/studio-api/add-source/:project', route(async (req, res) => {
+  res.json(skillOps.addSourceView(await personFor(req), req.params.project));
+}));
+app.delete('/studio-api/add-source/:project', route(async (req, res) => {
+  res.json(skillOps.addSourceCancel(await personFor(req), req.params.project));
+}));
+
+// The chat: Luna (gpt-6-luna) with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
+// (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
+const store = createStudioStore({ dir: path.dirname(COSTS), env });
+const chatBusy = new Map();
+const gate = turnGate();
+const drain = createDrain({ turns: chatBusy, log: turnLog });
+const STOP_OR_PAUSE_RE = /^\s*(?:please\s+)?(?:stop|pause|hold)(?:\s+(?:now|here|for now|this|that|it|the task|the job))?(?:\s*,?\s*please)?[.!]?\s*$/i;
+
+// Per-project Story Knowledge Cache & Recache Registry (D-20261025-017):
+// Ensures the chat model and fill_fields(explore) always have grounded Era, Setting, Cast, Places, Style, and Source excerpt context,
+// and immediately recaches whenever a pregraph build step, graph_note, fill_fields(write), or source upload occurs.
+const projectStoryCache = new Map();
+const projectRecacheCounts = new Map();
+
+function invalidateStoryCache(project) {
+  if (!project) return;
+  for (const k of projectStoryCache.keys()) {
+    if (k.endsWith(':' + project)) projectStoryCache.delete(k);
+  }
+  projectRecacheCounts.set(project, (projectRecacheCounts.get(project) || 0) + 1);
+}
+
+async function getProjectStoryContext(person, project, { force = false } = {}) {
+  if (!project) return null;
+  const key = `${person.id}:${project}`;
+  const active = activeBuildOf(pregraphs, person.id);
+  const isBuilding = Boolean(active && active.project === project && active.status === 'running');
+  const ttlMs = isBuilding ? 12000 : 45000;
+  const cached = projectStoryCache.get(key);
+  if (!force && cached && Date.now() - cached.cachedAtMs < ttlMs) return cached.data;
+
+  let sourceText = '';
+  let sourceName = null;
+  try {
+    const held = await store.getSource(person.id, project);
+    if (held?.text) {
+      sourceText = String(held.text);
+      sourceName = held.name ?? null;
+    }
+  } catch {}
+  if (!sourceText) {
+    // Only this person's own runs: a project id alone never reads another person's story (security review).
+    for (const st of pregraphs.values()) {
+      if (st.user === person.id && st.project === project && st.source) {
+        sourceText = String(st.source);
+        sourceName = st.name ?? null;
+        break;
+      }
+    }
+  }
+
+  let characters = [], locations = [], props = [], styles = [], overview = null;
+  let activeStepNote = '';
+  let styleSheetLocked = false, placeLocked = true, coverLocked = false;
+  let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
+  try {
+    const saClient = await mcp(person, 'sa');
+    const [ovRes, charRes, locRes, propRes, styleRes, heldNotes] = await Promise.all([
+      saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
+      saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+      store.readHeld(person.id, project).catch(() => []),
+    ]);
+    overview = ovRes?.structuredContent ?? null;
+    characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
+    props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
+    styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
+
+    const rankOf = n => Number(n?.count ?? n?.time_points ?? 0);
+    const topChars = [...characters].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 3);
+    const topPlace = [...locations].sort((a, b) => rankOf(b) - rankOf(a))[0] ?? null;
+    const styleNode = styles[0] ?? null;
+    const readNode = id => id ? saClient.call('story_atom_node', { project_id: project, node: id }).then(r => r?.structuredContent ?? null).catch(() => null) : Promise.resolve(null);
+    const [styleFull, placeFull, allCharFulls, allLocFulls] = await Promise.all([
+      readNode(styleNode?.node ?? styleNode?.id),
+      readNode(topPlace?.node ?? topPlace?.id),
+      Promise.all(characters.map(c => readNode(c?.node ?? c?.id))),
+      Promise.all(locations.map(l => readNode(l?.node ?? l?.id))),
+    ]);
+    const mediaOf = full => Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : [];
+    const hasRole = (full, roles) => mediaOf(full).some(m => !m?.superseded && roles.includes(m?.role) && m?.media_id);
+    const heldList = Array.isArray(heldNotes) ? heldNotes : [];
+    styleSheetLocked = hasRole(styleFull, ['style_ref']) || heldList.some(h => Boolean(h?.style_ref));
+    const charById = new Map(characters.map((c, idx) => [c?.node ?? c?.id, allCharFulls[idx]]));
+    const castStatus = topChars.map(c => {
+      const full = charById.get(c?.node ?? c?.id);
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
+    });
+    const allCastStatus = characters.map((c, idx) => {
+      const full = allCharFulls[idx];
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
+    });
+    const allLocStatus = locations.map((l, idx) => {
+      const full = allLocFulls[idx];
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(l.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
+    });
+    const placeNodeObj = placeFull?.node ?? placeFull ?? topPlace;
+    placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference', 'sheet']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
+    coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']);
+    const nextUnsetChar = castStatus.find(c => !c.pictured);
+    nextUnsetCharName = nextUnsetChar?.name ?? null;
+    missingCastIdentities = allCastStatus.filter(c => !c.pictured).map(c => c.name);
+    missingLocIdentities = allLocStatus.filter(l => !l.pictured).map(l => l.name);
+    const projectTitle = overview?.name || overview?.title || project;
+
+    if (!styleSheetLocked) {
+      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). When the person rejects a set or asks for more or other styles, call fill_fields(action: "explore", node: "the story look", fresh: true, candidate_style: "<a clearly different aesthetic prompt>") in that same turn so a new set is drawn and shown; never answer with words alone. To build on one look they liked, pass its explore_id instead. Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
+    } else if (nextUnsetChar) {
+      const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
+      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
+    } else if (!placeLocked && topPlace?.name) {
+      activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks, save with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${topPlace.name}"), and lock its identity picture before making the cover.`;
+    } else if (!coverLocked && castStatus.length > 0) {
+      activeStepNote = `Step 4 (Movie Cover With Project Title): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to generate portrait movie cover options with the project title "${projectTitle}" written on the cover, iterate if requested, and lock the chosen cover with cover(action: "set") (which populates the project selection page).`;
+    } else if (missingCastIdentities.length > 0 || missingLocIdentities.length > 0) {
+      const nextTarget = missingCastIdentities[0] ?? missingLocIdentities[0];
+      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"). HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
+    } else if (coverLocked) {
+      activeStepNote = 'Step 6 (Bootstrap Complete — Ready for Final Output Movement & Waves): Style Reference Sheet, Movie Cover, and 100% of Cast and Location identities are locked! You may now discuss final output movement and run Morpheus Wire waves (references -> storyboards -> output).';
+    }
+  } catch {}
+
+  const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
+  const worldSummary = extractStoryWorldSummary({ text: sourceText, locations, styleLine });
+  const charSummary = characters.slice(0, 8).map(c => {
+    const desc = [c.description, c.fields?.appearance, c.fields?.wardrobe].filter(Boolean).join(', ');
+    return desc ? `${c.name} (${desc.slice(0, 100)})` : c.name;
+  }).join('; ');
+  const locSummary = locations.slice(0, 6).map(l => {
+    const desc = [l.description, l.fields?.lighting].filter(Boolean).join(', ');
+    return desc ? `${l.name} (${desc.slice(0, 80)})` : l.name;
+  }).join('; ');
+  const excerpt = sourceText ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 550) : '';
+
+  const noteLines = [];
+  if (worldSummary) noteLines.push(`- World / Era / Setting: ${worldSummary}`);
+  if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
+  if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
+  if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+  if (activeStepNote) noteLines.push(`- Active Step Gate (strict order — finish this step 100% before moving forward): ${activeStepNote}`);
+
+  const data = {
+    project,
+    cachedAt: new Date().toISOString(),
+    recacheCount: projectRecacheCounts.get(project) || 0,
+    hasSource: Boolean(sourceText),
+    sourceName,
+    sourceWords: sourceText ? sourceText.split(/\s+/).filter(Boolean).length : 0,
+    timePoints: overview?.time_points ?? 0,
+    characterCount: characters.length,
+    locationCount: locations.length,
+    propCount: props.length,
+    styleCount: styles.length,
+    characters: characters.map(c => c.name).filter(Boolean),
+    locations: locations.map(l => l.name).filter(Boolean),
+    props: props.map(p => p.name).filter(Boolean),
+    styleLine: styleLine || null,
+    worldSummary: worldSummary || null,
+    promptContext: worldSummary,
+    graphGate: {
+      styleSheetLocked,
+      placeLocked,
+      coverLocked,
+      missingCastIdentities,
+      missingLocIdentities,
+      nextUnsetChar: nextUnsetCharName,
+      activeStepNote,
+    },
+    systemNote: noteLines.length ? `Story context on file for this project (use only these facts; keep all sketches and questions faithful to this era and setting):\n${noteLines.join('\n')}` : '',
+  };
+  projectStoryCache.set(key, { cachedAtMs: Date.now(), data });
+  return data;
+}
+const conversations = createConversationService({
+  store,
+  // Off until the conversation migration (20261025230525) is applied to the database: set STUDIO_CONVERSATIONS_ENABLED=true then.
+  enabled: env.STUDIO_CONVERSATIONS_ENABLED === 'true',
+  assertProject: (person, project) => findProject(person, project),
+  workspace: async (person, args) => unwrap(await (await mcp(person, 'sa')).call('story_atom_workspace', args)),
+  // The first conversation's header reads the project's current workspace (and the story's time point count for its scope).
+  currentWorkspace: async (person, project_id) => {
+    const sa = await mcp(person, 'sa');
+    const overview = unwrap(await sa.call('story_atom_projects', { action: 'open', project_id })) ?? {};
+    if (!overview.current_workspace_id) return null;
+    const workspace = unwrap(await sa.call('story_atom_workspace', { action: 'read', project_id, workspace_id: overview.current_workspace_id }));
+    return { workspace, time_points: overview.time_points };
+  },
+});
+const conversationRuntimes = new Map();
+function runtimeFor(person, project, conversation) {
+  const infrastructure = conversationInfrastructure({ gate, busy: chatBusy, user: person.id, project, id: conversation.id });
+  let runtime = conversationRuntimes.get(infrastructure.key);
+  if (!runtime) {
+    runtime = { ...infrastructure, conversation, store: conversationStore(store, conversation.id) };
+    runtime.lateToolNotices = makeLateToolNotices(runtime);
+    conversationRuntimes.set(infrastructure.key, runtime);
+  }
+  runtime.conversation = conversation;
+  return runtime;
+}
+function makeLateToolNotices(runtime) {
+  return createLateToolNotices(runtime);
+}
+function createLateToolNotices(runtime) {
+  return createLateToolNoticeScheduler({
+    store: runtime.store, busy: runtime.busy, gate: runtime.gate, admit: options => admitTurn(options), stopPattern: STOP_OR_PAUSE_RE,
+    run: (item, notice, admission) => runChatTurn({
+      person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
+      send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      record: entry => recordCost({ user: item.person.id, ...entry }),
+    }),
+    onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
+  });
+}
+/** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
+function chatCtx(person, project, runtime = null, sendEvent = null) {
+  const turnStore = runtime?.store ?? store;
+  const media = mediaTools(person, mcp);
+  const context = {
+    person, project, store: turnStore,
+    ...(runtime && runtime.conversation.id !== LEGACY_CONVERSATION_ID ? { conversationId: runtime.conversation.id, workspaceId: runtime.conversation.workspace_id } : {}),
+    operationReceipts: turnStore.operationReceipts,
+    onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
+    ...skillToolCtx(skillOps, person),
+    sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
+    // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
+    saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
+    morpheus: (native, args) => media.call(native, args),
+    startPregraph: async args => {
+      const input = args.project_id === undefined ? { name: args.name, text: args.text }
+        : args.text === undefined ? { project_id: args.project_id } : { project_id: args.project_id, name: args.name, text: args.text };
+      const r = await startPregraph(person, input, { approved: false });
+      return { run_id: r.id, project_id: r.project, status: r.status };
+    },
+    pregraphView: id => pregraphView(person, id),
+    resumePregraph: id => resumePregraph(person, id, { approved: false }),
+    resumeProject: project => resumeRun(person, project, { approved: false }),
+    activeBuild: () => activeBuildOf(pregraphs, person.id),
+    builds: project => buildsOf(pregraphs, person.id, project),
+    idempotencyKey: () => 'studio_' + randomUUID(),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore }),
+    // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
+    exploreMedia: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      if (!file) throw fail(404, 'explore_not_found');
+      const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
+      return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
+    },
+    // The style reference sheet (create-cover styleRef, composed by Morpheus Wire): a picked sketch's bytes.
+    exploreBytes: async id => {
+      const file = await exploreFile({ person: person.id, id, store: money.explore });
+      return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
+    },
+    mediaBytes: async media_id => {
+      const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
+      return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
+    },
+    checkIdentities: true,
+    approveStoryboard: ({ project_id, workspace_id, storyboard_id, ...rest }) => media.call('approve_storyboard', { project_id: project_id ?? project, workspace_id, ['bo' + 'ard']: storyboard_id ?? rest['bo' + 'ard'] }).then(r => r?.structuredContent ?? r),
+    storyContext: () => getProjectStoryContext(person, project),
+    invalidateStoryCache: () => invalidateStoryCache(project),
+    socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),
+    exploreFromContext: opts => buildExplorePromptsFromContext({ ...opts, workspace: runtime?.conversation ?? null }),
+  };
+  if (context.conversationId) {
+    context.configureWorkspace = async args => {
+      const result = await conversations.deferOrConfigure(person, project, context.conversationId, args);
+      runtime.conversation = result.conversation;
+      context.conversationId = result.conversation.id;
+      context.workspaceId = result.conversation.workspace_id;
+      if (result.deferred) {
+        runtime.store = conversationStore(store, result.conversation.id);
+        context.store = runtime.store;
+        sendEvent?.('conversation_switched', {
+          conversation: result.conversation,
+          previous_conversation_id: result.previous_conversation_id,
+          changed_pillars: result.changed_pillars,
+        });
+      } else {
+        sendEvent?.('conversation_updated', { conversation: result.conversation });
+      }
+      return {
+        ...result.workspace,
+        ...(result.deferred ? { deferred: true, conversation_id: result.conversation.id, previous_conversation_id: result.previous_conversation_id, changed_pillars: result.changed_pillars } : {}),
+      };
+    };
+    context.refreshWorkspace = async () => {
+      runtime.conversation = await conversations.refresh(person, project, context.conversationId);
+      context.workspaceId = runtime.conversation.workspace_id;
+      sendEvent?.('conversation_updated', { conversation: runtime.conversation });
+    };
+  }
+  return context;
+}
+
+// Chat attachments (studio/attachments.mjs): one raw file per request. Auth runs before any body byte is read.
+const attachmentBody = express.raw({ type: () => true, limit: '25mb' });
+app.post('/studio-api/attachments',
+  async (req, res, next) => { try { req.person = await personFor(req); next(); } catch (error) { res.status(error.status || 500).json({ error: error.message }); } },
+  (req, res, next) => attachmentBody(req, res, error => {
+    if (!error) return next();
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'attachment_too_large' });
+    res.status(400).json({ error: 'invalid_attachment' });
+  }),
+  route(async (req, res) => {
+    const project = projectParam(String(req.query.project || ''));
+    const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
+    // Audio (Nik D-20261028-022/023): transcribed once at upload, so the chat can sync a story to its words, and stored in Morpheus Wire
+    // so it can become the workspace song (A1) that every music video clip is cut from.
+    if (saved.kind === 'audio') {
+      const AUDIO_EXT = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg' };
+      const [words, stored] = await Promise.all([
+        env.OPENAI_API_KEY ? transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name }) : '',
+        AUDIO_EXT[type] ? uploadMedia(mediaTools(req.person, mcp), project, { bytes, mime_type: type === 'audio/x-wav' ? 'audio/wav' : type, filename: saved.id + AUDIO_EXT[type],
+          idempotency_key: 'attachment-upload-' + saved.id }).catch(() => null) : null,
+      ]);
+      const meta = { ...(stored?.media_id ? { media_id: stored.media_id } : {}), ...(words ? { vision_summary: 'Transcript: ' + words } : {}) };
+      if (Object.keys(meta).length) await store.attachMedia(req.person.id, project, saved.id, meta).catch(() => {});
+      return res.json({ ...saved, ...meta });
+    }
+    // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
+    if (saved.kind !== 'image') return res.json(saved);
+    res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
+      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file),
+      describeImage: env.OPENAI_API_KEY ? ({ bytes: b, type: t }) => describeAttachmentImage({ call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), bytes: b, type: t }) : undefined }));
+  }));
+app.get('/studio-api/attachments/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(String(req.query.project || ''));
+  const file = ATTACHMENT_ID.test(req.params.id) ? await store.getAttachment(person.id, project, req.params.id) : null;
+  if (!file) throw fail(404, 'attachment_not_found');
+  res.set({ 'Content-Type': file.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(file.bytes);
+}));
+
+app.post('/studio-api/chat', route(async (req, res) => {
+  if (drain.draining) throw fail(503, 'studio_draining');
+  const person = await personFor(req);
+  if (!env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
+  const body = req.body || {};
+  // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
+  let text = body.text;
+  if (typeof text !== 'string' && Array.isArray(body.messages)) text = [...body.messages].reverse().find(m => m?.role === 'user')?.content;
+  if (body.source !== undefined && typeof text !== 'string') text = '';
+  // Optional files: ids from POST /studio-api/attachments, each checked for this person and project below.
+  const fileIds = body.files ?? [];
+  if (!Array.isArray(fileIds) || fileIds.length > 8 || fileIds.some(id => typeof id !== 'string')) throw fail(400, 'invalid_request');
+  // A build notice (the card's Approve or a ticker step) carries no words and no files: the model text is written by the server.
+  const notice = body.notice === undefined ? null : noticeOf(body.notice);
+  if (body.notice !== undefined && (!notice || body.source !== undefined || fileIds.length)) throw fail(400, 'invalid_request');
+  if (notice) text = '';
+  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
+  if (text.length > 200000) throw fail(413, 'message_too_long');
+  const project = projectParam(body.project);
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  const key = runtime.key;
+  // Admission is synchronous after ownership resolution, so concurrent requests see its claim (N31). A build step that
+  // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
+  // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
+  const arrivedAt = Date.now();
+  let admission = admitTurn({ gate, busy: chatBusy, key, notice });
+  if (admission.state === 'wait') {
+    await gate.waitForNotice(key, NOTICE_WAIT_MS);
+    admission = admitTurn({ gate, busy: chatBusy, key, notice, waited: true });
+  }
+  if (admission.state === 'fold') {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write('event: folded\ndata: {}\n\n');
+    res.end();
+    return;
+  }
+  if (admission.state === 'busy') throw fail(409, 'chat_busy');
+  const stop = admission.stop;
+  try {
+    const files = [];
+    for (const id of new Set(fileIds)) {
+      let file = ATTACHMENT_ID.test(id) ? await store.getAttachment(person.id, project, id) : null;
+      if (!file) throw fail(400, 'attachment_missing');
+      if (file.kind === 'image' && !file.media_id && file.media_error !== 'media_type_unsupported') {
+        const retried = await storeAttachmentMedia({ store, user: person.id, project, attachment: { id, ...file }, bytes: file.bytes, type: file.type,
+          upload: f => uploadMedia(mediaTools(person, mcp), project, f) });
+        file = { ...file, ...retried, bytes: file.bytes };
+      }
+      files.push({ id, ...file });
+    }
+    // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
+    const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+    if (attachment) invalidateStoryCache(project);
+    text = text.trim() || (attachment ? 'Here is my script.' : files.length ? 'Here are my files.' : text);
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.flushHeaders();
+    // The page leaving does not end the turn (N44): the reply is stored, and the page reads it from the chat when it comes back (N38).
+    // Only the writes stop once the response has closed; the Studio drain still aborts the turn.
+    const { send, end } = streamWriter(res, stop.signal);
+    const turnCtx = chatCtx(person, project, runtime, send);
+    if (!notice && turnCtx.conversationId) {
+      try {
+        const routed = await routeTurnWorkspace({ conversations, person, project, conversation: runtime.conversation, text });
+        if (routed?.conversation) {
+          runtime.conversation = routed.conversation;
+          turnCtx.conversationId = routed.conversation.id;
+          turnCtx.workspaceId = routed.conversation.workspace_id;
+          if (routed.deferred) {
+            runtime.store = conversationStore(store, routed.conversation.id);
+            turnCtx.store = runtime.store;
+            send('conversation_switched', {
+              conversation: routed.conversation,
+              previous_conversation_id: routed.previous_conversation_id,
+              changed_pillars: routed.changed_pillars,
+            });
+          } else {
+            send('conversation_updated', { conversation: routed.conversation });
+          }
+        }
+      } catch { /* non-blocking pillar routing */ }
+    }
+    await runChatTurn({
+      person, project, text, attachment, files, notice,
+      store: new Proxy(runtime.store, {
+        get(target, prop) {
+          const currentStore = runtime.store ?? target;
+          const val = currentStore[prop];
+          return typeof val === 'function' ? val.bind(currentStore) : val;
+        },
+      }),
+      ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
+      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
+      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      record: entry => recordCost({ user: person.id, ...entry }),
+    });
+    send('done', {});
+    end();
+  } finally { chatBusy.delete(key); gate.finish(key); void runtime.lateToolNotices.drain(person.id + ':' + project); }
+}));
+app.get('/studio-api/chat', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(String(req.query.project || ''));
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
+  res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
+}));
+app.delete('/studio-api/chat', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(String(req.query.project || ''));
+  const conversation = await conversations.resolve(person, project, req.query.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
+  await runtime.store.clearChat(person.id, project);
+  res.json({ ok: true });
+}));
+
+// Projects: Story Atom's list merged with the Studio's display names and archive flags.
+const listProjects = person => listMerged(chatCtx(person, null));
+const findProject = async (person, id) => {
+  const found = (await listProjects(person)).find(p => p.project_id === projectParam(id));
+  if (!found) throw fail(404, 'not_found');
+  return found;
+};
+app.get('/studio-api/conversations', route(async (req, res) => {
+  res.json(await conversations.list(await personFor(req), projectParam(String(req.query.project || ''))));
+}));
+app.post('/studio-api/conversations', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = projectParam(req.body?.project);
+  if (req.body?.from_conversation_id) {
+    res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
+    return;
+  }
+  res.json(await conversations.create(person, project, req.body || {}));
+}));
+app.get('/studio-api/projects', route(async (req, res) => {
+  res.json({ projects: await listProjects(await personFor(req)) });
+}));
+app.post('/studio-api/projects', route(async (req, res) => {
+  const person = await personFor(req);
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 120) throw fail(400, 'invalid_name');
+  const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
+  if (!made?.project_id) throw fail(502, 'create_failed');
+  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
+  res.json({ project_id: made.project_id, name: made.name ?? name });
+}));
+app.get('/studio-api/projects/:id', route(async (req, res) => {
+  res.json(await findProject(await personFor(req), req.params.id));
+}));
+app.patch('/studio-api/projects/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  await findProject(person, req.params.id);
+  const patch = {};
+  if (req.body && 'name' in req.body) patch.name = req.body.name;
+  if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
+  await store.setProject(person.id, req.params.id, patch);
+  res.json(await findProject(person, req.params.id));
+}));
+app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
+  const person = await personFor(req);
+  await findProject(person, req.params.id);
+  const opened_at = new Date().toISOString();
+  await store.setProject(person.id, req.params.id, { opened_at });
+  res.json({ opened_at });
+}));
+// A project's cover as a short-lived link: the first https url in the media delivery answer, kept 240 s per person and media.
+const coverCache = new Map();
+const firstHttps = value => {
+  if (typeof value === 'string') return /^https:\/\//.test(value) ? value : null;
+  if (value && typeof value === 'object') for (const v of Object.values(value)) { const hit = firstHttps(v); if (hit) return hit; }
+  return null;
+};
+app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
+  const person = await personFor(req);
+  try {
+    const project = await findProject(person, req.params.id);
+    let coverId = project.cover_media_id;
+    if (!coverId) {
+      const opened = unwrap(await chatCtx(person, project.project_id).sa('story_atom_projects', { action: 'open', project_id: project.project_id }).catch(() => null));
+      coverId = opened?.cover_media_id ?? opened?.cover?.media_id ?? null;
+    }
+    if (!coverId) return res.json({ url: null });
+    const key = person.id + ':' + coverId;
+    const held = coverCache.get(key);
+    if (held && held.until > Date.now()) return res.json({ url: held.url });
+    const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project.project_id, media_id: coverId });
+    const url = deliveryUrlOf(result) || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
+    if (url) coverCache.set(key, { url, until: Date.now() + 240000 });
+    res.json({ url: url || null });
+  } catch { if (!res.headersSent) res.json({ url: null }); }
+}));
+
+registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
+// Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
+registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
+
+// ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
+// Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
+const DATA = path.dirname(COSTS);
+const wallet = money.wallet;
+const prefs = money.prefs;
+app.get('/studio-api/wallet', route(async (req, res) => {
+  const person = await personFor(req);
+  const s = await wallet.summary(person.id);
+  res.json({ balance: s.balance, available: s.available, held: s.held, entries: s.entries.map(({ seq, at, type, label, amount, hold_id }) => ({ seq, at, type, label, amount, ...(hold_id ? { hold_id } : {}) })), requested_at: await wallet.lastRequest(person.id) });
+}));
+app.post('/studio-api/wallet/request', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await wallet.requestCredits(person.id));
+}));
+
+// Higgsfield connection: Morpheus Wire owns the person's OAuth connection (/providers/*); the Studio only reads its
+// status and starts its sign-in, as the person (their cloud token), from the homepage origin Morpheus allows.
+async function providersCall(person, method, pathname) {
+  const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
+    method, signal: AbortSignal.timeout(20000),
+    headers: { Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    ...(method === 'POST' ? { body: '{}' } : {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  // Morpheus's own failure is reported as unavailable (502), never as the person's session ending (401).
+  if (!r.ok) throw fail(502, 'providers_unavailable');
+  return data;
+}
+// The person's own Higgsfield account, called by Morpheus Wire with their grant (higgsfieldAccount in studio/higgsfield.mjs).
+// Not connected -> 409 payer_not_connected, which never reaches Higgsfield. Morpheus failures -> 502 providers_unavailable,
+// retryable for 5xx, 408 and 429 so an image submit can retry with its idempotency key.
+async function higgsfieldAccountCall(person, method, pathname, { body = null, idempotencyKey = null } = {}) {
+  const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
+    method, signal: AbortSignal.timeout(60000),
+    headers: {
+      Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE,
+      ...(body ? { 'Content-Type': 'application/json' } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 404 && data?.error === 'provider_not_connected') throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
+  if (!r.ok) throw Object.assign(fail(502, 'providers_unavailable'), { retryable: r.status >= 500 || r.status === 408 || r.status === 429 });
+  return data;
+}
+const higgsfieldAccountClient = higgsfieldAccount({ call: higgsfieldAccountCall });
+const higgsfieldStatus = async person => {
+  const [list, pref] = await Promise.all([providersCall(person, 'GET', '/connections'), prefs.get(person.id)]);
+  const hf = (list.providers || []).find(p => p.id === 'higgsfield');
+  return { configured: Boolean(list.configured && hf), connected: Boolean(hf?.connection), available: true, use_subscription: pref.use_subscription };
+};
+// Status reads degrade to "unavailable" (200) when Morpheus /providers is down, so the page load logs no 502.
+const higgsfieldStatusSafe = async person => {
+  try { return await higgsfieldStatus(person); } catch (e) {
+    if (e?.status !== 502 || e?.message !== 'providers_unavailable') throw e;
+    const pref = await prefs.get(person.id);
+    return { configured: false, connected: false, available: false, use_subscription: pref.use_subscription };
+  }
+};
+app.get('/studio-api/higgsfield', route(async (req, res) => { res.json(await higgsfieldStatusSafe(await personFor(req))); }));
+app.post('/studio-api/higgsfield/connect', route(async (req, res) => {
+  const person = await personFor(req);
+  const { url } = await providersCall(person, 'POST', '/higgsfield/start');
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw fail(502, 'connect_unavailable');
+  res.json({ url });
+}));
+app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
+  const person = await personFor(req);
+  await prefs.set(person.id, { use_subscription: req.body?.use_subscription });
+  res.json(await higgsfieldStatusSafe(person));
+}));
+
+// Provider picker: who pays for generation. The wallet is always there; Higgsfield and Runway are the person's own
+// accounts, connected through the same Morpheus /providers sign-in the homepage Connectors page uses. Credits stay
+// null until Morpheus reports a provider's remaining balance.
+const MEDIA = [{ id: 'higgsfield', name: 'Higgsfield' }, { id: 'runway', name: 'Runway' }];
+app.get('/studio-api/providers', route(async (req, res) => {
+  const person = await personFor(req);
+  const pref = await prefs.get(person.id);
+  let list = null;
+  try { list = await providersCall(person, 'GET', '/connections'); } catch (e) { if (e?.status !== 502) throw e; }
+  res.json({
+    payer: pref.payer,
+    available: Boolean(list),
+    providers: MEDIA.map(m => {
+      const p = (list?.providers || []).find(x => x.id === m.id);
+      return { id: m.id, name: m.name, configured: Boolean(list?.configured && p), connected: Boolean(p?.connection), credits: null };
+    }),
+  });
+}));
+app.post('/studio-api/providers/:id/connect', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  const { url } = await providersCall(person, 'POST', '/' + req.params.id + '/start');
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw fail(502, 'connect_unavailable');
+  res.json({ url });
+}));
+app.post('/studio-api/providers/payer', route(async (req, res) => {
+  const person = await personFor(req);
+  const payer = req.body?.payer;
+  if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
+  res.json(await prefs.set(person.id, { payer }));
+}));
+// Credits for one provider, { credits, reason? }. Higgsfield's live credits come through Morpheus Wire with the person's own
+// grant; null with a reason when they are not connected or Morpheus is unavailable. Runway has no balance endpoint.
+app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  const status = req.params.id === 'higgsfield' ? await higgsfieldStatusSafe(person) : null;
+  try {
+    res.json(await providerBalance(req.params.id, {
+      connected: Boolean(status?.connected), available: status ? status.available : true, account: higgsfieldAccountClient, person,
+    }));
+  } catch (e) {
+    if (e?.status === 502) return res.json({ credits: null, reason: 'providers_unavailable' });
+    throw e;
+  }
+}));
+
+// Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
+// only from the person's own click on the chat card. The chat model has no path to these routes.
+// A wave is priced and billed by Morpheus Wire on the person's own connections, so a saved Higgsfield choice must still be
+// connected here, and a Runway choice has no wave path to bill. The chosen payer is sent to Morpheus with the wave (waves.mjs);
+// the wallet choice is passed through unchanged (see the wave DECISION).
+const wavePayer = async person => {
+  const { payer } = await prefs.get(person.id);
+  if (payer === 'runway') throw fail(501, 'runway_not_supported_yet');
+  if (payer === 'higgsfield' && !(await higgsfieldStatus(person)).connected) throw fail(409, 'payer_not_connected');
+  return payer;
+};
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)), payerCheck: wavePayer });
+app.post('/studio-api/waves/preview', route(async (req, res) => {
+  res.json(await waves.preview(await personFor(req), req.body || {}));
+}));
+/**
+ * A wave's item keys (`<node>:<route>`) read from its table when the result carries no structured items: each row is
+ * "<node> · <label> | <route> | ...". Loop 8: read_wave came back with the table only, so nothing was prepared.
+ */
+function waveTableItems(table) {
+  return String(table ?? '').split('\n').map(l => l.split('|').map(c => c.trim()))
+    .filter(c => c.length >= 4 && /^[a-z0-9_]+ · /.test(c[1]) && /^[a-z0-9_]+$/.test(c[2]))
+    .map(c => { const parts = c[1].split(' · '); const tp = parts[2]?.split(/\s+/)[0]; return parts[0] + ':' + c[2] + (tp && /^[a-z0-9_]+$/.test(tp) ? ':' + tp : ''); });
+}
+/** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
+async function prepareWaveItems(person, project_id, wave_id) {
+  if (!project_id) return;
+  const tools = mediaTools(person, mcp);
+  const read = await tools.call('read_wave', { project_id, wave_id });
+  const items = read?.structuredContent?.items ?? read?.items ?? waveTableItems(read?._meta?.returnDisplay ?? read?.structuredContent?._meta?.returnDisplay);
+  for (const it of items) {
+    const item = it?.key ?? it;
+    if (typeof item !== 'string') continue;
+    // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
+    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
+      .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
+    if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
+  }
+}
+app.post('/studio-api/waves/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const started = Date.now();
+  const out = await waves.approve(person, req.body || {});
+  await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+  // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
+  // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id).catch(() => undefined);
+  res.json(out);
+}));
+
+// Chat images (studio/images.mjs): GPT Image 2.5 Flare. The saved payer decides the billing and the account: the wallet is
+// held and settled on the Studio's business key, or the person's own Higgsfield account is charged through Morpheus Wire with
+// no wallet debit and no business key. The chat only creates a pending
+// request; the payer is read again, and any hold made, on the person's Approve press.
+const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async media_id => {
+  const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
+  const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
+  if (!url) throw fail(502, 'reference_unavailable');
+  return url;
+}));
+// The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
+// connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
+const imagePayer = async (user, person) => {
+  const { payer } = await prefs.get(user);
+  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
+  return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
+};
+const images = createImages({
+  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
+  upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
+  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
+  mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
+  jobRoute: jobRouteFrom(env),
+  // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
+  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  payerOf: imagePayer,
+});
+app.get('/studio-api/images/:id', route(async (req, res) => {
+  res.json(await images.get((await personFor(req)).id, req.params.id));
+}));
+app.post('/studio-api/images/:id/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person), manifest_hash: req.body?.manifest_hash }));
+}));
+app.post('/studio-api/images/:id/decline', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await images.decline(person.id, req.params.id, { person: livePerson(person) }));
+}));
+app.get('/studio-api/images/:id/file', route(async (req, res) => {
+  const file = await images.filePath((await personFor(req)).id, req.params.id);
+  await sendImageFile(res, file);
+}));
+app.get('/studio-api/explore/:id', route(async (req, res) => {
+  const file = await exploreFile({ person: (await personFor(req)).id, id: req.params.id, store: money.explore });
+  if (!file) throw fail(404, 'not_found');
+  await sendImageFile(res, file);
+}));
+app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
+  const person = await personFor(req);
+  const file = await exploreFile({ person: person.id, id: req.params.id, store: money.explore });
+  if (!file) throw fail(404, 'not_found');
+  res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
+}));
+
+// With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
+// every interface); signed-in it listens as before.
+const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}) }));
+const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
+// The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
+const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;
+
+// A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
+let shuttingDown = false;
+process.on('SIGTERM', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  drain.drain().finally(() => { server.close(); server6?.close(); process.exit(0); });
+});

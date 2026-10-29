@@ -1,0 +1,190 @@
+/* The page is the app's launch splash: one card, the mark, the name, one line. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  min-height: 100vh; display: grid; place-items: center; padding: 16px;
+  background: #05070b; color: #f4f6fa;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}
+#root { width: 100%; display: grid; place-items: center; }
+
+.splash {
+  position: relative; width: min(560px, 100%); min-height: 420px; padding: 36px 32px 56px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  border-radius: 22px; overflow: hidden;
+  background: radial-gradient(90% 70% at 50% 28%, #1c1642 0%, #0d1326 52%, #060910 100%);
+  box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+.splash.is-compact { justify-content: flex-start; padding-top: 28px; }
+.splash-glow {
+  position: absolute; inset: -20%; pointer-events: none;
+  background: radial-gradient(40% 32% at 50% 36%, rgba(123, 92, 255, 0.28), rgba(77, 201, 255, 0.08) 55%, transparent 72%);
+  animation: breathe 4.8s ease-in-out infinite;
+}
+.splash-mark { position: relative; margin-top: -10px; animation: rise 1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.splash.is-compact .splash-mark { margin-top: 0; }
+.splash-name {
+  position: relative; margin: 6px 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 400;
+  animation: rise 1s 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.splash-name span { font-size: 26px; font-weight: 700; letter-spacing: 0.34em; margin-left: 0.34em; }
+.splash-name em {
+  font-style: normal; font-size: 13px; font-weight: 600; letter-spacing: 0.9em; margin-left: 0.9em;
+  background: linear-gradient(90deg, #c4a6ff, #b9c6ff, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.splash.is-compact .splash-name span { font-size: 20px; }
+.splash-line { position: relative; margin: 22px 0 14px; font-size: 14px; letter-spacing: 0.04em; color: rgba(214, 226, 255, 0.78); animation: fade 0.6s 0.3s ease both; }
+.splash-body { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; animation: fade 0.5s 0.35s ease both; }
+.splash-foot { position: absolute; bottom: 16px; left: 0; right: 0; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(170, 186, 230, 0.45); }
+
+/* One field and an arrow, like the splash's progress bar grown into an input. */
+.splash-field {
+  width: min(320px, 100%); display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 16px;
+  border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.22); background: rgba(6, 9, 16, 0.55);
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+.splash-field:focus-within { border-color: rgba(185, 198, 255, 0.6); box-shadow: 0 0 0 4px rgba(123, 92, 255, 0.14), 0 0 30px rgba(77, 201, 255, 0.12); }
+.splash-field input { flex: 1; min-width: 0; height: 36px; border: 0; outline: none; background: transparent; color: #f4f6fa; font: inherit; font-size: 14px; letter-spacing: 0.02em; }
+.splash-field input::placeholder { color: rgba(170, 186, 230, 0.5); }
+.splash-field input.is-code { letter-spacing: 0.5em; font-family: 'Cascadia Mono', Consolas, monospace; text-align: center; }
+.splash-field button, .splash-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; color: #0b0e14; font: inherit; font-weight: 700;
+  background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s, box-shadow 0.25s;
+}
+.splash-field button { width: 36px; height: 36px; border-radius: 50%; flex: none; }
+.splash-field button:hover:not(:disabled), .splash-button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(123, 92, 255, 0.35); }
+button:disabled { opacity: 0.45; cursor: default; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.splash-button { height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; }
+.splash-button.is-wide { width: min(320px, 100%); height: 46px; font-size: 15px; }
+.splash-button small { font-weight: 600; opacity: 0.7; }
+
+.splash-hint { margin: 0 0 14px; max-width: 360px; font-size: 13px; line-height: 1.6; color: rgba(214, 226, 255, 0.7); }
+.splash-hint b { color: #f4f6fa; font-weight: 600; }
+.splash-body .splash-button.is-wide + .splash-hint { margin-top: 12px; }
+.splash-error { margin: 12px 0 0; max-width: 360px; font-size: 13px; color: #ff9f9f; }
+/* "Sign in, or forgot it? Change your password": a quiet italic line under the password. */
+.splash-suggest { margin: 12px 0 0; font-size: 12px; font-style: italic; color: rgba(170, 186, 230, 0.55); }
+.splash-suggest button { padding: 0; border: 0; background: none; font: inherit; font-style: italic; color: #b9c6ff; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(185, 198, 255, 0.35); text-underline-offset: 3px; }
+.splash-suggest button:hover, .splash-suggest button:focus-visible { color: #f4f6fa; }
+.splash-suggest button:disabled { opacity: 0.5; cursor: default; }
+.splash-link { margin-top: 14px; padding: 0; border: 0; background: none; color: rgba(170, 186, 230, 0.6); font: inherit; font-size: 12.5px; cursor: pointer; }
+.splash-link:hover { color: #f4f6fa; }
+
+.splash-terms {
+  width: 100%; max-height: 240px; overflow: auto; margin: 0 0 14px; padding: 14px 16px 14px 30px; text-align: left;
+  border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.16); background: rgba(6, 9, 16, 0.5);
+  color: rgba(214, 226, 255, 0.8); font-size: 13px; line-height: 1.6; scrollbar-color: rgba(190, 178, 255, 0.25) transparent;
+}
+.splash-terms li + li { margin-top: 6px; }
+.splash-agree { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; font-size: 13px; line-height: 1.5; color: #f4f6fa; cursor: pointer; }
+.splash-agree input { width: 16px; height: 16px; margin-top: 2px; flex: none; accent-color: #b9a6ff; }
+.splash-actions { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+.splash-actions .splash-link { margin: 0; }
+
+.splash-account { width: min(360px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 20px 0 0; padding: 14px 16px; text-align: left; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); }
+.splash-account dt { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.splash-account dd { margin: 2px 0 0; font-size: 12.5px; color: #f4f6fa; overflow-wrap: anywhere; }
+
+/* Settings and the team console, inside the same card. */
+.splash.is-wide { width: min(820px, 100%); }
+.splash-hint.is-quiet { margin: 16px 0 0; font-size: 12px; color: rgba(170, 186, 230, 0.55); }
+.splash-panel { width: min(440px, 100%); margin: 14px 0 0; padding: 14px 16px; text-align: left; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); }
+.splash-panel h2 { margin: 0 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.splash-record + .splash-record { border-top: 1px solid rgba(155, 170, 255, 0.1); }
+.splash-record-head { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border: 0; background: none; color: #f4f6fa; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.splash-record-head span:last-child { color: rgba(170, 186, 230, 0.7); white-space: nowrap; }
+.splash-record-body ul { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; line-height: 1.55; color: rgba(214, 226, 255, 0.78); }
+.splash-record-body p { margin: 0 0 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 9.5px; color: rgba(170, 186, 230, 0.5); overflow-wrap: anywhere; }
+.splash-row { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; font-size: 12.5px; color: #f4f6fa; }
+.splash-row span:last-child { color: rgba(170, 186, 230, 0.7); }
+
+/* Brand files. */
+.brand { width: 100%; text-align: left; }
+.brand h2 { margin: 20px 0 10px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.brand-files { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.brand-file, .brand-color, .brand-font { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); color: #f4f6fa; text-decoration: none; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.2s, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+.brand-file:hover, .brand-color:hover, .brand-font:hover { border-color: rgba(185, 198, 255, 0.5); transform: translateY(-1px); }
+.brand-preview { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 6px; border-radius: 8px; background: radial-gradient(70% 70% at 50% 40%, #1c1642, #070a12); overflow: hidden; }
+.brand-preview.is-light { background: #f4f6fa; }
+.brand-preview img { width: 82%; height: 82%; object-fit: contain; }
+.brand-ico { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: rgba(185, 198, 255, 0.8); }
+.brand-file b, .brand-color b, .brand-font b { font-size: 12.5px; font-weight: 600; }
+.brand-file small, .brand-color small, .brand-font small { font-size: 10.5px; color: rgba(170, 186, 230, 0.6); }
+.brand-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.brand-color i { display: block; height: 34px; margin-bottom: 6px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.brand-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.brand-font span { font-size: 24px; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 6px; color: #f4f6fa; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes breathe { 0%, 100% { opacity: 0.75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
+
+@media (max-width: 760px) {
+  .brand-files { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .brand-colors { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .brand-type { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .splash { padding: 28px 18px 52px; min-height: 380px; }
+  .splash-name span { font-size: 21px; }
+  .splash-account { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-glow, .splash-mark, .splash-name, .splash-line, .splash-body { animation: none; }
+}
+
+/* The floating menu: plain text straight on the dark background, right of the card. */
+.splash-aside { position: fixed; right: clamp(24px, 5vw, 72px); top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+/* Stacked: the heading, the number over the bar, then the menu along the bar. */
+.splash-aside-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.splash-aside-stat small { font-size: 12px; font-style: italic; color: rgba(170, 186, 230, 0.6); white-space: nowrap; }
+.splash-aside-stat span { font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.splash-aside nav { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.splash-aside nav { border-left: 1px solid rgba(185, 198, 255, 0.35); padding-left: 18px; }
+.splash-aside nav button { all: unset; cursor: pointer; font-size: 13px; letter-spacing: 0.04em; color: rgba(196, 206, 236, 0.62); transition: color 0.2s; }
+.splash-aside nav button:hover, .splash-aside nav button:focus-visible, .splash-aside nav button.is-on { color: #f4f6fa; }
+.splash-aside nav button:focus-visible { outline: 1px solid rgba(141, 240, 255, 0.5); outline-offset: 4px; }
+/* Phones and narrow windows: the floating menu becomes a top bar with the wordmark and a dropdown. */
+.mobile-bar { display: none; }
+@media (max-width: 900px) {
+  .splash-aside { display: none; }
+  body { padding: 68px 8px 12px; place-items: start center; }
+  .mobile-bar { position: fixed; inset: 0 0 auto 0; z-index: 5; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px 0 16px; background: rgba(5, 7, 11, 0.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(155, 170, 255, 0.14); }
+  .mobile-bar-mark { font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: #f4f6fa; white-space: nowrap; }
+  .mobile-bar-mark em { font-style: normal; margin-left: 0.3em; background: linear-gradient(90deg, #c4a6ff, #b9c6ff, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .mobile-menu { position: relative; }
+  .mobile-menu > button { all: unset; box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 16px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.28); background: rgba(6, 9, 16, 0.6); font-size: 13.5px; letter-spacing: 0.02em; color: #f4f6fa; cursor: pointer; }
+  .mobile-menu > button svg { width: 16px; height: 16px; transition: transform 0.2s; }
+  .mobile-menu > button[aria-expanded='true'] svg { transform: rotate(180deg); }
+  .mobile-menu > button:focus-visible, .mobile-menu-list button:focus-visible { outline: 2px solid #b4f0ce; outline-offset: 2px; }
+  .mobile-menu-list { position: absolute; right: 0; top: calc(100% + 8px); min-width: 210px; padding: 6px; display: flex; flex-direction: column; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.2); background: #0b0f1c; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); animation: fade 0.15s ease both; }
+  .mobile-menu-list button { all: unset; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; font-size: 14px; color: #c9d3ea; cursor: pointer; }
+  .mobile-menu-list button:hover, .mobile-menu-list button.is-on { color: #f4f6fa; background: rgba(155, 170, 255, 0.1); }
+  .mobile-menu-list button.is-quiet { color: rgba(170, 186, 230, 0.7); border-top: 1px solid rgba(155, 170, 255, 0.12); border-radius: 0 0 10px 10px; margin-top: 4px; }
+  .mobile-menu-stat { margin: 4px 12px 8px; font-size: 12px; color: rgba(170, 186, 230, 0.7); }
+  .mobile-menu-stat b { font-size: 18px; background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .splash { width: 100%; }
+  /* Connectors and project panels fill the frame under the bar and scroll inside; the bar carries the wordmark. */
+  .splash.is-xwide { height: calc(100dvh - 80px); min-height: 0; padding: 18px 14px 40px; justify-content: flex-start; }
+  .splash.is-xwide .splash-mark, .splash.is-xwide .splash-name { display: none; }
+  .splash.is-xwide .splash-line { margin: 0 0 12px; font-size: 15px; color: #f4f6fa; }
+  .splash.is-xwide .splash-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 8px; margin: 0 -4px; }
+}
+/* The connectors and project panel: a condensed card that keeps clear of the floating menu (centred, so it
+   may use the viewport minus the menu's footprint on both sides) and scrolls inside when its content is taller
+   than the window. On a phone the menu stacks and the card flows with the page. */
+@media (min-width: 901px) {
+  .splash.is-xwide {
+    width: min(760px, calc(100vw - 2 * (clamp(24px, 5vw, 72px) + 172px)));
+    min-height: 0; max-height: calc(100vh - 32px); padding-bottom: 44px;
+  }
+  /* The panel keeps only the mark above its content. */
+  .splash.is-xwide .splash-name { display: none; }
+  .splash.is-xwide .splash-mark { margin-bottom: 14px; }
+  .splash.is-xwide .splash-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 8px; margin: 0 -6px;
+    scrollbar-width: thin; scrollbar-color: rgba(190, 178, 255, 0.28) transparent;
+  }
+}
