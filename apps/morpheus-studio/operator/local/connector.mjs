@@ -136,6 +136,10 @@ export function createConnector({
   async function refresh(service, record) {
     const clientId = (await read('client'))?.client_id;
     if (!record.refresh_token || !clientId) throw fail(401, 'connector_not_connected');
+    // The caller's copy may predate a rotation that finished after it read the row. The stored refresh token is the live one, so a
+    // stale one is never sent (it is consumed on use, and a 400 for it would delete the live grant).
+    const stored = await read('token:' + service);
+    if (stored?.access_token && stored.refresh_token !== record.refresh_token) return stored;
     const { response, data } = await post('/oauth/token', {
       grant_type: 'refresh_token', refresh_token: record.refresh_token, client_id: clientId, resource: resourceOf(service),
     });
@@ -146,12 +150,18 @@ export function createConnector({
     return storeToken(service, data, record);
   }
 
-  async function token(service) {
+  /**
+   * The bearer for `service`. A forced call refreshes even when the token is still valid (a 401 from the cloud means it is refused).
+   * `rejected` is the bearer the caller was refused with: when the stored one differs, someone already rotated it and the stored one is returned.
+   */
+  async function token(service, { forceRefresh = false, rejected = null } = {}) {
     if (!SERVICES.includes(service)) throw fail(400, 'unknown_service');
     const owner = holder(service);
     const record = await read('token:' + owner);
     if (!record?.access_token) throw fail(401, 'connector_not_connected');
-    if (record.expires_at - now() >= REFRESH_MARGIN_MS) return record.access_token;
+    if (forceRefresh) {
+      if (typeof rejected === 'string' && record.access_token !== rejected) return record.access_token;
+    } else if (record.expires_at - now() >= REFRESH_MARGIN_MS) return record.access_token;
     if (!refreshing.has(owner)) refreshing.set(owner, refresh(owner, record).finally(() => refreshing.delete(owner)));
     return (await refreshing.get(owner)).access_token;
   }

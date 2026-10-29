@@ -20,7 +20,7 @@ function memDb() {
   };
 }
 
-function setup({ t = { v: 1_000_000 } } = {}) {
+function setup({ t = { v: 1_000_000 }, db = memDb() } = {}) {
   const calls = [];
   let n = 0;
   const fetchImpl = async (url, init) => {
@@ -32,9 +32,11 @@ function setup({ t = { v: 1_000_000 } } = {}) {
     if (body.grant_type === 'refresh_token') return body.refresh_token.startsWith('rt-') ? json(200, { access_token: 'at-' + ++n, refresh_token: 'rt-' + n, expires_in: 900 }) : json(400, { error: 'invalid_grant' });
     return json(400, {});
   };
-  const connector = createConnector({ db: memDb(), fetchImpl, log: () => {}, now: () => t.v, services: { sa: 'https://sa.test', mw: 'https://mw.test', sdk: 'https://sdk.test' } });
-  return { connector, calls, t };
+  const connector = createConnector({ db, fetchImpl, log: () => {}, now: () => t.v, services: { sa: 'https://sa.test', mw: 'https://mw.test', sdk: 'https://sdk.test' } });
+  return { connector, calls, t, db };
 }
+
+const refreshCalls = calls => calls.filter(c => c.body.grant_type === 'refresh_token');
 
 test('not connected throws 401 connector_not_connected', async () => {
   const { connector } = setup();
@@ -111,4 +113,74 @@ test('routes: status, start opens the browser, callback page', async () => {
   assert.match(cb.body, /Connected\. You can close this tab\./);
   const bad = res(); await handlers['GET /oauth/callback']({ query: { error: 'access_denied' } }, bad);
   assert.equal(bad.code, 400);
+});
+
+test('forced refresh refreshes a token that is still valid, with no consent, and rotates the refresh token', async () => {
+  const { connector, calls } = setup();
+  const { state } = await connector.start({ service: 'mw' });
+  await connector.callback({ code: 'c', state });
+  assert.equal(await connector.token('mw', { forceRefresh: true }), 'at-2');
+  assert.equal(refreshCalls(calls).length, 1);
+  assert.equal(refreshCalls(calls)[0].body.refresh_token, 'rt-1');
+  assert.equal(refreshCalls(calls)[0].body.resource, 'https://mw.test/mcp');
+  assert.equal(calls.filter(c => c.url.endsWith('/oauth/register')).length, 1);
+  assert.equal(await connector.token('mw', { forceRefresh: true }), 'at-3');
+  assert.equal(refreshCalls(calls)[1].body.refresh_token, 'rt-2');
+});
+
+test('forced refresh with a rejected bearer that is no longer stored returns the stored token and makes no gateway call', async () => {
+  const { connector, calls } = setup();
+  const { state } = await connector.start({ service: 'mw' });
+  await connector.callback({ code: 'c', state });
+  const before = calls.length;
+  assert.equal(await connector.token('mw', { forceRefresh: true, rejected: 'at-stale' }), 'at-1');
+  assert.equal(calls.length, before);
+  assert.equal(await connector.token('mw', { forceRefresh: true, rejected: 'at-1' }), 'at-2');
+  assert.equal(refreshCalls(calls).length, 1);
+});
+
+test('two concurrent forced calls share one gateway refresh', async () => {
+  const { connector, calls } = setup();
+  const { state } = await connector.start({ service: 'mw' });
+  await connector.callback({ code: 'c', state });
+  const [a, b] = await Promise.all([
+    connector.token('mw', { forceRefresh: true, rejected: 'at-1' }),
+    connector.token('mw', { forceRefresh: true, rejected: 'at-1' }),
+  ]);
+  assert.equal(a, 'at-2');
+  assert.equal(b, 'at-2');
+  assert.equal(refreshCalls(calls).length, 1);
+});
+
+test('a forced call that read a rotated-away copy uses the stored token and does not send the spent refresh token', async () => {
+  const base = memDb();
+  let staleRow = null;
+  const db = {
+    select: async (table, where, opts) => {
+      if (staleRow && table === 'connector_state' && where.key === 'token:mw') { const row = staleRow; staleRow = null; return [row]; }
+      return base.select(table, where, opts);
+    },
+    upsert: (...args) => base.upsert(...args),
+    remove: (...args) => base.remove(...args),
+  };
+  const { connector, calls } = setup({ db });
+  const { state } = await connector.start({ service: 'mw' });
+  await connector.callback({ code: 'c', state });
+  const snapshot = (await base.select('connector_state', { key: 'token:mw' }))[0]; // at-1 / rt-1, taken before the rotation
+  assert.equal(await connector.token('mw', { forceRefresh: true }), 'at-2'); // rotates to rt-2 and stores it
+  staleRow = snapshot; // the next read returns the pre-rotation copy, as a caller that read before the rotation would see it
+  assert.equal(await connector.token('mw', { forceRefresh: true, rejected: 'at-1' }), 'at-2');
+  assert.equal(refreshCalls(calls).length, 1); // rt-1 was not sent again
+  assert.equal(await connector.token('mw', { forceRefresh: true, rejected: 'at-2' }), 'at-3');
+  assert.equal(refreshCalls(calls)[1].body.refresh_token, 'rt-2');
+});
+
+test('a forced refresh the gateway refuses with 400 deletes the token and throws connector_not_connected', async () => {
+  const { connector, db } = setup();
+  const { state } = await connector.start({ service: 'mw' });
+  await connector.callback({ code: 'c', state });
+  await db.upsert('connector_state', { key: 'token:mw', value: JSON.stringify({ access_token: 'at-1', refresh_token: 'revoked', expires_at: 0, resource: 'https://mw.test/mcp', scope: null }) }, ['key']);
+  await assert.rejects(connector.token('mw', { forceRefresh: true }), e => e.status === 401 && e.message === 'connector_not_connected');
+  assert.deepEqual(await db.select('connector_state', { key: 'token:mw' }), []);
+  assert.equal((await connector.status()).resources.mw.connected, false);
 });

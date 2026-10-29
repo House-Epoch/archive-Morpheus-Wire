@@ -123,7 +123,7 @@ const CLOUD_SERVICES = Object.freeze({ ...SERVICES });
 const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: CLOUD_SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
 // Local mode (D14): the provider forwarder (OpenAI, Replicate, Higgsfield through the cloud proxy with the person's bearer), then the
 // local Story Atom host, whose OpenAI calls go only through that forwarder. Both start before the first request.
-const providerServe = LOCAL ? { serveOrigin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE, tokenFor: () => connector.token('sa') } : null;
+const providerServe = LOCAL ? { serveOrigin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE, tokenFor: ({ refresh } = {}) => connector.token('sa', { forceRefresh: Boolean(refresh) }) } : null;
 const providerLoopback = LOCAL ? await local.startProviderLoopback(providerServe) : null;
 const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({ openaiBase: providerLoopback.openaiBase }) : null;
 if (LOCAL) {
@@ -156,7 +156,7 @@ const money = createMoney({
 const localExplore = LOCAL && !env.OPENAI_API_KEY && !env.REPLICATE_API_TOKEN ? local.createServeExplore({
   origin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE,
   // Local mode has one person (LOCAL_PERSON); cloudToken in local mode is the connector's token for the service.
-  token: () => cloudToken(LOCAL_PERSON, 'sa'),
+  token: ({ refresh } = {}) => cloudToken(LOCAL_PERSON, 'sa', { forceRefresh: Boolean(refresh) }),
   store: money.explore,
   saveToProject: ({ project, kind, name, png, id }) => localDb.storage.upload(`local/${project}/${id}`, png, 'image/png', { name, kind, project_id: project }),
 }) : null;
@@ -204,9 +204,9 @@ const livePerson = person => ({ id: person.id, email: person.email, name: person
 
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
-async function cloudToken(person, service = 'sa') {
+async function cloudToken(person, service = 'sa', opts) {
   // Local mode: the connector holds the person's grant per service (throws 401 connector_not_connected when there is none).
-  if (LOCAL) return connector.token(service);
+  if (LOCAL) return connector.token(service, opts);
   const held = cloudTokens.get(person.id);
   if (held && held.until > Date.now()) return held.token;
   const jwt = person.jwt, exp = jwtExp(jwt);
@@ -258,8 +258,9 @@ async function adoptLocalProject(person, projectId) {
   }
   adoptedLocalProjects.add(projectId);
 }
-async function mcp(person, service, retried = false) {
-  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person, service);
+async function mcp(person, service, retried = false, refusedToken = null) {
+  // A retry after a 401 (local mode) forces a refresh of the bearer that was refused.
+  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person, service, refusedToken ? { forceRefresh: true, rejected: refusedToken } : undefined);
   const key = person.id + ':' + service;
   let s = sessions.get(key);
   if (!s || s.token !== token) {
@@ -276,7 +277,7 @@ async function mcp(person, service, retried = false) {
     catch (error) {
       if (error.status !== 401 || retried) throw error;
       cloudTokens.delete(person.id); sessions.delete(key);
-      return (await mcp(person, service, true)).call(name, args);
+      return (await mcp(person, service, true, token)).call(name, args);
     }
   };
   const client = { ...s, call };
