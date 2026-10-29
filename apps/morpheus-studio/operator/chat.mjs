@@ -32,10 +32,10 @@ const localMs = (name, local, cloud) => process.env.STUDIO_LOCAL === '1' ? (Numb
 /** One person turn: its reply is stored this many ms after the person's message arrived (a wait behind a notice turn counts, N36). */
 export const DEADLINE_MS = localMs('STUDIO_LOCAL_CHAT_DEADLINE_MS', 180000, 40000);
 /** A person turn's tool work stops taking new calls after this many ms (from the arrival of the message) or this many rounds with tools; the reply is then written with no tools. */
-export const TOOL_BUDGET_MS = 18000;
+export const TOOL_BUDGET_MS = localMs('STUDIO_LOCAL_TOOL_BUDGET_MS', 120000, 18000);
 export const TOOL_ROUNDS = 3;
 /** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
-export const TOOL_WAIT_MS = 30000;
+export const TOOL_WAIT_MS = localMs('STUDIO_LOCAL_TOOL_WAIT_MS', 150000, 30000);
 /** The final reply always has this much of the deadline: tool calls and tool rounds stop being awaited this long before it (loop
  *  NK-20261026: a sketch awaited until 35 s left the final call 5 s, and the reply was cut to its first word). */
 export const FINAL_RESERVE_MS = localMs('STUDIO_LOCAL_CHAT_RESERVE_MS', 30000, 12000);
@@ -1812,7 +1812,7 @@ export async function runChatTurn(options) {
   catch (error) {
     log({ event: 'turn_end', turn_id: turnId, status: 'failed', ms: Date.now() - started });
     throw error;
-  }
+  } finally { options.toolBridge?.close?.(); } // local mode: the turn's MCP bridge token ends with the turn
   log({ event: 'turn_end', turn_id: turnId, status: result.status, ms: Date.now() - started });
   return result;
 }
@@ -1825,7 +1825,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [], toolBridge = null }) {
   const user = person.id;
   // The text the page holds for this turn (N69): the streamed text, with each replace applied as the page applies it (replaceText). The turn's end
   // replaces this text with the canonical one.
@@ -1990,6 +1990,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
   // A provider error that streamed no text is retried after a short wait, while the call's deadline (endsBy, ms from the message) leaves room
   // for another call; every try is logged as a retry with its code (N43).
+  // Local mode (toolBridge): the CLI runs the tool loop itself and calls this turn's tools over MCP (local/studio-mcp.mjs). bridgeMcp is the
+  // endpoint handed to the caller; bridgeDefs is the registry of the latest model call (what tools/list serves).
+  let bridgeMcp = null, bridgeDefs = [];
   const ask = async (extra, tools, sig = signal, stream = true, endsBy = DEADLINE_MS) => {
     partial = '';
     let heldNotes = [];
@@ -2020,7 +2023,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
-      try { return await callModel({ messages, tools, signal: sig, cacheKey: promptCacheKey(user, project), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
+      try { return await callModel({ messages, tools, signal: sig, cacheKey: promptCacheKey(user, project), ...(bridgeMcp && tools?.length ? { mcp: bridgeMcp } : {}), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
       catch (error) {
         const wait = retryWaits[tries];
         if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
@@ -2260,6 +2263,39 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return finish();
   }
 
+  // The bridge's executor: the loop's own steps for one tool call (same runTool, toolRow, landed test, SSE events, stored rows, cost record),
+  // one call at a time so a call's assistant entry and its result row stay adjacent in the stored chat. The CLI owns the waiting.
+  let bridgeChain = Promise.resolve();
+  const bridgeRun = async (name, args) => {
+    if (signal?.aborted) return { ok: false, text: wrapOutput(NOT_RUN), structured: null };
+    const c = { id: 'call_' + randomUUID().slice(0, 12), name, args: args || '{}' };
+    await persist({ role: 'assistant', content: '', tool_calls: [{ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } }], at: new Date().toISOString() });
+    send('tool', { id: c.id, name: c.name, args: c.args });
+    const toolStarted = Date.now();
+    const toolCtx = { ...ctx, message: notice ? undefined : text };
+    const res = await (interviewHost && interviewPrepared
+      ? interviewHost.runToolForTurn({ ctx: toolCtx, prepared: interviewPrepared, phase: state.phase, name: c.name, args: c.args })
+      : runTool(toolCtx, c.name, c.args));
+    const { row, clean, data } = toolRow(c, res);
+    const landed = landedRow(row);
+    log({ event: 'tool_call', turn_id: turnId, tool: c.name, status: landed ? 'ok' : 'failed', ms: Date.now() - toolStarted });
+    if (landed && (isSaveWrite(c.name, c.args) || c.name === 'workspace' || c.name === 'states')) {
+      try { await ctx?.invalidateStoryCache?.(project); } catch { /* non-blocking cache invalidation */ }
+    }
+    const made = landed ? madeHere(c.name, c.args, project) : null;
+    if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
+    send('tool_result', { id: c.id, ok: landed, text: clean.slice(0, 4000), structured: data });
+    await persist(row);
+    await safeRecord({ kind: 'tool', service: 'studio', tool: c.name, ms: Date.now() - toolStarted });
+    return { ok: landed, text: row.content, structured: row.structured };
+  };
+  if (toolBridge) {
+    bridgeMcp = toolBridge.open({
+      tools: () => bridgeDefs,
+      execute: (name, args) => (bridgeChain = bridgeChain.then(() => bridgeRun(name, args), () => bridgeRun(name, args))),
+    })?.mcp ?? null;
+  }
+
   for (; turn < maxTurns; turn++) {
     if (signal?.aborted) break;
     // The tool work is bounded by rounds and by time: past either, no new model call, and the final no-tools call writes the reply.
@@ -2273,6 +2309,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const modelToolDefs = interviewHost && interviewPrepared
         ? interviewHost.modelToolsForTurn({ phase: state.phase, ctx, prepared: interviewPrepared })
         : modelTools(toolsFor(state.phase));
+      bridgeDefs = modelToolDefs;
       r = await ask(guard, modelToolDefs, call.signal, true, toolWaitMs);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.

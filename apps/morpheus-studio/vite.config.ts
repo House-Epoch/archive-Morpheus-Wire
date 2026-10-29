@@ -13,7 +13,7 @@ const { createStudioChannels } = require('./electron/studio-channels.cjs');
 const { handleAppRequest } = require('./electron/app-protocol.cjs');
 const { findPython } = require('./electron/engine.cjs');
 const { guardResponse } = require('./electron/loopback-guard.cjs');
-const { startOperator, operatorPort, OPERATOR_HOST } = require('./electron/operator-process.cjs');
+const { authorizeProxied, startOperator, operatorPort, OPERATOR_HOST } = require('./electron/operator-process.cjs');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
@@ -141,7 +141,7 @@ export default defineConfig(({ command }) => ({
       '/studio-api': {
         target: `http://${OPERATOR_HOST}:${operatorPort()}`,
         // Second guard, in case the middleware is bypassed: the socket here is the original client's.
-        configure: (proxy: any) => { proxy.on('proxyReq', (proxyReq: any, req: any, res: any) => { if (!guardResponse(req, res)) proxyReq.destroy(); }); },
+        configure: (proxy: any) => { proxy.on('proxyReq', (proxyReq: any, req: any, res: any) => { if (!guardResponse(req, res) || !authorizeProxied(proxyReq, res)) proxyReq.destroy(); }); },
       },
     },
   },

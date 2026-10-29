@@ -10,8 +10,14 @@ function isLocalOrigin(origin) {
   try { return LOCAL_HOSTNAMES.has(new URL(String(origin)).hostname); } catch { return false; }
 }
 
-/** True when the request may reach the operator: loopback peer and no foreign Origin. */
-const allowRequest = (req) => isLoopbackAddress(req?.socket?.remoteAddress) && isLocalOrigin(req?.headers?.origin);
+/** DNS-rebinding defence: the Host header must name this computer; a missing or unparsable one fails closed. */
+function isLocalHost(host) {
+  if (typeof host !== 'string' || !host) return false;
+  try { return LOCAL_HOSTNAMES.has(new URL('http://' + host).hostname); } catch { return false; }
+}
+
+/** True when the request may reach the operator: loopback peer, local Host, and no foreign Origin. */
+const allowRequest = (req) => isLoopbackAddress(req?.socket?.remoteAddress) && isLocalHost(req?.headers?.host) && isLocalOrigin(req?.headers?.origin);
 
 /** Answers 403 and returns false when the request is not allowed. */
 function guardResponse(req, res) {
@@ -22,4 +28,4 @@ function guardResponse(req, res) {
   return false;
 }
 
-module.exports = { isLoopbackAddress, isLocalOrigin, allowRequest, guardResponse };
+module.exports = { isLocalHost, isLoopbackAddress, isLocalOrigin, allowRequest, guardResponse };

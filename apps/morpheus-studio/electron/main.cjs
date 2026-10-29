@@ -8,7 +8,7 @@ const { rendererBoundary, APP_ORIGIN } = require('./renderer-boundary.cjs');
 const { handleAppRequest } = require('./app-protocol.cjs');
 const { resolveAppIcon } = require('./app-icon.cjs');
 const { createStudioChannels } = require('./studio-channels.cjs');
-const { startOperator } = require('./operator-process.cjs');
+const { startOperator, launch: operatorLaunch } = require('./operator-process.cjs');
 const { backendRoot, findPython: resolvePython, defaultProjectsDir } = require('./engine.cjs');
 
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
@@ -282,6 +282,10 @@ let operator = null;
 app.on('before-quit', () => { if (operator) operator.stop(); });
 
 app.whenReady().then(() => {
+  // Any request the app itself makes to the verified local operator carries the launch secret (the page never sees it).
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1:3106/studio-api/*'] }, (details, callback) => {
+    callback({ requestHeaders: operatorLaunch.verified ? { ...details.requestHeaders, 'X-Studio-Launch': operatorLaunch.secret } : details.requestHeaders });
+  });
   startOperator({
     root: path.resolve(__dirname, '..'),
     env: { ELECTRON_RUN_AS_NODE: '1' },

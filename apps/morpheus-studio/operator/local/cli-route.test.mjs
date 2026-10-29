@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cliRouteCaller, selectedProvider, flattenMessages } from './cli-route.mjs';
+import { cliRouteCaller, selectedProvider, flattenMessages, childEnv } from './cli-route.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-route-'));
 const write = (name, body) => { const f = path.join(tmp, name); fs.writeFileSync(f, body); return f; };
@@ -71,4 +71,45 @@ test('abort kills the child and rejects', async () => {
   await assert.rejects(p, e => e.code === 'aborted');
   assert.equal(JSON.parse(lines[0]).error, 'aborted');
   await assert.rejects(call({ messages: [], signal: ac.signal }), e => e.code === 'aborted');
+});
+
+test('childEnv keeps an allowlist and drops secrets', () => {
+  const env = childEnv({
+    PATH: '/bin', Path: 'x', SystemRoot: 'C:\Windows', HOME: '/h', CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x',
+    OPENAI_API_KEY: 'k', ANTHROPIC_API_KEY: 'k', SUPABASE_URL: 'u', SUPABASE_SERVICE_KEY: 'k', STUDIO_SECRET: 's',
+    GITHUB_TOKEN: 't', RANDOM_VAR: 'r',
+  }, { STUDIO_MCP_H0: 'Bearer z' });
+  assert.equal(env.PATH, '/bin'); assert.equal(env.HOME, '/h'); assert.equal(env.CLAUDE_CONFIG_DIR, '/c'); assert.equal(env.CODEX_HOME, '/x');
+  assert.equal(env.STUDIO_MCP_H0, 'Bearer z'); assert.equal(env.PYTHONIOENCODING, 'utf-8');
+  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'STUDIO_SECRET', 'GITHUB_TOKEN', 'RANDOM_VAR']) assert.equal(env[k], undefined, k);
+});
+
+const mcpScript = write('mcp.mjs', "import fs from 'node:fs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);const m=r.mcp;const cfg=m&&m.config_path&&fs.existsSync(m.config_path)?fs.readFileSync(m.config_path,'utf8'):null;console.log(JSON.stringify({ok:true,text:JSON.stringify({mcp:m,cfg,h0:process.env.STUDIO_MCP_H0||null,leak:process.env.OPENAI_API_KEY||null})}));});");
+const mcp = { url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer SECRET123' } };
+
+test('claude: mcp config is a temp file with the secret, deleted after the turn; secret never in the request', async () => {
+  process.env.OPENAI_API_KEY = 'must-not-leak';
+  const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: 'claude', log: () => {} });
+  const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
+  assert.equal(r.leak, null);
+  assert.match(r.mcp.config_path, /studio-mcp-.*\.json$/);
+  assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
+  assert.deepEqual(JSON.parse(r.cfg), { mcpServers: { studio: { type: 'http', url: mcp.url, headers: mcp.headers } } });
+  assert.equal(fs.existsSync(r.mcp.config_path), false);
+  delete process.env.OPENAI_API_KEY;
+});
+
+test('codex: secret travels by env var, not by request or file', async () => {
+  const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: 'codex', log: () => {} });
+  const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
+  assert.deepEqual(r.mcp.header_envs, { Authorization: 'STUDIO_MCP_H0' });
+  assert.equal(r.h0, 'Bearer SECRET123');
+  assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
+});
+
+test('claude: temp config is removed even when the CLI fails', async () => {
+  const before = fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('studio-mcp-')).length;
+  const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(failScript), provider: 'claude', log: () => {} });
+  await assert.rejects(call({ messages: [{ role: 'user', content: 'x' }], mcp }), /boom/);
+  assert.equal(fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('studio-mcp-')).length, before);
 });

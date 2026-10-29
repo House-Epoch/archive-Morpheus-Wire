@@ -201,3 +201,13 @@ test('operation receipts over sqlite: claim is exclusive, put follows the transi
     db.close();
   });
 });
+
+test('posix: db dir is 0700 and db, -wal, -shm files are 0600', { skip: process.platform === 'win32' && 'chmod modes do not apply on Windows (user-profile ACL)' }, async () => {
+  await tmp(async file => {
+    const db = createSqliteDb(file);
+    await db.insert('t', [{ a: 1 }]);
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+    for (const f of [file, file + '-wal', file + '-shm']) assert.equal(fs.statSync(f).mode & 0o777, 0o600, f);
+    db.close();
+  });
+});

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -76,18 +77,61 @@ function resolvePython({ python, settingsFile, repoRoot }) {
   return findPython({ settings: readSettings(settingsFile), root: repoRoot });
 }
 
+// Minimal child environment: what the provider CLIs and python need to start and find their own logins.
+// Never API keys, Supabase or studio secrets.
+const ENV_ALLOW = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE',
+  'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USER',
+  'LANG', 'LC_ALL', 'TERM', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']);
+const ENV_PROVIDER_DIR = /^(CLAUDE|CODEX|GROK|KIMI|AGY|GEMINI)_(CONFIG|HOME)[A-Z_]*$/;
+const ENV_DENY = /(KEY|TOKEN|SECRET|PASSWORD|SUPABASE|OPENAI|ANTHROPIC|STUDIO)/;
+
+export function childEnv(source = process.env, extra = {}) {
+  const env = {};
+  for (const [k, v] of Object.entries(source)) {
+    const name = k.toUpperCase();
+    if (v == null || ENV_DENY.test(name)) continue;
+    if (ENV_ALLOW.has(name) || ENV_PROVIDER_DIR.test(name)) env[k] = v;
+  }
+  return { ...env, ...extra, PYTHONIOENCODING: 'utf-8' };
+}
+
+/** Studio MCP routing for one turn. Secrets go to a 0600 temp file (claude) or env vars (codex), never argv. */
+function prepareMcp(mcp, id) {
+  if (!mcp?.url) return { request: null, env: {}, cleanup: () => {} };
+  const headers = mcp.headers || {};
+  const request = { url: String(mcp.url) };
+  const env = {};
+  let file = null;
+  if (id === 'claude') {
+    file = path.join(os.tmpdir(), `studio-mcp-${randomUUID()}.json`);
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { studio: { type: 'http', url: request.url, headers } } }), { mode: 0o600 });
+    request.config_path = file;
+  } else if (id === 'codex') {
+    request.header_envs = {};
+    Object.entries(headers).forEach(([name, value], i) => {
+      const variable = `STUDIO_MCP_H${i}`;
+      env[variable] = String(value);
+      request.header_envs[name] = variable;
+    });
+  }
+  return { request, env, cleanup: () => { if (file) try { fs.rmSync(file, { force: true }); } catch { /* best effort */ } } };
+}
+
 const estimateTokens = s => Math.ceil(String(s || '').length / 4);
 
 export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, python, provider, log = line => console.log(line), timeoutMs, entryArgs = ['-B', '-m', 'cli.studio_chat_entry'] } = {}) {
   // tools and cacheKey are accepted for shape-compatibility and ignored: the CLI does not run operator tools.
-  return async function callModel({ messages, tools, signal, onText, cacheKey } = {}) {
+  return async function callModel({ messages, tools, signal, onText, cacheKey, mcp } = {}) {
     const started = Date.now();
     const id = provider || selectedProvider(settingsFile);
     const settings = readSettings(settingsFile);
     const sameAsSelected = !provider || provider === settings?.llm?.providerId;
     const prompt = flattenMessages(messages);
     const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : DEFAULT_TIMEOUT_MS;
+    const route = prepareMcp(mcp, id);
     const request = JSON.stringify({
+      mcp: route.request,
       provider: id,
       model: sameAsSelected ? settings?.llm?.modelId || '' : '',
       effort: sameAsSelected ? settings?.llm?.reasoningEffort || '' : '',
@@ -100,12 +144,14 @@ export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, pyt
       err.code = code;
       return err;
     };
-    if (signal?.aborted) throw fail('aborted', 'The model call was cancelled.');
+    if (signal?.aborted) { route.cleanup(); throw fail('aborted', 'The model call was cancelled.'); }
 
     let exe;
-    try { exe = resolvePython({ python, settingsFile, repoRoot }); } catch (e) { throw fail('python_not_found', `Could not locate Python: ${e.message}`); }
+    try { exe = resolvePython({ python, settingsFile, repoRoot }); } catch (e) { route.cleanup(); throw fail('python_not_found', `Could not locate Python: ${e.message}`); }
 
-    const result = await new Promise((resolve, reject) => {
+    let result;
+    try {
+    result = await new Promise((resolve, reject) => {
       let out = '';
       let err = '';
       let done = false;
@@ -124,7 +170,7 @@ export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, pyt
       try {
         child = spawn(exe, entryArgs, {
           cwd: repoRoot, shell: false, windowsHide: true,
-          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+          env: childEnv(process.env, route.env),
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (e) { return finish(reject, fail('spawn_failed', `Could not start the model CLI: ${e.message}`)); }
@@ -136,6 +182,7 @@ export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, pyt
       child.stdin.end(request);
       child.on('close', code => finish(resolve, { code, out, err }));
     });
+    } finally { route.cleanup(); }
 
     let parsed = null;
     for (const line of result.out.trim().split(/\r?\n/).reverse()) {

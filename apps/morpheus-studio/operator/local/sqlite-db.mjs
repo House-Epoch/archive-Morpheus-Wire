@@ -24,7 +24,10 @@ const bytesOf = async body => (body instanceof Blob ? Buffer.from(await body.arr
 /** The local db adapter. `file` is a path (or ':memory:'); the parent directory is created. */
 export function createSqliteDb(file) {
   if (typeof file !== 'string' || !file) throw dbError('bad_path', 500, 'studio_store_bad_path');
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  // POSIX: private dir (0700) and files (0600), the db holds connector refresh tokens. Windows: no chmod, the file lives under
+  // %USERPROFILE%\.morpheuswire which the user-profile ACL already restricts to the owner.
+  const posix = process.platform !== 'win32' && file !== ':memory:';
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), posix ? { recursive: true, mode: 0o700 } : { recursive: true });
   let sql;
   try {
     sql = new DatabaseSync(file);
@@ -48,6 +51,12 @@ export function createSqliteDb(file) {
     `);
   } catch (error) {
     throw dbError(error.code || error.errcode || 'open', 500);
+  }
+  if (posix) {
+    fs.chmodSync(file, 0o600);
+    for (const side of [file + '-wal', file + '-shm']) {
+      try { fs.chmodSync(side, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
   }
 
   // Run fn inside a transaction; every error is rethrown with a code (never swallowed).

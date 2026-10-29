@@ -56,7 +56,7 @@ const env = process.env;
 // Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
 // unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
 const LOCAL = env.STUDIO_LOCAL === '1';
-const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs') } : null;
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs') } : null;
 const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
 const LOCAL_PERSON = Object.freeze({ id: 'local', email: 'local@localhost', name: 'Local', jwt: '' });
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -112,6 +112,9 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
 const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
 // One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
+// The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn.
+const studioMcp = LOCAL ? local.createStudioMcp({ port: PORT }) : null;
+const turnBridge = () => { let handle = null; return { open: api => (handle = studioMcp.open(api)), close: () => handle?.close() }; };
 const modelCaller = effort => LOCAL ? local.cliRouteCaller({ repoRoot: REPO_ROOT }) : openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort });
 
 // Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
@@ -145,7 +148,8 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 // The person: a confirmed homepage session.
 async function personFor(req) {
   if (DEV_NO_AUTH || LOCAL) {
-    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
+    // Local mode checks the Host header itself (DNS rebinding), never req.hostname.
+    if (LOCAL ? !local.fromThisMachine(req) : (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress))) throw fail(401, 'unauthorized');
     // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
     // page served on this machine (security review: a cross-site POST could plant an attachment in a project).
     const origin = req.get('origin');
@@ -235,22 +239,32 @@ const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
 };
+// The desktop shell's launch secret (STUDIO_LAUNCH_SECRET, header X-Studio-Launch): when set, every /studio-api route except /health must
+// carry it. /health answers a ?nonce with an HMAC proof instead. /oauth/callback and /studio-mcp are outside this prefix (own checks).
+const LAUNCH_SECRET = env.STUDIO_LAUNCH_SECRET || '';
+const studioLocal = await import('./local/studio-mcp.mjs');
+app.use('/studio-api', studioLocal.launchGate(LAUNCH_SECRET));
 
-app.get('/studio-api/health', (_req, res) => res.json(LOCAL
+app.get('/studio-api/health', (req, res) => res.json({ ...(LOCAL
   ? { ok: true, local: true, store: 'sqlite', chat: 'cli-route', tools: TOOLS.length, services: SERVICES }
   : { ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
-  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
+  pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }),
+  // The shell's liveness proof: HMAC-SHA256(STUDIO_LAUNCH_SECRET, nonce), no secret needed to ask.
+  ...(studioLocal.launchMac(LAUNCH_SECRET, req.query.nonce) ? { mac: studioLocal.launchMac(LAUNCH_SECRET, req.query.nonce) } : {}) }));
 
 // Local mode: the connector's routes (status, start, OAuth callback) answer this machine only; a foreign Origin is refused as in personFor.
 if (LOCAL) {
   const localOnly = (req, res, next) => {
     const origin = req.get('origin');
-    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) return res.status(401).json({ error: 'unauthorized' });
+    if (!local.fromThisMachine(req)) return res.status(401).json({ error: 'unauthorized' });
     if (origin !== undefined && !isLocalOrigin(origin)) return res.status(403).json({ error: 'forbidden' });
     next();
   };
   app.use(['/studio-api/connector', '/oauth/callback'], localOnly);
   local.registerConnectorRoutes(app, connector);
+  // The MCP bridge for the CLI's tool calls: its own secret and per-turn token (local/studio-mcp.mjs), not the launch secret.
+  app.post('/studio-mcp/:turn', route(studioMcp.handle));
+  app.all('/studio-mcp/:turn', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
 }
 
 // The services' own tools, as the person sees them.
@@ -948,7 +962,7 @@ function createLateToolNotices(runtime) {
       send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
       dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
-      callModel: modelCaller(CHAT_EFFORT),
+      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge() } : {}),
       record: entry => recordCost({ user: item.person.id, ...entry }),
     }),
     onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
@@ -1171,7 +1185,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
       ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
       dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
-      callModel: modelCaller(CHAT_EFFORT),
+      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge() } : {}),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
