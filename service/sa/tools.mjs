@@ -4,7 +4,7 @@
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
-import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
+import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { startPregraphRun } from './pregraph_runs.mjs';
@@ -34,7 +34,7 @@ const fail = code => { throw new Error(code); };
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const s = description => ({ type: 'string', description });
-const project = s('Story Atom project id (project_<name>).');
+const project = s('Opaque Story Atom project id. Legacy name-derived project IDs remain valid aliases.');
 const formsSchema = { type: 'object', description: 'Filled forms: {<form kind>: [entries]}. Only kinds listed in the job forms.', additionalProperties: { type: 'array', items: { type: 'object' } } };
 const sourceProps = {
   file: { $ref: '#/$defs/OpenAIFile' },
@@ -207,10 +207,14 @@ async function sourceInput(a, { textOnly, readFile }) {
 /**
  * Run one tool as `user`. ctx: {store, morpheus, pressSecret, deps: {getDocument, textOnly, readFile}}.
  */
-export async function callTool(ctx, user, name, a = {}) {
+async function callToolCore(ctx, user, name, a = {}) {
   const { store } = ctx;
   const deps = { getDocument: getUploadedDocument, textOnly: process.env.SA_TEXT_ONLY === 'true', readFile: readFileSync, ...(ctx.deps || {}) };
   if (!user) fail('UNAUTHORIZED');
+  if (typeof a.project_id === 'string') {
+    const project = await ownedProject(store, user, a.project_id);
+    a = { ...a, project_id: project.id };
+  }
   const owned = () => ownedProject(store, user, a.project_id);
   const ingest = async (project_id, after_time_point = null) => {
     const input = await sourceInput(a, deps);
@@ -290,7 +294,7 @@ export async function callTool(ctx, user, name, a = {}) {
       return r;
     }
     case 'story_atom_projects': {
-      if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({ project_id: p.id, name: p.name, cover_media_id: p.cover_media_id ?? null })) };
+      if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({ project_id: publicProjectId(p), legacy_project_id: p.legacy_id ?? p.id, name: p.name, cover_media_id: p.cover_media_id ?? null })) };
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
         story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
@@ -337,5 +341,9 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_press': return press(ctx, user, a);
     default: fail('UNKNOWN_TOOL');
   }
+}
+
+export async function callTool(ctx, user, name, args = {}) {
+  return publicizeProjectReferences(ctx.store, user, await callToolCore(ctx, user, name, args));
 }
 

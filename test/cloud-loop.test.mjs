@@ -28,7 +28,7 @@ test('server.mjs boots on the store-backed core and completes the loop over HTTP
     assert.equal((await call('story_atom_start', { source_path: '/etc/passwd' })).structuredContent.code, 'SOURCE_PATH_DISABLED');
     const text = Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ');
     const start = await call('story_atom_start', { text, name: 'Loop' });
-    assert.equal(start.project_id, 'project_loop');
+    assert.match(start.project_id, /^project_[a-f0-9]{32}$/);
     let job;
     for (let i = 0; i < 100; i++) { job = await call('story_atom_next', { project_id: start.project_id }); if (job.status !== 'running') break; await new Promise(r => setTimeout(r, 20)); }
     const stages = [];

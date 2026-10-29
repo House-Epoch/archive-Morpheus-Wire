@@ -8,7 +8,7 @@ import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
 import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
 import { linkToken } from '../sa/dev-link.mjs';
-import { ownedProject } from '../sa/projects.mjs';
+import { ownedProject, publicizeProjectReferences } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
 import { currentJob } from '../sa/pass.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
@@ -246,6 +246,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return {...publicState,_meta:{'story_atom/frame_review':view,'story_atom/press_ticket':ticket}};
   }
   async function invoke(who,name,a) {
+    if (typeof a?.project_id === 'string') {
+      const project = await ownedProject(store, who.user_id, a.project_id);
+      a = { ...a, project_id: project.id };
+    }
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
@@ -347,7 +351,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
             const value=await invoke(who,name,a);
             if(known.get(name)?.annotations?.readOnlyHint===false)stream.notify();
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:true,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result(jsonResult(value));
+            result(jsonResult(value?.[DIRECT_RESULT] ? value : await publicizeProjectReferences(store, who.user_id, value)));
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});

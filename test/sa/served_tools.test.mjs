@@ -52,7 +52,8 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     const start = await sa.call(nik.token, 'story_atom_start', { text: words(60), name: 'Julie' });
     assert.equal(start.done, false);
     assert.match(start.continuation, /Ingestion is running/);
-    assert.deepEqual([start.project_id, start.status], ['project_julie', 'running']);
+    assert.match(start.project_id, /^project_[a-f0-9]{32}$/);
+    assert.equal(start.status, 'running');
     const project_id = start.project_id;
     let job = await pollJob(sa, nik.token, project_id);
     assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0003']);
@@ -145,7 +146,9 @@ test('project ownership: another user cannot read, write or poll a project or ru
     }
     assert.equal((await sa.call(eve.token, 'story_atom_run', { run: start.run })).error.code, 'NO_SUCH_RUN');
     assert.deepEqual((await sa.call(eve.token, 'story_atom_projects', { action: 'list' })).projects, []);
-    assert.deepEqual((await sa.call(nik.token, 'story_atom_projects', { action: 'list' })).projects.map(p => p.project_id), ['project_julie']);
+    const projects = (await sa.call(nik.token, 'story_atom_projects', { action: 'list' })).projects;
+    assert.deepEqual(projects.map(p => p.project_id), [start.project_id]);
+    assert.equal(projects[0].legacy_project_id, 'project_julie');
     // a read-only token cannot write
     const ro = (await issueToken(sa.store, { user_id: nik.user, scopes: ['projects:read'] })).access_token;
     assert.equal((await sa.call(ro, 'story_atom_change', { project_id: start.project_id, forms: {} })).error.code, 'FORBIDDEN_SCOPE');

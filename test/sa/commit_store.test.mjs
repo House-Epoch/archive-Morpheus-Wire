@@ -18,9 +18,9 @@ const strip = v => {
   return v;
 };
 const sortRows = rows => rows.slice().sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
-const projectRows = (store, t) => (t === 'sa_projects'
-  ? store.list(t, { id: P }, { includeRetired: true })
-  : store.list(t, { project_id: P }, { includeRetired: true }));
+const projectRows = (store, t, project_id = P) => (t === 'sa_projects'
+  ? store.list(t, { id: project_id }, { includeRetired: true })
+  : store.list(t, { project_id }, { includeRetired: true }));
 const graphRuns = base => base.list('sa_runs', { kind: 'graph_commit' });
 
 // Memory base with the live database's rules on sa_runs: project_id NOT NULL and a foreign key to sa_projects(id).
@@ -313,7 +313,7 @@ test('full flow: the plain store and the commit store leave identical project ro
     await tx(project_id, () => submitForm(store, { project_id, kind: 'genre', entries: [{ name: 'Noir' }] }));
     await tx(project_id, () => submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'red hair' }] }));
     await tx(project_id, () => submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'blond' }] }));
-    await tx(project_id, () => markLivingStageComplete(store, project_id));
+    await tx(project_id, () => markLivingStageComplete(store, project_id, '2026-01-01T00:00:00.000Z'));
     await tx(project_id, () => submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: at }] }));
     return project_id;
   }
@@ -324,10 +324,13 @@ test('full flow: the plain store and the commit store leave identical project ro
   const commit = createCommitStore({ base });
   const commitId = await flow(commit, true);
   await commit.flush();
-  assert.equal(commitId, plainId);
+  assert.notEqual(commitId, plainId, 'independent projects receive independent opaque identities');
 
   for (const t of PROJECT_ROWS) {
-    assert.deepEqual(sortRows(strip(await projectRows(base, t))), sortRows(strip(await projectRows(plain, t))), `table ${t}`);
+    const normalize = rows => rows.map(row => ({ ...row, ...(t === 'sa_projects'
+      ? { id: 'project_identity', identity_id: 'project_identity' }
+      : { project_id: 'project_identity' }) }));
+    assert.deepEqual(sortRows(strip(normalize(await projectRows(base, t, commitId)))), sortRows(strip(normalize(await projectRows(plain, t, plainId)))), `table ${t}`);
   }
   assert.ok((await plain.list('sa_nodes', { project_id: plainId })).length >= 4);
 });

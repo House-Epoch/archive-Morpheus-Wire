@@ -97,8 +97,9 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
         action: str(b.action), payload_hash: str(b.payload_hash) }) };
     }
 
-    await ownedProject(store, user, b.project_id);
-    const project_id = b.project_id;
+    const project = await ownedProject(store, user, b.project_id);
+    const project_id = project.id;
+    b.project_id = project_id;
     if(path==='/internal/verify_approval_confirmation')return {status:200,body:await verifyApprovalConfirmation(store,user,b)};
     if (path === '/internal/required_media') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await requiredMedia(store, project_id, b.workspace_id) } }; }
     // the inputs for a route: {media_style, style_ref (media id), style_line} + contents / location slice, or identity fields for a cast node

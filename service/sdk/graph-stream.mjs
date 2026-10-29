@@ -42,15 +42,16 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         const seq=writeSeqOf(h.project);
         const graph=(await getGraph(h.user,h.project))._meta.graph,newHash=hash(graph);
         // the read overlapped a save (one in flight, or one that started while reading): send nothing from it; the next tick reads again
-        if(saving(h.project)||writeSeqOf(h.project)!==seq)return;
+        if(saving(h.project)||writeSeqOf(h.project)!==seq)return false;
         if(newHash!==h.hash){
           const event=h.graph?'patch':'snapshot',data=h.graph?{base:h.hash,revision:newHash,...graphPatch(h.graph,graph)}:{revision:newHash,graph};
           h.graph=graph;h.hash=newHash;
-          for(const c of h.clients)emit(c,event,data);
+          for(const c of h.clients)if(c.ready)emit(c,event,data);
         }
-        h.revision=revision;h.refreshed=now();
+        h.revision=revision;h.refreshed=now();return true;
       } catch(e) {
-        for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}
+        for(const c of [...h.clients])if(c.ready){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}
+        return false;
       }
     })().finally(()=>{h.loading=null;});
     return h.loading;
@@ -82,12 +83,15 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
     if(total>=1024||userTotal>=16||(!hubs.has(key)&&hubs.size>=256))return fail(429);
     let h=hubs.get(key);
     if(!h){h={user:who.user,project:who.project,clients:new Set(),refreshed:0,heartbeat:now()};hubs.set(key,h);}
-    const client={res,exp:who.exp};h.clients.add(client);
+    const client={res,exp:who.exp,ready:false};h.clients.add(client);
     res.on('close',()=>{h.clients.delete(client);if(!h.clients.size&&hubs.get(key)===h){hubs.delete(key);schedule();}});
+    // A reconnect must not inherit a cached snapshot before canonical rows are read.
+    // Keep the client out of the broadcast set until that read has completed.
+    if(saving(h.project)||!await update(h,h.revision)||!h.graph){h.clients.delete(client);return fail(503);}
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store, no-transform','access-control-allow-origin':'*','x-accel-buffering':'no','connection':'keep-alive'});
     res.flushHeaders?.();
-    if(h.graph)emit(client,'snapshot',{revision:h.hash,graph:h.graph});
-    if(!h.graph&&!saving(h.project))await update(h,undefined);
+    client.ready=true;
+    emit(client,'snapshot',{revision:h.hash,graph:h.graph});
     schedule();
   }
   return {handle,tick,notify(){if(hubs.size&&!running){clearTimeout(timer);timer=setTimeout(tick,50);timer.unref?.();}},close(){clearTimeout(timer);for(const h of hubs.values())for(const c of h.clients)c.res.end();hubs.clear();clearTimeout(timer);}};
