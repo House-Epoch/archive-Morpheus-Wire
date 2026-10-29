@@ -73,7 +73,7 @@ async function loadImages(ctx, project_id, images, node) {
 // The inputs of one storyboard (or one regenerated frame, or one comic page), built from the graph details the caller
 // read from Story Atom: the layout sheet, and the location, cast and prop sheets holding ONLY what appears in these time
 // points, each entity resolved to its state at the time point (04 Time point resolve). Input orders (OPEN PLANNING GAPS 4):
-// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop, no style ref.
+// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref (execution.js prepareClipItem).
 // THE GRAPH IS THE SOURCE: every entity is resolved here from its graph images at its time points, and the whole board is
 // refused (references_missing) before anything is stored when one of them lacks the reference images its sheet needs.
 export async function composeBoardSheets(ctx, p) {
