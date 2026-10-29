@@ -23,7 +23,7 @@ function recorder(responder = () => new Response('{}', { status: 200 })) {
 async function stubProxy(handler) {
   const seen = [];
   const server = http.createServer((req, res) => {
-    seen.push({ url: req.url, method: req.method, authorization: req.headers.authorization ?? null });
+    seen.push({ url: req.url, method: req.method, authorization: req.headers.authorization ?? null, cookie: req.headers.cookie ?? null });
     handler(req, res);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -249,6 +249,28 @@ test('a Host other than 127.0.0.1 or localhost on the loopback port is refused w
     const local = await raw({ port, path: '/openai/v1/models', headers: { host: 'localhost:' + port } });
     assert.equal(local.status, 200, 'localhost on the same port is accepted');
     assert.equal(upstream.seen.length, 1);
+  } finally {
+    await loop.close();
+    await upstream.close();
+  }
+});
+
+test('a request from a browser page on another site (Origin, or Sec-Fetch-Site cross-site) is 403 and nothing is sent upstream; a cookie never crosses', async () => {
+  const upstream = await stubProxy((req, res) => res.end('{}'));
+  const loop = await startProviderLoopback({ serveOrigin: upstream.origin, tokenFor: async () => TOKEN, log: () => {} });
+  try {
+    const port = new URL(loop.url).port;
+    const page = await raw({ port, path: '/openai/v1/models', headers: { origin: 'https://evil.example' } });
+    assert.equal(page.status, 403);
+    assert.deepEqual(JSON.parse(page.text), { error: 'forbidden_origin' });
+    const fetchMeta = await raw({ port, path: '/replicate/v1/predictions/p1', headers: { 'sec-fetch-site': 'cross-site' } });
+    assert.equal(fetchMeta.status, 403);
+    assert.equal(upstream.seen.length, 0);
+
+    const cookied = await raw({ port, path: '/openai/v1/models', headers: { cookie: 'session=abc' } });
+    assert.equal(cookied.status, 200, 'a Node caller without Origin is served');
+    assert.equal(upstream.seen.length, 1);
+    assert.equal(upstream.seen[0].cookie, null);
   } finally {
     await loop.close();
     await upstream.close();

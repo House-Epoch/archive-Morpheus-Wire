@@ -9,8 +9,10 @@
 //   providerProxyUrl(url, serveOrigin) -> string | null (the rewrite alone)
 //   startProviderLoopback({ serveOrigin, tokenFor, fetchImpl = fetch, host = '127.0.0.1', port = 0, log }) ->
 //     Promise<{ url, openaiBase, replicateBase, higgsfieldBase, close() }>
-//     127.0.0.1 only. Host must be 127.0.0.1:<port> or localhost:<port> (else 403). /openai/..., /replicate/... and /higgsfield/...
-//     are forwarded; any other path is 404. The caller's Authorization is ignored. Responses stream back chunk by chunk.
+//     127.0.0.1 only. Host must be 127.0.0.1:<port> or localhost:<port> (else 403). A request from a browser page (an Origin header, or
+//     Sec-Fetch-Site cross-site) is 403 too: a page on another site must not spend the person's bearer through this port.
+//     /openai/..., /replicate/... and /higgsfield/... are forwarded; any other path is 404. The caller's Authorization and cookie are
+//     ignored. Responses stream back chunk by chunk.
 //     A token failure -> 503 {error:'not_connected'}; the proxy unreachable -> 502 {error:'proxy_unreachable'}.
 //     One JSON line per call goes to log: { provider, path, status, ms }.
 //   ProviderProxyError: .code 'not_connected' | 'proxy_unreachable'; .status is set when the proxy answered.
@@ -30,7 +32,7 @@ const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 // Connection-level headers never cross the forwarder. The caller's authorization and x-api-key are dummy keys and are dropped.
 const DROP_REQUEST = new Set([
   'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
-  'transfer-encoding', 'upgrade', 'content-length', 'authorization', 'x-api-key',
+  'transfer-encoding', 'upgrade', 'content-length', 'authorization', 'x-api-key', 'cookie',
 ]);
 // fetch decodes the body, so the encoding and length of the upstream answer no longer describe what is sent back.
 const DROP_RESPONSE = new Set(['connection', 'keep-alive', 'transfer-encoding', 'trailer', 'upgrade', 'content-length', 'content-encoding']);
@@ -165,6 +167,11 @@ export async function startProviderLoopback({
 
     if (![`${LOOPBACK_HOST}:${bound}`, `localhost:${bound}`].includes(String(req.headers.host ?? '').toLowerCase())) {
       return reply(res, 403, { error: 'forbidden_host' });
+    }
+    // A browser page on any other site sends Origin (every cross-origin POST) or Sec-Fetch-Site: cross-site. The Studio's own
+    // callers are Node fetches and send neither, so a refusal here never affects them.
+    if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] === 'cross-site') {
+      return reply(res, 403, { error: 'forbidden_origin' });
     }
     const match = /^\/(openai|replicate|higgsfield)(\/.*|\?.*)?$/.exec(rawUrl);
     if (!match) return reply(res, 404, { error: 'not_found' });
