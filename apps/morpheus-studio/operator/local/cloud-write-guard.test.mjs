@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MW_READ_TOOLS, MW_WRITE_TOOLS, guardCloudClient, isCloudWritePath } from './cloud-write-guard.mjs';
+import { LOCAL_READ_TOOLS, MW_READ_TOOLS, MW_WRITE_TOOLS, guardCloudClient, guardJobPress, isCloudWritePath } from './cloud-write-guard.mjs';
 
 // A spy cloud client: records every call that reaches it.
 function spyClient(tools = []) {
@@ -30,8 +30,14 @@ test('the audited write set and read set are the mw tools the operator calls', (
     'request_wave_approval', 'reserve_media_upload', 'set_master_audio', 'submit_review',
   ]);
   assert.deepEqual([...MW_READ_TOOLS].sort(), [
-    'get_media_delivery', 'get_workspace_audio', 'list_media', 'list_node_media', 'read_provider_job', 'read_wave', 'review_results',
+    'get_agent_policy', 'get_media_delivery', 'get_skill', 'get_workspace_audio', 'list_media', 'list_node_media',
+    'read_provider_job', 'read_wave', 'review_results',
   ]);
+  assert.deepEqual([...LOCAL_READ_TOOLS].sort(), [
+    'get_agent_policy', 'get_media_delivery', 'get_skill', 'get_workspace_audio', 'list_media', 'list_node_media',
+  ]);
+  for (const name of LOCAL_READ_TOOLS) assert.equal(MW_READ_TOOLS.has(name), true, name);
+  for (const name of ['read_wave', 'review_results', 'read_provider_job']) assert.equal(LOCAL_READ_TOOLS.has(name), false, name);
   for (const name of MW_READ_TOOLS) assert.equal(MW_WRITE_TOOLS.has(name), false, name);
 });
 
@@ -104,22 +110,62 @@ test('an unknown tool is blocked, fails closed and is logged', async () => {
   assert.equal(JSON.stringify(lines).includes('abc-123'), false, 'no argument content in the log');
 });
 
-test('a read tool is blocked by default and passes through when the caller allows it', async () => {
+test('the local read set passes through to the cloud client with its args unchanged, and is not logged', async () => {
   const client = spyClient();
   const { lines, log } = logSink();
-  const blocked = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
-  const denied = await blocked.call('list_media', { project_id: 'p1' });
-  assert.equal(denied.isError, true);
-  assert.deepEqual(client.reached, []);
-  assert.equal(lines[0].reason, 'cloud_read');
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
+  for (const name of LOCAL_READ_TOOLS) {
+    const args = { project_id: 'p1', media_id: 'media_' + 'c'.repeat(32), node_id: 'character_1' };
+    const out = await guarded.call(name, args);
+    assert.equal(client.reached.at(-1).name, name, name);
+    assert.equal(client.reached.at(-1).args, args, name + ': the same args object reaches the client');
+    assert.deepEqual(out, { content: [{ type: 'text', text: 'cloud ok' }], structuredContent: { cloud: true } }, name);
+  }
+  assert.equal(client.reached.length, LOCAL_READ_TOOLS.size);
+  assert.deepEqual(lines, [], 'an allowed read is not logged as blocked');
+});
 
-  const allowed = guardCloudClient({ service: 'mw', client, local: localSpy(), log, localReads: new Set(['list_media']) });
-  const out = await allowed.call('list_media', { project_id: 'p1' });
-  assert.deepEqual(client.reached, [{ name: 'list_media', args: { project_id: 'p1' } }]);
-  assert.deepEqual(out, { content: [{ type: 'text', text: 'cloud ok' }], structuredContent: { cloud: true } });
-  const other = await allowed.call('read_wave', { project_id: 'p1', wave_id: 'w1' });
-  assert.equal(other.isError, true, 'only the named read passes through');
-  assert.equal(client.reached.length, 1);
+test('get_skill and get_agent_policy are known reads and pass through; an unknown tool still fails closed', async () => {
+  const client = spyClient();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log: () => {} });
+  assert.equal((await guarded.call('get_skill', { name: 'story' })).structuredContent.cloud, true);
+  assert.equal((await guarded.call('get_agent_policy', {})).structuredContent.cloud, true);
+  assert.deepEqual(client.reached, [{ name: 'get_skill', args: { name: 'story' } }, { name: 'get_agent_policy', args: {} }]);
+  assert.equal((await guarded.call('get_secret_store', {})).isError, true);
+  assert.equal(client.reached.length, 2);
+});
+
+test('a read tool outside the local set is blocked, and a caller can narrow the set', async () => {
+  const client = spyClient();
+  const { lines, log } = logSink();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
+  for (const name of ['read_wave', 'review_results', 'read_provider_job']) {
+    const out = await guarded.call(name, { project_id: 'p1', wave_id: 'w1' });
+    assert.equal(out.isError, true, name);
+    assert.equal(out.content[0].text, 'local_mode_unavailable: ' + name + ' needs the cloud; Local Studio keeps all data local (D12).', name);
+  }
+  assert.deepEqual(client.reached, []);
+  assert.deepEqual(lines.map(line => line.reason), ['cloud_read', 'cloud_read', 'cloud_read']);
+
+  const narrowed = guardCloudClient({ service: 'mw', client, local: localSpy(), log, localReads: new Set(['list_media']) });
+  assert.equal((await narrowed.call('list_media', { project_id: 'p1' })).structuredContent.cloud, true);
+  assert.equal((await narrowed.call('list_node_media', { project_id: 'p1' })).isError, true, 'only the named read passes through');
+  assert.deepEqual(client.reached.map(c => c.name), ['list_media']);
+});
+
+test('the job press is refused locally: the cloud press is never called and a coded error is thrown', async () => {
+  let pressCalls = 0;
+  const press = async () => { pressCalls += 1; return { version: 1 }; };
+  const { lines, log } = logSink();
+  const blocked = guardJobPress(press, log);
+  await assert.rejects(blocked({ owner: 'user_1', project_id: 'p1', job_id: 'job_secret_1', manifest_hash: 'h', expected_version: 1 }),
+    error => error.code === 'provider_job_press_blocked');
+  assert.equal(pressCalls, 0);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].route, 'provider_job_press');
+  assert.equal(lines[0].action, 'blocked');
+  assert.equal(JSON.stringify(lines).includes('job_secret_1'), false, 'no argument content in the log');
+  assert.equal(typeof guardJobPress(null, log), 'function', 'a missing press still yields a refusing press');
 });
 
 test('wave, review, storyboard and style tools return an isError local_mode_unavailable result', async () => {

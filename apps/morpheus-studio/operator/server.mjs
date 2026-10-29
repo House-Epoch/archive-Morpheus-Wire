@@ -56,7 +56,7 @@ const env = process.env;
 // Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
 // unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
 const LOCAL = env.STUDIO_LOCAL === '1';
-const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs'), ...await import('./local/serve-explore.mjs'), ...await import('./local/cloud-write-guard.mjs') } : null;
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs'), ...await import('./local/serve-explore.mjs'), ...await import('./local/cloud-write-guard.mjs'), ...await import('./local/mw-local-media.mjs') } : null;
 // Outbound trace (evidence, local mode only): installed before any other network call this process makes.
 if (LOCAL && env.STUDIO_TRACE_OUTBOUND === '1') (await import('./local/fetch-trace.mjs')).installFetchTrace({ log: line => console.log(line) });
 const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
@@ -114,6 +114,8 @@ const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 // Local mode: the one sqlite file (chat, projects, conversations, connector grants) and the connector to the cloud services.
 const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
+// mw writes the guard redirects (node-media links, finalize/import) land in local SQLite + the project media folder.
+const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb }) : null;
 if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, never fatal
   const moved = await localDb.migrateLegacyObjects().catch(e => ({ migrated: 0, failed: [{ code: e.code || 'error' }] }));
   if (moved.migrated || moved.failed.length) console.log('[local] legacy object migration', JSON.stringify(moved));
@@ -285,7 +287,7 @@ async function mcp(person, service, retried = false, refusedToken = null) {
   const client = { ...s, call };
   // Local mode: the Morpheus Wire client answers through the cloud-write guard (local/cloud-write-guard.mjs, D12). No local
   // handler is wired, so the redirected writes (link_node_media, media uploads) fail closed as local_mode_unavailable.
-  return LOCAL && service === 'mw' ? local.guardCloudClient({ service, client, local: {} }) : client;
+  return LOCAL && service === 'mw' ? local.guardCloudClient({ service, client, local: mwLocal }) : client;
 }
 
 const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
@@ -1556,7 +1558,7 @@ const images = createImages({
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
   jobRoute: jobRouteFrom(env),
   // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
-  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  press: LOCAL ? local.guardJobPress(null) : env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
   payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {

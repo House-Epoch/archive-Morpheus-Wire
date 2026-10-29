@@ -19,9 +19,10 @@
 //   #18     gateway OAuth (connector.mjs) -> stays. Authentication only, no project data.
 //   #19     POST /studio-api/serve/explore-images -> stays. Stateless; no cloud write.
 //
-// Reads: every mw read found in the audit reads cloud-stored project data (media rows, node links, wave items, review
-// results, delivery links, job state). Under D12 those are blocked in local mode unless the caller names the tool in
-// `localReads` (the set of reads that read no cloud-stored project data). LOCAL_READ_TOOLS is empty by design.
+// Reads: reads of the person's own cloud media and read-only helpers pass through in local mode to the mw client, which carries the
+// person's Morpheus Wire OAuth bearer (LOCAL_READ_TOOLS: list_media, get_media_delivery, list_node_media, get_workspace_audio,
+// get_skill, get_agent_policy). Wave, review and provider-job reads (read_wave, review_results, read_provider_job) belong to cloud
+// write flows and stay blocked (fail closed). A read never writes; no write ever passes, whatever the tool.
 //
 // Unknown tools (not in MW_READ_TOOLS, MW_WRITE_TOOLS or the redirect table) are blocked (fail closed) with a log line.
 // Log lines carry service, tool and action only. Arguments and error messages are never logged or returned to the person.
@@ -47,19 +48,28 @@ export const MW_WRITE_TOOLS = new Set([
   'collect_provider_job', // polls and ingests the provider result into cloud storage: classified as a write (fail closed)
 ]);
 
-/** Every mw tool the operator calls that only reads. All of them read cloud-stored project data (see the header). */
+/** Every mw tool the operator calls that only reads (see the header for which of them pass in local mode). */
 export const MW_READ_TOOLS = new Set([
   'get_media_delivery',
   'list_media',
   'list_node_media',
   'get_workspace_audio',
+  'get_skill',
+  'get_agent_policy',
   'read_wave',
   'review_results',
   'read_provider_job',
 ]);
 
-/** Reads that touch no cloud-stored project data and may pass through in local mode. Empty: no audited mw read qualifies. */
-export const LOCAL_READ_TOOLS = new Set();
+/** Reads that may pass through to the mw client in local mode (the person's own cloud media and read-only helpers, read with OAuth). */
+export const LOCAL_READ_TOOLS = new Set([
+  'list_media',
+  'get_media_delivery',
+  'list_node_media',
+  'get_workspace_audio',
+  'get_skill',
+  'get_agent_policy',
+]);
 
 // Writes answered locally instead of blocked. The value is the local handler name on the `local` argument.
 const REDIRECT = Object.freeze({
@@ -151,4 +161,17 @@ export function isCloudWritePath(method, url, log = null) {
   const readVerb = verb === 'GET' || verb === 'HEAD';
   if (!readVerb) return verdict(path.startsWith('/providers') ? 'providers_write' : 'mw_write_method');
   return { blocked: false };
+}
+
+/**
+ * Local-mode stand-in for the Morpheus Wire Approve press (images.mjs makeJobPress, audit #17). The press is never called: the
+ * returned function refuses every call through isCloudWritePath('POST', '/internal/job_approve') and throws a coded error.
+ * It throws instead of resolving on purpose: images.mjs runJob treats only a thrown press as "not approved" (nothing submitted); a
+ * resolved value without a version would be read as an approval. `press` is accepted so the call can wrap makeJobPress(...) in one line.
+ */
+export function guardJobPress(press, log = defaultLog) {
+  return async function blockedPress() {
+    const verdict = isCloudWritePath('POST', '/internal/job_approve', log);
+    throw Object.assign(new Error('provider_job_press_blocked'), { code: 'provider_job_press_blocked', reason: verdict.reason });
+  };
 }
