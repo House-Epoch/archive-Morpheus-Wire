@@ -220,15 +220,15 @@ const route = handler => async (req, res) => {
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
-// Local Studio explore images: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
+// Local Studio provider proxy: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
 mountLocalServe(app, {
   verify: createBearerVerifier({
     internalUrl: (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, ''), serviceToken: env.SERVICE_TOKEN || '',
     audience: new Set((env.LOCAL_SERVE_AUDIENCE || SERVICES.sa.replace(/\/+$/, '') + '/mcp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)),
     connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
   }),
-  // stateless: an in-memory per-request store; nothing is written to Supabase or disk
-  makeExplore: ({ person, project, prompts, store }) => makeExploreImages({ person, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store }),
+  keys: { openai: env.OPENAI_API_KEY || '', replicate: env.REPLICATE_API_TOKEN || '', higgsfield: env.HIGGSFIELD_API_KEY || '' },
+  env,
   log: entry => console.log(JSON.stringify(entry)),
 });
 

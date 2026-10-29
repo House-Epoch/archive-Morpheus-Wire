@@ -1,20 +1,22 @@
-// Local Studio bearer surface: POST /studio-api/serve/explore-images. Stateless.
+// Local Studio bearer surface: a stateless provider proxy under /studio-api/serve/<provider>/<path>.
 //   createBearerVerifier({ internalUrl, serviceToken, audience, connectionFor, fetchImpl, now, cacheMs }) -> verify(req) -> { person, user_id, scopes, resource }
 //   supabaseConnectionFor(client) -> connectionFor(hash) over mwcp_tokens and mwcp_connections (hash = sha256 hex of the raw token, as oauth-gateway.mjs)
-//   memoryExploreStore() -> { store, take }: an in-process collector for one request; nothing is written anywhere
-//   mountLocalServe(app, { verify, makeExplore, log }) -> registers the route; makeExplore({ person, project, prompts, store }) gets a fresh memory store per request
-// Stateless: the bearer is validated read-only, the images are generated and returned inline as base64, and nothing is kept.
-// Nothing is persisted: no usage rows, no cloud image store, no files, no project id, prompt or image. The project id is passed through in memory only.
-// The caller keeps its own cost log from the usd field of each image.
+//   mountLocalServe(app, { verify, keys, fetchImpl, log, now, env }) -> registers the proxy routes
+//     keys: { openai, replicate, higgsfield } the cloud keys; a missing key is 503 provider_unavailable.
+// Stateless: the bearer is validated read-only, the request is forwarded with the cloud key, and the upstream response is streamed
+// back unchanged. Nothing is stored: no rows, no money store, no files, no prompt, body or token in any log line.
 // Tokens are Story Atom access tokens checked at /internal/verify_token. They are never logged and never put in an error or a response.
 import { createHash } from 'node:crypto';
 import express from 'express';
 
 const BEARER = /^Bearer ([A-Za-z0-9._~+/-]{16,4096}=*)$/;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const REF_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const VERIFY_CODES = new Set(['invalid_token', 'insufficient_scope', 'invalid_audience', 'local_serve_unavailable', 'auth_unavailable']);
+const PROXY_CODES = new Set(['not_allowed', 'provider_unavailable', 'invalid_request', 'payload_too_large', 'rate_limited', 'upstream_unavailable', 'upstream_timeout']);
 const CACHE_MAX = 5000;
+const RATE_WINDOW_MS = 60000;
+const RATE_KEYS_MAX = 10000;
+const FORWARD_HEADERS = ['content-type', 'accept', 'idempotency-key', 'prefer'];
+const MAX_LOG_PATH = 200;
 const sha256 = value => createHash('sha256').update(String(value)).digest('hex');
 const apiError = (status, code) => Object.assign(new Error(code), { status, code });
 
@@ -73,119 +75,259 @@ export function supabaseConnectionFor(client) {
   };
 }
 
-const isStr = (v, max, required) => v === undefined ? !required : typeof v === 'string' && v.length <= max && (!required || v.trim() !== '');
-const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-
-/** The validated request, or null. References are decoded to { bytes, mime_type }. */
-function explorePacket(body) {
-  if (!isObj(body) || !isStr(body.project, 200, true)) return null;
-  if (!Array.isArray(body.prompts) || body.prompts.length < 1 || body.prompts.length > 6) return null;
-  const prompts = [];
-  for (const p of body.prompts) {
-    if (!isObj(p) || !isStr(p.label, 200, false) || !isStr(p.prompt, 4000, true)) return null;
-    if (!isStr(p.size, 200, false) || !isStr(p.subject, 200, false) || !isStr(p.iteration_of, 200, false)) return null;
-    if (p.first_base !== undefined && typeof p.first_base !== 'boolean') return null;
-    let references;
-    if (p.references !== undefined) {
-      if (!Array.isArray(p.references) || p.references.length > 4) return null;
-      references = [];
-      for (const r of p.references) {
-        if (!isObj(r) || !REF_MIME.has(r.mime_type) || typeof r.data_base64 !== 'string' || !BASE64.test(r.data_base64)) return null;
-        const bytes = Buffer.from(r.data_base64, 'base64');
-        if (!bytes.length) return null;
-        references.push({ bytes, type: r.mime_type, mime_type: r.mime_type });
-      }
-    }
-    prompts.push({ label: p.label, prompt: p.prompt, size: p.size, first_base: p.first_base, subject: p.subject, iteration_of: p.iteration_of, references });
-  }
-  return { project: body.project.trim(), prompts };
-}
-
-const send = (res, status, body) => { res.set('Cache-Control', 'no-store'); return res.status(status).json(body); };
-
-/** A per-request collector for makeExplore. Saved PNG bytes live in this process's memory only; take(id) hands one out and drops it. */
-export function memoryExploreStore() {
-  const map = new Map();
+// ---- provider allow-list -------------------------------------------------------------------------------------------
+// Each entry matches the raw path after /studio-api/serve/<provider>/ (no decoding, so only these exact characters pass).
+//   read:   'none' (GET, no body) | 'raw' (forwarded as sent) | 'json' (must parse; `model` checked) | 'multipart' (`model` field checked)
+//   models: the allowed model set for this route, or null for no model check
+//   modelFromPath: the model is the first capture group of the path (Replicate predictions)
+function buildRoutes(env) {
+  const list = name => {
+    const items = String(env[name] ?? '').split(',').map(s => s.trim()).filter(Boolean);
+    return items.length ? new Set(items) : null;
+  };
+  // LOCAL_SERVE_OPENAI_MODELS replaces the chat and image set only; transcription stays whisper-1.
+  const chatModels = list('LOCAL_SERVE_OPENAI_MODELS') ?? new Set(['gpt-6-luna', 'gpt-image-2']);
+  const transcribeModels = new Set(['whisper-1']);
+  const replicateModels = list('LOCAL_SERVE_REPLICATE_MODELS') ?? new Set(['prunaai/p-image']);
   return {
-    store: {
-      save: async ({ id, png, usd }) => { map.set(id, { png, usd: usd ?? null }); },
-      usedToday: async () => 0,
-      read: async () => null,
-    },
-    take: id => {
-      const value = map.get(id) ?? null;
-      map.delete(id);
-      return value;
-    },
+    openai: [
+      { method: 'POST', re: /^v1\/responses$/, read: 'json', models: chatModels },
+      { method: 'POST', re: /^v1\/chat\/completions$/, read: 'json', models: chatModels },
+      { method: 'POST', re: /^v1\/images\/generations$/, read: 'json', models: chatModels },
+      { method: 'POST', re: /^v1\/images\/edits$/, read: 'multipart', models: chatModels },
+      { method: 'POST', re: /^v1\/audio\/transcriptions$/, read: 'multipart', models: transcribeModels },
+    ],
+    replicate: [
+      { method: 'POST', re: /^v1\/models\/([a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*)\/predictions$/, read: 'raw', models: replicateModels, modelFromPath: true },
+      { method: 'GET', re: /^v1\/predictions\/[a-z0-9]+$/, read: 'none', models: null },
+    ],
+    higgsfield: [
+      { method: 'POST', re: /^marketing-studio\/image\/flare$/, read: 'raw', models: null },
+      { method: 'GET', re: /^requests\/[0-9a-f-]{36}\/status$/i, read: 'none', models: null },
+    ],
   };
 }
 
-/** Registers the local route on the Studio app. Verification runs before the body is read. */
-export function mountLocalServe(app, { verify, makeExplore, log = () => {} }) {
-  const parseJson = express.json({ limit: '20mb' });
-  const readJson = (req, res) => new Promise((resolve, reject) => parseJson(req, res, err => (err ? reject(err) : resolve())));
+const PROVIDERS = {
+  openai: { base: 'https://api.openai.com', auth: key => 'Bearer ' + key },
+  replicate: { base: 'https://api.replicate.com', auth: key => 'Bearer ' + key },
+  higgsfield: { base: 'https://api.higgsfield.ai', auth: key => 'Key ' + key },
+};
 
-  // Answers the refusal and returns null, or returns the verified owner.
-  const authorize = async (req, res, ctx) => {
-    try {
-      const auth = await verify(req);
-      ctx.person = auth.person;
-      return auth;
-    } catch (error) {
+// ---- helpers --------------------------------------------------------------------------------------------------------
+
+const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** The `model` field of a multipart/form-data body, or null when absent. Two or more model fields are refused (ambiguous). */
+function multipartModel(buffer, contentType) {
+  const type = String(contentType ?? '');
+  const boundary = /^multipart\/form-data\s*;.*?boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+  if (!boundary) throw apiError(400, 'invalid_request');
+  const delimiter = '--' + (boundary[1] ?? boundary[2]);
+  const parts = buffer.toString('latin1').split(delimiter).slice(1);
+  let model = null;
+  let count = 0;
+  for (const part of parts) {
+    if (part.startsWith('--')) break;
+    const split = part.indexOf('\r\n\r\n');
+    if (split < 0) throw apiError(400, 'invalid_request');
+    const headers = part.slice(0, split);
+    const disposition = /content-disposition:[^\r\n]*/i.exec(headers)?.[0] ?? '';
+    if (/;\s*filename=/i.test(disposition) || !/;\s*name="model"/i.test(disposition)) continue;
+    count++;
+    model = part.slice(split + 4).replace(/\r\n$/, '');
+  }
+  if (count > 1) throw apiError(403, 'not_allowed');
+  return model;
+}
+
+/** Reads the raw body as a Buffer, capped at maxBytes. The rejection carries status 413 or 400. */
+function readRaw(req, res, parser) {
+  return new Promise((resolve, reject) => parser(req, res, err => {
+    if (!err) return resolve(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+    reject(err.status === 413 || err.type === 'entity.too.large' ? apiError(413, 'payload_too_large') : apiError(400, 'invalid_request'));
+  }));
+}
+
+const drained = res => new Promise(resolve => {
+  const done = () => { res.off('drain', done); res.off('close', done); resolve(); };
+  res.on('drain', done);
+  res.on('close', done);
+});
+
+/** Streams the upstream response to the client chunk by chunk. Status and content-type are kept; returns the bytes sent. */
+async function pipeUpstream(upstream, res, ctx) {
+  res.status(upstream.status);
+  // setHeader, not res.set: Express would append a charset to the upstream type and the type must pass through unchanged.
+  const type = upstream.headers?.get?.('content-type');
+  if (type) res.setHeader('Content-Type', type);
+  res.set('Cache-Control', 'no-store');
+  if (!upstream.body) { res.end(); return 0; }
+  res.flushHeaders();
+  const reader = upstream.body.getReader();
+  const cancel = () => { reader.cancel().catch(() => {}); };
+  res.once('close', cancel);
+  let bytes = 0;
+  try {
+    for (;;) {
+      if (res.destroyed) break;
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (!res.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) await drained(res);
+    }
+    res.end();
+  } catch {
+    // Headers are already out: a destroyed socket is the only honest signal of a cut stream.
+    ctx.error = 'upstream_stream_failed';
+    res.destroy();
+  } finally {
+    res.off('close', cancel);
+  }
+  return bytes;
+}
+
+// ---- mount ----------------------------------------------------------------------------------------------------------
+
+/** Registers the proxy on the Studio app. Order: verify, provider and path allow-list, key, rate limit, body, model, upstream. */
+export function mountLocalServe(app, { verify, keys = {}, fetchImpl = fetch, log = () => {}, now = Date.now, env = process.env }) {
+  const maxBytes = intEnv(env, 'LOCAL_SERVE_MAX_BYTES', 25 * 1024 * 1024);
+  const ratePerMin = intEnv(env, 'LOCAL_SERVE_RATE_PER_MIN', 120);
+  const timeoutMs = intEnv(env, 'LOCAL_SERVE_TIMEOUT_MS', 600000);
+  const routes = buildRoutes(env);
+  const parser = rawParser(maxBytes);
+  const hits = new Map();
+
+  // Sliding window per token hash. Returns { ok } or { ok: false, retryAfter } in whole seconds.
+  const rateCheck = key => {
+    const t = now();
+    const recent = (hits.get(key) ?? []).filter(x => x > t - RATE_WINDOW_MS);
+    if (recent.length >= ratePerMin) {
+      hits.set(key, recent);
+      return { ok: false, retryAfter: Math.max(1, Math.ceil((recent[0] + RATE_WINDOW_MS - t) / 1000)) };
+    }
+    recent.push(t);
+    hits.set(key, recent);
+    if (hits.size > RATE_KEYS_MAX) {
+      for (const [k, list] of hits) if (!list.length || list[list.length - 1] <= t - RATE_WINDOW_MS) hits.delete(k);
+    }
+    return { ok: true };
+  };
+
+  const proxy = async (req, res, ctx) => {
+    let auth;
+    try { auth = await verify(req); }
+    catch (error) {
       const code = VERIFY_CODES.has(error?.message) ? error.message : 'auth_unavailable';
       const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 503;
       if (status === 401) res.set('WWW-Authenticate', `Bearer error="${code}"`);
-      send(res, status, { error: code });
-      return null;
+      throw apiError(status, code);
     }
-  };
+    ctx.person = auth.person;
 
-  const exploreImages = async (req, res, ctx) => {
-    const auth = await authorize(req, res, ctx);
-    if (!auth) return;
-    try { await readJson(req, res); }
-    catch (err) {
-      if (err?.status === 413) return send(res, 413, { error: 'payload_too_large' });
-      return send(res, 400, { error: 'invalid_request' });
+    const raw = String(req.path ?? '');
+    const match = /^\/studio-api\/serve\/([^/]+)\/(.+)$/.exec(raw);
+    const provider = match ? match[1] : '';
+    const rest = match ? match[2] : '';
+    ctx.provider = provider.slice(0, MAX_LOG_PATH);
+    ctx.path = rest.slice(0, MAX_LOG_PATH);
+    const known = Object.hasOwn(PROVIDERS, provider) && Object.hasOwn(routes, provider);
+    const spec = known ? PROVIDERS[provider] : null;
+    const hit = known ? matchRoute(routes[provider], req.method, rest) : null;
+    if (!hit) throw apiError(403, 'not_allowed');
+
+    const key = typeof keys[provider] === 'string' ? keys[provider].trim() : '';
+    if (!key) throw apiError(503, 'provider_unavailable');
+
+    const verdict = rateCheck(sha256(bearerOf(req)));
+    if (!verdict.ok) {
+      res.set('Retry-After', String(verdict.retryAfter));
+      throw apiError(429, 'rate_limited');
     }
-    const packet = explorePacket(req.body);
-    if (!packet) return send(res, 400, { error: 'invalid_request' });
 
-    const collector = memoryExploreStore();
-    const made = await makeExplore({ person: auth.person, project: packet.project, prompts: packet.prompts, store: collector.store });
-    const images = [];
-    for (const item of made) {
-      const saved = collector.take(item.id);
-      if (!saved?.png) throw Object.assign(new Error('explore image missing after save'), { code: 'explore_failed' });
-      images.push({
-        id: item.id, label: item.label, prompt: item.prompt,
-        ...(item.subject !== undefined && { subject: item.subject }),
-        ...(item.iteration_of !== undefined && { iteration_of: item.iteration_of }),
-        mime_type: 'image/png', data_base64: Buffer.from(saved.png).toString('base64'), usd: saved.usd,
-      });
+    const { route } = hit;
+    let body;
+    if (route.read !== 'none') body = await readRaw(req, res, parser);
+
+    let model = hit.model;
+    if (route.read === 'json') {
+      let parsed;
+      try { parsed = JSON.parse(body.toString('utf8')); }
+      catch { throw apiError(400, 'invalid_request'); }
+      if (!isObj(parsed)) throw apiError(400, 'invalid_request');
+      model = typeof parsed.model === 'string' ? parsed.model : null;
+    } else if (route.read === 'multipart') {
+      model = multipartModel(body, req.headers['content-type']);
     }
-    ctx.count = images.length;
-    send(res, 200, { images });
-  };
+    ctx.model = typeof model === 'string' ? model.slice(0, MAX_LOG_PATH) : null;
+    if (route.models && !(typeof model === 'string' && route.models.has(model))) throw apiError(403, 'not_allowed');
 
-  // One log line per request: no token, no prompt. Errors map by code only; upstream messages are never echoed.
-  const serve = (route, handler) => async (req, res) => {
-    const started = Date.now();
-    const ctx = { person: null, count: undefined };
-    try { await handler(req, res, ctx); }
+    const headers = { authorization: spec.auth(key) };
+    for (const name of FORWARD_HEADERS) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+    const init = { method: req.method, headers, signal: AbortSignal.timeout(timeoutMs) };
+    if (route.read !== 'none') init.body = body;
+
+    let upstream;
+    try { upstream = await fetchImpl(spec.base + '/' + rest, init); }
     catch (error) {
-      const [status, code] = error?.code === 'explore_unavailable' ? [503, 'explore_unavailable']
-        : error?.code === 'explore_failed' ? [502, 'explore_failed'] : [500, 'server_error'];
-      if (!res.headersSent) send(res, status, { error: code });
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw apiError(504, 'upstream_timeout');
+      throw apiError(502, 'upstream_unavailable');
+    }
+    ctx.bytes = await pipeUpstream(upstream, res, ctx);
+  };
+
+  // One log line per request: provider, path, model, status, ms, bytes. Never the token, prompt or body.
+  const handler = async (req, res) => {
+    const started = Date.now();
+    const ctx = { person: null, provider: null, path: null, model: null, bytes: 0, error: null };
+    try { await proxy(req, res, ctx); }
+    catch (error) {
+      const code = PROXY_CODES.has(error?.code) || VERIFY_CODES.has(error?.code) ? error.code : 'server_error';
+      const status = code === 'server_error' ? 500 : error.status;
       ctx.error = code;
+      if (!res.headersSent) send(res, status, { error: code });
+      else res.destroy();
     }
     log({
-      event: 'local_serve', route, status: res.statusCode, ms: Date.now() - started,
-      ...(ctx.count !== undefined && { count: ctx.count }),
+      event: 'local_serve', provider: ctx.provider, path: ctx.path, model: ctx.model, status: res.statusCode,
+      ms: Date.now() - started, bytes: ctx.bytes,
       ...(ctx.error && { error: ctx.error }),
       person_hash: ctx.person ? sha256(ctx.person).slice(0, 16) : null,
     });
   };
 
-  app.post('/studio-api/serve/explore-images', serve('explore_images', exploreImages));
+  app.all(/^\/studio-api\/serve\//, handler);
+}
+
+function intEnv(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
+  return n;
+}
+
+function matchRoute(list, method, rest) {
+  for (const route of list) {
+    if (route.method !== method) continue;
+    const m = route.re.exec(rest);
+    if (m) return { route, model: route.modelFromPath ? m[1] : null };
+  }
+  return null;
+}
+
+function bearerOf(req) {
+  const m = BEARER.exec(String(req?.headers?.authorization ?? ''));
+  if (!m) throw apiError(401, 'invalid_token');
+  return m[1];
+}
+
+function send(res, status, body) {
+  res.set('Cache-Control', 'no-store');
+  return res.status(status).json(body);
+}
+
+// The raw parser is built once per mount so the size cap is fixed for every request.
+function rawParser(limit) {
+  return express.raw({ type: () => true, limit });
 }
