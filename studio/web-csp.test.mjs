@@ -82,3 +82,13 @@ test('no response carries unsafe-eval: script-src stays strict on the page docum
     assert.equal(scriptSrc(csp), "script-src 'self'", p);
   }
 });
+
+// The Studio shows sketches and approved images as blob: URLs (fetched with the sign-in header), and plays songs and clips
+// from signed Supabase Storage URLs. Without these sources the browser blocks them and the media never shows.
+test('images allow blob: and the media element allows blob: and Supabase Storage', async () => {
+  const csp = await cspOf('/studio');
+  const directive = (name) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(name + ' ')) || '';
+  assert.match(directive('img-src'), /(^| )blob:( |$)/);
+  assert.match(directive('media-src'), /(^| )blob:( |$)/);
+  assert.match(directive('media-src'), /http:\/\/127\.0\.0\.1:\d+/);
+});
