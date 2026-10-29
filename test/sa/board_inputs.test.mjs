@@ -26,6 +26,7 @@ test('board inputs: the board holding a time point, its cells with verbatim sour
 
   const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(2) });
   assert.equal(b.node, tp(1), 'the board starts at its first time point');
+  assert.equal(b.workspace_offset, 0, 'the first board starts the running order (song offset 0 s)');
   assert.deepEqual(b.time_points.map(t => t.time_point), [tp(1), tp(2)], 'the oven room is inside the bakery: one board; the harbour splits');
   assert.equal(b.time_points[0].source, 'Ada sets the tray down.');
   assert.equal(b.time_points[1].parent_location, 'location_bakery');

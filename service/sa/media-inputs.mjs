@@ -256,5 +256,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs }, [place]) : null;
   const style = await styleReference(store, project_id, workspace_id);
-  return { project_id, workspace_id, node: board[0], time_points, cast, props, location, style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style };
+  // workspace_offset: the board's first time point's index in the running order (x 5 s = where it sits on the workspace song, A1).
+  return { project_id, workspace_id, node: board[0], workspace_offset: ws.time_points.indexOf(board[0]), time_points, cast, props, location,
+    style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style };
 }
