@@ -8,6 +8,7 @@ import { useCloudToken } from './cloudToken';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
 import { STUDIO_RETURN } from './studio/Balances';
+import { landingHash, routeProject } from './studio/landing';
 import { StudioPage } from './studio/StudioPage';
 import { WaveApproval } from './WaveApproval';
 import { Workspace } from './Workspace';
@@ -53,7 +54,13 @@ function studioReturn() {
 
 /** Which view the card shows: the flow, the person's settings, or the team console. */
 function useRoute() {
-  const read = () => { studioReturn(); return window.location.hash.replace(/^#\/?/, ''); };
+  const read = () => {
+    studioReturn();
+    // A project room opens only from a pick on this page; any other project address shows the shelf.
+    const hash = landingHash(window.location.hash);
+    if (hash !== window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    return hash.replace(/^#\/?/, '');
+  };
   const [route, setRoute] = useState(read);
   useEffect(() => {
     const onHash = () => setRoute(read());
@@ -252,8 +259,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   // Local dev only (temporary, EJ 2026-10-25): the Studio opens with no sign-in; studio/server.mjs takes it only with
   // STUDIO_DEV_NO_AUTH=1 and a local Story Atom. Every other page stays behind the sign-in.
   if (DEV_NO_AUTH && (page === 'studio' || page.startsWith('studio/') || page === '')) {
-    const id = page.startsWith('studio/') ? decodeURIComponent(page.slice(7)) : null;
-    return <StudioPage token={DEV_NO_AUTH_TOKEN} project={id && /^project_[a-z0-9_]{1,160}$/.test(id) ? id : null} onGo={go} />;
+    return <StudioPage token={DEV_NO_AUTH_TOKEN} project={routeProject(page)} onGo={go} />;
   }
 
   if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
@@ -391,9 +397,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
 
   // The Studio: the shelf (#/studio) or one project's room (#/studio/<project id>), full window.
   if (page === 'studio' || page.startsWith('studio/')) {
-    // Only a well-formed project id opens a room: it reaches the operator's instructions.
-    const id = page.startsWith('studio/') ? decodeURIComponent(page.slice(7)) : null;
-    return <StudioPage token={token!} project={id && /^project_[a-z0-9_]{1,160}$/.test(id) ? id : null} onGo={go} onSignOut={signOut} />;
+    // Only a project picked on this page opens a room (useRoute sends every other project address to the shelf).
+    return <StudioPage token={token!} project={routeProject(page)} onGo={go} onSignOut={signOut} />;
   }
 
   // Settings: the account, the terms accepted (as written), the downloads.

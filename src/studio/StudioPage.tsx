@@ -5,6 +5,7 @@ import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
 import { isStudioUnavailable, studio, type StudioProject } from './api';
+import { pickProject } from './landing';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
@@ -44,6 +45,8 @@ export function StudioPage({ token, project, onGo, onSignOut }: { token: string;
       </div>
     );
   }
+  // A pick is the only way into a room: a tape, a new project, or a room's "Open it".
+  const open = (id: string) => { pickProject(id); onGo('studio/' + id); };
   const back = project ? 'Projects' : 'Homepage';
   return (
     <div className={'st-page' + (project ? ' in-room' : '')}>
@@ -61,7 +64,7 @@ export function StudioPage({ token, project, onGo, onSignOut }: { token: string;
         </div>
         <Balances token={token} />
       </header>
-      {project ? <StudioRoom token={token} project={project} onOpen={id => onGo('studio/' + id)} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
+      {project ? <StudioRoom token={token} project={project} onOpen={open} /> : <StudioShelf token={token} onOpen={open} />}
     </div>
   );
 }
