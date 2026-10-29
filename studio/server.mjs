@@ -282,7 +282,7 @@ app.get('/studio-api/stream', route(async (req, res) => {
 // The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
 app.get('/studio-api/source', route(async (req, res) => {
   const person = await personFor(req);
-  const project_id = String(req.query.project || '');
+  const project_id = await canonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_request');
   const ids = [...new Set(String(req.query.tps || '').split(',').filter(Boolean))];
   if (!ids.length || ids.length > 120 || !ids.every(id => /^[a-z0-9_]{1,200}$/i.test(id))) throw fail(400, 'invalid_request');
