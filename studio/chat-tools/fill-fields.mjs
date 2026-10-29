@@ -408,43 +408,78 @@ export function plainFields(type, given) {
  * The person's own look picture for the look trial: the look's clean pick, else its style reference, else the picture held for the
  * story look while the story built; { bytes, type } or null. EJ loop 8: the trial's six scenes are drawn in that picture's medium.
  */
-async function lookPicture(ctx, project) {
+function extractAestheticPrompt(summary = '') {
+  const s = String(summary ?? '').trim();
+  if (!s) return '';
+  const m = /(?:aesthetic(?:\s+prompt)?|medium(?:\s+and\s+visual\s+style)?|visual\s+style)\s*:\s*([\s\S]+?)(?:(?:\bsubject\s*:)|$)/i.exec(s);
+  if (m?.[1]?.trim()) return m[1].trim().replace(/[.]+$/, '');
+  return s.replace(/\s*\(?2\)?\s*subject\s*:[\s\S]*$/i, '').replace(/^\s*\(?1\)?\s*(?:explicit\s+medium[^:]*:\s*)?/i, '').trim();
+}
+
+/**
+ * Collects the person's given sample image(s) (up to 4) and their analyzed core aesthetic prompt for the style reference bootstrap.
+ * On the first style exploration pass, the system practices replicating this core aesthetic prompt on Z-Image (text-to-image).
+ * If the prompt pass fails to get close enough, it falls back to ChatGPT Image 2 (gpt-image-2) using these sample image(s) as input.
+ */
+export async function lookSamples(ctx, project) {
+  const samples = [];
+  const seenIds = new Set();
+  const addMediaId = async (media_id, vision_summary = '') => {
+    if (!media_id || seenIds.has(media_id) || samples.length >= 4) return;
+    seenIds.add(media_id);
+    const b = typeof ctx.mediaBytes === 'function' ? await ctx.mediaBytes(media_id).catch(() => null) : null;
+    if (b?.length) samples.push({ bytes: b, type: pictureType(b), media_id, vision_summary: String(vision_summary || '').trim() });
+  };
+  if (typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
+    const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+    const imgs = [...(chat ?? [])].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? e.files : [])).filter(f => f?.kind === 'image');
+    for (const img of imgs) {
+      if (samples.length >= 4) break;
+      const vs = String(img.vision_summary || '').trim();
+      if (img.id && typeof ctx.store?.getAttachment === 'function') {
+        const att = await ctx.store.getAttachment(ctx.person.id, project, img.id).catch(() => null);
+        if (att?.bytes?.length) {
+          if (img.media_id) seenIds.add(img.media_id);
+          samples.push({ bytes: att.bytes, type: att.type || pictureType(att.bytes), media_id: img.media_id ?? null, vision_summary: String(att.vision_summary || vs).trim() });
+          continue;
+        }
+      }
+      if (img.media_id) await addMediaId(img.media_id, vs);
+    }
+  }
   const look = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'media_style' }).then(r => (r?.nodes ?? []).find(n => (n.kind ?? n.type) === 'media_style')).catch(() => null);
   const r = look ? await sa(ctx, 'story_atom_node', { project_id: project, node: look.node ?? look.id }).catch(() => null) : null;
   const media = (Array.isArray(r?.media) ? r.media : Array.isArray(r?.node?.media) ? r.node.media : []).filter(m => m && !m.superseded);
-  let id = media.filter(m => m.role === 'reference').at(-1)?.media_id ?? media.filter(m => m.role === 'style_ref').at(-1)?.media_id ?? null;
-  if (!id && typeof ctx.store?.readHeld === 'function') {
-    const held = await ctx.store.readHeld(ctx.person?.id, project).catch(() => []);
-    id = (held ?? []).find(n => n?.style_ref)?.style_ref ?? (held ?? []).find(n => n?.pictures?.[0]?.media_id)?.pictures?.[0]?.media_id ?? null;
+  for (const m of [...media.filter(x => x.role === 'reference').reverse(), ...media.filter(x => x.role === 'style_ref').reverse()]) {
+    await addMediaId(m.media_id);
   }
-  let vision_summary = '';
-  if (!id && typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
-    const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
-    const img = [...(chat ?? [])].reverse().flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : [])).find(f => f?.kind === 'image');
-    if (img) {
-      vision_summary = img.vision_summary || '';
-      if (img.id && typeof ctx.store?.getAttachment === 'function') {
-        const att = await ctx.store.getAttachment(ctx.person.id, project, img.id).catch(() => null);
-        if (att?.bytes?.length) return { bytes: att.bytes, type: att.type || pictureType(att.bytes), ...(att.vision_summary || vision_summary ? { vision_summary: att.vision_summary || vision_summary } : {}) };
-      }
-      if (img.media_id) id = img.media_id;
+  if (typeof ctx.store?.readHeld === 'function') {
+    const held = await ctx.store.readHeld(ctx.person?.id, project).catch(() => []);
+    for (const h of held ?? []) {
+      if (h?.style_ref) await addMediaId(h.style_ref);
+      for (const p of h?.pictures ?? []) if (p?.media_id) await addMediaId(p.media_id);
     }
   }
-  if (!id) {
+  if (!samples.length) {
     for (const kind of ['characters', 'locations', 'props']) {
       const found = await sa(ctx, 'story_atom_find', { project_id: project, kind }).catch(() => null);
       const nodes = Array.isArray(found?.nodes) ? found.nodes : Array.isArray(found?.items) ? found.items : [];
       for (const n of nodes) {
         const full = await sa(ctx, 'story_atom_node', { project_id: project, node: n.node ?? n.id }).catch(() => null);
         const mList = (Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : []).filter(m => m && !m.superseded);
-        const refId = mList.filter(m => m.role === 'reference' || m.role === 'icon').at(-1)?.media_id ?? null;
-        if (refId) { id = refId; break; }
+        for (const m of mList.filter(x => x.role === 'reference' || x.role === 'icon').reverse()) {
+          await addMediaId(m.media_id);
+        }
+        if (samples.length >= 4) break;
       }
-      if (id) break;
+      if (samples.length) break;
     }
   }
-  const b = id && typeof ctx.mediaBytes === 'function' ? await ctx.mediaBytes(id).catch(() => null) : null;
-  return b?.length ? { bytes: b, type: pictureType(b), ...(vision_summary ? { vision_summary } : {}) } : null;
+  let aesthetic_prompt = [...new Set(samples.map(s => extractAestheticPrompt(s.vision_summary)).filter(Boolean))].join('; ');
+  if (!aesthetic_prompt && samples[0]?.media_id && typeof ctx.describeLook === 'function') {
+    aesthetic_prompt = String(await ctx.describeLook(samples[0].media_id).catch(() => '') || '').trim();
+  }
+  return { samples, aesthetic_prompt };
 }
 
 /**
@@ -819,7 +854,7 @@ async function explore(ctx, project, a) {
         tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
     }
     const subjectRef = isFresh ? null : (refs.subject ?? priorPic);
-    firstBase = !subjectRef;
+    firstBase = !subjectRef && a.use_sample_input !== true;
     references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
@@ -829,14 +864,32 @@ async function explore(ctx, project, a) {
     references = [{ bytes: priorPic.bytes, type: priorPic.type || 'image/png' }];
     refNote = ` The first image is ${node?.name || 'the subject'}'s prior picture: keep that identity and look while applying the requested changes.`;
   } else if (type === 'style' && (typeof ctx.mediaBytes === 'function' || typeof ctx.store?.getAttachment === 'function' || priorPic)) {
-    // The look trial in the person's own picture's medium, when they gave one (or when iterating on a prior style sketch, unless fresh: true).
-    const look = isFresh ? null : (priorPic ?? await lookPicture(ctx, project).catch(() => null));
-    if (look) {
-      firstBase = false;
-      references = [{ bytes: look.bytes, type: look.type || 'image/png' }];
-      refNote = ' Image 1 is the style reference: match its exact medium (whether live-action 35mm film photography/cinematography, 2D/3D animation, or illustration), lighting, color grading, palette, lens depth of field, grain and surface texture; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
-      if (look.vision_summary && (!txt(a.candidate_style) || /user'?s provided|reference image/i.test(txt(a.candidate_style)))) {
-        a = { ...a, candidate_style: [txt(a.candidate_style), look.vision_summary].filter(Boolean).join(' — ') };
+    // Style Reference Bootstrap:
+    // 1. Analyze any user-given sample image(s) into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading).
+    // 2. First pass (!priorPic and !use_sample_input): practice replicating that core aesthetic via prompt alone on Z-Image (firstBase = true).
+    // 3. Fallback pass (use_sample_input: true, or iterating after a prior style trial failed to get close enough): fall back to ChatGPT Image 2 (gpt-image-2)
+    //    passing the given sample image(s) (up to 4) as image inputs to bootstrap the 6-cell Style Reference Sheet.
+    const { samples, aesthetic_prompt } = isFresh ? { samples: [], aesthetic_prompt: '' } : await lookSamples(ctx, project).catch(() => ({ samples: [], aesthetic_prompt: '' }));
+    if (aesthetic_prompt && (!txt(a.candidate_style) || /user'?s provided|reference image|reuse|same style/i.test(txt(a.candidate_style)) || !txt(a.candidate_style).toLowerCase().includes(aesthetic_prompt.slice(0, 20).toLowerCase()))) {
+      a = { ...a, candidate_style: [txt(a.candidate_style), aesthetic_prompt].filter(Boolean).join(' — ') };
+    }
+    let chatAskedFallback = false;
+    if (!isFresh && typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
+      const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+      const lastUser = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
+      if (lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|fallback|fall back)\b/i.test(String(lastUser.content || ''))) {
+        chatAskedFallback = true;
+      }
+    }
+    const useSampleInput = !isFresh && (a.use_sample_input === true || Boolean(a.explore_id) || Boolean(priorPic) || chatAskedFallback);
+    if (useSampleInput) {
+      const inputRefs = samples.length
+        ? samples.map(s => ({ bytes: s.bytes, type: s.type || 'image/png' }))
+        : (priorPic ? [{ bytes: priorPic.bytes, type: priorPic.type || 'image/png' }] : []);
+      if (inputRefs.length) {
+        firstBase = false;
+        references = inputRefs.slice(0, 4);
+        refNote = ' Image 1 is the style reference: match its exact medium (whether live-action 35mm film photography/cinematography, 2D/3D animation, or illustration), camera/lens aesthetic, lighting, color grading, palette, lens depth of field, grain and surface texture; never copy its people, faces, hair, clothes or text, and never draw a band or text.';
       }
     }
   }
@@ -1040,6 +1093,7 @@ export const TOOLS = [
       candidate_style: { type: 'string' },
       explore_id: { type: 'string' },
       fresh: { type: 'boolean' },
+      use_sample_input: { type: 'boolean' },
       note_id: { type: 'string' },
     }, ['action']),
     async handler(ctx, a) {
@@ -1063,7 +1117,7 @@ export const TOOLS = [
       if (options.length > maxOpts) throw new Error('options_required: 1 to 4 options');
       if (!options.length && (typeof a.node !== 'string' || !a.node.trim())) throw new Error('node_required: name who or what to sketch');
       if (options.some(o => !o || typeof o.label !== 'string' || typeof o.prompt !== 'string' || !o.label.trim() || !o.prompt.trim())) throw new Error('invalid_options');
-      return explore(ctx, project, { options, node: a.node, candidate_style: a.candidate_style, explore_id: a.explore_id, fresh: a.fresh });
+      return explore(ctx, project, { options, node: a.node, candidate_style: a.candidate_style, explore_id: a.explore_id, fresh: a.fresh, use_sample_input: a.use_sample_input });
     },
   },
 ];
