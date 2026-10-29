@@ -295,7 +295,8 @@ async function callToolCore(ctx, user, name, a = {}) {
     }
     case 'story_atom_projects': {
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
-        project_id: publicProjectId(p), storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
+        project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
+        storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
         name: p.name, cover_media_id: p.cover_media_id ?? null,
       })) };
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }

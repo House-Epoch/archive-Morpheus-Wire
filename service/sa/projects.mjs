@@ -6,17 +6,38 @@ import { validateProject } from './validator.mjs';
 const missingProjectIdentityColumn = error => ['42703', 'PGRST204'].includes(error?.code)
   || /(?:identity_id|legacy_id).*(?:does not exist|schema cache|column)|column .*?(?:identity_id|legacy_id).*?(?:does not exist|schema cache)/i.test(error?.message || '');
 
-async function insertWithSuffix(store, table, base, row) {
+async function insertWithSuffix(store, table, base, row, resolveConflict = null) {
   for (let n = 1; n < 1000; n++) {
     const id = n === 1 ? base : `${base}_${n}`;
     try { return await store.insert(table, { ...row, id }); }
-    catch (e) { if (e.message !== 'CONFLICT') throw e; }
+    catch (e) {
+      if (e.message !== 'CONFLICT') throw e;
+      const resolved = await resolveConflict?.();
+      if (resolved) return resolved;
+    }
   }
   throw new Error('ID_EXHAUSTED');
 }
 
-export const createUser = (store, { name, email = null, auth_subject = null }) =>
-  insertWithSuffix(store, 'sa_users', userId(name || email), { email, display_name: name || null, auth_subject });
+const missingAuthUserIdColumn = error => ['42703', 'PGRST204'].includes(error?.code)
+  || /auth_user_id.*(?:does not exist|schema cache|column)|column .*auth_user_id.*(?:does not exist|schema cache)/i.test(error?.message || '');
+
+export async function createUser(store, { name, email = null, auth_subject = null, auth_user_id = null }) {
+  const row = { email, display_name: name || null, auth_subject, ...(auth_user_id ? { auth_user_id } : {}) };
+  try {
+    return await insertWithSuffix(store, 'sa_users', userId(name || email), row, async () => {
+      if (!auth_user_id) return null;
+      const hits = await store.list('sa_users', { auth_user_id }, { limit: 2 });
+      if (hits.length > 1) throw new Error('AMBIGUOUS_AUTH_USER_MAPPING');
+      return hits[0] ?? null;
+    });
+  }
+  catch (error) {
+    if (!auth_user_id || !missingAuthUserIdColumn(error)) throw error;
+    const { auth_user_id: _ignored, ...legacyRow } = row;
+    return insertWithSuffix(store, 'sa_users', userId(name || email), legacyRow);
+  }
+}
 
 export async function getUser(store, id) {
   const u = await store.get('sa_users', { id });
@@ -25,10 +46,33 @@ export async function getUser(store, id) {
 }
 
 // web-home user setup: the same sign-in subject always maps to the same user_<name>
-export async function findOrCreateUser(store, { name, email = null, auth_subject = null }) {
-  if (auth_subject) { const [hit] = await store.list('sa_users', { auth_subject }, { limit: 1 }); if (hit) return hit; }
-  if (email) { const [hit] = await store.list('sa_users', { email }, { limit: 1 }); if (hit) return hit; }
-  return createUser(store, { name, email, auth_subject });
+export async function findOrCreateUser(store, { name, email = null, auth_subject = null, auth_user_id = null }) {
+  // OAuth can supply both fields. Prefer the canonical Supabase auth mapping
+  // because old rows may share the same auth_subject but own a different project set.
+  if (auth_user_id) {
+    try {
+      const hits = await store.list('sa_users', { auth_user_id }, { limit: 2 });
+      if (hits.length > 1) throw new Error('AMBIGUOUS_AUTH_USER_MAPPING');
+      if (hits[0]) return hits[0];
+    } catch (error) {
+      if (error.message === 'AMBIGUOUS_AUTH_USER_MAPPING') throw error;
+      if (!missingAuthUserIdColumn(error)) throw error;
+    }
+  }
+  if (auth_subject) {
+    const hits = await store.list('sa_users', { auth_subject }, { limit: 2 });
+    if (hits.length > 1) throw new Error('AMBIGUOUS_AUTH_SUBJECT_MAPPING');
+    if (hits[0]) return hits[0];
+  }
+  // Email is only a fallback for callers without an authenticated identity.
+  // An authenticated person with no mapping gets a new account, never another
+  // person's row just because the email happens to match.
+  if (!auth_user_id && !auth_subject && email) {
+    const hits = await store.list('sa_users', { email }, { limit: 2 });
+    if (hits.length > 1) throw new Error('AMBIGUOUS_USER_EMAIL_MAPPING');
+    if (hits[0]) return hits[0];
+  }
+  return createUser(store, { name, email, auth_subject, auth_user_id });
 }
 
 export async function createProject(store, { owner_id, name }) {
@@ -76,25 +120,34 @@ export async function resolveProject(store, id) {
   }
 }
 
-export const publicProjectId = project => project?.identity_id || project?.id;
+// `project_id` is the key persisted by existing consumers (Studio chats, media,
+// and project metadata). UUIDs remain accepted as aliases, but must not replace
+// that storage key in public responses.
+export const publicProjectId = project => project?.id;
 
 export async function publicizeProjectReferences(store, userId, value) {
   const resolved = new Map();
-  const publicId = async id => {
-    if (typeof id !== 'string') return id;
+  const projectOf = async id => {
+    if (typeof id !== 'string') return null;
     if (resolved.has(id)) return resolved.get(id);
     const project = await resolveProject(store, id).catch(error => {
       if (missingProjectIdentityColumn(error)) return null;
       throw error;
     });
-    const result = project?.owner_id === userId ? publicProjectId(project) : id;
-    resolved.set(id, result);
-    return result;
+    const owned = project?.owner_id === userId ? project : null;
+    resolved.set(id, owned);
+    return owned;
+  };
+  const publicId = async id => {
+    if (typeof id !== 'string') return id;
+    return (await projectOf(id))?.id ?? id;
   };
   const visit = async item => {
     if (Array.isArray(item)) return Promise.all(item.map(value => visit(value)));
     if (!item || typeof item !== 'object') return item;
     const projectId = typeof item.project_id === 'string' ? await publicId(item.project_id) : null;
+    const project = typeof item.project_id === 'string' ? await projectOf(item.project_id) : null;
+    const identityId = project?.identity_id && project.identity_id !== project.id ? project.identity_id : null;
     const out = {};
     for (const [field, child] of Object.entries(item)) {
       if (field === 'project_id') out[field] = await publicId(child);
@@ -104,6 +157,7 @@ export async function publicizeProjectReferences(store, userId, value) {
         out[field] = { ...await visit(child), id: await publicId(child.id) };
       else out[field] = await visit(child, field);
     }
+    if (identityId && !Object.hasOwn(out, 'identity_id')) out.identity_id = identityId;
     const contentText = Object.getOwnPropertyDescriptor(item, 'content_text');
     if (contentText && typeof contentText.value === 'string' && typeof item.project_id === 'string' && !Object.hasOwn(out, 'content_text'))
       Object.defineProperty(out, 'content_text', { ...contentText, value: contentText.value.replaceAll(item.project_id, projectId) });

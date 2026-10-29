@@ -44,7 +44,8 @@ test('a migrated existing project gains a UUID public identity while every old r
 
   const listed = (await callTool({ store }, 'user_owner', 'story_atom_projects', { action: 'list' })).projects[0];
   assert.deepEqual(listed, {
-    project_id: original.identity_id,
+    project_id: original.id,
+    identity_id: original.identity_id,
     storage_project_id: original.id,
     legacy_project_id: original.legacy_id,
     name: original.name,
@@ -52,7 +53,8 @@ test('a migrated existing project gains a UUID public identity while every old r
   }, 'the list separates stable identity from the original Studio storage key');
   const openedByLegacy = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.legacy_id });
   const openedByUuid = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.identity_id });
-  assert.equal(openedByLegacy.project_id, original.identity_id);
+  assert.equal(openedByLegacy.project_id, original.id);
+  assert.equal(openedByLegacy.identity_id, original.identity_id);
   assert.deepEqual(openedByUuid, openedByLegacy, 'both aliases read the same canonical graph');
 });
 

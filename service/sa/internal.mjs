@@ -14,7 +14,7 @@
 //   POST /internal/verify_press    {press_id, user_id, project_id, workspace_id, action, payload_hash} → {valid:true} | {valid:false, reason}
 //                                  (shared press contract: a valid answer marks the press used; X-User-Id must equal user_id)
 // web-home (gateway + OAuth surface) issues the shared token through Story Atom:
-//   POST /internal/users          {name, email?, auth_subject?} → user                 (service token only)
+//   POST /internal/users          {name, email?, auth_subject?, auth_user_id?} → user (service token only)
 //   POST /internal/issue_token    {user_id, client_id?, scopes?, ttl_seconds?} → OAuth token response
 //   POST /internal/refresh_token  {refresh_token, scopes?}   ·   POST /internal/revoke_token {token}
 //   POST /internal/api_keys       {name?, scopes?} (X-User-Id) → {api_key} shown once   ·   /internal/api_keys/list · /revoke {id}
@@ -38,7 +38,7 @@ export const serviceTokenMatches = (presented, expected) => Boolean(presented &&
 class HttpError extends Error { constructor(status, code) { super(code); this.status = status; } }
 const bad = code => new HttpError(400, code);
 const STATUS = { NO_SUCH_PROJECT: 404, NO_SUCH_WORKSPACE: 404, NO_SUCH_NODE: 404, NO_SUCH_TIME_POINT: 404, NO_SUCH_USER: 404, NO_SUCH_RUN: 404,
-  INVALID_GRANT: 400, CONFLICT: 409 };
+  INVALID_GRANT: 400, CONFLICT: 409, AMBIGUOUS_AUTH_USER_MAPPING: 409, AMBIGUOUS_AUTH_SUBJECT_MAPPING: 409, AMBIGUOUS_USER_EMAIL_MAPPING: 409 };
 export const statusOf = e => e instanceof HttpError ? e.status : STATUS[e?.message] ?? (/^[A-Z][A-Z0-9_]*$/.test(e?.message || '') && e.message !== 'STORE_ERROR' && e.message !== 'INTERNAL_ERROR' ? 400 : 500);
 export const errorBody = e => ({ error: statusOf(e) >= 500 ? 'unavailable' : String(e.message).toLowerCase() });
 
@@ -75,7 +75,7 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     if (path === '/internal/verify_token') return { status: 200, body: await verifyToken(store, str(b.token) || '') };
     if (path === '/internal/users') {
       need(str(b.name) || str(b.email), 'name_or_email_required');
-      const u = await findOrCreateUser(store, { name: str(b.name), email: str(b.email), auth_subject: str(b.auth_subject) });
+      const u = await findOrCreateUser(store, { name: str(b.name), email: str(b.email), auth_subject: str(b.auth_subject), auth_user_id: str(b.auth_user_id) });
       return { status: 200, body: { user_id: u.id, name: u.display_name, email: u.email } };
     }
     if (path === '/internal/issue_token') return { status: 200, body: await issueToken(store, { user_id: str(b.user_id), client_id: isId(b.client_id) ? b.client_id : 'web_home',

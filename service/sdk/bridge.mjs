@@ -123,7 +123,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     ]);
     const ids=new Set([...nodes,...tps].map(n=>n.id));
     const graph={
-      project:{id:project_id,name:project.name},
+      project:{id:project_id,identity_id:project.identity_id??project.id,name:project.name},
       timepoints:tps.map(t=>({id:t.id,index:t.order,label:t.action||t.id,props:{location:t.location,cast:t.cast,props:t.props,action:t.action,dialogue:t.dialogue,time_of_day:t.time_of_day,source_span:t.source_span}})),
       nodes:nodes.map(n=>({id:n.id,type:'L'+n.level+'.'+({characters:'CAST',locations:'LOCATION',props:'PROP',beats:'BEAT'}[n.kind]||n.kind.toUpperCase()),label:n.name||n.id,
         props:{...n.fields,description:n.description,version:n.version,stale:n.stale}})),
@@ -152,7 +152,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     // cast identities are graph facts, not media: they apply whether or not the media handoff answered
     decorateCastIdentities(graph,nodes);
     applyAspectRatio(graph,workspaces.find(w=>w.id===project.current_workspace_id));
-    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
+    return { project_id, identity_id:project.identity_id??project.id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {

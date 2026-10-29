@@ -50,6 +50,26 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   assert.equal(ws.structuredContent['story_atom/view_id'],undefined);
   assert.equal(typeof singleton._meta['story_atom/view_id'],'string');
 });
+test('SDK accepts a migrated project UUID but returns and reads through its preserved storage project id',async()=>{
+  const x=await fixture();
+  const uuid='project_'+'c'.repeat(32),legacy='project_the_orchids_gambit';
+  await x.store.insert('sa_projects',{id:legacy,identity_id:uuid,legacy_id:legacy,owner_id:x.u.id,name:'The Orchids Gambit'});
+  await x.store.insert('sa_nodes',{id:'character_mara',project_id:legacy,kind:'characters',level:1,name:'Mara',fields:{},time_points:[]});
+
+  const byUuid=await x.call('open_workspace',{project_id:uuid});
+  assert.equal(byUuid.isError,undefined);
+  assert.equal(byUuid.structuredContent.project_id,legacy);
+  assert.equal(byUuid.structuredContent.identity_id,uuid);
+  assert.equal(byUuid._meta.graph.project.id,legacy);
+  assert.deepEqual(byUuid._meta.graph.nodes.map(node=>node.id),['character_mara'],
+    'the UUID resolves to the original graph namespace rather than an empty UUID namespace');
+
+  const picker=await x.call('open_workspace',{});
+  const listed=picker.structuredContent.projects.find(project=>project.identity_id===uuid);
+  assert.equal(listed.project_id,legacy);
+  assert.equal(listed.identity_id,uuid);
+  assert.equal((await x.call('open_workspace',{project_id:legacy})).structuredContent.project_id,legacy);
+});
 test('project recommendations preserve an unselected, owner-scoped picker',async()=>{
   const x=await fixture();
   const existing=await createProject(x.store,{owner_id:x.u.id,name:'Inter/Knotted Episode One: The Last Fall'});

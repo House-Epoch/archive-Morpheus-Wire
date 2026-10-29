@@ -10,7 +10,7 @@ export function projectNameKey(value,{filename=false}={}){
 const sameName=(a,b)=>Boolean(a&&b)&&(a===b||a.replaceAll(' ','')===b.replaceAll(' ',''));
 export async function projectPicker(store,user,{source_name,query}={}){
   const projects=(await store.list('sa_projects',{owner_id:user},{order:'created_at.asc'}))
-    .map(p=>({project_id:publicProjectId(p),legacy_project_id:p.legacy_id??p.id,storage_id:p.id,name:p.name,updated_at:p.updated_at??p.created_at}));
+    .map(p=>({project_id:publicProjectId(p),identity_id:p.identity_id??p.id,legacy_project_id:p.legacy_id??p.id,storage_id:p.id,name:p.name,updated_at:p.updated_at??p.created_at}));
   const source=typeof source_name==='string'?source_name.trim().slice(0,512):'';
   const title=typeof query==='string'?query.trim().slice(0,512):'';
   const keys=[source&&projectNameKey(source,{filename:true}),title&&projectNameKey(title)].filter(Boolean);
