@@ -29,7 +29,30 @@ test('Story Atom exposes an owner-scoped durable pregraph run and truthful canon
   assert.equal(final.status, 'done');
   assert.equal(final.result.completion_scope, 'graph_workflow');
   assert.equal(final.graph_status, 'satisfied', 'graph success comes from Story Atom canonical readback');
+  assert.equal(final.workflow_graph_status, 'satisfied');
+  assert.equal(final.graph_readback.status, 'saved');
+  assert.ok(final.graph_readback.counts.nodes > 0);
+  await assert.rejects(callTool(ctx, 'user_other', 'story_atom_graph_readback', { project_id }), /NO_SUCH_PROJECT/);
   await assert.rejects(callTool(ctx, 'user_other', 'story_atom_run', { run: started.run }), /NO_SUCH_RUN/);
+});
+
+test('a satisfied workflow with no durable story nodes reports an empty graph', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(1);
+  const config = {
+    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => ({ text: '{"time_points":[{"time_point":"time_point_0001"}]}', input: 1, output: 1 }),
+  };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  await settled(started.run);
+
+  const final = await callTool(ctx, user.id, 'story_atom_run', { run: started.run });
+  assert.equal(final.done, true, 'the cursor workflow finished');
+  assert.equal(final.workflow_graph_status, 'satisfied');
+  assert.equal(final.graph_status, 'empty', 'a completed cursor does not prove story rows were saved');
+  assert.equal(final.graph_readback.status, 'empty');
+  assert.equal(final.graph_readback.counts.nodes, 0);
+  assert.equal(final.graph_readback.counts.time_points, 1);
 });
 
 test('a fresh project builds end to end from one Story Atom tool call, with no Studio code', async () => {

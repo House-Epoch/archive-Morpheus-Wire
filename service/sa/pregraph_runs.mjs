@@ -5,6 +5,7 @@
 import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns } from './runs.mjs';
+import { graphReadback } from './graph_readback.mjs';
 
 const unwrap = result => result?.structuredContent ?? {};
 // Every graph-engine run kind: one of them at a time per project.
@@ -64,12 +65,16 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
       // The engine's workflow result can end at a repair cursor. Confirm the
       // canonical graph status from Story Atom before reporting graph success.
       const canonical = unwrap(await client.call('story_atom_next', { project_id }));
-      const graph_status = result.blocked ? 'blocked'
+      const workflow_graph_status = result.blocked ? 'blocked'
         : result.stopped ? 'stopped'
           : canonical.done === true || canonical.graph_done === true ? 'satisfied'
             : result.story_atom_stage === 'repair' ? 'repair'
               : 'unfinished';
-      return { ...result, steps, completion_scope: 'graph_workflow', graph_status };
+      const readback = await graphReadback(store, user, project_id);
+      const graph_status = workflow_graph_status !== 'satisfied' ? workflow_graph_status
+        : readback.status === 'saved' ? 'satisfied'
+          : readback.status === 'empty' ? 'empty' : 'persistence_pending';
+      return { ...result, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback };
     },
   });
   return { ...started, kind, steps };
