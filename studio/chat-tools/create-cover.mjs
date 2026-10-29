@@ -702,23 +702,38 @@ async function trialIdsOf(ctx, project) {
 async function trialCandidateStyleOf(ctx, project) {
   const trial = await latestStyleTrialOf(ctx, project);
   const cand = txt(trial?.structured?.candidate_style);
-  return cand && !/^Fluid candidate style:/i.test(cand) ? cand : '';
+  return cand && !/^Fluid candidate style:/i.test(cand) ? cleanStylePresetPrompt(cand) : '';
+}
+export function cleanStylePresetPrompt(text) {
+  return String(text ?? '')
+    .replace(/^\s*(?:a\s+)?(?:six|6|four|4)[- ](?:panel|cell|frame|part)\s+([^:.]*?)\b(?:style\s+sheet|reference\s+sheet|sheet|grid|collage)\b(?:\s+closely\s+matching\s+[^:]+)?\s*[:,-]?\s*/i, '$1: ')
+    .replace(/\b(?:six|6|four|4)[- ](?:panel|cell|frame|part)\s+(?:style\s+|reference\s+|character\s+)?(?:sheet|grid|collage)\b/gi, 'visual style')
+    .replace(/\b(?:style|reference|character)\s+sheet\b/gi, 'visual style')
+    .replace(/\s*:\s*/g, ': ').replace(/^:\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 async function styleRef(ctx, project, a) {
-  if (EXPLORE_ID.test(String(a.explore_id ?? ''))) {
-    const ids = await trialIdsOf(ctx, project).catch(() => []);
-    if (ids.includes(a.explore_id)) {
-      const key = `${ctx.person?.id}|${project}|${ids.join(',')}`;
-      const run = SHEET_RUNS.get(key);
-      if (run && Date.now() - run.at < SHEET_RUN_MS) return run.promise;
-      const promise = styleRefOnce(ctx, project, a);
-      SHEET_RUNS.set(key, { at: Date.now(), promise });
-      if (SHEET_RUNS.size > 200) SHEET_RUNS.delete(SHEET_RUNS.keys().next().value);
-      promise.catch(() => SHEET_RUNS.delete(key));
-      return promise;
-    }
+  const ids = await trialIdsOf(ctx, project).catch(() => []);
+  const givenIds = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
+  const effectiveExploreId = givenIds[0] ?? (!a.media_id ? ids[0] : null) ?? null;
+  const effectiveExploreIds = [...new Set([...givenIds, ...ids])];
+  const enriched = {
+    ...a,
+    ...(effectiveExploreId ? { explore_id: effectiveExploreId } : {}),
+    ...(effectiveExploreIds.length ? { explore_ids: effectiveExploreIds } : {}),
+  };
+  if (effectiveExploreId && ids.includes(effectiveExploreId)) {
+    const key = `${ctx.person?.id}|${project}|${ids.join(',')}`;
+    const run = SHEET_RUNS.get(key);
+    if (run && Date.now() - run.at < SHEET_RUN_MS) return run.promise;
+    const promise = styleRefOnce(ctx, project, enriched);
+    SHEET_RUNS.set(key, { at: Date.now(), promise });
+    if (SHEET_RUNS.size > 200) SHEET_RUNS.delete(SHEET_RUNS.keys().next().value);
+    promise.catch(() => SHEET_RUNS.delete(key));
+    return promise;
   }
-  return styleRefOnce(ctx, project, a);
+  return styleRefOnce(ctx, project, enriched);
 }
 async function styleRefOnce(ctx, project, a) {
   // EJ: the look can come from a sketch the person picked (explore_id) or from a picture they gave (media_id); with neither, the
@@ -732,7 +747,7 @@ async function styleRefOnce(ctx, project, a) {
   // A built story has no look node of its own (the build makes none): the chosen look is filed as one now, so the picture is linked
   // where Story Atom reads a style reference. The link goes through Morpheus, which checks the picture is this person's.
   const loggedCandidate = await trialCandidateStyleOf(ctx, project).catch(() => '');
-  const styleLineCandidate = txt(a.fields?.style_line ?? a.text) || loggedCandidate;
+  const styleLineCandidate = cleanStylePresetPrompt(txt(a.fields?.style_line ?? a.text) || loggedCandidate);
   const givenExploreIds = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
   const storedProj = (ctx.person?.id && typeof ctx.store?.getProjects === 'function' ? (await ctx.store.getProjects(ctx.person.id).catch(() => ({})))?.[project] : null) ?? {};
   const heldBefore = (ctx.person?.id && typeof ctx.store?.readHeld === 'function' ? await ctx.store.readHeld(ctx.person.id, project).catch(() => []) : []) ?? [];

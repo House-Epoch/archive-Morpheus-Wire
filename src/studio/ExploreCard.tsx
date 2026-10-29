@@ -10,7 +10,7 @@ type AckState = { key: string; status: 'pending' | 'shown' | 'failed' };
 type LoadEvidence = { presentationKey: string; requestKey: string; src: string };
 
 /** Loads one explore image with the person's token; the blob URL is released when the card goes away. */
-function ExploreTile({ token, image, project, nodeId, conversationId }: { token: string; image: ExploreImage; project?: string; nodeId?: string; conversationId?: string }) {
+function ExploreTile({ token, image, project, nodeId, conversationId, showCaption = true }: { token: string; image: ExploreImage; project?: string; nodeId?: string; conversationId?: string; showCaption?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
   const [failedKey, setFailedKey] = useState('');
@@ -123,21 +123,82 @@ function ExploreTile({ token, image, project, nodeId, conversationId }: { token:
       {src && visibleAck === 'pending' ? <small role="status" aria-live="polite">Confirming this example was displayed…</small> : null}
       {src && visibleAck === 'shown' ? <small role="status">Display confirmed.</small> : null}
       {src && visibleAck === 'failed' ? <div role="alert"><span>Couldn’t confirm this example was displayed.</span> <button type="button" className="cc-btn-quiet" onClick={retryPresentationConfirmation}>Retry display confirmation</button></div> : null}
-      <figcaption style={{ marginTop: 6, fontSize: 13, lineHeight: 1.4 }}>{image.label}</figcaption>
+      {showCaption ? <figcaption style={{ marginTop: 6, fontSize: 13, lineHeight: 1.4 }}>{image.label}</figcaption> : null}
     </figure>
   );
 }
 
-/** Example film look options the chat offered. Shown only; the person answers in the chat. */
-export function ExploreCard({ token, images, project, nodeId, conversationId }: { token: string; images: ExploreImage[]; project?: string; nodeId?: string; conversationId?: string }) {
-  const shown = images.slice(0, 4);
+/** Style reference (6 images -> 16:9 sheet on Yes) or single suggested identity image (1 image named for the character/place/prop). */
+export function ExploreCard({
+  token,
+  images,
+  project,
+  nodeId,
+  nodeName,
+  exploreType,
+  conversationId,
+  busy = false,
+  onDecision,
+}: {
+  token: string;
+  images: ExploreImage[];
+  project?: string;
+  nodeId?: string;
+  nodeName?: string;
+  exploreType?: string;
+  conversationId?: string;
+  busy?: boolean;
+  onDecision?: (decision: 'yes' | 'no', shown: ExploreImage[]) => void;
+}) {
+  const [decided, setDecided] = useState<'yes' | 'no' | null>(null);
+  const cleanName = typeof nodeName === 'string' && nodeName.trim() && nodeName.trim().toLowerCase() !== 'the story look' ? nodeName.trim() : '';
+  const isStyle = exploreType === 'style' || (!cleanName && images.length >= 6);
+  const shown = isStyle ? images.slice(0, 6) : images.slice(0, 1);
+  const headerTitle = isStyle ? 'Style reference' : (cleanName || shown[0]?.label || 'Suggested look');
+  const gridCols = isStyle ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)';
   return (
     <div className="st-approve st-image-card" data-testid="explore-card">
-      <div className="st-card-head"><strong>Look options</strong></div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 8 }}>
-        {shown.map(img => <ExploreTile key={img.id} token={token} image={img} project={project} nodeId={nodeId} conversationId={conversationId} />)}
+      <div className="st-card-head"><strong>{headerTitle}</strong></div>
+      <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 10, marginTop: 8 }}>
+        {shown.map(img => (
+          <ExploreTile
+            key={img.id}
+            token={token}
+            image={img}
+            project={project}
+            nodeId={nodeId}
+            conversationId={conversationId}
+            showCaption={isStyle || (Boolean(img.label) && img.label.trim().toLowerCase() !== headerTitle.trim().toLowerCase())}
+          />
+        ))}
       </div>
-      <small className="st-image-caption">Example only</small>
+      {onDecision ? (
+        <div className="st-approve-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="cc-btn-accent"
+            data-testid="explore-yes"
+            disabled={busy || decided !== null}
+            onClick={() => { setDecided('yes'); onDecision('yes', shown); }}
+          >
+            {decided === 'yes' ? (isStyle ? 'Approved ? Stitching 16:9 sheet?' : 'Approved') : 'Yes'}
+          </button>
+          <button
+            type="button"
+            className="cc-btn-quiet"
+            data-testid="explore-no"
+            disabled={busy || decided !== null}
+            onClick={() => { setDecided('no'); onDecision('no', shown); }}
+          >
+            {decided === 'no' ? 'Declined' : 'No'}
+          </button>
+          <small className="st-image-caption" style={{ marginLeft: 'auto' }}>
+            {isStyle ? 'Yes stitches all 6 into the 16:9 Style Reference Sheet' : 'Single preview ? 4-panel sheet builds after approval'}
+          </small>
+        </div>
+      ) : (
+        <small className="st-image-caption">Example only</small>
+      )}
     </div>
   );
 }
