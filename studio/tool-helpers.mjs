@@ -23,6 +23,31 @@ export function needPersonApproval(ctx) {
     throw new Error('needs_person_approval: only the person approves a picture. Ask them to press Yes on the card, or wait for their answer.');
   }
 }
+
+/**
+ * Identity folding. A character merged into another keeps its own node and a resolved born_from edge to the canonical character, so
+ * `parents` (story_atom_graph) maps alias id -> [canonical id]. Returns only the canonical characters, in list order, each with `aliases`
+ * (the names folded into it). A parent outside the list is ignored; a cycle folds into its earliest-listed member.
+ * Callers pass `parents` from the same story_atom_graph read; when that read is unavailable they skip this call and keep the plain list.
+ */
+export function foldCharacters(nodes, parents = {}) {
+  const list = (Array.isArray(nodes) ? nodes : []).filter(n => n && (n.node ?? n.id) != null);
+  const idOf = n => n.node ?? n.id;
+  const order = new Map(list.map((n, i) => [idOf(n), i]));
+  const parentOf = id => (Array.isArray(parents?.[id]) ? parents[id] : []).find(p => order.has(p));
+  const rootOf = id => {
+    const path = [], at = new Map();
+    let cur = id;
+    while (cur !== undefined && !at.has(cur)) { at.set(cur, path.length); path.push(cur); cur = parentOf(cur); }
+    if (cur === undefined) return path[path.length - 1];
+    return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
+  };
+  const rootById = new Map(list.map(n => [idOf(n), rootOf(idOf(n))]));
+  return list.filter(n => rootById.get(idOf(n)) === idOf(n)).map(n => ({
+    ...n,
+    aliases: [...new Set(list.filter(a => idOf(a) !== idOf(n) && rootById.get(idOf(a)) === idOf(n)).map(a => a.name).filter(Boolean))],
+  }));
+}
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 // No id pattern for the model: Story Atom checks its own ids, and the schema stays within the chat cap.

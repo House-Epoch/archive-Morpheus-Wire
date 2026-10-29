@@ -46,6 +46,7 @@ import { exploreFile, keepExploreImage, makeExploreImages } from './explore-imag
 import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
+import { foldCharacters } from './tool-helpers.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -845,16 +846,21 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
   try {
     const saClient = await mcp(person, 'sa');
-    const [ovRes, charRes, locRes, propRes, styleRes, heldNotes] = await Promise.all([
+    const [ovRes, charRes, locRes, propRes, styleRes, graphRes, heldNotes] = await Promise.all([
       saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+      saClient.call('story_atom_graph', { project_id: project }).catch(() => null),
       store.readHeld(person.id, project).catch(() => []),
     ]);
     overview = ovRes?.structuredContent ?? null;
-    characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    // One entry per identity: aliases folded into their canonical character (parents from the same graph read). Without the graph's
+    // parents map the list stays unfolded, as before.
+    const storyChars = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    const parentsMap = graphRes?.structuredContent?.parents ?? null;
+    characters = parentsMap ? foldCharacters(storyChars, parentsMap) : storyChars;
     locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
     props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
     styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
