@@ -12,14 +12,8 @@ import { startEngineRun } from '../../../service/sa/pregraph_runs.mjs';
 export function bindingStepStats(round1) {
   const characters = round1?.characters?.stats ?? null, locations = round1?.locations?.stats ?? null;
   return {
-    inverted_collision_binding: {
-      characters: characters?.step === 'parallel_2_wave_micro'
-        ? { ...characters, step: 'inverted_collision_binding', chunks: characters.collision_chunks }
-        : characters,
-      locations_collision_chunks: locations?.collision_chunks ?? locations?.chunks ?? null,
-    },
+    inverted_collision_binding: { characters, locations_collision_chunks: locations?.collision_chunks ?? locations?.chunks ?? null },
     parallel_2_wave_micro: locations?.step === 'parallel_2_wave_micro' ? locations : null,
-    parallel_2_wave_micro_characters: characters?.step === 'parallel_2_wave_micro' ? characters : null,
   };
 }
 
