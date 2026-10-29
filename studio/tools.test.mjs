@@ -537,3 +537,15 @@ test('wave: storyboards and output waves are blocked until all cast and location
   assert.equal(sbOk.ok, true);
   assert.notEqual(sbOk.data.ready, false);
 });
+
+test('workspace song (D-20261028-023): an uploaded track becomes the workspace A1 through set_master_audio', async () => {
+  const { conversationWorkspace } = await import('./tools.mjs');
+  const calls = [];
+  const ctx = { project: 'project_mv', person: { id: 'u1' }, conversationId: null, workspaceId: null,
+    sa: async (name) => (name === 'story_atom_projects' ? { structuredContent: { current_workspace_id: 'workspace_mv' } } : { structuredContent: {} }),
+    morpheus: async (native, args) => { calls.push([native, args]); return { structuredContent: { track: 'A1' } }; } };
+  const MEDIA = 'media_' + 'a'.repeat(32);
+  await conversationWorkspace(ctx, { action: 'song', project_id: 'project_mv', media_id: MEDIA, duration_sec: 62.4 });
+  assert.deepEqual(calls, [['set_master_audio', { project_id: 'project_mv', workspace_id: 'workspace_mv', media_id: MEDIA, duration_sec: 62.4, idempotency_key: 'song-workspace_mv-' + MEDIA }]]);
+  await assert.rejects(conversationWorkspace(ctx, { action: 'song', project_id: 'project_mv', duration_sec: 10 }), /media_id_required/);
+});

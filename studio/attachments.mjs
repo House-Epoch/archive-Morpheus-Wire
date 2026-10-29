@@ -127,7 +127,8 @@ function audioNote(f, info) {
   if (info) parts.push(`Length ${info.duration_s} s = ${info.beats} beats of 5 s (one time point each).`);
   if (info?.lyrics) parts.push(`Embedded lyrics: ${info.lyrics.slice(0, AUDIO_TEXT_CHARS)}`);
   if (f.vision_summary) parts.push(String(f.vision_summary).slice(0, AUDIO_TEXT_CHARS));
-  parts.push('If the person did not say, ask what it is for: a music video soundtrack, narration or voiceover, or a reference. For a soundtrack, offer a story sized to exactly that many beats, synced to the words (build_graph action write).');
+  parts.push('If the person did not say, ask what it is for: a music video soundtrack, narration or voiceover, or a reference. For a soundtrack, offer a story sized to exactly that many beats, synced to the words (build_graph action write)'
+    + (f.media_id ? `, and make it the workspace song (workspace action song, media_id ${f.media_id}${info ? `, duration_sec ${info.duration_s}` : ''}): each clip is then made with its own slice of the song.` : '.'));
   return parts.join(' ') + ']';
 }
 

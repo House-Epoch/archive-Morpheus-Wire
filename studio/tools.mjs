@@ -156,7 +156,19 @@ async function plainLook(ctx, project_id, ws) {
   const { media: _ids, style_reference, ...rest } = ws;
   return { ...rest, look: { words: style_reference?.style_line ?? (r?.node ?? r)?.fields?.style_line ?? null, picture: name, style_reference_sheet: Boolean(sheet && sheet !== pick) } };
 }
+// The workspace song (A1, Nik D-20261028-023): an uploaded track becomes the pacing spine; each music video clip is cut from it.
+async function workspaceSong(ctx, args) {
+  const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
+  if (!/^media_[0-9a-f]{32}$/.test(String(args.media_id ?? ''))) throw new Error('media_id_required: the song attachment media_id');
+  if (!(Number(args.duration_sec) > 0)) throw new Error('duration_sec_required: the song length in seconds');
+  const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
+  if (!workspace_id) return { status: 'workspace_not_configured', note: 'Create the workspace (output music_video) first, then set its song.' };
+  return unwrap(await ctx.morpheus('set_master_audio', { project_id, workspace_id, media_id: args.media_id, duration_sec: Number(args.duration_sec),
+    idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
+}
+
 export async function conversationWorkspace(ctx, args) {
+  if (args.action === 'song') return workspaceSong(ctx, args);
   if (!ctx.conversationId) {
     const project_id = needProject(ctx, args);
     // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
@@ -426,7 +438,8 @@ const BASE_TOOLS = [
   {
     name: 'workspace',
     description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+      media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },

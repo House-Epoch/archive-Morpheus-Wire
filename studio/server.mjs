@@ -972,10 +972,18 @@ app.post('/studio-api/attachments',
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
-    // Audio (Nik D-20261028-022): its words are transcribed once at upload, so the chat can sync a story to them.
-    if (saved.kind === 'audio' && env.OPENAI_API_KEY) {
-      const words = await transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name });
-      if (words) { await store.attachMedia(req.person.id, project, saved.id, { vision_summary: 'Transcript: ' + words }).catch(() => {}); return res.json({ ...saved, vision_summary: 'Transcript: ' + words }); }
+    // Audio (Nik D-20261028-022/023): transcribed once at upload, so the chat can sync a story to its words, and stored in Morpheus Wire
+    // so it can become the workspace song (A1) that every music video clip is cut from.
+    if (saved.kind === 'audio') {
+      const AUDIO_EXT = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg' };
+      const [words, stored] = await Promise.all([
+        env.OPENAI_API_KEY ? transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name }) : '',
+        AUDIO_EXT[type] ? uploadMedia(mediaTools(req.person, mcp), project, { bytes, mime_type: type === 'audio/x-wav' ? 'audio/wav' : type, filename: saved.id + AUDIO_EXT[type],
+          idempotency_key: 'attachment-upload-' + saved.id }).catch(() => null) : null,
+      ]);
+      const meta = { ...(stored?.media_id ? { media_id: stored.media_id } : {}), ...(words ? { vision_summary: 'Transcript: ' + words } : {}) };
+      if (Object.keys(meta).length) await store.attachMedia(req.person.id, project, saved.id, meta).catch(() => {});
+      return res.json({ ...saved, ...meta });
     }
     // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
     if (saved.kind !== 'image') return res.json(saved);
