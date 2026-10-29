@@ -220,15 +220,15 @@ const route = handler => async (req, res) => {
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
-// Local Studio explore images: bearer-authorized, cloud-held keys, charged and logged as chat explore (studio/local-serve.mjs).
+// Local Studio explore images: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
 mountLocalServe(app, {
   verify: createBearerVerifier({
     internalUrl: (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, ''), serviceToken: env.SERVICE_TOKEN || '',
     audience: new Set((env.LOCAL_SERVE_AUDIENCE || SERVICES.sa.replace(/\/+$/, '') + '/mcp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)),
     connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
   }),
-  makeExplore: ({ person, project, prompts }) => makeExploreImages({ person, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore }),
-  readExplore: ({ person, id }) => exploreFile({ person, id, store: money.explore }),
+  // stateless: an in-memory per-request store; nothing is written to Supabase or disk
+  makeExplore: ({ person, project, prompts, store }) => makeExploreImages({ person, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store }),
   log: entry => console.log(JSON.stringify(entry)),
 });
 

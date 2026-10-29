@@ -1,15 +1,17 @@
-// Local Studio bearer surface: POST /studio-api/serve/explore-images and GET /studio-api/serve/explore/:id.
+// Local Studio bearer surface: POST /studio-api/serve/explore-images. Stateless.
 //   createBearerVerifier({ internalUrl, serviceToken, audience, connectionFor, fetchImpl, now, cacheMs }) -> verify(req) -> { person, user_id, scopes, resource }
 //   supabaseConnectionFor(client) -> connectionFor(hash) over mwcp_tokens and mwcp_connections (hash = sha256 hex of the raw token, as oauth-gateway.mjs)
-//   mountLocalServe(app, { verify, makeExplore, readExplore, log }) -> registers both routes; the explore calls are charged and logged as chat explore is
+//   memoryExploreStore() -> { store, take }: an in-process collector for one request; nothing is written anywhere
+//   mountLocalServe(app, { verify, makeExplore, log }) -> registers the route; makeExplore({ person, project, prompts, store }) gets a fresh memory store per request
+// Stateless: the bearer is validated read-only, the images are generated and returned inline as base64, and nothing is kept.
+// Nothing is persisted: no usage rows, no cloud image store, no files, no project id, prompt or image. The project id is passed through in memory only.
+// The caller keeps its own cost log from the usd field of each image.
 // Tokens are Story Atom access tokens checked at /internal/verify_token. They are never logged and never put in an error or a response.
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import express from 'express';
 
 const BEARER = /^Bearer ([A-Za-z0-9._~+/-]{16,4096}=*)$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
 const REF_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const VERIFY_CODES = new Set(['invalid_token', 'insufficient_scope', 'invalid_audience', 'local_serve_unavailable', 'auth_unavailable']);
 const CACHE_MAX = 5000;
@@ -101,8 +103,25 @@ function explorePacket(body) {
 
 const send = (res, status, body) => { res.set('Cache-Control', 'no-store'); return res.status(status).json(body); };
 
-/** Registers the two local routes on the Studio app. Verification runs before the body is read. */
-export function mountLocalServe(app, { verify, makeExplore, readExplore, log = () => {} }) {
+/** A per-request collector for makeExplore. Saved PNG bytes live in this process's memory only; take(id) hands one out and drops it. */
+export function memoryExploreStore() {
+  const map = new Map();
+  return {
+    store: {
+      save: async ({ id, png, usd }) => { map.set(id, { png, usd: usd ?? null }); },
+      usedToday: async () => 0,
+      read: async () => null,
+    },
+    take: id => {
+      const value = map.get(id) ?? null;
+      map.delete(id);
+      return value;
+    },
+  };
+}
+
+/** Registers the local route on the Studio app. Verification runs before the body is read. */
+export function mountLocalServe(app, { verify, makeExplore, log = () => {} }) {
   const parseJson = express.json({ limit: '20mb' });
   const readJson = (req, res) => new Promise((resolve, reject) => parseJson(req, res, err => (err ? reject(err) : resolve())));
 
@@ -132,34 +151,21 @@ export function mountLocalServe(app, { verify, makeExplore, readExplore, log = (
     const packet = explorePacket(req.body);
     if (!packet) return send(res, 400, { error: 'invalid_request' });
 
-    const made = await makeExplore({ person: auth.person, project: packet.project, prompts: packet.prompts });
+    const collector = memoryExploreStore();
+    const made = await makeExplore({ person: auth.person, project: packet.project, prompts: packet.prompts, store: collector.store });
     const images = [];
     for (const item of made) {
-      const file = await readExplore({ person: auth.person, id: item.id });
-      const bytes = file ? (file.bytes ?? (file.path ? await readFile(file.path) : null)) : null;
-      if (!bytes) throw Object.assign(new Error('explore image missing after save'), { code: 'explore_failed' });
+      const saved = collector.take(item.id);
+      if (!saved?.png) throw Object.assign(new Error('explore image missing after save'), { code: 'explore_failed' });
       images.push({
         id: item.id, label: item.label, prompt: item.prompt,
         ...(item.subject !== undefined && { subject: item.subject }),
         ...(item.iteration_of !== undefined && { iteration_of: item.iteration_of }),
-        mime_type: 'image/png', data_base64: Buffer.from(bytes).toString('base64'),
+        mime_type: 'image/png', data_base64: Buffer.from(saved.png).toString('base64'), usd: saved.usd,
       });
     }
     ctx.count = images.length;
     send(res, 200, { images });
-  };
-
-  const exploreFile = async (req, res, ctx) => {
-    const auth = await authorize(req, res, ctx);
-    if (!auth) return;
-    const id = req.params.id;
-    if (!EXPLORE_ID.test(id)) return send(res, 404, { error: 'not_found' });
-    const file = await readExplore({ person: auth.person, id });
-    const bytes = file ? (file.bytes ?? (file.path ? await readFile(file.path) : null)) : null;
-    if (!bytes) return send(res, 404, { error: 'not_found' });
-    res.set('Cache-Control', 'private, no-store');
-    res.set('Content-Type', file.contentType || 'image/png');
-    res.send(Buffer.from(bytes));
   };
 
   // One log line per request: no token, no prompt. Errors map by code only; upstream messages are never echoed.
@@ -182,5 +188,4 @@ export function mountLocalServe(app, { verify, makeExplore, readExplore, log = (
   };
 
   app.post('/studio-api/serve/explore-images', serve('explore_images', exploreImages));
-  app.get('/studio-api/serve/explore/:id', serve('explore_file', exploreFile));
 }

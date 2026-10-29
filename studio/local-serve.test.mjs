@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
-import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
+import { makeExploreImages } from './explore-images.mjs';
+import { createBearerVerifier, memoryExploreStore, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 
 const sha = v => createHash('sha256').update(v).digest('hex');
 const TOKEN_A = 'tok_owner_a_0000000000';
@@ -212,8 +216,12 @@ async function startServe(overrides = {}) {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array.from({ length: 64 }, (_, i) => i)]);
   const opts = {
     verify: verifierWith(),
-    makeExplore: async args => { explored.push(args); return [{ id: 'ex_0123456789ab', label: 'Full figure', prompt: 'a face' }]; },
-    readExplore: async ({ person, id }) => (person === 'owner-a' && id === 'ex_0123456789ab' ? { bytes: png, contentType: 'image/png' } : null),
+    // Stand-in maker: saves its bytes into the store the route hands it, as makeExploreImages does.
+    makeExplore: async args => {
+      explored.push(args);
+      await args.store.save({ id: 'ex_0123456789ab', png, outputTokens: 12, usd: 0.00036, label: 'Full figure', prompt: 'a face', project: args.project, person: args.person });
+      return [{ id: 'ex_0123456789ab', label: 'Full figure', prompt: 'a face' }];
+    },
     log: entry => logs.push(entry),
     ...overrides,
   };
@@ -256,6 +264,8 @@ test('route: happy path returns base64 PNG equal to the stored bytes and passes 
     assert.ok(Buffer.isBuffer(s.explored[0].prompts[0].references[0].bytes));
     assert.deepEqual(s.explored[0].prompts[0].references[0].bytes, refBytes);
     assert.equal(s.explored[0].prompts[0].references[0].mime_type, 'image/png');
+    assert.equal(typeof s.explored[0].store.save, 'function');
+    assert.equal(image.usd, 0.00036);
     assert.equal(s.logs.length, 1);
     assert.equal(s.logs[0].event, 'local_serve');
     assert.equal(s.logs[0].route, 'explore_images');
@@ -265,7 +275,113 @@ test('route: happy path returns base64 PNG equal to the stored bytes and passes 
     const logged = JSON.stringify(s.logs);
     assert.equal(logged.includes(TOKEN_A), false);
     assert.equal(logged.includes('a face'), false);
+    assert.equal(logged.includes('proj-1'), false);
   } finally { await s.close(); }
+});
+
+test('route: makeExplore gets a fresh store per request; the bytes and usd saved into it come back inline', async () => {
+  const seen = [];
+  const bytes = Buffer.from('png-bytes-for-the-store-test');
+  const s = await startServe({
+    makeExplore: async ({ store, person, project, prompts }) => {
+      seen.push({ store, person, project, prompts });
+      await store.save({ id: 'ex_aaaaaaaaaaaa', png: bytes, outputTokens: 7, usd: 0.00021, label: 'Portrait', prompt: 'p', project, person });
+      return [{ id: 'ex_aaaaaaaaaaaa', label: 'Portrait', prompt: 'p' }];
+    },
+  });
+  try {
+    for (let i = 0; i < 2; i++) {
+      const response = await post(s.base, validBody({ prompts: [{ label: 'Portrait', prompt: 'p' }] }));
+      assert.equal(response.status, 200);
+      const { images } = await response.json();
+      assert.equal(images.length, 1);
+      assert.deepEqual(Buffer.from(images[0].data_base64, 'base64'), bytes);
+      assert.equal(images[0].usd, 0.00021);
+      assert.equal(images[0].mime_type, 'image/png');
+      assert.equal(images[0].url, undefined);
+    }
+    assert.equal(seen.length, 2);
+    assert.notEqual(seen[0].store, seen[1].store);
+    assert.equal(seen[0].person, 'owner-a');
+    assert.equal(seen[0].project, 'proj-1');
+    for (const fn of ['save', 'usedToday', 'read']) assert.equal(typeof seen[0].store[fn], 'function');
+  } finally { await s.close(); }
+});
+
+test('route: the real image maker returns the PNG inline and writes nothing to disk or to any other store', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'local-serve-stateless-'));
+  try {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('stateless-png')]);
+    const fetchCalls = [];
+    const fetchImpl = async (url, init) => {
+      fetchCalls.push({ url, init });
+      return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: png.toString('base64') }], usage: { output_tokens: 10 } }) };
+    };
+    // The cloud money store: the local route has no path to it, so it must never be called.
+    let moneyCalls = 0;
+    const money = {
+      save: async () => { moneyCalls++; throw new Error('money store must not be used by local serve'); },
+      usedToday: async () => { moneyCalls++; throw new Error('money store must not be used by local serve'); },
+      read: async () => { moneyCalls++; throw new Error('money store must not be used by local serve'); },
+    };
+    const seenStores = [];
+    const s = await startServe({
+      makeExplore: args => {
+        seenStores.push(args.store);
+        return makeExploreImages({ ...args, key: 'k', replicateToken: null, fetchImpl, dir: tmp });
+      },
+    });
+    try {
+      const response = await post(s.base, validBody());
+      assert.equal(response.status, 200);
+      const { images } = await response.json();
+      assert.equal(images.length, 1);
+      assert.deepEqual(Buffer.from(images[0].data_base64, 'base64'), png);
+      assert.equal(images[0].mime_type, 'image/png');
+      assert.equal(images[0].label, 'Full figure');
+      assert.ok(images[0].prompt.endsWith('a face'));
+      assert.ok(Math.abs(images[0].usd - 0.0003) < 1e-12);
+      assert.equal(images[0].url, undefined);
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(fetchCalls[0].url, 'https://api.openai.com/v1/images/generations');
+      assert.equal(seenStores.length, 1);
+      assert.notEqual(seenStores[0], money);
+      assert.equal(moneyCalls, 0);
+      assert.deepEqual(await readdir(tmp), []);
+      const logged = JSON.stringify(s.logs);
+      assert.equal(logged.includes('proj-1'), false);
+      assert.equal(logged.includes('a face'), false);
+    } finally { await s.close(); }
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
+test('route: an image the maker did not save is 502 explore_failed', async () => {
+  const s = await startServe({ makeExplore: async () => [{ id: 'ex_bbbbbbbbbbbb', label: 'A', prompt: 'p' }] });
+  try {
+    const response = await post(s.base, validBody());
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'explore_failed' });
+  } finally { await s.close(); }
+});
+
+test('route: the GET explore route is gone and answers 404', async () => {
+  const s = await startServe();
+  try {
+    const response = await fetch(`${s.base}/studio-api/serve/explore/ex_000000000000`, { headers: { authorization: 'Bearer ' + TOKEN_A } });
+    assert.equal(response.status, 404);
+  } finally { await s.close(); }
+});
+
+test('memoryExploreStore: take hands a saved image out once and nothing else is kept', async () => {
+  const { store, take } = memoryExploreStore();
+  await store.save({ id: 'ex_111111111111', png: Buffer.from('a'), usd: 0.5 });
+  assert.deepEqual(take('ex_111111111111'), { png: Buffer.from('a'), usd: 0.5 });
+  assert.equal(take('ex_111111111111'), null);
+  await store.save({ id: 'ex_222222222222', png: Buffer.from('b'), outputTokens: 3 });
+  assert.equal(take('ex_222222222222').usd, null);
+  assert.equal(await store.usedToday('owner-a'), 0);
+  assert.equal(await store.read({ person: 'owner-a', id: 'ex_222222222222' }), null);
+  assert.equal(take('never_saved'), null);
 });
 
 test('route: missing bearer is 401 and nothing is made', async () => {
@@ -318,27 +434,6 @@ test('route: explore_unavailable is 503, explore_failed is 502, anything else is
       assert.equal(text.includes('sk-live'), false);
     } finally { await s.close(); }
   }
-});
-
-test('route: GET returns the owner bytes; another owner and an unknown id get 404', async () => {
-  const s = await startServe();
-  try {
-    const owner = await fetch(`${s.base}/studio-api/serve/explore/ex_0123456789ab`, { headers: { authorization: 'Bearer ' + TOKEN_A } });
-    assert.equal(owner.status, 200);
-    assert.equal(owner.headers.get('content-type'), 'image/png');
-    assert.equal(owner.headers.get('cache-control'), 'private, no-store');
-    assert.deepEqual(Buffer.from(await owner.arrayBuffer()), s.png);
-
-    const other = await fetch(`${s.base}/studio-api/serve/explore/ex_0123456789ab`, { headers: { authorization: 'Bearer ' + TOKEN_B } });
-    assert.equal(other.status, 404);
-    assert.equal((await other.json()).error, 'not_found');
-
-    const malformed = await fetch(`${s.base}/studio-api/serve/explore/ex_zz`, { headers: { authorization: 'Bearer ' + TOKEN_A } });
-    assert.equal(malformed.status, 404);
-
-    const noBearer = await fetch(`${s.base}/studio-api/serve/explore/ex_0123456789ab`);
-    assert.equal(noBearer.status, 401);
-  } finally { await s.close(); }
 });
 
 test('route: a 3 MB reference payload is accepted by the 20 mb parser', async () => {
