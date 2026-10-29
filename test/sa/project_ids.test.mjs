@@ -41,6 +41,19 @@ test('a migrated existing project gains a UUID public identity while every old r
   assert.equal((await ownedProject(store, 'user_owner', original.identity_id)).id, original.id);
   assert.equal((await ownedProject(store, 'user_owner', original.identity_id)).identity_id,
     'project_0123456789abcdef0123456789abcdef');
+
+  const listed = (await callTool({ store }, 'user_owner', 'story_atom_projects', { action: 'list' })).projects[0];
+  assert.deepEqual(listed, {
+    project_id: original.identity_id,
+    storage_project_id: original.id,
+    legacy_project_id: original.legacy_id,
+    name: original.name,
+    cover_media_id: null,
+  }, 'the list separates stable identity from the original Studio storage key');
+  const openedByLegacy = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.legacy_id });
+  const openedByUuid = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.identity_id });
+  assert.equal(openedByLegacy.project_id, original.identity_id);
+  assert.deepEqual(openedByUuid, openedByLegacy, 'both aliases read the same canonical graph');
 });
 
 test('projects can still be created during a rolling deploy before the alias migration lands', async () => {
