@@ -1,0 +1,313 @@
+// MEDIA HANDOFFS (Story Atom side) - shared contract §3:
+//   SA → MW  required_media(workspace_id) → [{node, slot, kind}]       slots = Morpheus route names
+//   MW → SA  link_media {node, media_id, role, workspace_id, time_point, rebase, slot?}
+//            slot (optional, SA-3): the required_media slot / Morpheus route the media fills. It keeps assets of one role
+//            apart. Without it, a top-level location's slot is read from its 3-step chain (see locationSlot).
+//   MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
+// Rules 1-2: truth only in core; every frame/clip also links to its ORIGINAL time point (snap-back).
+// Media sits above the DAG: a link never moves it, except a rebase link (rebase=true = new base), which makes
+// everything built on the old base stale (rule 11, along born_from).
+import { isTimePoint } from './ids.mjs';
+import { raiseFlag } from './flags.mjs';
+import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
+import { getProject } from './projects.mjs';
+import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
+import { STATE_KIND } from './validator.mjs';
+import { stateConfirmed } from './states.mjs';
+import { foldSameAs } from './same-as.mjs';
+
+// Morpheus media roles (src/core/tools/schemas.js role enum)
+export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
+// outputs that hang on time points: these snap back to their original time point
+export const TIME_POINT_ROLES = Object.freeze(['frame', 'board', 'clip', 'comic_page']);
+export const FRAME_VALUES = Object.freeze(['regenerate', 'edit', 'keep']);
+const LINK_ID_RE = /^link_[0-9a-f]{32}$/;
+const SLOT_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+export const LOCATION_SLOTS = Object.freeze(['location_draft', 'location_icon', 'location_final']);
+
+// A top-level location is made in 3 steps (04 / file 12): top-down draft → eye-level icon (perspective) → final top-down.
+// Draft and final share a role, so without an explicit slot: an icon is location_icon; a reference / sheet rebuilds the
+// earliest stale step (a stale rebuild runs the chain in order), else it is the location_final once the location has its
+// icon, else (still) the location_draft.
+export function locationSlot(row, role) {
+  if (row?.kind !== 'locations' || row.fields?.parent) return null;
+  if (role === 'icon') return 'location_icon';
+  if (role !== 'reference' && role !== 'sheet') return null;
+  const cur = currentLinks(row.media);
+  return ['location_draft', 'location_final'].find(s => cur.some(l => l.slot === s && l.stale))
+    ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
+}
+export const BOARD_SIZE = 6;
+
+// THE SHEET FIELD (EJ 2026-10-26): a cast member either has its full sheet or is explicitly skipped. fields.sheet holds the media id
+// of the sheet's front piece (written here when that piece is linked) or "skip" (the person's choice, written through the form). Any
+// other value, or none, is empty. This is the one gate a storyboard is held at (Morpheus Wire refuses CAST_SHEET_MISSING).
+export const SHEET_SKIP = 'skip';
+export const castSheet = n => { const v = n?.fields?.sheet; return v === SHEET_SKIP || /^media_[0-9a-f]{32}$/.test(String(v ?? '')) ? v : null; };
+const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };
+
+// The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
+// Wire sends it, resolves to the media style that workspace uses (or the core default); any other node must be a media_style.
+async function styleNodeOf(store, project_id, node, workspace_id) {
+  let id = node;
+  if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) {
+    const ws = await getWorkspace(store, project_id, node);
+    id = ws.media_style || (await getProject(store, project_id)).default_media_style || null;
+  }
+  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (row?.kind !== 'media_style') fail('NO_STYLE_NODE');
+  return id;
+}
+
+/**
+ * MW → SA link_media. The node may be a graph node, a time point, a workspace (audio) or the project (cover).
+ * Idempotent on link_id (Morpheus re-delivers held links after an outage). Returns {ok, node, media_id, snap_back, stale}.
+ */
+export async function linkMedia(store, { project_id, link_id = null, node, media_id, role, workspace_id = null, time_point = null, rebase = false, slot = null }) {
+  if (!MEDIA_ID_RE.test(String(media_id || ''))) fail('INVALID_MEDIA_ID');
+  if (slot !== null && !(typeof slot === 'string' && slot.length <= 60 && SLOT_RE.test(slot))) fail('INVALID_SLOT');
+  if (!MEDIA_ROLES.includes(role)) fail('INVALID_ROLE');
+  if (role === 'style_ref') node = await styleNodeOf(store, project_id, node, workspace_id);
+  if (link_id !== null && !LINK_ID_RE.test(String(link_id))) fail('INVALID_LINK_ID');
+  if (typeof rebase !== 'boolean') fail('INVALID_REBASE');
+  if (workspace_id !== null) await getWorkspace(store, project_id, workspace_id);
+  if (time_point !== null && !(isTimePoint(time_point) && await store.get('sa_time_points', { project_id, id: time_point }))) fail('NO_SUCH_TIME_POINT');
+
+  // where the link lives in core
+  let target;
+  if (isTimePoint(node)) target = { table: 'sa_time_points', row: await store.get('sa_time_points', { project_id, id: node }) };
+  else if (node === project_id) target = { table: 'sa_projects', row: await store.get('sa_projects', { id: project_id }) };
+  else if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) target = { table: 'sa_workspaces', row: await store.get('sa_workspaces', { project_id, id: node }) };
+  else target = { table: 'sa_nodes', row: typeof node === 'string' ? await store.get('sa_nodes', { project_id, id: node }) : null };
+  if (!target.row) fail('NO_SUCH_NODE');
+
+  if (target.table === 'sa_nodes') slot ??= locationSlot(target.row, role);
+  if (target.table === 'sa_nodes' && LOCATION_SLOTS.includes(slot) && (role === 'icon') !== (slot === 'location_icon')) fail('SLOT_ROLE_MISMATCH');
+  if (role === 'style_ref' && target.table === 'sa_nodes' && target.row.kind === 'media_style') {
+    const proj = await getProject(store, project_id);
+    if (!proj.default_media_style) await store.update('sa_projects', { id: project_id }, { default_media_style: node });
+  }
+  const at = new Date().toISOString();
+  const link = { link_id, node, media_id, role, ...(slot ? { slot } : {}), workspace_id, time_point, rebase, at, stale: false };
+  const result = { ok: true, node, media_id, snap_back: null, stale: [] };
+  if (target.table === 'sa_projects') {
+    // the project cover (2:3) hangs on the project node
+    if (role === 'cover') await store.update('sa_projects', { id: project_id }, { cover_media_id: media_id });
+  } else if (target.table === 'sa_workspaces') {
+    workspace_id ??= node;   // workspace media (audio track): the pointer below is the link
+  } else {
+    // a rebase replaces the same role + slot; a style reference replaces the node's previous one (one current style per node)
+    const replaces = l => !l.superseded && ((rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null)) || (role === 'style_ref' && l.role === 'style_ref'));
+    const same = link_id ? (target.row.media || []).find(l => l.link_id === link_id) : null;
+    if (same) {
+      // The same link handed again is the person choosing that picture again (Morpheus Wire makes it current: newest request wins): a
+      // stale one is current again, and a replaced one is current again and replaces the others of its role, as a new link would.
+      if (same.stale || same.superseded) {
+        // It moves to the end: the links stay in the order they were chosen.
+        const others = target.row.media.filter(l => l !== same).map(l => (same.superseded && replaces(l) ? { ...l, superseded: true } : l));
+        // Handed again as the base, it becomes the base (a re-hand never drops it back), so its own words no longer make it stale.
+        await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, rebase: Boolean(same.rebase || rebase), stale: false, stale_reason: null, superseded: false, at }] });
+        return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
+      }
+      const patch = { ...(rebase && !same.rebase ? { rebase: true } : {}), ...(slot && same.slot !== slot ? { slot } : {}) };
+      if (Object.keys(patch).length) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, ...patch } : l)) });
+      if (patch.slot) await fillSheet(store, project_id, target, slot, media_id, same.stale);
+      return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
+    }
+    const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
+    await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
+    await fillSheet(store, project_id, target, slot, media_id, false);
+  }
+
+  // snap-back (rule 2): a frame / board / clip / comic page also links to its original time point
+  if (time_point && TIME_POINT_ROLES.includes(role) && node !== time_point) {
+    const tp = await store.get('sa_time_points', { project_id, id: time_point });
+    if (!(tp.media || []).some(l => l.link_id && l.link_id === link_id)) await store.update('sa_time_points', { project_id, id: time_point }, { media: [...tp.media || [], link] });
+    result.snap_back = time_point;
+  }
+
+  // the workspace keeps a pointer only (truth stays in core)
+  if (workspace_id) {
+    const ws = await getWorkspace(store, project_id, workspace_id);
+    const pointer = [node, slot || role, time_point].filter(Boolean).join(':');
+    await store.update('sa_workspaces', { project_id, id: workspace_id }, { media: { ...ws.media, [pointer]: media_id } });
+  }
+
+  if (target.table === 'sa_nodes') {
+    if (rebase) {
+      // new base: the node's other media and everything born from it were made from the old base
+      const why = `rebase: new base ${media_id}`;
+      await markMediaStale(store, project_id, [node], `${node}: ${why}`, { keep: l => l.media_id === media_id });
+      result.stale = await propagateStale(store, project_id, node, why);
+      await clearStale(store, project_id, node);
+    } else {
+      // a rebuild on the current base: when nothing of this node is stale any more, the node is no longer stale
+      const fresh = await store.get('sa_nodes', { project_id, id: node });
+      if (fresh.stale && !currentLinks(fresh.media).some(l => l.stale)) await clearStale(store, project_id, node);
+    }
+  }
+  return result;
+}
+
+// The sheet's front piece landing on a cast member fills its sheet field (a skip the person chose is kept).
+async function fillSheet(store, project_id, target, slot, media_id, stale) {
+  if (stale || target.table !== 'sa_nodes' || slot !== 'cast_turnaround_front') return;
+  const n = await store.get('sa_nodes', { project_id, id: target.row.id });
+  if (n?.kind !== 'characters' || n.fields?.sheet === SHEET_SKIP) return;
+  await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...(n.fields || {}), sheet: media_id } });
+}
+
+// a location's top-level place: sublocations stay on their parent's board (rule 16)
+export function topLocation(id, byId) {
+  const seen = new Set();
+  while (id && byId.get(id)?.fields?.parent && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
+  return id;
+}
+
+/**
+ * Boards: 6 consecutive workspace time points, split at a location change (one location per board, rule 16).
+ * A time point with no location stays with the board before it. Returns [[time point ids], ...].
+ */
+export function boardsOf(order, timePoints, locations) {
+  const tp = new Map(timePoints.map(t => [t.id, t])), loc = new Map(locations.map(n => [n.id, n]));
+  const boards = [];
+  let cur = [], curPlace = null;
+  for (const id of order) {
+    const place = topLocation(tp.get(id)?.location || null, loc);
+    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace))) { boards.push(cur); cur = []; curPlace = null; }
+    cur.push(id);
+    curPlace = place || curPlace;
+  }
+  if (cur.length) boards.push(cur);
+  return boards;
+}
+
+// A whole sheet's slot (never one of its crops, cast_turnaround_<piece>) or its label: "turnaround", "character sheet".
+const TURNAROUND = /(?:^|\s)(?:cast_turnaround|turnaround_sheet)(?:\s|$)|\bturnaround\b(?!_)|\bcharacter sheet\b/i;
+const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page' };
+const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes(l.role) && (!l.workspace_id || l.workspace_id === ws) && (tp === undefined || !l.time_point || l.time_point === tp));
+
+/**
+ * SA → MW required_media(workspace_id) → [{node, slot, kind, time_point?, time_points?}]: every slot the workspace
+ * needs and lacks. Uploads and promoted media fill a slot when their role matches, except a character: it is done only by its
+ * turnaround sheet (the sheet's front crop, a role sheet link, or a reference marked as a turnaround), never by a plain portrait.
+ * Scoped to the workspace: only nodes that appear on its time points; boards in its own running order.
+ * Slots are Morpheus route names: references, then storyboards, then the output (clip or comic_page) per board.
+ */
+export async function requiredMedia(store, project_id, workspace_id) {
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const inWs = new Set(ws.time_points);
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  // one item per same_as group (same-as.mjs): a place written twice is made once, on its canonical node
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const present = new Set();
+  for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
+  for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+
+  const items = [];
+  const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
+  // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
+  // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
+  // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
+  const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+    has_media: has(currentLinks(s.media), ['state', 'reference'], workspace_id), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference'], workspace_id) })) });
+  // a location step is filled only by a link of that very slot (one draft never fills the final; Morpheus Wire links location_final under slot location_topdown)
+  const needSlot = (n, slot) => {
+    const matchSlot = l => l.slot === slot || (slot === 'location_final' && l.slot === 'location_topdown');
+    if (!currentLinks(n.media).some(l => matchSlot(l) && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' });
+  };
+  // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
+  // route prop_grid) over the base and every CONFIRMED, not-dropped state, required only while a confirmed state has no cell
+  // image. Never prop_mode: a prop state is a cell of its grid. states = the ordered state ids, n = how many states (the base is cell 1).
+  const propItems = n => {
+    if (!currentLinks(n.media).some(l => (l.slot === 'prop_base' || l.role === 'icon') && (!l.workspace_id || l.workspace_id === workspace_id)))
+      items.push({ node: n.id, slot: 'prop_base', kind: 'reference', route: 'prop_base' });
+    const confirmed = nodes.filter(s => stateConfirmed(s) && s.fields?.of_node === n.id);
+    if (confirmed.some(s => !has(currentLinks(s.media), ['state', 'reference'], workspace_id)))
+      items.push({ node: n.id, slot: 'prop_grid', kind: 'reference', route: 'prop_grid', states: confirmed.map(s => s.id), n: confirmed.length });
+  };
+  for (const n of nodes.filter(x => present.has(x.id))) {
+    if (n.kind === 'characters') {
+      // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
+      const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
+      // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
+      // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
+      // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
+      // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
+      const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
+        && (!l.workspace_id || l.workspace_id === workspace_id));
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
+    }
+    else if (n.kind === 'props') propItems(n);
+    else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
+    else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
+    else if (n.kind === 'locations') {
+      // 3 generations (04): top-down draft → eye-level icon → final top-down
+      for (const slot of LOCATION_SLOTS) needSlot(n, slot);
+    } else if (n.kind === STATE_KIND) {
+      // only a state the person confirmed is generated; a suggested or dropped state is never queued
+      if (!stateConfirmed(n)) continue;
+      const base = byId.get(n.fields?.of_node);
+      // a prop state has no slot of its own: it is a cell of its prop's grid (propItems)
+      const slot = { characters: 'cast_state', locations: 'location_state', wardrobe: 'wardrobe' }[base?.kind];
+      if (slot) need(n, slot, ['state', 'reference'], stateFields(n, base));
+    }
+  }
+  const tpRow = new Map(tps.map(t => [t.id, t]));
+  const boards = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === 'locations'));
+  for (const board of boards) {
+    const first = board[0];
+    const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], workspace_id, id));
+    if (!framed) items.push({ node: first, slot: 'storyboard', kind: 'board', time_point: first, time_points: board });
+    const slot = OUTPUT_SLOT[ws.output];
+    if (!has(currentLinks(tpRow.get(first)?.media), [slot], workspace_id, first))
+      items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board });
+  }
+  return items;
+}
+
+/**
+ * MW → SA frame_flag {project_id, workspace_id, time_point, value}. The FRAME REVIEW decision is recorded on the
+ * time point for that workspace. regenerate / edit raises a frame_review flag (FRAME REVIEW → raise_flag);
+ * keep resolves the open frame_review flags of that time point.
+ */
+export async function frameFlag(store, { project_id, workspace_id, time_point, value }) {
+  if (!FRAME_VALUES.includes(value)) fail('INVALID_FRAME_VALUE');
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const tp = isTimePoint(time_point) ? await store.get('sa_time_points', { project_id, id: time_point }) : null;
+  if (!tp) fail('NO_SUCH_TIME_POINT');
+  if (!ws.time_points.includes(time_point)) fail('TIME_POINT_NOT_IN_WORKSPACE');
+  const at = new Date().toISOString();
+  await store.update('sa_time_points', { project_id, id: time_point }, { frame_review: { ...tp.frame_review, [workspace_id]: { value, at } } });
+  if (value === 'keep') {
+    for (const f of await store.list('sa_flags', { project_id, status: 'open', kind: 'frame_review', node: time_point }))
+      await store.update('sa_flags', { project_id, id: f.id }, { status: 'resolved', resolved_at: at }, { status: 'open' });
+    return { ok: true, time_point, value, flag_id: null };
+  }
+  const flag = await raiseFlag(store, { project_id, kind: 'frame_review', node: time_point,
+    message: `Frame review in ${workspace_id}: ${time_point} marked ${value === 'regenerate' ? 'to regenerate' : 'to edit'}.` });
+  return { ok: true, time_point, value, flag_id: flag.id };
+}
+
+/**
+ * The REBASE FORM for a workspace: one row per changed node whose change made something here stale
+ * (old → new version, what it touches). Answers go to Morpheus as rebase_choices.
+ */
+export async function rebaseForm(store, project_id, workspace_id) {
+  const items = await staleSet(store, project_id, workspace_id);
+  const changed = new Map();
+  for (const it of items) {
+    const from = String(it.reason || '').split(':')[0] || it.node;
+    if (!changed.has(from)) changed.set(from, { node: from, touches: [] });
+    changed.get(from).touches.push({ node: it.node, media_id: it.media_id });
+  }
+  const rows = [];
+  for (const c of changed.values()) {
+    const n = await store.get('sa_nodes', { project_id, id: c.node });
+    rows.push({ node: c.node, name: n?.name ?? null, version: n?.version ?? null, previous_version: n?.version > 1 ? n.version - 1 : null, touches: c.touches });
+  }
+  return { form: 'rebase_form', workspace_id, choices: ['rebase', 'edit_only', 'keep_old'], changed: rows,
+    how: 'Per changed node: rebase (rebuild everything stale from it), edit_only (keep the edit, rebuild nothing downstream), keep_old (the previous version is current again).' };
+}

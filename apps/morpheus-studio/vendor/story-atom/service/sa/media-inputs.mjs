@@ -1,0 +1,262 @@
+// MEDIA INPUTS - the reads Morpheus Wire asks for before it prompts a route (spec round 2). Read only; nothing is written.
+//   styleReference: the STYLE REFERENCE of a workspace = the current style_ref link on its media_style node (the workspace
+//                   keeps only which media style it uses); the project STYLE LINE = the style_line field of that node.
+//   locationSlice: a location's FULL slice (node fields, description, sub-locations, contained props, fixtures, layout
+//                  notes, interior|exterior) with every person and their actions stripped: the dollhouse has no people.
+//   identityFields: a cast identity's CHARACTER NAME, APPEARANCE, AGE, WARDROBE and NOTABLE MARK, mapped from existing fields.
+//   propSlice: a prop's NAME, DESCRIPTION, MATERIAL and DETAILS (appearance), people stripped.
+//   stateFields: a state's node, of_node (its base: cast identity, location, prop or wardrobe), confirmed and dropped.
+// graphFields is the one internal read (POST /internal/graph_fields) that Morpheus Wire calls for these.
+import { currentLinks } from './stale.mjs';
+import { getWorkspace } from './workspaces.mjs';
+import { getProject, storyConfirmed } from './projects.mjs';
+import { splitLook } from './state-suggest.mjs';
+import { STATE_KIND } from './validator.mjs';
+import { foldSameAs } from './same-as.mjs';
+import { stateConfirmed } from './states.mjs';
+import { castSheet } from './media.mjs';
+
+const LOCATION = 'locations';
+const CAST = 'characters';
+const PROP = 'props';
+const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
+const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
+const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Drops every sentence that names a person (a cast or identity name, whole word, any case). A text with no sentence left
+ * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
+ */
+export function stripPeople(text, names = []) {
+  const t = clean(text);
+  if (!t) return null;
+  const people = names.map(n => clean(n)).filter(n => n && n.length > 1);
+  const pattern = people.length ? new RegExp(`\\b(?:${people.map(escapeRe).join('|')})\\b`, 'i') : null;
+  return t.split(/(?<=[.!?])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
+}
+
+/**
+ * The STYLE REFERENCE of a workspace (core default when workspaceId is null). Its media style node is the workspace's, else
+ * the project default. The style image is that node's current style_ref link (this workspace's link first, then the newest).
+ * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
+ */
+export async function styleReference(store, project_id, workspace_id = null) {
+  const ws = workspace_id ? await getWorkspace(store, project_id, workspace_id) : null;
+  const project = await getProject(store, project_id);
+  const id = ws?.media_style || project.default_media_style || null;
+  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  const styleNode = row?.kind === 'media_style' ? row : null;
+  const current = currentLinks(styleNode?.media || []).filter(l => l.role === 'style_ref' && !l.stale)
+    .sort((a, b) => Number(b.workspace_id === ws?.id) - Number(a.workspace_id === ws?.id) || String(b.at || '').localeCompare(String(a.at || '')));
+  const link = current[0] || null;
+  const legacy = !link && ws?.style_ref ? ws.style_ref : null;
+  return {
+    media_style: styleNode?.id ?? null,
+    style_ref: link?.media_id ?? legacy,
+    style_ref_source: link ? 'media_style' : legacy ? 'legacy_workspace' : null,
+    style_line: clean(styleNode?.fields?.style_line),
+  };
+}
+
+/**
+ * A location's full slice, people stripped. Sub-locations (any depth) and the props placed at the location's time points
+ * (or its sub-locations') are contained. contents = the tags a route reads: interior|exterior, description, appearance,
+ * layout notes, fixtures, then one line per sub-location and per prop. A same_as member reads as its group's canonical, the
+ * members' notes filling what it leaves empty. Returns null when node is not a location.
+ */
+export async function locationSlice(store, project_id, nodeId) {
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps);
+  const loc = nodes.find(n => n.id === canonOf(nodeId) && n.kind === LOCATION);
+  if (!loc) return null;
+  const people = nodes.filter(n => n.kind === CAST).map(n => n.name);
+  const text = v => stripPeople(v, people);
+  const inside = new Set([loc.id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of nodes) if (n.kind === LOCATION && !inside.has(n.id) && inside.has(n.fields?.parent)) { inside.add(n.id); grew = true; }
+  }
+  const here = tps.filter(t => inside.has(t.location));
+  const pointIds = new Set(here.map(t => t.id));
+  const pointProps = new Set(here.flatMap(t => asIds(t.props)));
+  const place = n => ({
+    node: n.id, name: clean(n.name), interior_exterior: n.fields?.interior_exterior ?? null,
+    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(n.fields?.notes),
+    fixtures: asStrings(n.fields?.contents).map(text).filter(Boolean),
+  });
+  const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
+  const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
+    .map(p => ({ node: p.id, name: clean(p.name), description: text(p.description), appearance: text(p.fields?.appearance) }));
+  // Parent locations & surrounding world environment on the outside perimeter of this location slice
+  const parentNodes = [];
+  const seenParents = new Set([loc.id]);
+  for (let cur = loc; cur?.fields?.parent;) {
+    const pid = canonOf(cur.fields.parent);
+    if (!pid || seenParents.has(pid)) break;
+    seenParents.add(pid);
+    const pNode = nodes.find(n => n.id === pid && n.kind === LOCATION);
+    if (!pNode) break;
+    parentNodes.push(pNode);
+    cur = pNode;
+  }
+  const parentPlaces = parentNodes.map(place);
+  const worldSurround = nodes.filter(n => n.kind === 'setting' || n.kind === 'world')
+    .map(w => ({ node: w.id, name: clean(w.name), description: text(w.description) }))
+    .filter(w => w.description);
+  const parentTags = [
+    ...parentPlaces.map(p => {
+      const details = [p.interior_exterior, p.description, p.appearance, p.layout_notes, ...(p.fixtures || [])].filter(Boolean).join('; ');
+      return `Surrounding parent environment (${p.name ?? p.node})${details ? `: ${details}` : ''}`;
+    }),
+    ...worldSurround.map(w => `Surrounding world environment (${w.name ?? w.node}): ${w.description}`),
+  ];
+  const parent_slice = parentPlaces.length || worldSurround.length
+    ? { parents: parentPlaces, surrounding: worldSurround }
+    : null;
+  const slice = { ...place(loc), sub_locations: subs.map(place), props, ...(parent_slice ? { parent_slice } : {}) };
+  const tags = [
+    slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
+    ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
+    ...slice.sub_locations.flatMap(s => s.fixtures),
+    ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
+    ...parentTags,
+  ].map(t => (typeof t === 'string' ? t.trim() : t)).filter(Boolean);
+  // LIGHTING for the eye-level routes: the place's lighting field, else the sentence of its own words (description, appearance, contents) that says how it is lit,
+  // else the time of day from its time points (12-master-plan-board-verbatim: lighting from time point).
+  const said = [loc.fields?.lighting, ...[text(loc.description), text(loc.fields?.appearance), ...asStrings(loc.fields?.contents).map(text)].flatMap(v => String(v ?? '').split(/(?<=[.;])\s+/))].map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean);
+  // Whole words only ("lit" is not "little"); a sentence that says light outright wins over one that only names a lamp, the latest first.
+  const strong = /\b(?:light|lights|lighting|lit|sunlight|sunlit|moonlight|moonlit|candlelight|glow|glows|glowing|daylight)\b/i;
+  const weak = /\b(?:lamps?|lanterns?|sun|moon|candles?|dusk|dawn|shadows?|morning|afternoon|evening|night|twilight|sunset|sunrise|noon)\b/i;
+  const latest = re => [...said].reverse().find(t => re.test(t));
+  const tod = here.map(t => clean(t.time_of_day)).find(Boolean) ?? null;
+  const hasLocMedia = Array.isArray(loc.media) && loc.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role));
+  const lighting = clean(loc.fields?.lighting) ?? latest(strong) ?? latest(weak) ?? (tod ? `${tod} lighting` : (hasLocMedia || slice.description || slice.appearance ? 'natural ambient lighting' : null));
+  return { node: loc.id, contents: [...new Set(tags)], slice: { ...slice, lighting }, lighting };
+}
+
+// An age said in words, as written: "mid-twenties", "late teens", "in her forties", "elderly". Null when none is said.
+const AGE_WORDS = /\b(?:(?:early|mid|late)[- ]?)?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:elderly|middle[- ]aged|young adult|teenage|teenager|child|infant|toddler)\b/i;
+const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] ?? null : null);
+
+/**
+ * A cast identity's fields. Age: the age field, else the age stated in the appearance (an age variant falls back to its base's
+ * appearance): a number when one is stated, else the age as worded ("mid-twenties"). When an identity image (reference/icon/sheet
+ * or picture field) is present on the node or its base, unset appearance/age/wardrobe fall back to the image identity.
+ */
+export async function identityFields(store, project_id, nodeId) {
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const n = nodes.find(x => x.id === canonOf(nodeId) && x.kind === CAST);
+  if (!n) return null;
+  const base = n.fields?.identity_of ? nodes.find(x => x.id === n.fields.identity_of) : null;
+  const hasImage = Boolean(
+    clean(n.fields?.picture) || clean(base?.fields?.picture) ||
+    [n, base].filter(Boolean).some(c => Array.isArray(c.media) && c.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role)))
+  );
+  const rawAppearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance) ?? clean(n.fields?.picture) ?? clean(base?.fields?.picture);
+  const appearance = rawAppearance ?? (hasImage ? (clean(n.description) ?? clean(base?.description) ?? 'as shown in the reference portrait') : null);
+  const own = Number(n.fields?.age);
+  const statedAge = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own)
+    ? own
+    : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance) ?? splitLook(n.description)?.age ?? agePhrase(n.description));
+  const age = statedAge ?? (hasImage ? 'as shown in the reference portrait' : null);
+  const owners = new Set([n.id, base?.id].filter(Boolean));
+  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
+    .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
+  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? (hasImage ? 'as shown in the reference portrait' : null);
+  const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
+  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark };
+}
+
+/**
+ * A prop's slice for its prop prompt (propSliceFill reads these four names): name, description, material, details.
+ * description = the node's description, details = its stated appearance, material = fields.material (no form asks for it yet,
+ * so it is null until one does). People are stripped from every text. Returns null when node is not a prop.
+ */
+export async function propSlice(store, project_id, nodeId) {
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const p = nodes.find(n => n.id === canonOf(nodeId) && n.kind === PROP);
+  if (!p) return null;
+  const text = v => stripPeople(v, nodes.filter(n => n.kind === CAST).map(n => n.name));
+  return { name: clean(p.name), description: text(p.description), material: text(p.fields?.material), details: text(p.fields?.appearance) };
+}
+
+/**
+ * A state node's confirmation, read from its fields the way states.mjs stateStatus does: confirmed and dropped are the two
+ * flags the person sets in the conversation (never a form field). Returns null when node is not a state.
+ */
+export async function stateFields(store, project_id, nodeId) {
+  const s = await store.get('sa_nodes', { project_id, id: nodeId });
+  if (!s || s.kind !== STATE_KIND) return null;
+  return { node: s.id, of_node: s.fields?.of_node ?? null, confirmed: s.fields?.confirmed === true, dropped: s.fields?.dropped === true };
+}
+
+/**
+ * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
+ * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, or a state's
+ * confirmation. A node that is none of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
+ */
+export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
+  const project = await getProject(store, project_id);
+  const out = { project_id, workspace_id, story_confirmed: storyConfirmed(project), ...(await styleReference(store, project_id, workspace_id)) };
+  if (!node) return out;
+  const loc = await locationSlice(store, project_id, node);
+  const who = loc ? null : await identityFields(store, project_id, node);
+  const prop = loc || who ? null : await propSlice(store, project_id, node);
+  const state = loc || who || prop ? null : await stateFields(store, project_id, node);
+  if (!loc && !who && !prop && !state) throw new Error('NO_SUCH_NODE');
+  if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
+  if (who) out.identity = who;
+  if (prop) out.prop_slice = prop;
+  if (state) out.state = state;
+  return out;
+}
+
+/**
+ * POST /internal/board_inputs: what Morpheus Wire builds one storyboard from (EJ 2026-10-26), read for the board that holds
+ * `time_point` in the workspace's running order (the same split as required_media). Each time point in cell order: its verbatim
+ * source text (the cell guide), location, time of day, cast, props, action and dialogue. The board's location is the top-level
+ * place; places inside it are its sub-locations, with how often each appears in the workspace. Cast and props are only those in
+ * these time points: cast billed by how often they appear in the workspace, props with their connection count. A same_as group
+ * reads as its canonical node (same-as.mjs), so one place is one sub-location and its notes reach every cell. Read only.
+ */
+export async function boardInputs(store, { project_id, workspace_id, time_point }) {
+  const { boardsOf, topLocation } = await import('./media.mjs');
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const tpById = new Map(tps.map(t => [t.id, t]));
+  const board = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === LOCATION)).find(b => b.includes(time_point));
+  if (!board) throw new Error('NO_SUCH_TIME_POINT');
+  const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
+  const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
+  const rows = board.map(id => tpById.get(id)).filter(Boolean);
+  const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
+  const lines = d => (Array.isArray(d) ? d : []).map(x => (typeof x === 'string' ? { line: x } : { ...(x?.speaker ? { speaker: String(x.speaker) } : {}), line: String(x?.line ?? x?.text ?? '') }))
+    .filter(x => x.line.trim());
+  const time_points = rows.map(t => ({
+    time_point: t.id, source: clean(t.text) ?? '', location: t.location ?? null,
+    ...(t.location && t.location !== place ? { parent_location: place } : {}),
+    time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
+    action: clean(t.action), dialogue: lines(t.dialogue),
+  }));
+  const seenCast = [...new Set(time_points.flatMap(t => t.cast))];
+  const billed = [...seenCast].sort((a, b) => count(b, 'cast') - count(a, 'cast') || seenCast.indexOf(a) - seenCast.indexOf(b));
+  // States at time T (MEDIA_LOCKED §3): each entity's confirmed, not-dropped states pinned to a time point of this board, with those
+  // time points; a cast member's include the states of the wardrobe it wears. Morpheus Wire resolves each frame to the state covering it.
+  const inBoard = new Set(board);
+  const statesOf = owners => nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && owners.includes(s.fields?.of_node))
+    .map(s => ({ node: s.id, time_points: (s.time_points || []).filter(t => inBoard.has(t)), differences: s.fields?.differences ?? null })).filter(s => s.time_points.length);
+  const worn = id => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).includes(id)).map(w => w.id);
+  const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
+  // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
+  const cast = billed.map((id, i) => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)) }, [id, ...worn(id)]));
+  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }, [id]));
+  const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
+  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs }, [place]) : null;
+  const style = await styleReference(store, project_id, workspace_id);
+  // workspace_offset: the board's first time point's index in the running order (x 5 s = where it sits on the workspace song, A1).
+  return { project_id, workspace_id, node: board[0], workspace_offset: ws.time_points.indexOf(board[0]), time_points, cast, props, location,
+    style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style };
+}

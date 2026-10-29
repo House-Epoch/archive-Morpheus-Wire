@@ -1,0 +1,8 @@
+Vendored from: House-Epoch/storyatom-cloud-mcp (main)
+Source checkout: D:\Luna Portal\Repos\_cloud-serve\storyatom-cloud-mcp (read-only)
+Commit: bd15f1e Restore owner-scoped project identity and auth resolution (#48)
+Date vendored: 2026-10-29
+Status: vendored unchanged (byte-identical copies; *.test.mjs, test/, docs/, display/, node_modules/ not copied)
+Folders: service/, config/, skill/, pregraph/, skills/, package.json
+Runtime deps used by these folders: pdfjs-dist (service/upload path), gpt-tokenizer (pregraph); resolved from apps/morpheus-studio/node_modules.
+Do not edit these files in place. Re-vendor from a new commit and record it here.
