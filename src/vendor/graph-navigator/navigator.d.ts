@@ -31,6 +31,21 @@ export interface NavigatorOptions {
         index?: number;
     } | null) => void;
     onViewChange?: () => void;
+    /** MW patch (panel-lead, 2026-10-28, Nik): the details panel's identity group (every name, areas, disguises). */
+    identityOf?: (id: string) => PanelIdentity | null;
+    /** MW patch (panel-lead, 2026-10-28, Nik): the verbatim script text per time point id, for the details panel. */
+    sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
+}
+export interface PanelName {
+    id: string;
+    label: string;
+    timepoints: string[];
+}
+export interface PanelIdentity {
+    /** The node's own name first, then every other name it goes by. */
+    names: PanelName[];
+    areas: (PanelName & { members: PanelName[]; present: { node: string; timepoints: string[] }[] })[];
+    disguises: { node: string; of: string; timepoints: string[] }[];
 }
 export declare class GraphNavigator {
     private root;

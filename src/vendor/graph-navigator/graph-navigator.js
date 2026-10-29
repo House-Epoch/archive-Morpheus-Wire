@@ -1,6 +1,7 @@
 import { Application as e, Container as t, Graphics as n, Sprite as r, Text as i, Texture as a } from "pixi.js";
 import { forceCollide as o, forceLink as s, forceManyBody as c, forceSimulation as l, forceY as u } from "d3-force";
 import { animate as d } from "motion";
+import { detailHtml as mwDetailHtml, panelAct as mwPanelAct } from "./mw-panel.js"; // MW patch (panel-lead, 2026-10-28, Nik): the single details panel
 //#region src/types.ts
 var f = [
 	"L6",
@@ -1059,7 +1060,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 				t.node.fx = e.x, t.node.fy = e.y, this.reheat(.15);
 			}
 		}), e.addEventListener("pointerup", (e) => {
-			t?.node && (t.node.fx = void 0, t.node.fy = void 0), this.nodeDragActive = !1, t?.node && t.moved && (this.userLayoutChange(), this.reheat(.15)), t && !t.moved && this.select(this.hit(this.toWorld(e))), t = null, this.opts.onViewChange?.();
+			t?.node && (t.node.fx = void 0, t.node.fy = void 0), this.nodeDragActive = !1, t?.node && t.moved && (this.userLayoutChange(), this.reheat(.15)), t && !t.moved && this.mwClick(e), t = null, this.opts.onViewChange?.();
 		}), e.addEventListener("pointercancel", () => {
 			t?.node && (t.node.fx = t.node.fy = void 0, this.userLayoutChange(), this.reheat(.15)), this.nodeDragActive = !1, t = null;
 		}), e.addEventListener("pointerleave", () => {
@@ -1096,6 +1097,8 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			let { act: r, key: i = "" } = n.dataset, a = (e) => e.has(i) ? e.delete(i) : e.add(i);
 			r === "level" && a(this.hiddenLevels), r === "type" && a(this.hiddenTypes), r === "node" && a(this.hiddenNodes), r === "solo" && a(this.solo), r === "fold" ? (a(this.open), this.renderVis(), this.opts.onViewChange?.()) : (r === "tps" && (this.anchored = !this.anchored), r === "reset" && (this.hiddenLevels.clear(), this.hiddenTypes.clear(), this.hiddenNodes.clear(), this.solo.clear(), this.anchored = !0), this.userLayoutChange(), this.commit(.5), this.opts.onViewChange?.());
 		}), this.el.detail.addEventListener("click", (e) => {
+			let a = e.target.closest("[data-mwp-act]"); // MW patch (panel-lead, 2026-10-28, Nik): panel close and show all
+			if (a) return mwPanelAct(this, a.dataset.mwpAct, a.dataset.key ?? "");
 			let t = e.target.closest("[data-node]");
 			if (!t) return;
 			let n = this.nodes.get(t.dataset.node);
@@ -1117,7 +1120,16 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			this.gRaf = requestAnimationFrame(e);
 		}
 	}
+	// MW patch (panel-lead, 2026-10-28, Nik): the second click of a double-click keeps the node the first one opened
+	// (opening the slide-out narrows the stage and moves the graph under the pointer).
+	mwClick(e) {
+		let t = this._mwLast;
+		if (t && e.timeStamp - t.t < 450 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) return void (this._mwLast = null);
+		let n = this.hit(this.toWorld(e));
+		this._mwLast = n ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null, this.select(n);
+	}
 	select(e) {
+		e && !this.panelOpen && this.setPanelOpen(!0); // MW patch (panel-lead, 2026-10-28, Nik): a click on a node opens the slide-out
 		e !== this.selected && this.clearDetailScrollRestore(), this.selected = e, this.renderDetail(), this.renderVis(), this.reheat(e ? .35 : .15), this.opts.onSelect?.(e ? {
 			id: e.id,
 			type: e.type,
@@ -1370,35 +1382,8 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			this.replacePanel(this.el.detail, "", !1), this.detailNode = void 0;
 			return;
 		}
-		let t = [...this.scopedNeighbours(e)].map((e) => this.nodes.get(e)), n = {};
-		for (let e of t) (n[e.type] ??= []).push(e);
-		let r = (n[S] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
-		delete n[S];
-		let i = A(e), a = Object.entries(e.props ?? {}).filter(([e, t]) => t != null && !x(e, t)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
-      ${e.thumbnail_url ? `<img data-preview src="${y(e.thumbnail_url)}" alt="${y(e.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ""}
-      ${e.media?.length ? `
-        <section class="mb-4" aria-label="Linked media">
-          <div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Media · ${e.media.length}</div>
-          <div data-scroll-key="media-gallery" data-media-gallery class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
-            ${e.media.map((e) => `<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
-              <img src="${y(e.thumbnail_url)}" alt="${y(e.label || e.role)}" loading="lazy" class="h-28 w-full rounded-md object-contain" data-media-id="${y(e.media_id)}">
-              <figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300" title="${y(e.label || e.role)}">${y(e.label || e.role)}</figcaption>
-              ${e.time_point ? `<button data-node="${y(e.time_point)}" class="px-1 text-[9px] text-focus hover:underline">Time point ${(this.nodes.get(e.time_point)?.timeIndex ?? 0) + 1}</button>` : ""}
-              ${e.section === "profile" ? "<span class=\"block px-1 text-[9px] text-ink-400\">Profile reference</span>" : ""}
-            </figure>`).join("")}
-          </div>
-        </section>` : ""}
-      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${i} 80% 72%)">${e.type === S ? "Time point " + (e.timeIndex + 1) : y(e.level + " · " + g(e.type))}</div>
-      <div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
-      <div class="mt-1 text-ink-300">${t.length} connections${e.type === S ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
-      ${a.length ? `<div class="mt-3 space-y-1">${a.map(([e, t]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${y(e)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${y(o(t))}</span></div>`).join("")}</div>` : ""}
-      ${b(e.props?.identities, e.media, (e) => {
-			let t = this.nodes.get(e)?.timeIndex;
-			return t == null ? null : t + 1;
-		})}
-      ${r.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${r.map((e) => `<button data-node="${e.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(e.timeIndex) ? "border-ink-100 bg-ink-100 text-ink-900" : "border-ink-700 text-ink-300 hover:border-ink-300"}">${e.timeIndex + 1}</button>`).join("")}</div>` : ""}
-      ${Object.entries(n).map(([e, t]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${v(e)} 80% 62%)"></span>${y(g(e))} · ${t.length}</div>
-        ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
+		// MW patch (panel-lead, 2026-10-28, Nik): the panel markup lives in mw-panel.js.
+		let s = mwDetailHtml(this, e, { typeHue: v, looks: b }), c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
 		if (this.detailNode = e.id, c) {
 			let e = this.el.detail.querySelector("[data-preview]");
 			e?.addEventListener("error", () => e.remove(), { once: !0 });

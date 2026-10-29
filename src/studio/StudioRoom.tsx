@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent, type Keybo
 import 'pixi.js/unsafe-eval';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
+import '../vendor/graph-navigator/mw-panel.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
@@ -93,6 +94,30 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       onSelect: sel => {
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
+      },
+      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point.
+      identityOf: id => {
+        const shaped = shapedRef.current, raw = rawRef.current;
+        if (!shaped || !raw) return null;
+        const node = shaped.graph.nodes.find(n => n.id === id);
+        if (!node) return null;
+        const group = shaped.groups.get(id);
+        const own = group?.timepoints ?? raw.edges.filter(e => e.kind === 'time_point' && e.source === id).map(e => e.target);
+        return {
+          names: [{ id, label: node.label, timepoints: own }, ...(group?.members.filter(m => m.label !== node.label) ?? [])],
+          areas: (shaped.areas.get(id) ?? []).map(a => ({ id: a.id, label: a.label, timepoints: a.timepoints, members: a.members, present: a.present })),
+          disguises: shaped.disguises.filter(d => d.node === id || d.of === id),
+        };
+      },
+      sourceLines: async ids => {
+        const out: Record<string, string> = {};
+        for (let i = 0; i < ids.length; i += 120) {
+          const r = await fetch('/studio-api/source?project=' + encodeURIComponent(project) + '&tps=' + ids.slice(i, i + 120).map(encodeURIComponent).join(','), { headers: { Authorization: 'Bearer ' + token } });
+          if (!r.ok) throw Error('source ' + r.status);
+          const b = await r.json() as { slices?: { id: string; text: string }[] };
+          for (const s of b.slices ?? []) out[s.id] = s.text;
+        }
+        return out;
       },
     });
     navRef.current = nav;
