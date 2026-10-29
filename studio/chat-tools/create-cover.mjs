@@ -208,7 +208,7 @@ async function plan(ctx, project) {
   const coverPlace = cover_place ? placeOf(cover_place) : null;
   const nextUnsetCast = main_cast.find(c => !c.pictured);
   const next_step = !styled
-    ? 'Step 1 (Style Reference Sheet): Show 6 style exploration images with fill_fields(action: "explore", node: "the story look"), iterate if needed, and lock the chosen one with cover(action: "style_ref") plus genre and tone.'
+    ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, fall back to ChatGPT Image 2 with sample input via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref") plus genre and tone.'
     : nextUnsetCast
       ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover.`
       : !placeLocked
@@ -785,7 +785,11 @@ async function styleSheet(ctx, project, a, media_id) {
   const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
   const ids = (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked).slice(0, 5);
   const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
-  const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture)];
+  const sampleMediaIds = [...chat].reverse()
+    .flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : []))
+    .filter(f => f?.kind === 'image' && MEDIA_ID.test(String(f.media_id ?? '')) && f.media_id !== media_id)
+    .map(f => ({ media_id: f.media_id }));
+  const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture), ...sampleMediaIds].slice(0, 6);
   // Same pick, same trial, same workspace: the same sheet (Morpheus Wire answers a repeated key with the sheet it made).
   const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
   const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, ...(workspace_id ? { workspace_id } : {}), pictures, selected_by_person: true, idempotency_key: key }));

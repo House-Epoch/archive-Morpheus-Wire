@@ -791,7 +791,7 @@ function attachedNote(attachment, text) {
 // A look picture in words (EJ loop 7): when a picture becomes the story's look with no words for it, its style is read from the picture
 // once (medium, light, palette, texture; never its subject), so the look line every sketch and reply reads matches the picture (the chat
 // had offered "painterly" textures against a sunlit film-photograph reference).
-const LOOK_SYSTEM = 'Describe only the visual style of this picture in one dense line of plain words (MEDIA_STYLE_PREFIX): start with an explicit actual description of the medium (whether live-action 35mm film photography/cinematography, 2D hand-drawn cel animation, 3D CG animation, oil painting, or ink illustration), then lens depth-of-field and lighting geometry, color palette and grading contrast, and surface grain or linework texture. Never describe who or what is in it, and never name a person or place. At most 55 words.';
+const LOOK_SYSTEM = 'Describe only the visual style of this picture as a replicable core aesthetic prompt in one dense line of plain words (MEDIA_STYLE_PREFIX): if animation/illustration, define the exact animation type (2D cel-shaded anime, hand-painted gouache, 3D stylized render), linework weight, shading/cel detail, surface texture, palette, and lighting; if live-action film, define the camera/film stock aesthetic (e.g. 35mm anamorphic cinema), lens focal length & depth-of-field bokeh, lighting setup & contrast ratio, color grading palette, halation, and film grain. Never describe who or what is in it, and never name a person or place. At most 65 words.';
 // EJ: a person's, place's or object's picture is also kept in words on its record, so the story can be drawn again from text alone
 // (and the chat reads the look without the picture). What is in it only, never its style, which the look line holds.
 const SUBJECT_SYSTEM = {
@@ -824,7 +824,7 @@ export const lookDescriber = opts => {
   return media_id => describe(media_id, 'look');
 };
 
-const VISION_CACHE_SYSTEM = 'Describe this reference image in two dense plain-English clauses (at most 75 words total): (1) Explicit medium and visual style description (state clearly whether it is live-action photography/35mm cinematography, 2D hand-drawn animation, 3D CG render, or illustration/painting, plus camera lens rendering, lighting geometry, color grading/palette, and surface texture/grain); (2) Subject (who or what is shown, estimated age, hair, facial features, clothing/wardrobe, and setting). Never invent names.';
+const VISION_CACHE_SYSTEM = 'Analyze this reference image in two dense plain-English clauses (at most 85 words total) formatted as "Aesthetic prompt: ... Subject: ...": (1) Aesthetic prompt: a replicable prompt defining either the animation/illustration type, linework weight, shading/cel detail, texture, palette & lighting OR the live-action film/camera stock (e.g. 35mm anamorphic cinema), lens focal length & bokeh, lighting setup, color grading palette & film grain; (2) Subject: who or what is shown, estimated age, hair, facial features, clothing/wardrobe, and setting. Never invent names.';
 export async function describeAttachmentImage({ call, bytes, type }) {
   if (typeof call !== 'function' || !bytes?.length || !type) return '';
   const b64 = Buffer.from(bytes).toString('base64');
@@ -835,15 +835,19 @@ export async function describeAttachmentImage({ call, bytes, type }) {
     ],
     onText: () => undefined,
   }), 15000);
-  return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  return r === STILL ? '' : String(r?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 450);
 }
 
 export function uploadedImagesNote(entries = []) {
   const imgs = entries.filter(e => e?.role === 'user' && Array.isArray(e.files))
-    .flatMap(e => e.files.filter(f => f?.kind === 'image' && f.vision_summary));
+    .flatMap(e => e.files.filter(f => f?.kind === 'image'));
   if (!imgs.length) return '';
-  const lines = imgs.map(f => `- "${f.name}" (${f.id}${f.media_id ? ', media_id: ' + f.media_id : ''}): ${f.vision_summary}`);
-  return 'Cached reference images provided by the person in this chat (use their visual style, medium, lighting, palette, and character appearance; NEVER propose an unrelated look like "painterly" when they provided specific reference images):\n' + lines.join('\n');
+  const lines = imgs.map(f => `- "${f.name}" (${f.id}${f.media_id ? ', media_id: ' + f.media_id : ''}): ${f.vision_summary || 'User-provided reference image'}`);
+  return [
+    'Cached reference images provided by the person in this chat (NEVER propose an unrelated look like "painterly" when they provided specific reference images):',
+    ...lines,
+    'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference Sheet is not locked yet, ask them if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to generate the 6-cell Style Reference Sheet.',
+  ].join('\n');
 }
 
 /** Each document file with the text the Studio converted at upload (store.getAttachmentText); the other files as they are. */

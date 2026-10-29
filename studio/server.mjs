@@ -741,36 +741,54 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     const topPlace = [...locations].sort((a, b) => rankOf(b) - rankOf(a))[0] ?? null;
     const styleNode = styles[0] ?? null;
     const readNode = id => id ? saClient.call('story_atom_node', { project_id: project, node: id }).then(r => r?.structuredContent ?? null).catch(() => null) : Promise.resolve(null);
-    const [styleFull, placeFull, ...charFulls] = await Promise.all([
+    const [styleFull, placeFull, allCharFulls, allLocFulls] = await Promise.all([
       readNode(styleNode?.node ?? styleNode?.id),
       readNode(topPlace?.node ?? topPlace?.id),
-      ...topChars.map(c => readNode(c?.node ?? c?.id)),
+      Promise.all(characters.map(c => readNode(c?.node ?? c?.id))),
+      Promise.all(locations.map(l => readNode(l?.node ?? l?.id))),
     ]);
     const mediaOf = full => Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : [];
     const hasRole = (full, roles) => mediaOf(full).some(m => !m?.superseded && roles.includes(m?.role) && m?.media_id);
     const heldList = Array.isArray(heldNotes) ? heldNotes : [];
     const styleSheetLocked = hasRole(styleFull, ['style_ref']) || heldList.some(h => Boolean(h?.style_ref));
-    const castStatus = topChars.map((c, idx) => {
-      const full = charFulls[idx];
+    const charById = new Map(characters.map((c, idx) => [c?.node ?? c?.id, allCharFulls[idx]]));
+    const castStatus = topChars.map(c => {
+      const full = charById.get(c?.node ?? c?.id);
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
-      return { name: c.name, pictured: hasRole(full, ['icon', 'reference']) || heldPic };
+      return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
+    });
+    const allCastStatus = characters.map((c, idx) => {
+      const full = allCharFulls[idx];
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
+    });
+    const allLocStatus = locations.map((l, idx) => {
+      const full = allLocFulls[idx];
+      const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(l.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
+      return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
     const placeNodeObj = placeFull?.node ?? placeFull ?? topPlace;
-    const placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
-    const coverLocked = Boolean(overview?.cover?.media_id) || hasRole(styleFull, ['cover']);
+    const placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference', 'sheet']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
+    const coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']);
     const nextUnsetChar = castStatus.find(c => !c.pictured);
+    const missingCastIdentities = allCastStatus.filter(c => !c.pictured).map(c => c.name);
+    const missingLocIdentities = allLocStatus.filter(l => !l.pictured).map(l => l.name);
+    const projectTitle = overview?.name || overview?.title || project;
 
     if (!styleSheetLocked) {
-      activeStepNote = 'Step 1 (Style Reference Sheet): Confirm visual style/medium, genre & tone, show 6 style exploration images with fill_fields(action: "explore", node: "the story look"), iterate if asked, and lock the chosen one with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
+      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
     } else if (nextUnsetChar) {
       const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
-      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (first & fresh uses Z-Image; pass explore_id to edit/iterate a prior image via gpt-image-2, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
+      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
     } else if (!placeLocked && topPlace?.name) {
-      activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks and save with fill_fields(action: "write") before making the cover.`;
+      activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks, save with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${topPlace.name}"), and lock its identity picture before making the cover.`;
     } else if (!coverLocked && castStatus.length > 0) {
-      activeStepNote = `Step 4 (Cover Image): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to show portrait cover options, iterate if requested, and lock the chosen cover with cover(action: "set").`;
+      activeStepNote = `Step 4 (Movie Cover With Project Title): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to generate portrait movie cover options with the project title "${projectTitle}" written on the cover, iterate if requested, and lock the chosen cover with cover(action: "set") (which populates the project selection page).`;
+    } else if (missingCastIdentities.length > 0 || missingLocIdentities.length > 0) {
+      const nextTarget = missingCastIdentities[0] ?? missingLocIdentities[0];
+      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"). HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
     } else if (coverLocked) {
-      activeStepNote = 'Step 5 (Production Waves Ready): Style Reference Sheet, Main Character Identities, and Cover are all locked. Fill any remaining secondary cast/place/prop details, then run Morpheus Wire waves (references -> storyboards -> output).';
+      activeStepNote = 'Step 6 (Bootstrap Complete — Ready for Final Output Movement & Waves): Style Reference Sheet, Movie Cover, and 100% of Cast and Location identities are locked! You may now discuss final output movement and run Morpheus Wire waves (references -> storyboards -> output).';
     }
   } catch {}
 

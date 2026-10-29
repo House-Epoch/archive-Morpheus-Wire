@@ -754,49 +754,65 @@ test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with gr
   forgetWorld('project_anth');
 });
 
-test('explore style: prioritizes an existing character reference image as Image 1 and prefixes "Create a new image, copy style from image 1."', async () => {
+test('explore style bootstrap: first pass practices the analyzed core aesthetic prompt on Z-Image (first_base: true), and falls back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input when failing to get close enough', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   forgetWorld('project_style_copy');
   const sent = [];
   const fakeJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const chatHistory = [
+    {
+      role: 'user',
+      content: 'Here are two sample images from the film look I want.',
+      files: [
+        { id: 'att_1', name: 'sample1.jpg', kind: 'image', media_id: 'media_sample_1', vision_summary: 'Aesthetic prompt: Live-action 35mm anamorphic film photography, shallow depth of field, warm amber tungsten lantern lighting against cool slate shadows, natural Kodak 2383 film grain. Subject: Young woman in indigo coat.' },
+        { id: 'att_2', name: 'sample2.png', kind: 'image', media_id: 'media_sample_2', vision_summary: 'Aesthetic prompt: High-contrast chiaroscuro rim light and wet stone reflections. Subject: Courtyard at night.' },
+      ],
+    },
+  ];
   const ctx = {
     project: 'project_style_copy',
     person: { id: 'u1' },
-    mediaBytes: async id => (id === 'media_mei_ref' ? fakeJpg : null),
-    sa: async (name, args) => {
-      if (name === 'story_atom_find' && args.kind === 'characters') {
-        return { structuredContent: { nodes: [{ node: 'character_mei', kind: 'characters', name: 'Mei' }] } };
-      }
-      if (name === 'story_atom_node' && args.node === 'character_mei') {
-        return {
-          structuredContent: {
-            node: { node: 'character_mei', kind: 'characters', name: 'Mei', fields: { appearance: '24-year-old woman in an indigo coat.' } },
-            media: [{ role: 'reference', media_id: 'media_mei_ref' }],
-          },
-        };
-      }
-      return { structuredContent: { nodes: [] } };
-    },
+    store: { readChat: async () => chatHistory },
+    mediaBytes: async id => (id === 'media_sample_1' ? fakeJpg : id === 'media_sample_2' ? fakePng : null),
+    exploreBytes: async id => (/^ex_/.test(id) ? fakePng : null),
+    sa: async () => ({ structuredContent: { nodes: [] } }),
     explore: async options => {
-      sent.push(...options);
+      sent.push(options);
       return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label }));
     },
   };
-  const desc = 'Live-action 35mm film photography and cinematography, anamorphic shallow depth of field, warm amber tungsten lantern lighting against cool slate shadows, natural Kodak 2383 film grain';
-  const out = await tool.handler(ctx, {
+
+  // Pass 1 (Bootstrap Practice): Analyzes the sample images' core aesthetic prompt and practices replicating it on Z-Image (first_base: true, no image input)
+  const firstOut = await tool.handler(ctx, {
     action: 'explore',
     node: 'the story look',
-    candidate_style: desc,
   });
-  assert.equal(out.type, 'style');
-  assert.equal(sent.length, 6);
-  for (const o of sent) {
-    assert.ok(o.prompt.startsWith('Create a new image, copy style from image 1. '), 'must prefix style copy instruction');
-    assert.ok(o.prompt.includes('Live-action 35mm film photography'), 'must include explicit medium description');
-    assert.equal(o.references?.length, 1, 'must pass the existing reference image as Image 1');
+  assert.equal(firstOut.type, 'style');
+  assert.equal(sent.at(-1).length, 6);
+  for (const o of sent.at(-1)) {
+    assert.equal(o.first_base, true, 'first style pass practices the aesthetic prompt via Z-Image (first_base: true)');
+    assert.equal(o.references, undefined, 'no image input on first prompt-practice pass');
+    assert.ok(o.prompt.includes('Live-action 35mm anamorphic film photography'), 'must inject analyzed aesthetic prompt from sample 1');
+    assert.ok(o.prompt.includes('High-contrast chiaroscuro rim light'), 'must inject analyzed aesthetic prompt from sample 2');
+  }
+
+  // Pass 2 (Fallback to ChatGPT Image 2 with given samples as input when Pass 1 fails to get close enough):
+  const fallbackOut = await tool.handler(ctx, {
+    action: 'explore',
+    node: 'the story look',
+    use_sample_input: true,
+  });
+  assert.equal(fallbackOut.type, 'style');
+  assert.equal(sent.at(-1).length, 6);
+  for (const o of sent.at(-1)) {
+    assert.ok(o.prompt.startsWith('Create a new image, copy style from image 1. '), 'must prefix style copy instruction on fallback');
+    assert.ok(o.prompt.includes('Live-action 35mm anamorphic film photography'), 'must still include the aesthetic prompt');
+    assert.equal(o.references?.length, 2, 'must pass all given sample images as references to gpt-image-2');
     assert.equal(o.references[0].type, 'image/jpeg');
-    assert.equal(o.first_base, undefined, 'must not set first_base when Image 1 reference is provided');
+    assert.equal(o.references[1].type, 'image/png');
+    assert.equal(o.first_base, undefined, 'must not set first_base when falling back to gpt-image-2 with sample image inputs');
   }
   forgetWorld('project_style_copy');
 });
