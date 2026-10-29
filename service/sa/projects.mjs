@@ -76,25 +76,34 @@ export async function resolveProject(store, id) {
   }
 }
 
-export const publicProjectId = project => project?.identity_id || project?.id;
+// `project_id` is the key persisted by existing consumers (Studio chats, media,
+// and project metadata). UUIDs remain accepted as aliases, but must not replace
+// that storage key in public responses.
+export const publicProjectId = project => project?.id;
 
 export async function publicizeProjectReferences(store, userId, value) {
   const resolved = new Map();
-  const publicId = async id => {
-    if (typeof id !== 'string') return id;
+  const projectOf = async id => {
+    if (typeof id !== 'string') return null;
     if (resolved.has(id)) return resolved.get(id);
     const project = await resolveProject(store, id).catch(error => {
       if (missingProjectIdentityColumn(error)) return null;
       throw error;
     });
-    const result = project?.owner_id === userId ? publicProjectId(project) : id;
-    resolved.set(id, result);
-    return result;
+    const owned = project?.owner_id === userId ? project : null;
+    resolved.set(id, owned);
+    return owned;
+  };
+  const publicId = async id => {
+    if (typeof id !== 'string') return id;
+    return (await projectOf(id))?.id ?? id;
   };
   const visit = async item => {
     if (Array.isArray(item)) return Promise.all(item.map(value => visit(value)));
     if (!item || typeof item !== 'object') return item;
     const projectId = typeof item.project_id === 'string' ? await publicId(item.project_id) : null;
+    const project = typeof item.project_id === 'string' ? await projectOf(item.project_id) : null;
+    const identityId = project?.identity_id && project.identity_id !== project.id ? project.identity_id : null;
     const out = {};
     for (const [field, child] of Object.entries(item)) {
       if (field === 'project_id') out[field] = await publicId(child);
@@ -104,6 +113,7 @@ export async function publicizeProjectReferences(store, userId, value) {
         out[field] = { ...await visit(child), id: await publicId(child.id) };
       else out[field] = await visit(child, field);
     }
+    if (identityId && !Object.hasOwn(out, 'identity_id')) out.identity_id = identityId;
     const contentText = Object.getOwnPropertyDescriptor(item, 'content_text');
     if (contentText && typeof contentText.value === 'string' && typeof item.project_id === 'string' && !Object.hasOwn(out, 'content_text'))
       Object.defineProperty(out, 'content_text', { ...contentText, value: contentText.value.replaceAll(item.project_id, projectId) });
