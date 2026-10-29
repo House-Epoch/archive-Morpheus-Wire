@@ -63,7 +63,7 @@ test('structured output: responseFormat becomes text.format json_schema', async 
   assert.equal(out.format, 'json_schema');
 });
 
-test('429 is waited out and the same responses call is retried until it goes through', async () => {
+test('a 429 is waited out (Retry-After) and the same responses call retried; at most 3 retries (governor.mjs, incident 2026-10-29)', async () => {
   const { fetch, seen } = fakeFetch([
     reply(429, { error: { code: 'rate_limit_exceeded', message: 'slow down' } }, { 'retry-after-ms': '1' }),
     reply(200, { id: 'r', output: [{ type: 'message', content: [{ type: 'output_text', text: 'done' }] }] }),
@@ -77,9 +77,10 @@ test('429 is waited out and the same responses call is retried until it goes thr
   assert.equal(waits[0].code, 'rate_limit_exceeded');
 });
 
-test('an insufficient_quota answer is final (not waited out)', async () => {
-  const { fetch } = fakeFetch([reply(429, { error: { code: 'insufficient_quota', message: 'no credit' } })]);
-  await assert.rejects(callModel({ model: 'gpt-6-luna', tools: [TOOL], messages: [{ role: 'user', content: 'u' }], config: config(fetch) }), /http 429/);
+test('an insufficient_quota answer is final (not waited out) and stops the build: quota_exhausted', async () => {
+  const { fetch, seen } = fakeFetch([reply(429, { error: { code: 'insufficient_quota', message: 'no credit' } })]);
+  await assert.rejects(callModel({ model: 'gpt-6-luna', tools: [TOOL], messages: [{ role: 'user', content: 'u' }], config: config(fetch) }), { code: 'quota_exhausted' });
+  assert.equal(seen.length, 1);
 });
 
 test('without tools: the call stays on /chat/completions with the chat body', async () => {

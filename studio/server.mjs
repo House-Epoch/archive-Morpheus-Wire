@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
-import { preGraph } from './skills/pre-graph/index.mjs';
+import { preGraph, statusOf } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
@@ -490,8 +490,7 @@ function launchPregraph(person, state) {
   build()
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null;
-      state.status = !r.done ? r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'
-        : r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified';
+      state.status = statusOf(r);
       state.finished = new Date().toISOString();
       invalidateStoryCache(state.project);
       persistRun(state);
@@ -549,7 +548,9 @@ async function resumePregraph(person, id, { approved = true } = {}) {
 async function pregraphView(person, id) {
   const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  if (state.status === 'graph_missing' || state.status === 'graph_unverified') {
+  // Only an unconfirmed readback (lag) may be confirmed from the project's story. graph_missing means the readback was empty;
+  // facts from an earlier build must not turn it into done (run pg_5cf584cf, 2026-10-29).
+  if (state.status === 'graph_unverified') {
     const cached = projectStoryCache.get(`${person.id}:${state.project}`)?.data
       ?? await getProjectStoryContext(person, state.project).catch(() => null);
     if (cached && (cached.characters?.length > 0 || cached.locations?.length > 0 || Number(cached.timePoints) > 0)) {

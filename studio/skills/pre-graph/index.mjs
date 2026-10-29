@@ -18,8 +18,12 @@ export const PRE_GRAPH = {
   output: 'Resolves to { project, mvg, done, status, result }. Workflow completion is distinct from canonical graph readback; mvg is true only when saved graph nodes are confirmed.',
 };
 
-/** The run status the operator route reports for a finished result. */
-const statusOf = r => r.done ? r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified'
+/**
+ * The run status the Studio route reports for a finished result. A build the engine aborted (r.abort: auth_failed,
+ * quota_exhausted, budget_exhausted, model_not_allowed) is failed before anything else, even when the result says done.
+ */
+export const statusOf = r => r.blocked && r.abort ? 'failed'
+  : r.done ? r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified'
   : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped';
 
 /**
@@ -32,5 +36,5 @@ export async function preGraph({ client, project, source, report = () => {}, rec
   let mvg = false;
   const seen = e => { if (e?.type === 'mvg') mvg = true; return report(e); };
   const result = await run({ client, project, source, report: seen, record, signal, stage1Only, ...(scope ? { scope } : {}), ...(config ? { config } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
-  return { project, mvg: mvg && result.graph_status === 'satisfied', done: Boolean(result.done), status: statusOf(result), result };
+  return { project, mvg: mvg && result.graph_status === 'satisfied', done: Boolean(result.done) && !result.blocked, status: statusOf(result), result };
 }

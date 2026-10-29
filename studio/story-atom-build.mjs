@@ -30,6 +30,11 @@ export async function runStoryAtomBuild({ call, project, report = () => undefine
       report({ type: 'build_job', ...(job != null ? { job } : {}), ...(r.stage ? { stage: r.stage } : {}) });
     }
     if (r.status === 'failed') throw new Error(String(r.error?.message ?? r.error ?? 'build_failed'));
+    // The engine stopped the build (a refused sign-in, an empty quota, a spent call budget): the run ended but the build is not done.
+    // The abort code and reason travel on so the Studio reports it failed.
+    if (r.done && (r.result?.blocked || r.workflow_graph_status === 'blocked')) {
+      return { result: { ...(r.result ?? {}), done: false, blocked: true, graph_status: 'blocked', run } };
+    }
     if (r.done || r.status === 'done') {
       const graphReadback = r.graph_readback ?? r.result?.graph_readback ?? null;
       const saved = graphReadback?.status === 'saved' && Number(graphReadback?.counts?.nodes) > 0;

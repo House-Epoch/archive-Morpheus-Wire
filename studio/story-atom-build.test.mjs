@@ -50,3 +50,22 @@ test('runStoryAtomBuild: a failed run throws Story Atom\'s error; a stop ends th
   const { result } = await runStoryAtomBuild({ call: running, project: P, signal: stop.signal, sleep: async () => undefined });
   assert.deepEqual(result, { done: false, stopped: true, run: 'run_3' });
 });
+
+test('a build Story Atom stopped on a refused sign-in is not done: blocked with its abort and reason, no mvg', async () => {
+  const events = [];
+  let polls = 0, slept = 0;
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_401' } : (polls++, {
+    run: 'run_401', status: 'done', done: true, workflow_graph_status: 'blocked', graph_status: 'blocked',
+    graph_readback: { status: 'empty', counts: { nodes: 0 } },
+    result: { done: false, blocked: true, abort: 'auth_failed', reason: 'provider answered 401; build stopped (sign in to Connect and start again)', time_points: 0 },
+  });
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async () => { slept++; } });
+  assert.equal(result.done, false);
+  assert.equal(result.blocked, true);
+  assert.equal(result.abort, 'auth_failed');
+  assert.match(result.reason, /401/);
+  assert.equal(result.graph_status, 'blocked');
+  assert.equal(result.run, 'run_401');
+  assert.deepEqual({ polls, slept }, { polls: 1, slept: 0 });
+  assert.equal(events.some(e => e.type === 'mvg'), false);
+});
