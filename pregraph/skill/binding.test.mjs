@@ -9,6 +9,7 @@ import {
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
   canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
   normPersonas, splitPersonas,
+  proseWindowText, charSnippets, rankCharCandidates, CHAR_W2_SNIPPET_WORDS, CHAR_W2_MOMENTS, CHAR_W2_MAX_CANDIDATES,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { bestName } from './names.mjs';
@@ -1418,4 +1419,178 @@ test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_c
 
   // 3. Persona Green Ranger -> Tommy Taylor recorded
   assert.ok(out.personas.some(p => p.a === 'c_tommy_ranger' && p.b === 'c_tommy_full'), 'Green Ranger persona of Tommy Taylor recorded');
+});
+
+const tpIdOf = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+const normSpace = s => String(s).replace(/\s+/g, ' ').trim();
+const CHAR_CONFIG = { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna' };
+const NO_MATCH = JSON.stringify({ role: '', same_as: null, persona_of: null, evidence: '' });
+
+test('proseWindowText: same -3..+2 window wave 1 sends, [id] prefixed, clamped at graph edges', async () => {
+  const { runTwoWaveCharacters } = await import('./binding.mjs');
+  const tps = Array.from({ length: 8 }, (_, i) => ({ id: tpIdOf(i), text: `Line ${i} text.` }));
+  const nodes = [
+    { id: 'c_mid', kind: 'characters', name: 'Alpha Stone', time_points: [tpIdOf(4)] },
+    { id: 'c_first', kind: 'characters', name: 'Bria Vale', time_points: [tpIdOf(0)] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes });
+  const want = (lo, hi) => tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
+  assert.equal(proseWindowText(g, 4), want(1, 6));
+  assert.equal(proseWindowText(g, 0), want(0, 2));
+  assert.equal(proseWindowText(g, 7), want(4, 7));
+  assert.equal(proseWindowText(g, 4, 1, 1), want(3, 5));
+
+  const wave1Prose = new Map();
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    if (callType === 'binding_characters_wave1') wave1Prose.set(body.target.id, body.prose_window);
+    return { text: NO_MATCH };
+  };
+  await runTwoWaveCharacters({ config: CHAR_CONFIG, ask, record: async () => {}, project: 'test_proj', signal: null },
+    g, new Map(), g.byKind('characters'), null);
+  assert.equal(wave1Prose.get('c_mid'), proseWindowText(g, 4), 'wave 1 sends exactly the helper window');
+  assert.equal(wave1Prose.get('c_first'), proseWindowText(g, 0), 'wave 1 clamps at the start');
+});
+
+test('charSnippets: <=2 verbatim snippets of <=50 words, own time point id, name centred case-insensitively, own-moment fallback', () => {
+  const filler = (k, n) => Array.from({ length: n }, (_, j) => `k${k}x${j}`).join(' ');
+  const texts = [0, 1, 2, 3, 4, 5, 6].map(k => filler(k, 120));
+  texts[5] = `${filler(5, 60)} MARA VELL ${filler(5, 59)}`;
+  const tps = texts.map((text, i) => ({ id: tpIdOf(i), text }));
+  const source = normSpace(tps.map(t => t.text).join(' '));
+  const verbatim = s => assert.ok(source.includes(normSpace(s.text)), `snippet is verbatim: ${s.text.slice(0, 40)}`);
+
+  // Three moments, no name hit in the first two windows: capped at 2, centred on each own time point.
+  const gA = indexGraph({ time_points: tps, nodes: [{ id: 'c_m', kind: 'characters', name: 'Mara Vell', time_points: [tpIdOf(0), tpIdOf(2), tpIdOf(5)] }] });
+  const snipsA = charSnippets(gA, gA.nodes.get('c_m'));
+  assert.equal(CHAR_W2_MOMENTS, 2);
+  assert.equal(snipsA.length, 2, 'at most 2 snippets');
+  assert.deepEqual(snipsA.map(s => s.at), [tpIdOf(0), tpIdOf(2)]);
+  for (const s of snipsA) {
+    verbatim(s);
+    assert.ok(s.text.split(' ').length <= CHAR_W2_SNIPPET_WORDS, 'at most 50 words');
+  }
+  assert.ok(snipsA[0].text.split(' ').includes('k0x0'), 'name-not-found: centred on own time point start (first moment)');
+  assert.ok(snipsA[1].text.split(' ').includes('k2x0'), 'name-not-found: centred on own time point start (second moment)');
+
+  // Name present in the window: snippet is centred on it, matched case-insensitively.
+  const g = indexGraph({ time_points: tps, nodes: [{ id: 'c_m', kind: 'characters', name: 'Mara Vell', time_points: [tpIdOf(5)] }] });
+  const snipsB = charSnippets(g, g.nodes.get('c_m'));
+  assert.equal(snipsB.length, 1);
+  assert.equal(snipsB[0].at, tpIdOf(5));
+  verbatim(snipsB[0]);
+  assert.equal(snipsB[0].text.split(' ').length, CHAR_W2_SNIPPET_WORDS);
+  assert.ok(snipsB[0].text.includes('MARA VELL'), 'name found case-insensitively and kept in the snippet');
+});
+
+test('runTwoWaveCharacters wave 2: target and every candidate carry snippets from their own time points', async () => {
+  const { runTwoWaveCharacters } = await import('./binding.mjs');
+  const tps = [
+    { id: 'time_point_0001', text: 'Ada Lin walks in. Ada waves.' },
+    { id: 'time_point_0002', text: 'Brock Hale sits quietly by the door.' },
+    { id: 'time_point_0003', text: 'Later, Ada Lin returns with coffee.' },
+  ];
+  const nodes = [
+    { id: 'c_ada', kind: 'characters', name: 'Ada Lin', time_points: ['time_point_0001', 'time_point_0003'] },
+    { id: 'c_brock', kind: 'characters', name: 'Brock Hale', time_points: ['time_point_0002'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes });
+  const wave2Bodies = new Map();
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    if (callType === 'binding_characters_wave2') wave2Bodies.set(body.target.id, body);
+    return { text: NO_MATCH };
+  };
+  await runTwoWaveCharacters({ config: CHAR_CONFIG, ask, record: async () => {}, project: 'test_proj', signal: null },
+    g, new Map(), g.byKind('characters'), null);
+
+  const ada = wave2Bodies.get('c_ada');
+  assert.deepEqual(ada.target.snippets.map(s => s.at), ['time_point_0001', 'time_point_0003']);
+  for (const s of ada.target.snippets) assert.ok(s.text.includes('Ada Lin'), 'target snippet holds the target name');
+  assert.equal(ada.candidate_roots.length, 1);
+  const brockCand = ada.candidate_roots[0];
+  assert.equal(brockCand.id, 'c_brock');
+  assert.deepEqual(brockCand.snippets.map(s => s.at), ['time_point_0002']);
+  assert.ok(brockCand.snippets[0].text.includes('Brock Hale sits quietly'), 'candidate snippet comes from its own time point');
+
+  const brock = wave2Bodies.get('c_brock');
+  assert.equal(brock.candidate_roots[0].id, 'c_ada');
+  assert.deepEqual(brock.candidate_roots[0].snippets.map(s => s.at), ['time_point_0001', 'time_point_0003']);
+  assert.ok(brock.target.snippets[0].text.includes('Brock Hale'));
+});
+
+test('rankCharCandidates: shared wave-1 role beats story proximity', () => {
+  const target = { id: 't', name: 'Oren Pike', idx: [10] };
+  const roles = new Map([['t', 'guard'], ['near', 'clerk'], ['far', 'guard']]);
+  const near = { id: 'near', name: 'Vesna Holt', idx: [11] };
+  const far = { id: 'far', name: 'Quill Dane', idx: [90] };
+  assert.deepEqual(rankCharCandidates(target, [near, far], roles).map(o => o.id), ['far', 'near']);
+});
+
+test('rankCharCandidates: among the same role, nearer idx first; nodes without idx last; original order breaks ties', () => {
+  const target = { id: 't', name: 'Oren Pike', idx: [10] };
+  const roles = new Map([['t', 'guard'], ['c1', 'guard'], ['c2', 'guard'], ['c3', 'guard'], ['n0', 'guard'], ['d', 'clerk']]);
+  const others = [
+    { id: 'c1', name: 'Quill Dane', idx: [50] },
+    { id: 'c2', name: 'Vesna Holt', idx: [12] },
+    { id: 'c3', name: 'Bryn Fox', idx: [30] },
+    { id: 'n0', name: 'Ilka Moss' },
+    { id: 'd', name: 'Teo Marsh', idx: [11] },
+  ];
+  assert.deepEqual(rankCharCandidates(target, others, roles).map(o => o.id), ['c2', 'c3', 'c1', 'n0', 'd']);
+});
+
+test('rankCharCandidates: limit respected, never the target, no duplicates', () => {
+  const target = { id: 't', name: 'Oren Pike', idx: [0] };
+  const roles = new Map([['t', 'guard']]);
+  const others = [target, ...Array.from({ length: 40 }, (_, i) => ({ id: `o${i}`, name: `Name${i}Xy`, idx: [i + 1] })), { id: 'o3', name: 'Name3Xy', idx: [4] }];
+  const three = rankCharCandidates(target, others, roles, 3);
+  assert.equal(three.length, 3);
+  assert.ok(!three.some(o => o.id === 't'), 'target excluded');
+  assert.equal(new Set(three.map(o => o.id)).size, 3, 'no duplicates');
+  const dflt = rankCharCandidates(target, others, roles);
+  assert.equal(dflt.length, CHAR_W2_MAX_CANDIDATES);
+  assert.equal(new Set(dflt.map(o => o.id)).size, dflt.length);
+  assert.ok(!dflt.some(o => o.id === 't'));
+});
+
+test('rankCharCandidates: name-filter matches stay first, in front of a same-role near neighbour', () => {
+  const target = { id: 't', name: 'Oren Pike', idx: [10] };
+  const roles = new Map([['t', 'guard'], ['sameNear', 'guard'], ['match', 'clerk']]);
+  const others = [
+    { id: 'sameNear', name: 'Vesna Holt', idx: [11] },
+    { id: 'match', name: 'Oren', idx: [900] },
+  ];
+  assert.deepEqual(rankCharCandidates(target, others, roles).map(o => o.id), ['match', 'sameNear']);
+});
+
+test('runTwoWaveCharacters wave 2 fallback: 32 roots with no shared tokens send 25 candidates ranked by role then proximity', async () => {
+  const { runTwoWaveCharacters } = await import('./binding.mjs');
+  const NAMES = ['Aldren', 'Bastra', 'Corvin', 'Dellis', 'Emeric', 'Fenwick', 'Galvan', 'Hestia', 'Ivanor', 'Jorund', 'Kestrel',
+    'Lysand', 'Mordec', 'Nerissa', 'Orlaith', 'Pellam', 'Quorin', 'Rendal', 'Sabrix', 'Tamsin', 'Ulrick', 'Varden', 'Wrenna',
+    'Xandor', 'Yselda', 'Zephyr', 'Ambrose', 'Brynja', 'Cassian', 'Delaney', 'Evander', 'Frisca', 'Gideon'];
+  const COURIERS = new Set([0, 5, 20, 28]);
+  const tps = Array.from({ length: 100 }, (_, i) => ({ id: tpIdOf(i), text: `Scene ${i} is quiet.` }));
+  const nodes = NAMES.map((name, k) => ({ id: `c${k}`, kind: 'characters', name, time_points: [tpIdOf(3 * k)] }));
+  const g = indexGraph({ time_points: tps, nodes });
+  let captured = null;
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    if (callType === 'binding_characters_wave1') {
+      const k = Number(body.target.id.slice(1));
+      return { text: JSON.stringify({ role: COURIERS.has(k) ? 'courier' : 'clerk', same_as: null, persona_of: null, evidence: '' }) };
+    }
+    if (callType === 'binding_characters_wave2' && body.target.id === 'c0') captured = body.candidate_roots.map(x => x.id);
+    return { text: NO_MATCH };
+  };
+  await runTwoWaveCharacters({ config: CHAR_CONFIG, ask, record: async () => {}, project: 'test_proj', signal: null },
+    g, new Map(), g.byKind('characters'), null);
+
+  // Same role (courier) first by distance from c0 (idx 0): 5, 20, 28; then the rest by distance (ascending k).
+  const restInOrder = Array.from({ length: 31 }, (_, i) => i + 1).filter(k => !COURIERS.has(k));
+  const expected = [5, 20, 28, ...restInOrder].slice(0, CHAR_W2_MAX_CANDIDATES).map(k => `c${k}`);
+  assert.equal(captured.length, 25);
+  assert.deepEqual(captured, expected);
+  assert.ok(captured.includes('c28'), 'far same-role root reaches the list (not the arbitrary first 25)');
+  assert.ok(!captured.includes('c26'), 'arbitrary-first-25 tail is not sent');
 });
