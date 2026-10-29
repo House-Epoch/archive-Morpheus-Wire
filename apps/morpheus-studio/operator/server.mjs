@@ -56,7 +56,9 @@ const env = process.env;
 // Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
 // unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
 const LOCAL = env.STUDIO_LOCAL === '1';
-const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs'), ...await import('./local/serve-explore.mjs') } : null;
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs'), ...await import('./local/serve-explore.mjs'), ...await import('./local/cloud-write-guard.mjs') } : null;
+// Outbound trace (evidence, local mode only): installed before any other network call this process makes.
+if (LOCAL && env.STUDIO_TRACE_OUTBOUND === '1') (await import('./local/fetch-trace.mjs')).installFetchTrace({ log: line => console.log(line) });
 const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
 const LOCAL_PERSON = Object.freeze({ id: 'local', email: 'local@localhost', name: 'Local', jwt: '' });
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -99,7 +101,9 @@ const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1';
 if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
 const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
 if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud' }));
-const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
+// Local mode (D14): sa and sdk are the local Story Atom host, reached with its secret header and no bearer. mw keeps the connector's token.
+const localHostService = service => LOCAL && (service === 'sa' || service === 'sdk');
+const tokenless = service => localHostService(service) || (SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS)));
 const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
 const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 if (!LOCAL && (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
@@ -114,7 +118,25 @@ if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, n
   const moved = await localDb.migrateLegacyObjects().catch(e => ({ migrated: 0, failed: [{ code: e.code || 'error' }] }));
   if (moved.migrated || moved.failed.length) console.log('[local] legacy object migration', JSON.stringify(moved));
 }
-const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
+// The cloud origins as configured. The connector keeps them: they are the OAuth resource strings (connector.mjs). Local mode moves SERVICES to the local host below.
+const CLOUD_SERVICES = Object.freeze({ ...SERVICES });
+const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: CLOUD_SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
+// Local mode (D14): the provider forwarder (OpenAI, Replicate, Higgsfield through the cloud proxy with the person's bearer), then the
+// local Story Atom host, whose OpenAI calls go only through that forwarder. Both start before the first request.
+const providerServe = LOCAL ? { serveOrigin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE, tokenFor: () => connector.token('sa') } : null;
+const providerLoopback = LOCAL ? await local.startProviderLoopback(providerServe) : null;
+const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({ openaiBase: providerLoopback.openaiBase }) : null;
+if (LOCAL) {
+  console.log(JSON.stringify({ studio_sa: 'local-host', origin: saHost.origin }));
+  Object.assign(SERVICES, { sa: saHost.origin, sdk: saHost.origin });
+}
+// The local Story Atom host's secret header (story-atom-host.mjs): every request to it carries this, and none carries an Origin.
+const localHostHeaders = service => {
+  if (!localHostService(service)) return {};
+  if (!saHost) throw fail(503, 'local_story_atom_not_started');
+  return { [saHost.secretHeader]: saHost.secret };
+};
+const originOf = url => { try { return new URL(url).origin; } catch { return ''; } };
 // One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
 // The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn.
 const mediaMirror = LOCAL ? local.createMediaMirror({ db: localDb, callTool: (name, args) => mediaTools(LOCAL_PERSON, mcp).call(name, args) }) : null;
@@ -202,11 +224,11 @@ async function cloudToken(person, service = 'sa') {
 const sessions = new Map();
 let rpcSeq = 0;
 async function rpc(service, token, method, params, sessionId) {
-  const mcpPath = service === 'sdk' && tokenless(service) ? '/internal/sdk/mcp' : '/mcp';
+  const mcpPath = service === 'sdk' && (LOCAL || tokenless(service)) ? '/internal/sdk/mcp' : '/mcp';
   const r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
     method: 'POST', signal: AbortSignal.timeout(120000),
     headers: {
-      ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), ...localHostHeaders(service), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
       'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
@@ -219,6 +241,22 @@ async function rpc(service, token, method, params, sessionId) {
     : JSON.parse(text);
   if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message });
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
+}
+// Local mode: a Studio project first made in the cloud Story Atom is listed locally, but the local Story Atom has no row for it.
+// Before a local sa/sdk call names one of the Studio's own projects (its studio_projects row, the same read GET
+// /studio-api/projects/:id merges in), that id is adopted into the local Story Atom under the same id. Ids that are not Story
+// Atom project ids are not adopted and reach Story Atom unchanged.
+const adoptedLocalProjects = new Set();
+async function adoptLocalProject(person, projectId) {
+  if (adoptedLocalProjects.has(projectId) || !/^project_[a-f0-9]{32}$/.test(projectId)) return;
+  const own = (await store.getProjects(person.id))[projectId];
+  if (!own) return;
+  try { await saHost.ensureProject({ project_id: projectId, name: typeof own.name === 'string' ? own.name : '' }); }
+  catch (error) {
+    console.error(JSON.stringify({ local_project_adopt_failed: projectId, code: error?.message ?? 'error' }));
+    throw fail(502, 'local_project_adopt_failed');
+  }
+  adoptedLocalProjects.add(projectId);
 }
 async function mcp(person, service, retried = false) {
   const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person, service);
@@ -233,6 +271,7 @@ async function mcp(person, service, retried = false) {
   }
   // A 401 means the token is stale: drop it and the MCP session, then retry the call once on fresh ones.
   const call = async (name, args) => {
+    if (localHostService(service) && typeof args?.project_id === 'string') await adoptLocalProject(person, args.project_id);
     try { return (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId)).result; }
     catch (error) {
       if (error.status !== 401 || retried) throw error;
@@ -240,7 +279,10 @@ async function mcp(person, service, retried = false) {
       return (await mcp(person, service, true)).call(name, args);
     }
   };
-  return { ...s, call };
+  const client = { ...s, call };
+  // Local mode: the Morpheus Wire client answers through the cloud-write guard (local/cloud-write-guard.mjs, D12). No local
+  // handler is wired, so the redirected writes (link_node_media, media uploads) fail closed as local_mode_unavailable.
+  return LOCAL && service === 'mw' ? local.guardCloudClient({ service, client, local: {} }) : client;
 }
 
 const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
@@ -324,7 +366,9 @@ app.get('/studio-api/stream', route(async (req, res) => {
   catch (error) { logStreamFailed(project, 'open_workspace', error.status, error.message); throw error; }
   const spec = opened?._meta?.stream;
   if (opened?.isError || !spec?.url || !spec.token) { logStreamFailed(project, 'open_workspace', null, resultText(opened) || 'no stream ticket'); throw fail(502, 'stream_unavailable'); }
-  const upstream = await fetch(spec.url, { headers: { Authorization: 'Bearer ' + spec.token }, cache: 'no-store' });
+  // Local mode: the ticket's stream must be on the local Story Atom host; nothing else is sent a bearer.
+  if (LOCAL && originOf(spec.url) !== saHost.origin) { logStreamFailed(project, 'origin', null, 'stream is not on the local Story Atom host'); throw fail(502, 'stream_unavailable'); }
+  const upstream = await fetch(spec.url, { headers: { Authorization: 'Bearer ' + spec.token, ...localHostHeaders('sdk') }, cache: 'no-store' });
   if (!upstream.ok || !upstream.body) {
     logStreamFailed(project, 'upstream', upstream.status, (await upstream.text().catch(() => '')) || upstream.statusText, spec.token);
     throw fail(502, 'stream_failed');
@@ -1326,7 +1370,12 @@ app.post('/studio-api/wallet/request', route(async (req, res) => {
 
 // Higgsfield connection: Morpheus Wire owns the person's OAuth connection (/providers/*); the Studio only reads its
 // status and starts its sign-in, as the person (their cloud token), from the homepage origin Morpheus allows.
+// Local mode: a /providers call that writes to the cloud is refused before any request (guard audit #16, #17).
+function refuseLocalCloudWrite(method, pathname) {
+  if (LOCAL && local.isCloudWritePath(method, '/providers' + pathname, line => console.log(JSON.stringify(line))).blocked) throw fail(403, 'local_mode_unavailable');
+}
 async function providersCall(person, method, pathname) {
+  refuseLocalCloudWrite(method, pathname);
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + await cloudToken(person, 'mw'), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
@@ -1341,6 +1390,7 @@ async function providersCall(person, method, pathname) {
 // Not connected -> 409 payer_not_connected, which never reaches Higgsfield. Morpheus failures -> 502 providers_unavailable,
 // retryable for 5xx, 408 and 429 so an image submit can retry with its idempotency key.
 async function higgsfieldAccountCall(person, method, pathname, { body = null, idempotencyKey = null } = {}) {
+  refuseLocalCloudWrite(method, pathname);
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(60000),
     headers: {
@@ -1492,13 +1542,13 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 // connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
 const imagePayer = async (user, person) => {
   const { payer } = await prefs.get(user);
-  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
+  if (payer !== 'higgsfield') return { payer, usable: LOCAL || Boolean(env.HIGGSFIELD_API_KEY) };
   return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
 };
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
-  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  higgsfield: LOCAL ? higgsfieldClient({ key: 'via-proxy', fetchImpl: local.providerFetch(providerServe) }) : higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
   // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
   jobRoute: jobRouteFrom(env),
@@ -1543,8 +1593,13 @@ const server6 = LOOPBACK ? app.listen(PORT, '::1').on('error', () => undefined) 
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;
+// Local mode: the local Story Atom host and the provider forwarder close too. Best effort: a failure, or 5 s, never holds the exit.
+const closeLocalHosts = () => Promise.race([
+  Promise.allSettled([Promise.resolve().then(() => saHost?.close()), Promise.resolve().then(() => providerLoopback?.close())]),
+  new Promise(resolve => setTimeout(resolve, 5000).unref()),
+]);
 process.on('SIGTERM', () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  drain.drain().finally(() => { server.close(); server6?.close(); process.exit(0); });
+  drain.drain().finally(() => closeLocalHosts()).finally(() => { server.close(); server6?.close(); process.exit(0); });
 });
