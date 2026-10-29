@@ -4,7 +4,8 @@
 // runBinding runs both steps with main's CONFIG (effort low, one pass, noCodeMerges by default). Nothing is copied or re-run
 // here: the per-step stats are the ones runBinding already returns (round1.characters.stats, round1.locations.stats).
 // story_atom_pregraph_start runs time_graph and then this same execution (runPregraph -> runBinding), with the same stats.
-import { CONFIG, callModel } from '../../../pregraph/pregraph.mjs';
+import { CONFIG, callModel, allowedModels } from '../../../pregraph/pregraph.mjs';
+import { createGovernor } from '../../../pregraph/governor.mjs';
 import { BINDING_STEPS } from '../../../pregraph/skill/binding.mjs';
 import { startEngineRun } from '../../../service/sa/pregraph_runs.mjs';
 
@@ -27,8 +28,19 @@ export async function startGraphBindingRun(store, user, project_id, { config = C
   return startEngineRun(store, user, project_id, { config, kind: 'graphbinding_build', steps: BINDING_STEPS,
     work: async ({ client, report }) => {
       const { runBinding } = await import('../../../pregraph/skill/binding.mjs');
+      // Incident 2026-10-29: Binding alone shares one build governor (in-flight cap, call budget, retry policy) like
+      // runPregraph; a 401/403, an empty quota or a spent budget ends the run blocked, never as a finished graph.
+      const governor = config.governor ?? createGovernor({ maxInFlight: config.maxInFlight, budget: config.callBudget, models: allowedModels(config),
+        onRetry: e => report({ type: 'model_retry', ...e }) });
       report({ type: 'stage2_mode', mode: 'binding' });
-      const out = await runBinding({ client, project: project_id, ask: config.callModel ?? callModel, config, report });
+      let out;
+      try { out = await runBinding({ client, project: project_id, ask: config.callModel ?? callModel, config: { ...config, governor }, report }); }
+      catch (e) { if (!(e?.buildAbort && governor.aborted)) throw e; }
+      if (governor.aborted) {
+        const r = governor.reason, calls = governor.stats();
+        report({ type: 'blocked', abort: r.code, reason: r.message, calls });
+        return { done: false, blocked: true, abort: r.code, reason: r.message, calls, step_sequence: [...BINDING_STEPS] };
+      }
       report({ type: 'stage2_mode_done', mode: 'binding' });
       return { binding_done: true, step_sequence: [...BINDING_STEPS], step_stats: bindingStepStats(out?.round1), mvg_ms: out?.mvg_ms ?? null };
     } });
