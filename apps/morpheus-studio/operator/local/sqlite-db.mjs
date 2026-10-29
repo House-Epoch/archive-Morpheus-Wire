@@ -3,16 +3,25 @@
 //   select(table, where, { order, limit }) / insert(table, rows) / upsert(table, row, onConflict) / update(table, where, patch) /
 //   remove(table, where) / rpc(name, args) / storage.{ upload, download, remove }
 // Rows are stored as JSON in one generic table (studio_rows) and gain an increasing `seq` (the AUTOINCREMENT key), as the identity
-// column does in Postgres. Dates come back as ISO strings, like Supabase returns them. Objects (attachment bytes) sit in studio_objects.
+// column does in Postgres. Dates come back as ISO strings, like Supabase returns them. Objects are real files under the media root
+// (media-store.mjs, %USERPROFILE%\Morpheus Studio\<project>\<kind>\<name>); studio_objects keeps their metadata and rel_path.
+// Rows written before that (bytes in studio_objects, rel_path NULL) still download.
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createMediaStore, localMediaRoot } from './media-store.mjs';
 
 /** MORPHEUS_STUDIO_DB, else ~/.morpheuswire/studio.sqlite3. */
 export function localDbPath(env = process.env) {
   return env.MORPHEUS_STUDIO_DB || path.join(os.homedir(), '.morpheuswire', 'studio.sqlite3');
 }
+
+/** A storage key is <user>/<project>/<leaf> (store.mjs attachmentKey). Any other shape has no project: its files go to 'unassigned'. */
+const keyParts = key => {
+  const parts = String(key).split('/');
+  return parts.length === 3 ? { user: parts[0], project: parts[1], leaf: parts[2] } : { user: null, project: null, leaf: parts[parts.length - 1] };
+};
 
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const dbError = (code, status = 500, message = 'studio_store_' + code) => Object.assign(new Error(message), { status, code });
@@ -21,8 +30,11 @@ const matches = (row, where) => Object.entries(where).every(([k, v]) => row[k] =
 const ordered = (rows, order) => rows.sort((a, b) => order.reduce((r, [col, asc]) => r || compare(a[col], b[col]) * (asc ? 1 : -1), 0));
 const bytesOf = async body => (body instanceof Blob ? Buffer.from(await body.arrayBuffer()) : typeof body === 'string' ? Buffer.from(body) : Buffer.from(body));
 
-/** The local db adapter. `file` is a path (or ':memory:'); the parent directory is created. */
-export function createSqliteDb(file) {
+/**
+ * The local db adapter. `file` is a path (or ':memory:'); the parent directory is created.
+ * options.mediaRoot: where the media files go (default localMediaRoot(), %USERPROFILE%\Morpheus Studio). Tests pass a temp root.
+ */
+export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
   if (typeof file !== 'string' || !file) throw dbError('bad_path', 500, 'studio_store_bad_path');
   // POSIX: private dir (0700) and files (0600), the db holds connector refresh tokens. Windows: no chmod, the file lives under
   // %USERPROFILE%\.morpheuswire which the user-profile ACL already restricts to the owner.
@@ -49,6 +61,10 @@ export function createSqliteDb(file) {
         at           TEXT
       );
     `);
+    // Migration: the file columns. bytes stays for the legacy rows (rel_path NULL) and is NULL on every new row.
+    const objectColumns = new Set(sql.prepare('PRAGMA table_info(studio_objects)').all().map(c => c.name));
+    if (!objectColumns.has('rel_path')) sql.exec('ALTER TABLE studio_objects ADD COLUMN rel_path TEXT');
+    if (!objectColumns.has('size')) sql.exec('ALTER TABLE studio_objects ADD COLUMN size INTEGER');
   } catch (error) {
     throw dbError(error.code || error.errcode || 'open', 500);
   }
@@ -89,6 +105,16 @@ export function createSqliteDb(file) {
   const insertRow = (tbl, row) => Number(sql.prepare('INSERT INTO studio_rows (tbl, data) VALUES (?, ?)').run(tbl, toData(row)).lastInsertRowid);
   const writeRow = (seq, row) => sql.prepare('UPDATE studio_rows SET data = ? WHERE seq = ?').run(toData(row), seq);
   const normalise = v => JSON.parse(JSON.stringify(v));   // Dates -> ISO strings, undefined dropped, detached from caller
+
+  // The media files: the project's folder is named after the latest studio_projects row, a file after its attachment row.
+  const media = createMediaStore({
+    root: mediaRoot,
+    projectName: async projectId => candidates('studio_projects', { project_id: projectId }).at(-1)?.name ?? null,
+  });
+  const attachmentName = parts => {
+    if (!parts.user || !parts.project) return null;
+    return candidates('studio_attachments', { user_id: parts.user, project_id: parts.project, id: parts.leaf }).at(-1)?.name ?? null;
+  };
 
   // ---- the operation-receipt functions (migration 20261025231536): the same rules, over studio_chat_entries rows -------------
   const scopeInvalid = () => dbError('22023', 500, 'studio_store_22023');
@@ -172,15 +198,37 @@ export function createSqliteDb(file) {
       return fn(args || {});
     },
     storage: {
-      async upload(key, body, contentType) {
+      // meta (optional): { name, kind, project_id } to name the file and pick its folder; otherwise the attachment row, else the key.
+      async upload(key, body, contentType, meta = {}) {
         const bytes = await bytesOf(body);
-        tx(() => { sql.prepare('INSERT OR REPLACE INTO studio_objects (key, content_type, bytes, at) VALUES (?, ?, ?, ?)').run(key, contentType ?? null, bytes, new Date().toISOString()); });
+        const parts = keyParts(key);
+        const written = await media.write({
+          projectId: meta.project_id ?? parts.project ?? 'unassigned',
+          kind: meta.kind ?? 'sources',
+          name: meta.name ?? attachmentName(parts) ?? parts.leaf,
+          contentType, bytes,
+        });
+        const previous = sql.prepare('SELECT rel_path FROM studio_objects WHERE key = ?').get(key);
+        try {
+          tx(() => { sql.prepare('INSERT OR REPLACE INTO studio_objects (key, content_type, bytes, at, rel_path, size) VALUES (?, ?, NULL, ?, ?, ?)').run(key, contentType ?? null, new Date().toISOString(), written.rel_path, written.size); });
+        } catch (error) {
+          await media.remove(written.rel_path);   // the row did not land: the new file must not be left behind
+          throw error;
+        }
+        if (previous?.rel_path && previous.rel_path !== written.rel_path) await media.remove(previous.rel_path);
       },
       async download(key) {
-        const r = sql.prepare('SELECT bytes FROM studio_objects WHERE key = ?').get(key);
-        return r ? Buffer.from(r.bytes) : null;
+        const r = sql.prepare('SELECT bytes, rel_path FROM studio_objects WHERE key = ?').get(key);
+        if (!r) return null;
+        if (r.rel_path) return media.read(r.rel_path);
+        return r.bytes ? Buffer.from(r.bytes) : null;   // a legacy row: the bytes are still in the table
       },
-      async remove(key) { tx(() => { sql.prepare('DELETE FROM studio_objects WHERE key = ?').run(key); }); },
+      // The row goes first, so a row never points at a deleted file; a failed file delete leaves an orphan, not a dangling row.
+      async remove(key) {
+        const previous = sql.prepare('SELECT rel_path FROM studio_objects WHERE key = ?').get(key);
+        tx(() => { sql.prepare('DELETE FROM studio_objects WHERE key = ?').run(key); });
+        if (previous?.rel_path) await media.remove(previous.rel_path);
+      },
     },
     close() { sql.close(); },
   };

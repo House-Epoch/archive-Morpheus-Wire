@@ -4,13 +4,23 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createSqliteDb, localDbPath } from './sqlite-db.mjs';
 
 const P = 'project_julie_opening';
 const W = 'workspace_main';
+// fn(file, mediaRoot): the storage tests pass mediaRoot to createSqliteDb, so no media file ever lands in the real %USERPROFILE%.
 const tmp = async fn => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-sqlite-'));
-  try { await fn(path.join(dir, 'nested', 'studio.sqlite3')); } finally { await rm(dir, { recursive: true, force: true }); }
+  try { await fn(path.join(dir, 'nested', 'studio.sqlite3'), path.join(dir, 'media')); } finally { await rm(dir, { recursive: true, force: true }); }
+};
+const rawRow = (file, key) => {
+  const raw = new DatabaseSync(file);
+  try {
+    const row = raw.prepare('SELECT content_type, bytes, rel_path, size FROM studio_objects WHERE key = ?').get(key);
+    return row ? { ...row } : null;   // node:sqlite rows have a null prototype: copy to a plain object for deepEqual
+  }
+  finally { raw.close(); }
 };
 
 test('localDbPath: env override, else ~/.morpheuswire/studio.sqlite3', () => {
@@ -61,19 +71,124 @@ test('adapter: upsert merges on conflict columns, update and remove by filter', 
 });
 
 test('adapter: storage upload/download/remove, replace, missing key is null, bytes survive reopen', async () => {
-  await tmp(async file => {
-    let db = createSqliteDb(file);
+  await tmp(async (file, media) => {
+    let db = createSqliteDb(file, { mediaRoot: media });
     await db.storage.upload('u/p/att', Buffer.from([0, 1, 2, 255]), 'application/octet-stream');
     assert.deepEqual([...await db.storage.download('u/p/att')], [0, 1, 2, 255]);
     await db.storage.upload('u/p/att', new Blob(['hello']), 'text/plain');
     assert.equal((await db.storage.download('u/p/att')).toString(), 'hello');
     assert.equal(await db.storage.download('nope'), null);
     db.close();
-    db = createSqliteDb(file);
+    db = createSqliteDb(file, { mediaRoot: media });
     assert.equal((await db.storage.download('u/p/att')).toString(), 'hello');
     await db.storage.remove('u/p/att');
     assert.equal(await db.storage.download('u/p/att'), null);
     db.close();
+  });
+});
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+test('storage files: a readable file under <project name>\\sources, the row keeps rel_path and size with bytes NULL, download round-trips', async () => {
+  await tmp(async (file, media) => {
+    const db = createSqliteDb(file, { mediaRoot: media });
+    await db.upsert('studio_projects', { user_id: 'u1', project_id: P, name: 'Julie Opening' }, ['user_id', 'project_id']);
+    const att = 'att_0123456789abcdef';
+    await db.upsert('studio_attachments', { user_id: 'u1', project_id: P, id: att, name: "There's something about Julie.docx", type: DOCX }, ['user_id', 'project_id', 'id']);
+    const key = `u1/${P}/${att}`;
+    await db.storage.upload(key, Buffer.from('docx bytes here'), DOCX);
+    const rel = 'Julie Opening/sources/there-s-something-about-julie.docx';
+    assert.equal(fs.readFileSync(path.join(media, ...rel.split('/'))).toString(), 'docx bytes here');
+    assert.deepEqual(rawRow(file, key), { content_type: DOCX, bytes: null, rel_path: rel, size: 15 });
+    assert.equal((await db.storage.download(key)).toString(), 'docx bytes here');
+    assert.equal(await db.storage.download(`u1/${P}/att_missing`), null);
+    db.close();
+  });
+});
+
+test('storage files: meta picks the kind folder and the name; a taken name gets -2; concurrent uploads never share a name', async () => {
+  await tmp(async (file, media) => {
+    const db = createSqliteDb(file, { mediaRoot: media });
+    await db.upsert('studio_projects', { user_id: 'u1', project_id: P, name: 'Julie Opening' }, ['user_id', 'project_id']);
+    await db.storage.upload(`u1/${P}/cast_a`, Buffer.from('a'), 'image/png', { kind: 'cast', name: 'Julie age 30' });
+    await db.storage.upload(`u1/${P}/cast_b`, Buffer.from('b'), 'image/png', { kind: 'cast', name: 'Julie age 30' });
+    const folder = path.join(media, 'Julie Opening', 'cast');
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['julie-age-30-2.png', 'julie-age-30.png']);
+    assert.equal(fs.readFileSync(path.join(folder, 'julie-age-30.png')).toString(), 'a');
+    assert.equal((await db.storage.download(`u1/${P}/cast_b`)).toString(), 'b');
+    await Promise.all(Array.from({ length: 5 }, (_, i) => db.storage.upload(`u1/${P}/race_${i}`, Buffer.from(String(i)), 'image/png', { kind: 'cast', name: 'Race' })));
+    assert.equal(fs.readdirSync(folder).filter(f => f.startsWith('race')).length, 5);
+    db.close();
+  });
+});
+
+test('storage files: re-upload replaces the file; remove deletes the file and the row; removing a missing key is a no-op', async () => {
+  await tmp(async (file, media) => {
+    const db = createSqliteDb(file, { mediaRoot: media });
+    const key = `u1/${P}/att_hero`;
+    await db.storage.upload(key, Buffer.from('v1'), 'image/png', { kind: 'cover', name: 'Hero', project_id: P });
+    const folder = path.join(media, P, 'cover');   // no studio_projects row: the folder falls back to the project id
+    await db.storage.upload(key, Buffer.from('v2'), 'image/png', { kind: 'cover', name: 'Hero v2', project_id: P });
+    assert.deepEqual(fs.readdirSync(folder), ['hero-v2.png']);
+    assert.equal((await db.storage.download(key)).toString(), 'v2');
+    await db.storage.remove(key);
+    assert.deepEqual(fs.readdirSync(folder), []);
+    assert.equal(rawRow(file, key), null);
+    assert.equal(await db.storage.download(key), null);
+    await db.storage.remove(key);
+    await db.storage.remove('never/was/here');
+    db.close();
+  });
+});
+
+test('storage files: a key without a project segment is filed under unassigned; the attachment name is used when the row exists', async () => {
+  await tmp(async (file, media) => {
+    const db = createSqliteDb(file, { mediaRoot: media });
+    await db.storage.upload('u1/editor/media/em_1.mp4', Buffer.from('clip'), 'video/mp4', { kind: 'video', name: 'Clip One' });
+    assert.equal(fs.readFileSync(path.join(media, 'unassigned', 'video', 'clip-one.mp4')).toString(), 'clip');
+    await db.upsert('studio_attachments', { user_id: 'u1', project_id: P, id: 'att_named', name: 'Scene Notes.txt', type: 'text/plain' }, ['user_id', 'project_id', 'id']);
+    await db.storage.upload(`u1/${P}/att_named`, Buffer.from('notes'), 'text/plain');
+    assert.equal(fs.readFileSync(path.join(media, P, 'sources', 'scene-notes.txt')).toString(), 'notes');
+    db.close();
+  });
+});
+
+test('storage files: legacy blob rows still download; a row whose path escapes the media root or whose file is gone is refused', async () => {
+  await tmp(async (file, media) => {
+    const db = createSqliteDb(file, { mediaRoot: media });
+    const raw = new DatabaseSync(file);
+    raw.prepare('INSERT INTO studio_objects (key, content_type, bytes, at) VALUES (?, ?, ?, ?)').run('u1/p/att_legacy', 'text/plain', Buffer.from('old bytes'), '2026-01-01T00:00:00.000Z');
+    raw.prepare('INSERT INTO studio_objects (key, content_type, bytes, at, rel_path, size) VALUES (?, ?, NULL, ?, ?, ?)').run('u1/p/att_escape', 'text/plain', '2026-01-01T00:00:00.000Z', '../escape.txt', 3);
+    raw.prepare('INSERT INTO studio_objects (key, content_type, bytes, at, rel_path, size) VALUES (?, ?, NULL, ?, ?, ?)').run('u1/p/att_gone', 'text/plain', '2026-01-01T00:00:00.000Z', 'Julie/sources/none.txt', 3);
+    raw.close();
+    assert.equal((await db.storage.download('u1/p/att_legacy')).toString(), 'old bytes');
+    assert.equal(rawRow(file, 'u1/p/att_legacy').rel_path, null);
+    await assert.rejects(db.storage.download('u1/p/att_escape'), e => e.code === 'bad_path' && e.status === 400);
+    await assert.rejects(db.storage.download('u1/p/att_gone'), e => e.code === 'missing');
+    await db.storage.upload('u1/p/att_legacy', Buffer.from('new'), 'text/plain');
+    assert.equal(rawRow(file, 'u1/p/att_legacy').bytes, null);
+    assert.equal((await db.storage.download('u1/p/att_legacy')).toString(), 'new');
+    db.close();
+  });
+});
+
+test('storage files: a database from before the file columns gains rel_path and size, and its blob rows still download', async () => {
+  await tmp(async (file, media) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE studio_objects (key TEXT PRIMARY KEY, content_type TEXT, bytes BLOB, at TEXT);`);
+    old.prepare('INSERT INTO studio_objects (key, content_type, bytes, at) VALUES (?, ?, ?, ?)').run('u1/p/att_old', 'text/plain', Buffer.from('from before'), '2026-01-01T00:00:00.000Z');
+    old.close();
+    const db = createSqliteDb(file, { mediaRoot: media });
+    assert.equal((await db.storage.download('u1/p/att_old')).toString(), 'from before');
+    db.close();
+    const check = new DatabaseSync(file);
+    const cols = check.prepare('PRAGMA table_info(studio_objects)').all().map(c => c.name);
+    check.close();
+    assert.ok(cols.includes('rel_path') && cols.includes('size'));
+    const again = createSqliteDb(file, { mediaRoot: media });   // the migration is idempotent
+    assert.equal((await again.storage.download('u1/p/att_old')).toString(), 'from before');
+    again.close();
   });
 });
 
@@ -102,8 +217,8 @@ test('adapter: many sequential async inserts keep distinct increasing seq', asyn
 // ---- the Studio store over this adapter ---------------------------------------------------------------------------------------
 test('createSupabaseStore over sqlite: projects, chat, conversations, source, attachment, comic order; persists across reopen', async () => {
   const { createSupabaseStore } = await import('../store.mjs');
-  await tmp(async file => {
-    let db = createSqliteDb(file);
+  await tmp(async (file, media) => {
+    let db = createSqliteDb(file, { mediaRoot: media });
     let s = createSupabaseStore({ db });
 
     // projects
@@ -165,7 +280,7 @@ test('createSupabaseStore over sqlite: projects, chat, conversations, source, at
     db.close();
 
     // reopen the same file: everything is still there
-    db = createSqliteDb(file);
+    db = createSqliteDb(file, { mediaRoot: media });
     s = createSupabaseStore({ db });
     assert.equal((await s.getProjects('u1'))[P].name, 'Julie opening');
     assert.deepEqual((await s.readChat('u1', P)).map(e => e.text), ['hello', 'hi', 'again']);
