@@ -139,7 +139,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
         const accepted = await supabase.from(termsTable).select('id').eq('user_id', person.id).eq('terms_version', termsVersion).limit(1);
         if (accepted.error) throw fail(503, 'terms_unavailable');
         if (!accepted.data?.length) throw fail(403, 'terms_required');
-        await internal('/internal/users', { name: person.user_metadata?.name || person.email, email: person.email, auth_subject: person.id });
+        await internal('/internal/users', { name: person.user_metadata?.name || person.email, email: person.email, auth_subject: person.id, auth_user_id: person.id });
       }
       const code = nonce();
       const result = await rpc('consent', { hash: hash(request), owner: person.id, decision, code_hash: hash(code) });
@@ -160,7 +160,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
       const accepted = await supabase.from(termsTable).select('id').eq('user_id', person.id).eq('terms_version', termsVersion).limit(1);
       if (accepted.error) throw fail(503, 'terms_unavailable');
       if (!accepted.data?.length) throw fail(403, 'terms_required');
-      const user = await internal('/internal/users', { name: person.user_metadata?.name || person.email, email: person.email, auth_subject: person.id });
+      const user = await internal('/internal/users', { name: person.user_metadata?.name || person.email, email: person.email, auth_subject: person.id, auth_user_id: person.id });
       const token = await internal('/internal/issue_token', { user_id: user.user_id, client_id: 'web_home', scopes: SCOPES, ttl_seconds: 900, refresh: false });
       res.json({ access_token: token.access_token, expires_in: Number(token.expires_in) || 900 });
     } catch (error) { next(error); }
@@ -187,7 +187,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
           resource, challenge: challenge(verifier) });
         const allowed = owner.scopes || [];
         if (scopes.some(s => !allowed.includes(s)) || (requestedScopes && scopes.length !== allowed.length)) throw fail(400, 'invalid_scope');
-        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: owner.owner });
+        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: owner.owner, auth_user_id: owner.owner });
         const token = await internal('/internal/issue_token', { user_id: userRow.user_id, client_id: clientId, scopes: allowed, ttl_seconds: 900 });
         try {
           const result = await rpc('code', { hash: hash(code), client_id: clientId, redirect_uri: redirectUri, resource,
