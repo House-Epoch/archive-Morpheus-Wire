@@ -1,7 +1,15 @@
 // N45: every chip shows a non-empty plain label; a projects call that stores something reads as a save.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chipLabel, GENERIC, LABELS } from './chat-labels.ts';
+import { chipLabel, GENERIC, LABELS, summaryLabel } from './chat-labels.ts';
+
+test('summaryLabel names the tool actually called, not a fixed "Read your story"', () => {
+  assert.equal(summaryLabel([{ name: 'projects', state: 'ok', args: '{"action":"rename"}' }]), 'Saved your project');
+  assert.equal(summaryLabel([{ name: 'projects', state: 'ok' }]), 'Checked your projects');
+  assert.equal(summaryLabel([{ name: 'graph_find', state: 'ok' }]), 'Read your story');
+  assert.equal(summaryLabel([{ name: 'build_graph', state: 'ok' }, { name: 'projects', state: 'ok', args: '{"action":"list"}' }]), 'Ready to approve');
+  assert.equal(summaryLabel([]), 'Read your story');
+});
 
 // The tool names of the Studio's chat tool list (studio/tools.mjs and studio/chat-tools). The studio test n45-accepted-forward keeps this list in step.
 const TOOL_NAMES = ['projects', 'graph_find', 'graph_node', 'graph_window', 'graph_flags', 'workspace', 'media', 'wave', 'review', 'read_skill', 'generate_image', 'image_status', 'states', 'add_source', 'cover', 'fill_fields', 'graph_note', 'build_graph', 'build_graph_status', 'skill'];

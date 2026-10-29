@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AssistantText, UserText } from './ChatText';
 import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
-import { chipLabel, isActionTool, LABELS } from './chat-labels';
+import { chipLabel, isActionTool, LABELS, summaryLabel } from './chat-labels';
 import './chat.css';
 import { addText, addTool, replaceText } from './chat-segments';
 
@@ -120,8 +120,7 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
   const counted = toolIds.map(id => m.tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && t.state !== 'failed');
   const firstFold = segments.findIndex((s, i) => !!s.tools || isLead(s, i));
   const fold = finished && firstFold >= 0;
-  const action = [...counted].reverse().find(t => isActionTool(t.name));
-  const summary = action ? chipLabel(action) : 'Read your story';
+  const summary = summaryLabel(counted);
   const answerText = plain(segments.filter((s, i) => typeof s.text === 'string' && !isLead(s, i)).map(s => s.text).join('\n\n'));
   const answer = (s: ChatSegment, i: number) => (
     <div key={i} className={'st-answer' + (lastText > 0 && segments.slice(0, i).some(x => typeof x.text === 'string' && x.text.trim()) ? ' is-after-lead' : '')}><AssistantText text={s.text ?? ''} projectId={projectId} projectName={projectName} /></div>

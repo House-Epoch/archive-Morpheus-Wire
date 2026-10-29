@@ -45,6 +45,13 @@ const FAILED: Record<string, string> = {
 /** True for a tool whose chip is an action the person can see as done or failed (the summary of a folded turn). */
 export const isActionTool = (name: string) => name in FAILED;
 
+/** The folded summary of a finished turn: its last action tool, else its last counted tool, else "Read your story". `counted` = visible, non-failed tools in order. */
+export function summaryLabel(counted: Pick<ToolChip, 'name' | 'state' | 'args'>[]): string {
+  const action = [...counted].reverse().find(t => isActionTool(t.name));
+  const pick = action ?? counted[counted.length - 1];
+  return pick ? chipLabel(pick) : 'Read your story';
+}
+
 /** The `action` argument of a tool call, read from its stored JSON arguments ('' when there is none). */
 const actionOf = (args?: string) => {
   try { const a = JSON.parse(args || '{}'); return typeof a?.action === 'string' ? a.action : ''; } catch { return ''; }
