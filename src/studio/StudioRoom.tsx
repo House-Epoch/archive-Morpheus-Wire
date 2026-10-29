@@ -15,6 +15,7 @@ import { shapeIdentities, type Shaped } from './identity';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
+import { canStage, clipboardFiles, noticeMayRun, sendAction, shouldFlush } from './composer-queue';
 import { catchUpSteps } from './catch-up';
 import { beginConversationScope, conversationBody, conversationUrl, isCurrentConversationScope, isUnsupportedConversationsEndpoint } from './conversation-scope.mjs';
 
@@ -480,6 +481,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   // The busy flag as the callbacks see it right away (state updates land on the next render). A reconcile never touches an open reply.
   const busyNow = useRef(false);
   const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
+  // The person's next message, held while a reply runs; sent once when it ends. The ref is taken before sending, so it goes once.
+  type Held = { text: string; source: Attached | null; files: ChatFile[] };
+  const [queued, setQueuedState] = useState<Held | null>(null);
+  const queuedNow = useRef<Held | null>(null);
+  const setQueued = (q: Held | null) => { queuedNow.current = q; setQueuedState(q); };
   // Bumped on each project switch, so a late server read never lands in another project's chat.
   const epoch = useRef(0);
   // Build notices wait here while a person turn runs; one is sent at a time. Each run and step is queued once per page.
@@ -516,7 +522,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     conversationIdRef.current = '';
     beginConversationScope(conversationScope, project, '');
     stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setConversations([]); setConversationId(''); setConversationsLoading(true); setConversationsAvailable(true); setLegacyFallback(false); setCatchUp(null); setError(''); setFailed(null); setTurnBusy(false); setLoading(true);
-    setNotices([]); setDraft(''); setAttached(null); setCreateOpen(false);
+    setNotices([]); setDraft(''); setAttached(null); setQueued(null); setCreateOpen(false);
     uploads.current.forEach(c => c.abort()); uploads.current.clear(); setFiles([]);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
       .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
@@ -623,7 +629,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     turn.current?.abort(); turn.current = null; setTurnBusy(false);
     uploads.current.forEach(c => c.abort()); uploads.current.clear();
     setConversations(items => newlyCreated ? [...items.filter(c => c.id !== id), newlyCreated] : items);
-    setConversationId(id); setMessages([]); setDraft(''); setAttached(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
+    setConversationId(id); setMessages([]); setDraft(''); setAttached(null); setQueued(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
     if (box.current) box.current.style.height = '';
   };
   const openNewConversation = () => {
@@ -697,24 +703,40 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     uploads.current.get(key)?.abort(); uploads.current.delete(key);
     setFiles(fs => fs.filter(f => f.key !== key));
   };
-  // Files dropped on the chat column take the same route as the picker; other drags (text, links) are ignored.
+  // Files dropped on the chat column take the same route as the picker; other drags (text, links) are ignored. A running reply
+  // does not close the composer: the person stages the next message while it runs.
   const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
-  const idle = busy || loading;
-  const onDragEnter = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); if (idle) return; dragDepth.current++; setDragging(true); };
-  const onDragOver = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = idle ? 'none' : 'copy'; };
+  const stageable = canStage({ loading, conversationId });
+  const gate = { busy, loading, conversationId, uploading, queued: !!queued, failed: !!failed };
+  const onDragEnter = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); if (!stageable) return; dragDepth.current++; setDragging(true); };
+  const onDragOver = (e: DragEvent) => { if (!fileDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = stageable ? 'copy' : 'none'; };
   const onDragLeave = (e: DragEvent) => { if (!fileDrag(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); };
   const onDrop = (e: DragEvent) => {
     if (!fileDrag(e)) return;
     e.preventDefault(); dragDepth.current = 0; setDragging(false);
-    if (!idle) addFiles(Array.from(e.dataTransfer.files));
+    if (stageable) addFiles(Array.from(e.dataTransfer.files));
   };
+  const clearComposer = () => { setDraft(''); setAttached(null); setFiles([]); if (box.current) box.current.style.height = ''; };
 
+  // Send now, or, while a reply runs, hold the message (the composer empties for the one after) until the reply ends.
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if ((!text && !attached && !files.length) || busy || loading || uploading || !conversationId) return;
-    submit(text, attached, messages, files.map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind })));
-    setFiles([]);
+    const action = sendAction(gate, !!(text || attached || files.length));
+    if (action === 'none') return;
+    const held = { text, source: attached, files: files.map(({ id, name, type, size, kind }) => ({ id, name, type, size, kind })) };
+    clearComposer();
+    if (action === 'queue') setQueued(held);
+    else submit(held.text, held.source, messages, held.files);
+  };
+  // Take the held message back into the composer, ahead of anything typed since.
+  const unqueue = () => {
+    const q = queuedNow.current;
+    if (!q) return;
+    setQueued(null);
+    setDraft(d => [q.text, d].filter(s => s.trim()).join('\n'));
+    if (q.source) setAttached(a => a ?? q.source);
+    setFiles(fs => [...q.files.map(f => ({ ...f, key: nextKey() })), ...fs]);
   };
   const retrySend = () => {
     if (!failed || busy || loading) return;
@@ -776,8 +798,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const history = notice ? prior : [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
     stick.current = true;
+    // The composer is left alone here: Send empties it itself, and a held, retried or resent message never wipes what is typed since.
     setTurnBusy(true); setError('');
-    if (!notice) { setDraft(''); setAttached(null); if (box.current) box.current.style.height = ''; }
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
     turn.current = stop;
@@ -816,7 +838,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
         if (notice && msg === 'chat_busy') { setMessages(all => all.slice(0, -1)); window.setTimeout(() => setNotices(q => [{ ...notice, project, conversationId: selectedConversation }, ...q]), 3000); }
-        else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
+        else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(d => [text, d].filter(s => s.trim()).join('\n')); if (source) setAttached(a => a ?? source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
       // The turn is over, however it ended: the page takes the stored chat now, and once more after a moment in case the server saved
@@ -829,14 +851,21 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         window.setTimeout(() => reconcileNow.current(), 2000);
       });
   };
+  // A held person message goes first, once, when the reply ends; notices wait behind it.
+  useEffect(() => {
+    const q = queuedNow.current;
+    if (!q || !shouldFlush({ queued: true, busy, loading, failed: !!failed, conversationId })) return;
+    setQueued(null);
+    submit(q.text, q.source, messages, q.files);
+  }, [busy, loading, failed, conversationId, queued]);
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
   // A notice for a project or conversation that is no longer open is dropped before it can write to another transcript.
   useEffect(() => {
-    if (busy || loading || !notices.length) return;
+    if (!noticeMayRun({ queued: !!queued, busy, loading }) || !notices.length) return;
     const [next, ...rest] = notices;
     setNotices(rest);
     if (next.project === project && next.conversationId === conversationId) submit('', null, messages, [], { run: next.run, step: next.step });
-  }, [busy, loading, notices, conversationId]);
+  }, [busy, loading, notices, conversationId, queued]);
 
   return (
     <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" data-workspace-id={activeWorkspaceId ?? undefined}>
@@ -934,7 +963,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         {attached ? (
           <div className="st-attach" data-testid="composer-attachment">
             <span>{attached.name} · {attached.words.toLocaleString()} words</span>
-            <button type="button" aria-label="Remove the attached script" onClick={() => setAttached(null)} disabled={busy}>×</button>
+            <button type="button" aria-label="Remove the attached script" onClick={() => setAttached(null)}>×</button>
+          </div>
+        ) : null}
+        {queued ? (
+          <div className="st-attach st-queued" role="status" data-testid="composer-queued">
+            <span className="st-queued-label">{failed ? 'Waiting for Try again' : 'Sends when this reply finishes'}</span>
+            <span className="st-queued-text" title={queued.text}>
+              {[queued.text, queued.source?.name, queued.files.length ? queued.files.length + (queued.files.length === 1 ? ' file' : ' files') : ''].filter(Boolean).join(' · ')}
+            </span>
+            <button type="button" aria-label="Edit the waiting message" title="Edit" onClick={unqueue} data-testid="composer-unqueue">×</button>
           </div>
         ) : null}
         {files.length ? (
@@ -953,16 +991,21 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
-          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach files" title="Attach files" disabled={busy || loading || !conversationId} onClick={() => picker.current?.click()} data-testid="attach-script">
+          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach files" title="Attach files" disabled={!stageable} onClick={() => picker.current?.click()} data-testid="attach-script">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
           </button>
           <textarea ref={box} rows={1} value={draft} placeholder={busy ? 'Write your next message…' : 'Message Morpheus'} aria-label="Message Morpheus" data-testid="studio-input"
             onChange={e => { setDraft(e.target.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; }}
-            onPaste={e => { const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); } }}
+            onPaste={e => {
+              // A pasted image or file stages like a dropped one; long text becomes a script; short text pastes as typed.
+              const pasted = clipboardFiles(e.clipboardData);
+              if (pasted.length) { e.preventDefault(); if (stageable) addFiles(pasted); return; }
+              const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); }
+            }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-          {busy
-            ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button>
-            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={(!draft.trim() && !attached && !files.length) || uploading || loading || !conversationId} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
+          {busy ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button> : null}
+          <button key="send" type="submit" className="st-send" aria-label={busy ? 'Send when the reply finishes' : 'Send'} title={busy ? 'Send when the reply finishes' : 'Send'}
+            disabled={sendAction(gate, !!(draft.trim() || attached || files.length)) === 'none'} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
