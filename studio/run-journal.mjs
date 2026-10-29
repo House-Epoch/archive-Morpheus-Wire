@@ -23,6 +23,21 @@ export function canResume(state, person, active) {
   return null;
 }
 
+/**
+ * The run with this id: the in-memory one, else the journal's copy (put back in `runs` so every route sees the same state), or
+ * undefined. The server sweeps runs finished over an hour ago from memory, but a chat card keeps its run id for good: without
+ * this its read answers 404 and a finished build shows as not finished.
+ */
+export async function findRun(runs, journal, id) {
+  if (runs.has(id)) return runs.get(id);
+  if (!RUN_ID_RE.test(String(id)) || typeof journal?.get !== 'function') return undefined;
+  const state = await journal.get(id);
+  if (!state) return undefined;
+  // A concurrent read may have put it back while this one waited: keep the first, so both hold the same object.
+  if (!runs.has(id)) runs.set(id, state);
+  return runs.get(id);
+}
+
 /** Writes text to a unique tmp file, flushes it, then renames it over `file`; a failed write leaves no tmp file behind. */
 async function writeAtomic(file, text) {
   const tmp = `${file}.${randomUUID()}.tmp`;
@@ -104,7 +119,15 @@ export function createRunJournal({ dir }) {
     return states;
   };
 
-  return { save, load, checkpointFor: state => checkpointView(state, save) };
+  // One run by id, or null: a run the server swept from memory (finished over an hour ago) is still on disk.
+  const get = async id => {
+    if (!RUN_ID_RE.test(String(id))) return null;
+    let state;
+    try { state = JSON.parse(readFileSync(fileOf(id), 'utf8')); } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+    return state?.id === id ? reviveLoaded(state) : null;
+  };
+
+  return { save, load, get, checkpointFor: state => checkpointView(state, save) };
 }
 
 /** Calls fn at most once per ms: a call inside the window is run when the window closes, so the last call is never lost. */

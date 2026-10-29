@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRunJournal } from './run-journal.mjs';
+import { createRunJournal, findRun } from './run-journal.mjs';
 import { fileStateStore } from './skill/graph-note.mjs';
 import { Investigator } from './skill/investigator.mjs';
 import { CACHE_BUCKET, TABLES, cachedMediaFile, createSupabaseLogSink, createSupabaseRunJournal, createSupabaseStateStore } from './state-supabase.mjs';
@@ -129,6 +129,29 @@ for (const [name, make] of Object.entries(journals)) {
     assert.deepEqual(cp.get('stage1'), { done: [1, 2] });
     assert.equal(cp.get('missing'), undefined);
     await assert.rejects(() => cp.set('x', undefined), { message: 'checkpoint_value_required' });
+  });
+
+  test(`run journal (${name}): get reads one run by id (a run swept from memory), null for an unknown or invalid id`, async () => {
+    const journal = await make();
+    await journal.save(run({ status: 'done' }));
+    const got = await journal.get(RUN);
+    assert.equal(got.id, RUN);
+    assert.equal(got.status, 'done');
+    assert.equal(await journal.get('pg_00000000-0000-0000-0000-000000000000'), null);
+    assert.equal(await journal.get('../etc/passwd'), null);
+  });
+
+  // The live 404 (GET /studio-api/pregraph/pg_c238325d-…): the sweep dropped a finished run from memory, and the card still polls it.
+  test(`run journal (${name}): findRun puts a swept run back from the journal, and reads memory first`, async () => {
+    const journal = await make();
+    await journal.save(run({ status: 'done' }));
+    const runs = new Map();
+    const found = await findRun(runs, journal, RUN);
+    assert.equal(found.status, 'done');
+    assert.equal(runs.get(RUN), found);
+    assert.equal(await findRun(runs, journal, RUN), found);
+    assert.equal(await findRun(runs, journal, 'pg_00000000-0000-0000-0000-000000000000'), undefined);
+    assert.equal(await findRun(new Map(), null, RUN), undefined);
   });
 
   test(`run journal (${name}): an invalid run id is refused`, async () => {

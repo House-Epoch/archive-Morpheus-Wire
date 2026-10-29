@@ -48,7 +48,7 @@ import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
-import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
+import { RESUMABLE, canResume, createRunJournal, findRun, throttle } from './run-journal.mjs';
 import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
 
@@ -329,6 +329,8 @@ function persistEventsSoon(state) {
   if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
   eventSaves.get(state.id)();
 }
+// Every route that reads a run by id goes through this: memory first, then the journal (a run swept from memory one hour after it finished).
+const runOf = id => findRun(pregraphs, journal, id);
 const restored = await Promise.resolve().then(() => journal.load()).catch(error => { logLine({ kind: 'pregraph_journal_load_failed', error: safeText(error.message) }); return []; });
 for (const state of restored) { pregraphs.set(state.id, state); persistRun(state); }
 setInterval(() => {
@@ -490,12 +492,12 @@ function holdForApproval(state, launch) {
  * exists). The person's one active run is checked as for a new run; the status must be resumable (studio/run-journal.mjs).
  * approved: false (the chat) holds the run for the card's press instead of launching it at once.
  */
-function resumePregraph(person, id, { approved = true } = {}) {
+async function resumePregraph(person, id, { approved = true } = {}) {
   try {
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
     const ready = providerReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-    const state = pregraphs.get(id);
+    const state = await runOf(id);
     const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
     if (blocked === 'not_found') throw fail(404, 'not_found');
     if (blocked) throw fail(409, blocked);
@@ -519,8 +521,8 @@ function resumePregraph(person, id, { approved = true } = {}) {
  * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
  * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
  */
-function pregraphView(person, id) {
-  const state = pregraphs.get(id);
+async function pregraphView(person, id) {
+  const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   return runView(state);
 }
@@ -549,7 +551,7 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
   } finally { samplesActive.delete(person.id); }
 }));
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
-  res.json(pregraphView(await personFor(req), req.params.id));
+  res.json(await pregraphView(await personFor(req), req.params.id));
 }));
 // Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
 // Story Atom's current job, with no new project and no add-scene offer. Answers 409 with the live run's id when this project already has one.
@@ -595,7 +597,7 @@ app.post('/studio-api/pregraph/resume', route(async (req, res) => {
 }));
 app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
-  const state = pregraphs.get(req.params.id);
+  const state = await runOf(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   // A waiting run restored after a restart lost its launch (never stored): the person's press re-arms it. The build reads the story
   // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
@@ -615,11 +617,11 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   res.json({ id: state.id, project: state.project, status: state.status });
 }));
 app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
-  res.json(resumePregraph(await personFor(req), req.params.id));
+  res.json(await resumePregraph(await personFor(req), req.params.id));
 }));
 app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
-  const state = pregraphs.get(req.params.id);
+  const state = await runOf(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); persistRun(state); }
   state.stop?.abort();
@@ -779,7 +781,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     const projectTitle = overview?.name || overview?.title || project;
 
     if (!styleSheetLocked) {
-      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
+      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). When the person rejects a set or asks for more or other styles, call fill_fields(action: "explore", node: "the story look", fresh: true, candidate_style: "<a clearly different aesthetic prompt>") in that same turn so a new set is drawn and shown; never answer with words alone. To build on one look they liked, pass its explore_id instead. Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
     } else if (nextUnsetChar) {
       const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
       activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;

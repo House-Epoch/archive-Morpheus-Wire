@@ -809,9 +809,12 @@ async function priorExplorePicture(ctx, project, node, type, a = {}) {
   const targetName = normName(node?.name || '');
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e?.role === 'user' && !e.notice && /\b(start over|brand new|completely different|scrap that|none of these|hate all|totally different|all wrong)\b/i.test(String(e.content || ''))) {
+    if (e?.role === 'user' && !e.notice && /\b(start over|brand new|completely different|scrap that|none of these|hate all|totally different|all wrong|more (styles|looks|options)|other (styles|looks|options)|different (styles|looks|ones)|new (styles|looks|set)|(don't|do not|dont) like)\b/i.test(String(e.content || ''))) {
       return null;
     }
+    // A style trial's set is a spread to choose from, not a pick: its first image is not the person's choice (live loop, the
+    // orchids gambit: "more styles" redrew edits of the rejected image 1). A picked look comes back only as explore_id, above.
+    if (type === 'style') continue;
     if (e?.role === 'tool' && e.name === 'fill_fields' && e.ok && Array.isArray(e.structured?.explore) && e.structured.explore.length) {
       const st = e.structured;
       const sameTarget = type === 'style'

@@ -817,6 +817,43 @@ test('explore style bootstrap: first pass practices the analyzed core aesthetic 
   forgetWorld('project_style_copy');
 });
 
+// Live loop (project_the_orchids_gambit): the person turned down the first style set and asked for more styles; the next set
+// was drawn as gpt-image-2 edits of the rejected set's image 1, so no new look came back.
+test('explore style redo: after a rejected style set, the next set draws fresh (no reference to the rejected image 1)', async () => {
+  const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  forgetWorld('project_style_redo');
+  const sent = [];
+  const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const rejectedSet = { role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [{ id: 'ex_aaaaaaaaaaaa' }, { id: 'ex_bbbbbbbbbbbb' }] } };
+  for (const words of ['show more styles', 'I do not like these, other looks please']) {
+    const chatHistory = [{ role: 'user', content: 'Make it a noir thriller.' }, rejectedSet, { role: 'user', content: words }];
+    const ctx = {
+      project: 'project_style_redo',
+      person: { id: 'u1' },
+      store: { readChat: async () => chatHistory },
+      exploreBytes: async id => (/^ex_/.test(id) ? fakePng : null),
+      sa: async () => ({ structuredContent: { nodes: [] } }),
+      explore: async options => { sent.push(options); return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label })); },
+    };
+    const out = await tool.handler(ctx, { action: 'explore', node: 'the story look', candidate_style: 'hand-inked graphic novel, flat cel shading' });
+    assert.equal(out.type, 'style');
+    assert.equal(sent.at(-1).length, 6, words);
+    for (const o of sent.at(-1)) {
+      assert.equal(o.first_base, true, `${words}: a redo draws a fresh set`);
+      assert.equal(o.references, undefined, `${words}: the rejected image is not the reference`);
+      assert.ok(!o.prompt.startsWith('Create a new image, copy style from image 1.'), `${words}: no copy of the rejected look`);
+    }
+  }
+  // Even without rejection words, a style set's first image is never taken as the person's pick.
+  const quiet = [rejectedSet, { role: 'user', content: 'hmm' }];
+  const ctx = { project: 'project_style_redo', person: { id: 'u1' }, store: { readChat: async () => quiet }, exploreBytes: async () => fakePng,
+    sa: async () => ({ structuredContent: { nodes: [] } }), explore: async options => { sent.push(options); return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label })); } };
+  await tool.handler(ctx, { action: 'explore', node: 'the story look' });
+  for (const o of sent.at(-1)) assert.equal(o.references, undefined);
+  forgetWorld('project_style_redo');
+});
+
 test('explore iteration routing: first & fresh uses Z-Image (first_base: true), iterating on explore_id or prior sketch uses gpt-image-2 edit (first_base: false with reference image), and fresh: true resets to Z-Image', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
