@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
-import { findOrCreateUser } from '../../service/sa/projects.mjs';
+import { createProject, findOrCreateUser } from '../../service/sa/projects.mjs';
+import { handleInternal } from '../../service/sa/internal.mjs';
 import { issueToken, refreshToken, verifyToken, createApiKey, listApiKeys, revokeToken, bearerOf, SCOPES } from '../../service/sa/auth.mjs';
 import { isUserId } from '../../service/sa/ids.mjs';
 
@@ -43,6 +44,36 @@ test('an unmapped authenticated identity does not fall back to a matching email 
   const resolved = await findOrCreateUser(store, { name: 'Nik Ostrowski', email: 'nik@example.com', auth_subject: 'new-person' });
   assert.notEqual(resolved.id, 'user_existing');
   assert.equal(resolved.auth_subject, 'new-person');
+});
+
+test('OAuth session token binds to the canonical owner and denies another owner access', async () => {
+  const store = createMemoryStore();
+  const serviceToken = 'test-service-token';
+  const authId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  await store.insert('sa_users', { id: 'user_legacy', auth_subject: authId, auth_user_id: null });
+  const canonical = await store.insert('sa_users', { id: 'user_canonical', auth_subject: null, auth_user_id: authId });
+  const project = await createProject(store, { owner_id: canonical.id, name: 'Orchids Gambit' });
+  const headers = { authorization: `Bearer ${serviceToken}` };
+  const context = { store, serviceToken };
+
+  const resolved = await handleInternal(context, { method: 'POST', path: '/internal/users', headers,
+    body: { name: 'Nik Ostrowski', email: 'nik@example.com', auth_subject: authId, auth_user_id: authId } });
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.body.user_id, canonical.id);
+  const issued = await handleInternal(context, { method: 'POST', path: '/internal/issue_token', headers,
+    body: { user_id: resolved.body.user_id, client_id: 'web_home', scopes: ['projects:read'], refresh: false } });
+  assert.equal(issued.status, 200);
+  const verified = await handleInternal(context, { method: 'POST', path: '/internal/verify_token', headers,
+    body: { token: issued.body.access_token } });
+  assert.equal(verified.body.user_id, canonical.id);
+
+  const correctOwner = await handleInternal(context, { method: 'POST', path: '/internal/graph_fields',
+    headers: { ...headers, 'x-user-id': canonical.id }, body: { project_id: project.id } });
+  assert.equal(correctOwner.status, 200);
+  const other = await findOrCreateUser(store, { name: 'Other Person', auth_subject: 'other-person' });
+  const wrongOwner = await handleInternal(context, { method: 'POST', path: '/internal/graph_fields',
+    headers: { ...headers, 'x-user-id': other.id }, body: { project_id: project.id } });
+  assert.deepEqual(wrongOwner, { status: 404, body: { error: 'no_such_project' } });
 });
 
 test('new OAuth users retain both auth identifiers when the mapping column exists', async () => {
