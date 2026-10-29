@@ -403,7 +403,13 @@ const BASE_TOOLS = [
       }
       if (a.action === 'create') {
         if (!a.name || !a.name.trim()) throw new Error('name_required');
-        try { return await sa(ctx, 'story_atom_projects', { action: 'create', name: a.name.trim() }); }
+        try {
+          const made = await sa(ctx, 'story_atom_projects', { action: 'create', name: a.name.trim() });
+          // Local: the studio_projects row carries the name, the media folder is named after it (a null name falls back to the project id).
+          const id = made?.project_id;
+          if (ctx.local && id) await ctx.store.setProject(ctx.person.id, id, { name: a.name.trim(), created_at: new Date().toISOString() }).catch(() => {});
+          return made;
+        }
         catch (e) { if (ctx.local && notConnected(e)) return createLocalProject(ctx, a.name.trim()); throw e; }
       }
       const project_id = needProject(ctx, a);

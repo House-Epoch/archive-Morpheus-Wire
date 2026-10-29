@@ -109,7 +109,11 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
   // The media files: the project's folder is named after the latest studio_projects row, a file after its attachment row.
   const media = createMediaStore({
     root: mediaRoot,
-    projectName: async projectId => candidates('studio_projects', { project_id: projectId }).at(-1)?.name ?? null,
+    // The newest row's name, else the newest non-null name on any row of the project (a row written before the name was known).
+    projectName: async projectId => {
+      const rows = candidates('studio_projects', { project_id: projectId });
+      return rows.at(-1)?.name ?? rows.findLast(r => typeof r.name === 'string' && r.name.trim())?.name ?? null;
+    },
   });
   const attachmentName = parts => {
     if (!parts.user || !parts.project) return null;
@@ -229,6 +233,37 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
         tx(() => { sql.prepare('DELETE FROM studio_objects WHERE key = ?').run(key); });
         if (previous?.rel_path) await media.remove(previous.rel_path);
       },
+    },
+    /**
+     * One-shot, idempotent: legacy rows (bytes NOT NULL, rel_path NULL) become real files under kind 'sources'. Per row the file is written
+     * and its size verified BEFORE the row is updated (bytes NULL, rel_path/size set) in one transaction; any failure removes the new file and
+     * leaves the row untouched. A second run finds nothing to do. Returns { migrated, failed: [{ key, code }] }.
+     */
+    async migrateLegacyObjects() {
+      const legacy = sql.prepare('SELECT key, content_type, bytes FROM studio_objects WHERE bytes IS NOT NULL AND rel_path IS NULL').all();
+      const out = { migrated: 0, failed: [] };
+      for (const r of legacy) {
+        let written = null;
+        try {
+          const bytes = Buffer.from(r.bytes);
+          const parts = keyParts(r.key);
+          written = await media.write({
+            projectId: parts.project ?? 'unassigned', kind: 'sources',
+            name: attachmentName(parts) ?? parts.leaf, contentType: r.content_type ?? undefined, bytes,
+          });
+          const back = await media.read(written.rel_path);
+          if (written.size !== bytes.length || back.length !== bytes.length) throw dbError('size_mismatch');
+          tx(() => {
+            const done = sql.prepare('UPDATE studio_objects SET bytes = NULL, rel_path = ?, size = ? WHERE key = ? AND rel_path IS NULL AND bytes IS NOT NULL').run(written.rel_path, written.size, r.key);
+            if (!Number(done.changes)) throw dbError('row_changed');
+          });
+          out.migrated++;
+        } catch (error) {
+          if (written) await media.remove(written.rel_path);
+          out.failed.push({ key: r.key, code: error.code || 'error' });
+        }
+      }
+      return out;
     },
     close() { sql.close(); },
   };

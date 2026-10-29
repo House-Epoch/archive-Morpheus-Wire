@@ -110,6 +110,10 @@ const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 // Local mode: the one sqlite file (chat, projects, conversations, connector grants) and the connector to the cloud services.
 const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
+if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, never fatal
+  const moved = await localDb.migrateLegacyObjects().catch(e => ({ migrated: 0, failed: [{ code: e.code || 'error' }] }));
+  if (moved.migrated || moved.failed.length) console.log('[local] legacy object migration', JSON.stringify(moved));
+}
 const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
 // One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
 // The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn.
@@ -1243,7 +1247,7 @@ app.post('/studio-api/projects', route(async (req, res) => {
   catch (e) { if (LOCAL && notConnected(e)) { res.json(await createLocalProject(ctx, name)); return; } throw e; }
   const made = unwrap(raw);
   if (!made?.project_id) throw fail(502, 'create_failed');
-  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
+  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString(), ...(LOCAL ? { name: made.name ?? name } : {}) }).catch(() => {});
   res.json({ project_id: made.project_id, name: made.name ?? name });
 }));
 app.get('/studio-api/projects/:id', route(async (req, res) => {
