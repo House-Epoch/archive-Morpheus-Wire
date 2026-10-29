@@ -1339,3 +1339,83 @@ test('runTwoWaveLocations + isWorldLocation: sequential 3-step pipeline (time_gr
   // World-to-world same_as is allowed (l_hab_planet + l_planet)
   assert.ok(out.groups.some(grp => grp.members.includes('l_planet') && grp.members.includes('l_hab_planet')), 'World-to-world same_as allowed');
 });
+
+test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_collision_binding -> parallel_2_wave_micro) cleans up unmerged character strays and personas', async () => {
+  const { runTwoWaveCharacters } = await import('./binding.mjs');
+  const tps = [
+    { id: 'time_point_0001', text: 'Dr. Julie Davis enters the lab. Julie checks the monitors.' },
+    { id: 'time_point_0002', text: 'Tommy Taylor prepares his morpher in the garage.' },
+    { id: 'time_point_0003', text: 'On the rooftop, the Green Ranger leaps into the storm.' },
+    { id: 'time_point_0004', text: 'Commander Vance stands at the console. The commander barks orders.' },
+    { id: 'time_point_0005', text: 'Miles away, Davis reviews the anomaly data alone in the dark.' },
+  ];
+  const rawNodes = [
+    { id: 'c_julie_full', kind: 'characters', name: 'Dr. Julie Davis', time_points: ['time_point_0001'] },
+    { id: 'c_julie_nick', kind: 'characters', name: 'Julie', time_points: ['time_point_0001'] },
+    { id: 'c_tommy_full', kind: 'characters', name: 'Tommy Taylor', time_points: ['time_point_0002'] },
+    { id: 'c_tommy_ranger', kind: 'characters', name: 'Green Ranger', time_points: ['time_point_0003'] },
+    { id: 'c_vance', kind: 'characters', name: 'Commander Vance', time_points: ['time_point_0004'] },
+    { id: 'c_vance_cmd', kind: 'characters', name: 'the commander', time_points: ['time_point_0004'] },
+    { id: 'c_julie_stray', kind: 'characters', name: 'Davis', time_points: ['time_point_0005'] },
+  ];
+  const g = indexGraph({ time_points: tps, nodes: rawNodes });
+  const charNodes = g.byKind('characters');
+
+  // Prior output from Step 2 (inverted_collision_binding): merged c_julie_nick into c_julie_full
+  const priorCollisionRow = {
+    groups: [{ canonical: 'Dr. Julie Davis', members: ['c_julie_full', 'c_julie_nick'], evidence: ['time_point_0001'], why: 'collision bucket merge' }],
+    personas: [],
+    items: {},
+    raw: {},
+    stats: { chunks: 2, step: 'inverted_collision_binding' },
+  };
+
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    const id = body.target?.id;
+    if (callType === 'binding_characters_wave1') {
+      assert.equal(body.step, 'parallel_2_wave_micro_char_w1');
+      assert.notEqual(id, 'c_julie_nick', 'Already-merged non-canonical member from inverted_collision_binding is skipped in Wave 1');
+      if (id === 'c_vance_cmd') return { text: JSON.stringify({ role: 'commander', same_as: 'c_vance', persona_of: null, evidence: 'the commander barks orders' }) };
+      if (id === 'c_tommy_ranger') return { text: JSON.stringify({ role: 'ranger', same_as: null, persona_of: 'c_tommy_full', evidence: 'Green Ranger leaps' }) };
+      if (id === 'c_vance') return { text: JSON.stringify({ role: 'commander', same_as: null, persona_of: null, evidence: '' }) };
+      if (id === 'c_tommy_full') return { text: JSON.stringify({ role: 'student', same_as: null, persona_of: null, evidence: '' }) };
+      if (id === 'c_julie_full') return { text: JSON.stringify({ role: 'scientist', same_as: null, persona_of: null, evidence: '' }) };
+      if (id === 'c_julie_stray') return { text: JSON.stringify({ role: 'scientist', same_as: null, persona_of: null, evidence: '' }) };
+    }
+    if (callType === 'binding_characters_wave2') {
+      assert.equal(body.step, 'parallel_2_wave_micro_char_w2');
+      // Cross-scene stray c_julie_stray ('Davis') merges into c_julie_full ('Dr. Julie Davis')
+      if (id === 'c_julie_stray') {
+        return { text: JSON.stringify({ same_as: 'c_julie_full', persona_of: null, evidence: 'Davis reviews the anomaly data' }) };
+      }
+      return { text: JSON.stringify({ same_as: null, persona_of: null, evidence: '' }) };
+    }
+    return { text: JSON.stringify({ role: '', same_as: null, persona_of: null, evidence: '' }) };
+  };
+
+  const ctx = {
+    config: { bindingEffort: 'low', repairModel: 'gpt-6-luna', provider: 'luna', collisionBuckets: true, twoWaveCharacters: true },
+    ask,
+    record: async () => {},
+    project: 'test_proj',
+    signal: null,
+  };
+  const out = await runTwoWaveCharacters(ctx, g, new Map(), charNodes, priorCollisionRow);
+  assert.deepEqual(out.stats.step_sequence, ['inverted_collision_binding', 'parallel_2_wave_micro']);
+  assert.equal(out.stats.collision_chunks, 2);
+
+  // 1. Julie group contains prior collision members (c_julie_full, c_julie_nick) PLUS Wave 2 cross-scene stray (c_julie_stray)!
+  const julieGroup = out.groups.find(grp => grp.members.includes('c_julie_full'));
+  assert.ok(julieGroup, 'Dr. Julie Davis group exists');
+  assert.ok(julieGroup.members.includes('c_julie_nick'), 'Julie nickname included from Step 2 prior');
+  assert.ok(julieGroup.members.includes('c_julie_stray'), 'Davis stray merged into Dr. Julie Davis in Wave 2');
+
+  // 2. Vance group contains c_vance and c_vance_cmd
+  const vanceGroup = out.groups.find(grp => grp.members.includes('c_vance'));
+  assert.ok(vanceGroup, 'Commander Vance group exists');
+  assert.ok(vanceGroup.members.includes('c_vance_cmd'), 'the commander merged into Commander Vance in Wave 1');
+
+  // 3. Persona Green Ranger -> Tommy Taylor recorded
+  assert.ok(out.personas.some(p => p.a === 'c_tommy_ranger' && p.b === 'c_tommy_full'), 'Green Ranger persona of Tommy Taylor recorded');
+});
