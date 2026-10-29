@@ -1,47 +1,56 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { createFileExploreStore } from '../explore-images.mjs';
-import { createServeExplore } from './serve-explore.mjs';
+import * as serveExplore from './serve-explore.mjs';
+import { createServeExplore, providerFetch, startProviderLoopback, ProviderProxyError } from './serve-explore.mjs';
 
+// No real provider is ever called: every cloud answer comes from the fake route below.
 const TOKEN = 'tok-SECRET-bearer-value';
+const FRESH = 'tok-SECRET-fresh-value';
 const ORIGIN = 'https://morpheuswire.test/';
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
-const ID_A = 'ex_0123456789ab';
-const ID_B = 'ex_fedcba987654';
+const SERVE = 'https://morpheuswire.test/studio-api/serve/';
+const DELIVERY = 'https://replicate.delivery/out.png';
+const FRAME = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
+const PNG_OPENAI = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]); // the OpenAI answer is used as it comes
+// Replicate's picture goes through sharp, so it must be a real PNG.
+const PNG_REPLICATE = await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 200, g: 30, b: 30 } } }).png().toBuffer();
 const tempDir = () => mkdtemp(path.join(tmpdir(), 'serve-explore-'));
 
-const okBody = () => ({
-  images: [
-    { id: ID_A, label: 'Julie', prompt: 'julie full figure', subject: 'Julie', mime_type: 'image/png', data_base64: PNG.toString('base64') },
-    { id: ID_B, label: 'Cover look', prompt: 'cover look', mime_type: 'image/png', data_base64: PNG.toString('base64') },
-  ],
-});
+const openaiOk = (tokens = 1000) => Response.json({ data: [{ b64_json: PNG_OPENAI.toString('base64') }], usage: { output_tokens: tokens } });
+const replicateOk = () => Response.json({ status: 'succeeded', output: [DELIVERY] });
 
-// A fake fetch that answers with the given status and body (JSON), and records each call.
-function fakeFetch({ status = 200, body = okBody(), throws = null } = {}) {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init, body: init?.body ? JSON.parse(init.body) : null });
-    if (throws) throw throws;
-    return { ok: status >= 200 && status < 300, status, json: async () => body };
-  };
-  return { calls, fetchImpl };
+// The default cloud: OpenAI generations and edits, Replicate predictions, and the Replicate picture download.
+function defaultRoute(url, init) {
+  if (url === DELIVERY) return new Response(PNG_REPLICATE);
+  if (url.startsWith(SERVE + 'openai/')) return openaiOk();
+  if (url.startsWith(SERVE + 'replicate/')) return replicateOk();
+  return new Response('not found', { status: 404 });
 }
 
-function setup({ fetch = fakeFetch(), token = async () => TOKEN, saveToProject, dir, log = () => {} } = {}) {
+// setup() returns the serve function, the local store, the project copies, the logs, and every call the cloud fetch saw.
+function setup({ route = defaultRoute, token = async () => TOKEN, saveToProject, dir, timeoutMs = 5000, log } = {}) {
+  const cloudCalls = [];
   const logs = [];
   const saved = [];
+  const fetchImpl = async (url, init) => {
+    cloudCalls.push({ url, init });
+    return route(url, init, cloudCalls);
+  };
   const store = createFileExploreStore(dir);
   const serve = createServeExplore({
-    origin: ORIGIN, token, store,
+    origin: ORIGIN,
+    token,
+    store,
     saveToProject: saveToProject ?? (async args => { saved.push(args); }),
-    log: line => { logs.push(line); log(line); },
-    fetchImpl: fetch.fetchImpl, timeoutMs: 5000,
+    log: line => { logs.push(line); log?.(line); },
+    fetchImpl,
+    timeoutMs,
   });
-  return { serve, store, saved, logs, fetch };
+  return { serve, store, saved, logs, cloudCalls };
 }
 
 async function failure(promise) {
@@ -49,145 +58,208 @@ async function failure(promise) {
   assert.fail('expected a rejection');
 }
 
-test('happy path: two pictures, saved under the same ids, sent with the bearer and base64 references, kinds stripped', async () => {
+const bearerOf = call => new Headers(call.init.headers).get('authorization');
+const proxiedCalls = calls => calls.filter(c => c.url !== DELIVERY);
+
+test('the module exports the forwarder too, so server.mjs reaches it through local.*', () => {
+  assert.equal(serveExplore.providerFetch, providerFetch);
+  assert.equal(serveExplore.startProviderLoopback, startProviderLoopback);
+  assert.equal(serveExplore.ProviderProxyError, ProviderProxyError);
+  assert.equal(typeof serveExplore.createServeExplore, 'function');
+});
+
+test('the factory refuses a missing origin, token or store', async () => {
+  const store = createFileExploreStore(await tempDir());
+  assert.throws(() => createServeExplore({ token: async () => TOKEN, store }), /serve_origin_required/);
+  assert.throws(() => createServeExplore({ origin: ORIGIN, store }), /serve_token_required/);
+  assert.throws(() => createServeExplore({ origin: ORIGIN, token: async () => TOKEN }), /serve_store_required/);
+});
+
+test('happy path: an OpenAI edit and a Replicate picture both go through the cloud proxy with the bearer; saved under the same ids; kinds stripped', async () => {
   const dir = await tempDir();
-  const fetch = fakeFetch();
-  const { serve, store, saved } = setup({ fetch, dir });
-  const refBytes = Buffer.from([9, 8, 7]);
+  const { serve, store, saved, cloudCalls } = setup({ dir });
   const out = await serve({
     person: 'local', project: 'julie-opening',
     prompts: [
-      { label: 'Julie', prompt: 'julie full figure', kind: 'cast', references: [{ bytes: refBytes, type: 'image/jpeg' }, { bytes: Buffer.alloc(0) }] },
+      { label: 'Julie', prompt: 'julie full figure', kind: 'cast', subject: 'Julie', references: [{ bytes: Buffer.from([9, 8, 7]), type: 'image/jpeg' }] },
       { label: 'Cover look', prompt: 'cover look', kind: 'cover' },
     ],
   });
 
-  // The request: the cloud route on the origin, the bearer, the contract body, no kind, base64 references.
-  assert.equal(fetch.calls.length, 1);
-  assert.equal(fetch.calls[0].url, 'https://morpheuswire.test/studio-api/serve/explore-images');
-  assert.equal(fetch.calls[0].init.method, 'POST');
-  assert.equal(fetch.calls[0].init.headers.Authorization, 'Bearer ' + TOKEN);
-  const sent = fetch.calls[0].body;
-  assert.equal(sent.project, 'julie-opening');
-  assert.equal(sent.prompts.length, 2);
-  assert.equal(sent.prompts.some(p => 'kind' in p), false, 'kind never leaves this machine');
-  assert.deepEqual(sent.prompts[0].references, [{ mime_type: 'image/jpeg', data_base64: refBytes.toString('base64') }]);
-  assert.equal('references' in sent.prompts[1], false, 'no references key when there are none');
+  // Every cloud call is under the serve origin, and carries the bearer; the Replicate picture download is a plain URL.
+  const calls = proxiedCalls(cloudCalls);
+  assert.equal(calls.length, 2, 'one OpenAI edit and one Replicate prediction');
+  assert.ok(calls.every(c => c.url.startsWith(SERVE)), 'every provider call goes to the cloud proxy');
+  assert.ok(calls.every(c => bearerOf(c) === 'Bearer ' + TOKEN), 'the Connect Morpheus bearer is sent');
+  assert.ok(calls.every(c => !new Headers(c.init.headers).has('x-api-key')));
+  const edit = calls.find(c => c.url === SERVE + 'openai/v1/images/edits');
+  assert.ok(edit, 'the references go to the OpenAI edit endpoint through the proxy');
+  assert.ok(edit.init.body instanceof FormData);
+  assert.equal(edit.init.body.get('model'), 'gpt-image-2');
+  assert.equal(edit.init.body.get('quality'), 'low');
+  assert.ok(![...edit.init.body.keys()].includes('kind'), 'kind never leaves this machine');
+  const replicate = calls.find(c => c.url === SERVE + 'replicate/v1/models/prunaai/p-image/predictions');
+  assert.ok(replicate, 'a prompt without references goes to Replicate through the proxy');
+  assert.deepEqual(Object.keys(JSON.parse(replicate.init.body)), ['input']);
+  assert.ok(cloudCalls.some(c => c.url === DELIVERY), 'the Replicate picture is downloaded from its delivery URL');
 
-  // The result: same shape as makeExploreImages.
-  assert.deepEqual(out.map(o => o.id), [ID_A, ID_B]);
-  assert.equal(out[0].url, '/studio-api/explore/' + ID_A);
+  // The result: same shape as makeExploreImages, with the poured prompt frame.
+  assert.equal(out.length, 2);
+  assert.match(out[0].id, /^ex_[0-9a-f]{12}$/);
+  assert.equal(out[0].url, '/studio-api/explore/' + out[0].id);
   assert.equal(out[0].label, 'Julie');
-  assert.equal(out[0].prompt, 'julie full figure');
+  assert.equal(out[0].prompt, FRAME + 'julie full figure');
   assert.equal(out[0].subject, 'Julie');
   assert.equal('subject' in out[1], false);
 
-  // The local store holds both PNGs under the same ids, so GET /studio-api/explore/:id still works.
-  for (const id of [ID_A, ID_B]) {
-    const file = await store.read({ person: 'local', id });
-    assert.ok(file, id);
-    assert.deepEqual(await readFile(file.path), PNG);
-  }
+  // The local store holds both PNGs under the ids made here, so GET /studio-api/explore/:id still works.
+  const julie = await store.read({ person: 'local', id: out[0].id });
+  assert.deepEqual(await readFile(julie.path), PNG_OPENAI);
+  const cover = await store.read({ person: 'local', id: out[1].id });
+  assert.equal((await readFile(cover.path)).subarray(0, 4).toString('hex'), '89504e47', 'the Replicate picture is a PNG');
 
-  // The project copy: kinds from the callers, readable names.
-  assert.deepEqual(saved.map(s => s.kind), ['cast', 'cover']);
-  assert.deepEqual(saved.map(s => s.name), ['julie-ex-0123456789ab.png', 'cover-look-ex-fedcba987654.png']);
-  assert.deepEqual(saved.map(s => s.id), [ID_A, ID_B]);
-  assert.ok(saved.every(s => s.project === 'julie-opening' && s.png.equals(PNG)));
+  // The project copy: kinds from the callers, readable names, the same ids.
+  const julieSaved = saved.find(s => s.id === out[0].id);
+  const coverSaved = saved.find(s => s.id === out[1].id);
+  assert.equal(saved.length, 2);
+  assert.equal(julieSaved.kind, 'cast');
+  assert.equal(julieSaved.name, `julie-${out[0].id.replace(/_/g, '-')}.png`);
+  assert.equal(coverSaved.kind, 'cover');
+  assert.equal(coverSaved.name, `cover-look-${out[1].id.replace(/_/g, '-')}.png`);
+  assert.ok(saved.every(s => s.project === 'julie-opening'));
+  assert.deepEqual(julieSaved.png, PNG_OPENAI);
 });
 
 test('a prompt without a kind gets cover for look/style/cover words and exports otherwise', async () => {
   const dir = await tempDir();
-  const body = { images: [
-    { id: ID_A, label: 'Key frame in the story look', mime_type: 'image/png', data_base64: PNG.toString('base64') },
-    { id: ID_B, label: 'Warehouse', mime_type: 'image/png', data_base64: PNG.toString('base64') },
-  ] };
-  const { serve, saved } = setup({ fetch: fakeFetch({ body }), dir });
+  const { serve, saved } = setup({ dir });
   await serve({ person: 'local', project: 'p', prompts: [{ label: 'Key frame in the story look', prompt: 'a' }, { label: 'Warehouse', prompt: 'b' }] });
-  assert.deepEqual(saved.map(s => s.kind), ['cover', 'exports']);
+  const byLabel = Object.fromEntries(saved.map(s => [s.name.split('-ex-')[0], s.kind]));
+  assert.equal(byLabel['key-frame-in-the-story-look'], 'cover');
+  assert.equal(byLabel.warehouse, 'exports');
 });
 
 test('no token: explore_not_connected and no request is made', async () => {
-  const dir = await tempDir();
-  const fetch = fakeFetch();
-  const { serve } = setup({ fetch, dir, token: async () => null });
+  const { serve, cloudCalls } = setup({ dir: await tempDir(), token: async () => null });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
   assert.equal(err.code, 'explore_not_connected');
   assert.equal(err.message, 'Connect Morpheus to make pictures.');
-  assert.equal(fetch.calls.length, 0);
+  assert.equal(cloudCalls.length, 0);
 });
 
 test('a refused connector token (401 connector_not_connected) is explore_not_connected, with no request', async () => {
-  const dir = await tempDir();
-  const fetch = fakeFetch();
-  const { serve } = setup({ fetch, dir, token: async () => { throw Object.assign(new Error('connector_not_connected'), { status: 401 }); } });
+  const { serve, cloudCalls } = setup({
+    dir: await tempDir(),
+    token: async () => { throw Object.assign(new Error('connector_not_connected'), { status: 401 }); },
+  });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
   assert.equal(err.code, 'explore_not_connected');
-  assert.equal(fetch.calls.length, 0);
+  assert.equal(cloudCalls.length, 0);
 });
 
-test('401 from the cloud is explore_not_connected and asks the person to reconnect; the token is in no message', async () => {
-  const dir = await tempDir();
-  const { serve } = setup({ fetch: fakeFetch({ status: 401, body: { error: 'invalid_token' } }), dir });
+test('a token read that fails for any other reason is explore_unreachable, with no request', async () => {
+  const { serve, cloudCalls } = setup({ dir: await tempDir(), token: async () => { throw new Error('vault locked ' + TOKEN); } });
+  const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
+  assert.equal(err.code, 'explore_unreachable');
+  assert.doesNotMatch(err.message, new RegExp(TOKEN));
+  assert.equal(cloudCalls.length, 0);
+});
+
+test('401 from the cloud asks for one fresh bearer; a refused refresh is explore_not_connected asking to reconnect; the token is in no message', async () => {
+  const tokenCalls = [];
+  const { serve } = setup({
+    dir: await tempDir(),
+    route: () => new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401 }),
+    token: async (opts = {}) => { tokenCalls.push(opts.refresh === true); return TOKEN; },
+  });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
   assert.equal(err.code, 'explore_not_connected');
   assert.match(err.message, /Reconnect Morpheus/);
   assert.doesNotMatch(err.message, new RegExp(TOKEN));
+  assert.ok(tokenCalls.includes(true), 'the refresh was asked for');
 });
 
-test('403 insufficient_scope and invalid_audience are explore_not_connected', async () => {
-  for (const error of ['insufficient_scope', 'invalid_audience']) {
-    const dir = await tempDir();
-    const { serve } = setup({ fetch: fakeFetch({ status: 403, body: { error } }), dir });
-    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
-    assert.equal(err.code, 'explore_not_connected', error);
-  }
+test('a 401 then a fresh bearer: the call retries with the new bearer and succeeds', async () => {
+  const dir = await tempDir();
+  let refused = false;
+  const { serve, cloudCalls } = setup({
+    dir,
+    route: (url, init) => {
+      if (url === DELIVERY) return new Response(PNG_REPLICATE);
+      if (!refused) { refused = true; return new Response('', { status: 401 }); }
+      return url.startsWith(SERVE + 'openai/') ? openaiOk() : replicateOk();
+    },
+    token: async ({ refresh } = {}) => (refresh ? FRESH : TOKEN),
+  });
+  const out = await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] });
+  assert.equal(out.length, 1);
+  const calls = proxiedCalls(cloudCalls);
+  assert.equal(bearerOf(calls[0]), 'Bearer ' + TOKEN);
+  assert.equal(bearerOf(calls[1]), 'Bearer ' + FRESH);
+});
+
+test('403 not_allowed is explore_not_connected', async () => {
+  const { serve } = setup({
+    dir: await tempDir(),
+    route: () => new Response(JSON.stringify({ error: 'not_allowed' }), { status: 403 }),
+  });
+  const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
+  assert.equal(err.code, 'explore_not_connected');
 });
 
 test('a network error is explore_unreachable, and the error does not carry the token', async () => {
-  const dir = await tempDir();
-  const { serve } = setup({ fetch: fakeFetch({ throws: new TypeError('fetch failed') }), dir });
+  const { serve } = setup({
+    dir: await tempDir(),
+    route: () => { throw new TypeError('fetch failed ' + TOKEN); },
+  });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
   assert.equal(err.code, 'explore_unreachable');
   assert.doesNotMatch(String(err.message), new RegExp(TOKEN));
 });
 
 test('a timeout is explore_unreachable', async () => {
-  const dir = await tempDir();
-  // A request that never answers until its signal aborts.
-  const fetchImpl = (url, init) => new Promise((_resolve, reject) => {
+  const route = (url, init) => new Promise((_resolve, reject) => {
     init.signal.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted')));
   });
-  const store = createFileExploreStore(dir);
-  const serve = createServeExplore({ origin: ORIGIN, token: async () => TOKEN, store, fetchImpl, timeoutMs: 20 });
+  const { serve } = setup({ dir: await tempDir(), route, timeoutMs: 20 });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
   assert.equal(err.code, 'explore_unreachable');
 });
 
-test('502 explore_failed is explore_failed; 503 explore_unavailable is explore_unavailable', async () => {
-  const cases = [
-    [502, { error: 'explore_failed' }, 'explore_failed'],
-    [503, { error: 'explore_unavailable' }, 'explore_unavailable'],
-    [400, { error: 'invalid_request' }, 'explore_failed'],
-  ];
-  for (const [status, body, code] of cases) {
-    const dir = await tempDir();
-    const { serve } = setup({ fetch: fakeFetch({ status, body }), dir });
-    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
+test('a cloud 400 is explore_failed; a cloud 502 (any 5xx) is explore_unreachable', async () => {
+  for (const [status, body, code] of [[400, { error: 'invalid_request' }, 'explore_failed'], [502, { error: 'explore_failed' }, 'explore_unreachable']]) {
+    const { serve } = setup({
+      dir: await tempDir(),
+      route: () => new Response(JSON.stringify(body), { status }),
+    });
+    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] }));
     assert.equal(err.code, code, String(status));
   }
 });
 
-test('503 auth_unavailable, 503 local_serve_unavailable and a bare 500 are explore_unreachable', async () => {
+test('a cloud 503 provider_unavailable is explore_unavailable, in the string form and the object form', async () => {
+  for (const body of [{ error: 'provider_unavailable' }, { error: { code: 'provider_unavailable' } }]) {
+    const { serve } = setup({
+      dir: await tempDir(),
+      route: () => new Response(JSON.stringify(body), { status: 503 }),
+    });
+    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] }));
+    assert.equal(err.code, 'explore_unavailable', JSON.stringify(body));
+    assert.equal(err.message, 'Image examples are not available right now.');
+  }
+});
+
+test('a 503 that is not provider_unavailable (auth_unavailable) and a bare 500 are explore_unreachable', async () => {
   const cases = [
     [503, { error: 'auth_unavailable' }],
-    [503, { error: 'local_serve_unavailable' }],
     [500, {}],
   ];
   for (const [status, body] of cases) {
-    const dir = await tempDir();
-    const { serve } = setup({ fetch: fakeFetch({ status, body }), dir });
-    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
+    const { serve } = setup({
+      dir: await tempDir(),
+      route: () => new Response(JSON.stringify(body), { status }),
+    });
+    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] }));
     assert.equal(err.code, 'explore_unreachable', JSON.stringify(body));
   }
 });
@@ -195,84 +267,93 @@ test('503 auth_unavailable, 503 local_serve_unavailable and a bare 500 are explo
 test('the token appears in no error message across every failure path', async () => {
   const cases = [
     { token: async () => null },
-    { fetch: fakeFetch({ status: 401, body: { error: 'invalid_token' } }) },
-    { fetch: fakeFetch({ status: 502, body: { error: 'explore_failed' } }) },
-    { fetch: fakeFetch({ throws: new Error('socket hang up ' + TOKEN) }) },
-    { fetch: fakeFetch({ status: 200, body: { images: [] } }) },
+    { route: () => new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401 }) },
+    { route: () => new Response(JSON.stringify({ error: 'explore_failed' }), { status: 502 }) },
+    { route: () => { throw new Error('socket hang up ' + TOKEN); } },
+    { route: () => Response.json({ data: [] }) },
   ];
   for (const scenario of cases) {
-    const dir = await tempDir();
-    const { serve } = setup({ dir, ...scenario });
-    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] }));
+    const { serve } = setup({ dir: await tempDir(), ...scenario });
+    const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] }));
     assert.doesNotMatch(String(err.message), new RegExp(TOKEN));
   }
 });
 
-test('a picture the explore route cannot serve (bad id) fails the call and saves nothing', async () => {
+test('an answer without picture data fails the call and saves nothing', async () => {
   const dir = await tempDir();
-  const body = { images: [{ id: 'bad-id', label: 'x', mime_type: 'image/png', data_base64: PNG.toString('base64') }] };
-  const { serve, store, saved } = setup({ fetch: fakeFetch({ body }), dir });
-  const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'x', prompt: 'y' }] }));
+  const { serve, saved } = setup({ dir, route: () => Response.json({ data: [{}] }) });
+  const err = await failure(serve({ person: 'local', project: 'p', prompts: [{ label: 'x', prompt: 'y', references: [{ bytes: Buffer.from([1]) }] }] }));
   assert.equal(err.code, 'explore_failed');
   assert.equal(saved.length, 0);
-  assert.equal(await store.read({ person: 'local', id: 'bad-id' }), null);
+  assert.deepEqual(await readdir(dir), []);
 });
 
 test('saveToProject throwing does not fail the call: both pictures come back, the failure is logged', async () => {
   const dir = await tempDir();
-  const logs = [];
-  const { serve, store } = setup({
-    fetch: fakeFetch(), dir,
+  const { serve, store, logs } = setup({
+    dir,
     saveToProject: async () => { throw new Error('disk full'); },
-    log: line => logs.push(line),
   });
   const out = await serve({ person: 'local', project: 'p', prompts: [{ label: 'Julie', prompt: 'a' }, { label: 'Cover look', prompt: 'b' }] });
-  assert.deepEqual(out.map(o => o.id), [ID_A, ID_B]);
-  for (const id of [ID_A, ID_B]) assert.ok(await store.read({ person: 'local', id }), id);
+  assert.equal(out.length, 2);
+  for (const img of out) assert.ok(await store.read({ person: 'local', id: img.id }), img.id);
   assert.equal(logs.length, 2);
   assert.equal(logs[0].explore_save, 'fail');
   assert.equal(logs[0].error, 'disk full');
 });
 
-test('the cloud per-image usd reaches store.save; a non-number (string, null, missing, NaN) becomes null', async () => {
+test('usage stays local: the usd computed here reaches store.save and cost.log; a Replicate picture is 0.001; no usage is null', async () => {
   const dir = await tempDir();
   const saves = [];
-  const spyStore = createFileExploreStore(dir);
-  const store = { read: spyStore.read, save: async args => { saves.push(args); await spyStore.save(args); } };
-  const body = { images: [
-    { id: ID_A, label: 'Julie', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: 0.04 },
-    { id: ID_B, label: 'Cover look', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: '0.04' },
-    { id: 'ex_111111111111', label: 'C', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: null },
-    { id: 'ex_222222222222', label: 'D', mime_type: 'image/png', data_base64: PNG.toString('base64') },
-    { id: 'ex_333333333333', label: 'E', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: NaN },
-  ] };
-  const serve = createServeExplore({ origin: ORIGIN, token: async () => TOKEN, store, fetchImpl: fakeFetch({ body }).fetchImpl, timeoutMs: 5000 });
-  const out = await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] });
-  assert.equal(out.length, 5);
-  assert.deepEqual(saves.map(s => s.usd), [0.04, null, null, null, null]);
-  assert.ok(saves.every(s => s.outputTokens === null), 'output tokens are not reported by the cloud');
-  // The local cost.log row carries the usd that was passed in.
+  const base = createFileExploreStore(dir);
+  const store = { read: base.read, save: async args => { saves.push(args); await base.save(args); } };
+  const serve = createServeExplore({
+    origin: ORIGIN, token: async () => TOKEN, store, fetchImpl: async (url, init) => defaultRoute(url, init), timeoutMs: 5000,
+  });
+  const out = await serve({
+    person: 'local', project: 'p',
+    prompts: [
+      { label: 'Julie', prompt: 'a', references: [{ bytes: Buffer.from([1]) }] }, // OpenAI, 1000 output tokens
+      { label: 'Warehouse', prompt: 'b' },                                        // Replicate
+    ],
+  });
+  assert.equal(out.length, 2);
+  const openai = saves.find(s => s.label === 'Julie');
+  const replicate = saves.find(s => s.label === 'Warehouse');
+  assert.equal(openai.outputTokens, 1000);
+  assert.ok(Math.abs(openai.usd - 0.03) < 1e-12, 'usd = output tokens x $30 per million');
+  assert.equal(replicate.usd, 0.001);
   const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(rows.map(r => r.usd), [0.04, null, null, null, null]);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some(r => Math.abs(r.usd - 0.03) < 1e-12), 'the OpenAI row is in the local cost.log');
+  assert.ok(rows.some(r => r.usd === 0.001), 'the Replicate row is in the local cost.log');
+});
+
+test('an OpenAI answer without usage gives a null usd in the local store', async () => {
+  const dir = await tempDir();
+  const { serve, saved } = setup({ dir, route: () => Response.json({ data: [{ b64_json: PNG_OPENAI.toString('base64') }] }) });
+  await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] });
+  const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(rows[0].usd, null);
+  assert.equal(rows[0].output_tokens, null);
+  assert.equal(saved.length, 1);
 });
 
 test('no prompts is explore_failed with no request', async () => {
-  const dir = await tempDir();
-  const fetch = fakeFetch();
-  const { serve } = setup({ fetch, dir });
+  const { serve, cloudCalls } = setup({ dir: await tempDir() });
   const err = await failure(serve({ person: 'local', project: 'p', prompts: [] }));
   assert.equal(err.code, 'explore_failed');
-  assert.equal(fetch.calls.length, 0);
+  assert.equal(cloudCalls.length, 0);
 });
 
 test('more than six prompts are cut to six and more than four references to four', async () => {
   const dir = await tempDir();
-  const fetch = fakeFetch({ body: { images: [] } });
-  const { serve } = setup({ fetch, dir });
+  const { serve, cloudCalls } = setup({ dir });
   const refs = Array.from({ length: 6 }, () => ({ bytes: Buffer.from([1]) }));
   const prompts = Array.from({ length: 8 }, (_, i) => ({ label: 'L' + i, prompt: 'p', references: refs }));
-  await failure(serve({ person: 'local', project: 'p', prompts }));   // an empty answer is explore_failed
-  const sent = fetch.calls[0].body.prompts;
-  assert.equal(sent.length, 6);
-  assert.equal(sent[0].references.length, 4);
+  const out = await serve({ person: 'local', project: 'p', prompts });
+  assert.equal(out.length, 6);
+  const edits = cloudCalls.filter(c => c.url === SERVE + 'openai/v1/images/edits');
+  assert.equal(edits.length, 6);
+  for (const call of edits) assert.equal(call.init.body.getAll('image[]').length, 4);
 });
