@@ -11,8 +11,20 @@ import { createStoryContextCache, storyContext } from './story-context.mjs';
 import { storyWorld } from './chat-tools/fill-fields.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
 import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
+import { defaultSettingsFile, selectedProvider } from './local/cli-route.mjs';
 
 export { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace };
+
+/** The model fields of a model_call log line. Cloud: { model } only. Local (STUDIO_LOCAL=1): every model call runs through the user's CLI
+    (operator/local/cli-route.mjs), so the line names that CLI and the model it was set to, not the cloud model name. */
+export function modelLog(cloudModel, settingsFile = defaultSettingsFile()) {
+  if (process.env.STUDIO_LOCAL !== '1') return { model: cloudModel };
+  const provider = selectedProvider(settingsFile);
+  let modelId = '';
+  try { modelId = String(JSON.parse(readFileSync(settingsFile, 'utf8'))?.llm?.modelId || ''); }
+  catch { modelId = ''; } // no settings file: the CLI runs its own default model, as cli-route does
+  return { model: modelId || provider, provider };
+}
 
 /** The story skills' how-to notes: every studio/chat-skills/*.md, sorted by name, YAML frontmatter removed. A missing folder adds nothing. */
 export function loadSkillNotes(dir) {
@@ -2027,7 +2039,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       catch (error) {
         const wait = retryWaits[tries];
         if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
-        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - attempt, status: 'retry', code: errorCode(error) });
+        log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - attempt, status: 'retry', code: errorCode(error) });
         await new Promise(resolve => setTimeout(resolve, wait));
       }
     }
@@ -2209,7 +2221,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { r = await openCall({ messages, signal: call.signal, onText: d => { partial += d; send('text', { delta: d }); } }); }
     catch { if (signal?.aborted) return finish(); if (!call.timedOut()) failed = true; }
     finally { call.done(); }
-    log({ event: 'model_call', turn_id: turnId, model: openModel, ms: Date.now() - started, status: r ? 'ok' : failed ? 'failed' : 'timeout' });
+    log({ event: 'model_call', turn_id: turnId, ...modelLog(openModel), ms: Date.now() - started, status: r ? 'ok' : failed ? 'failed' : 'timeout' });
     if (r) {
       turns++;
       await safeRecord({ kind: 'model', provider: 'openai', model: openModel, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, open: true, prompt_version: PROMPT_VERSION });
@@ -2235,7 +2247,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     try { if (!spent) r = await ask([], [], call.signal, false, NOTICE_MS); }
     catch {
       if (signal?.aborted) {
-        log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });
+        log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: 'interrupted' });
         // A notice call does not stream, so the page holds none of the partial.
         if (partial.trim()) await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted' });
         return finish();
@@ -2243,7 +2255,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       // A failed call (N43) is never silent: the step line and the gap question are still stored below, and the turn is failed.
       if (!call.timedOut()) failed = true;
     } finally { call.done(); }
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: r ? 'ok' : failed ? 'failed' : 'timeout' });
+    log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: r ? 'ok' : failed ? 'failed' : 'timeout' });
     if (r) {
       turns++;
       await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
@@ -2315,7 +2327,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       r = await ask(guard, modelToolDefs, call.signal, true, toolWaitMs);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
+      log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
       // A call past its tool wait: its streamed text is superseded by the final reply that follows (N47), and the turn goes on to that reply.
       if (call.timedOut() && !signal?.aborted) { superseded = partial; timeUp = true; break; }
       if (partial.trim()) await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: partial });
@@ -2328,7 +2340,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     } finally { call.done(); }
     turns++;
     // The context load of each call (EJ loop): prompt tokens and how many of them the provider served from its cache.
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
+    log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     const calls = (r.calls || []).filter(Boolean).map(c => ({ id: c.id || 'call_' + randomUUID().slice(0, 12), name: c.name, args: c.args || '{}' }));
     const last = !calls.length;
@@ -2411,7 +2423,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const call = timed(DEADLINE_MS);
     try { r = await ask([{ role: 'system', content: FINAL_REPLY }], [], call.signal, true, DEADLINE_MS); }
     catch (error) {
-      log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
+      log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
       if (signal?.aborted) {
         if (partial.trim()) { await keepSuperseded(); await storeReply({ role: 'assistant', content: partial, interrupted: true, at: new Date().toISOString() }, { path: 'interrupted', shown: partial }); }
         return finish();
@@ -2427,7 +2439,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     } finally { call.done(); }
     turns++;
     // The context load of each call (EJ loop): prompt tokens and how many of them the provider served from its cache.
-    log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
+    log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: 'ok', prompt_tokens: r.usage?.prompt_tokens ?? null, cached_tokens: r.usage?.cached_tokens ?? null });
     await safeRecord({ kind: 'model', provider: 'openai', model, usage: r.usage, prompt_tokens: r.usage?.prompt_tokens, ms: Date.now() - started, chat: true, project, turn, prompt_version: PROMPT_VERSION });
     await stepLead(r);
     await keepSuperseded();
