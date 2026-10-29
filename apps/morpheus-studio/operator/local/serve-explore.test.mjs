@@ -234,6 +234,28 @@ test('saveToProject throwing does not fail the call: both pictures come back, th
   assert.equal(logs[0].error, 'disk full');
 });
 
+test('the cloud per-image usd reaches store.save; a non-number (string, null, missing, NaN) becomes null', async () => {
+  const dir = await tempDir();
+  const saves = [];
+  const spyStore = createFileExploreStore(dir);
+  const store = { read: spyStore.read, save: async args => { saves.push(args); await spyStore.save(args); } };
+  const body = { images: [
+    { id: ID_A, label: 'Julie', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: 0.04 },
+    { id: ID_B, label: 'Cover look', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: '0.04' },
+    { id: 'ex_111111111111', label: 'C', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: null },
+    { id: 'ex_222222222222', label: 'D', mime_type: 'image/png', data_base64: PNG.toString('base64') },
+    { id: 'ex_333333333333', label: 'E', mime_type: 'image/png', data_base64: PNG.toString('base64'), usd: NaN },
+  ] };
+  const serve = createServeExplore({ origin: ORIGIN, token: async () => TOKEN, store, fetchImpl: fakeFetch({ body }).fetchImpl, timeoutMs: 5000 });
+  const out = await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] });
+  assert.equal(out.length, 5);
+  assert.deepEqual(saves.map(s => s.usd), [0.04, null, null, null, null]);
+  assert.ok(saves.every(s => s.outputTokens === null), 'output tokens are not reported by the cloud');
+  // The local cost.log row carries the usd that was passed in.
+  const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(rows.map(r => r.usd), [0.04, null, null, null, null]);
+});
+
 test('no prompts is explore_failed with no request', async () => {
   const dir = await tempDir();
   const fetch = fakeFetch();

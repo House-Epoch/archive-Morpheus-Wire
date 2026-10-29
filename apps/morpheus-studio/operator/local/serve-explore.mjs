@@ -8,6 +8,9 @@
 //   Same return shape as makeExploreImages, so the chat tools do not change. A prompt may carry a local-only `kind`
 //   ('cover' | 'cast' | 'locations' | 'props' | 'storyboard'); it is never sent to the cloud.
 //   Errors carry .code: explore_not_connected | explore_unreachable | explore_unavailable | explore_failed. Tokens never appear in errors or logs.
+//   The cloud route is stateless: it returns each picture's bytes inline and keeps nothing. The explore id is served only by the
+//   LOCAL GET /studio-api/explore/:id (never a cloud GET by id). Usage and cost stay LOCAL: the per-image `usd` the cloud reports is
+//   passed to store.save and written to the local cost.log (plus the best-effort local FILE_DIR mirror); output_tokens is not reported (null).
 const MAX_PROMPTS = 6;
 const MAX_REFS = 4;
 const KINDS = ['cover', 'cast', 'locations', 'props', 'storyboard'];
@@ -122,8 +125,10 @@ export function createServeExplore({
         prompt: String(img.prompt ?? sent?.prompt ?? ''),
         subject,
       };
+      // The cloud's per-image usd: a finite number is kept, anything else (missing, string, null, NaN) becomes null.
+      const usd = typeof img.usd === 'number' && Number.isFinite(img.usd) ? img.usd : null;
       try {
-        await store.save({ person, project, id: img.id, label: rec.label, prompt: rec.prompt, png, outputTokens: null, usd: null });
+        await store.save({ person, project, id: img.id, label: rec.label, prompt: rec.prompt, png, outputTokens: null, usd });
       } catch {
         throw explore('explore_failed', FAILED);
       }
