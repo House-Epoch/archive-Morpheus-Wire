@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MW_READ_TOOLS, MW_WRITE_TOOLS, guardCloudClient, isCloudWritePath } from './cloud-write-guard.mjs';
+
+// A spy cloud client: records every call that reaches it.
+function spyClient(tools = []) {
+  const reached = [];
+  return {
+    reached,
+    tools: tools.map(name => ({ name })),
+    instructions: 'mw instructions',
+    call: async (name, args) => { reached.push({ name, args }); return { content: [{ type: 'text', text: 'cloud ok' }], structuredContent: { cloud: true } }; },
+  };
+}
+
+function logSink() {
+  const lines = [];
+  return { lines, log: line => lines.push(line) };
+}
+
+const localSpy = (result = { media_id: 'media_' + '0'.repeat(32) }) => {
+  const calls = [];
+  return { calls, linkNodeMedia: async args => { calls.push(['linkNodeMedia', args]); return result; }, saveMedia: async args => { calls.push(['saveMedia', args]); return result; } };
+};
+
+test('the audited write set and read set are the mw tools the operator calls', () => {
+  assert.deepEqual([...MW_WRITE_TOOLS].sort(), [
+    'approve_storyboard', 'cancel_provider_job', 'collect_provider_job', 'compose_style_sheet', 'execute_provider_job',
+    'finalize_media_upload', 'import_exploration_image', 'link_node_media', 'prepare_provider_job', 'prepare_wave_item',
+    'request_wave_approval', 'reserve_media_upload', 'set_master_audio', 'submit_review',
+  ]);
+  assert.deepEqual([...MW_READ_TOOLS].sort(), [
+    'get_media_delivery', 'get_workspace_audio', 'list_media', 'list_node_media', 'read_provider_job', 'read_wave', 'review_results',
+  ]);
+  for (const name of MW_READ_TOOLS) assert.equal(MW_WRITE_TOOLS.has(name), false, name);
+});
+
+test('no mw write tool ever reaches the underlying cloud client', async () => {
+  const client = spyClient();
+  const { log } = logSink();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
+  for (const name of MW_WRITE_TOOLS) {
+    const result = await guarded.call(name, { project_id: 'p1', media_id: 'm1', node: 'n1' });
+    assert.ok(result && typeof result === 'object', name);
+  }
+  assert.deepEqual(client.reached, [], 'the cloud client must receive no write');
+});
+
+test('link_node_media goes to the local handler and returns an MCP success shape', async () => {
+  const client = spyClient();
+  const local = localSpy({ link_id: 'local-1' });
+  const { lines, log } = logSink();
+  const guarded = guardCloudClient({ service: 'mw', client, local, log });
+  const args = { project_id: 'p1', media_id: 'media_' + 'a'.repeat(32), node: 'character_1', role: 'reference' };
+  const out = await guarded.call('link_node_media', args);
+  assert.deepEqual(local.calls, [['linkNodeMedia', args]]);
+  assert.deepEqual(client.reached, []);
+  assert.equal(out.isError, undefined);
+  assert.equal(out.content[0].type, 'text');
+  assert.equal(typeof out.content[0].text, 'string');
+  assert.equal(out.structuredContent.ok, true);
+  assert.equal(out.structuredContent.local, true);
+  assert.equal(out.structuredContent.link_id, 'local-1');
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].action, 'redirected');
+});
+
+test('reserve, finalize and import route to the local saveMedia handler', async () => {
+  const client = spyClient();
+  const local = localSpy({ media_id: 'media_' + 'b'.repeat(32), status: 'ready' });
+  const guarded = guardCloudClient({ service: 'mw', client, local, log: () => {} });
+  for (const name of ['reserve_media_upload', 'finalize_media_upload', 'import_exploration_image']) {
+    const out = await guarded.call(name, { project_id: 'p1', filename: 'x.png' });
+    assert.equal(out.structuredContent.ok, true, name);
+    assert.equal(out.structuredContent.media_id, 'media_' + 'b'.repeat(32), name);
+  }
+  assert.deepEqual(local.calls.map(c => c[0]), ['saveMedia', 'saveMedia', 'saveMedia']);
+  assert.deepEqual(client.reached, []);
+});
+
+test('a throwing local handler returns an isError result and never throws', async () => {
+  const client = spyClient();
+  const local = { linkNodeMedia: async () => { throw new Error('secret path C:/x/y'); }, saveMedia: async () => ({}) };
+  const { lines, log } = logSink();
+  const guarded = guardCloudClient({ service: 'mw', client, local, log });
+  const out = await guarded.call('link_node_media', { project_id: 'p1' });
+  assert.equal(out.isError, true);
+  assert.equal(out.content[0].text.includes('secret path'), false);
+  assert.deepEqual(client.reached, []);
+  assert.equal(JSON.stringify(lines).includes('secret path'), false);
+});
+
+test('an unknown tool is blocked, fails closed and is logged', async () => {
+  const client = spyClient();
+  const { lines, log } = logSink();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
+  const out = await guarded.call('delete_everything', { project_id: 'p1', secret: 'abc-123' });
+  assert.equal(out.isError, true);
+  assert.deepEqual(client.reached, []);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].action, 'blocked');
+  assert.equal(lines[0].reason, 'unknown_tool');
+  assert.equal(lines[0].tool, 'unknown_tool');
+  assert.equal(JSON.stringify(lines).includes('abc-123'), false, 'no argument content in the log');
+});
+
+test('a read tool is blocked by default and passes through when the caller allows it', async () => {
+  const client = spyClient();
+  const { lines, log } = logSink();
+  const blocked = guardCloudClient({ service: 'mw', client, local: localSpy(), log });
+  const denied = await blocked.call('list_media', { project_id: 'p1' });
+  assert.equal(denied.isError, true);
+  assert.deepEqual(client.reached, []);
+  assert.equal(lines[0].reason, 'cloud_read');
+
+  const allowed = guardCloudClient({ service: 'mw', client, local: localSpy(), log, localReads: new Set(['list_media']) });
+  const out = await allowed.call('list_media', { project_id: 'p1' });
+  assert.deepEqual(client.reached, [{ name: 'list_media', args: { project_id: 'p1' } }]);
+  assert.deepEqual(out, { content: [{ type: 'text', text: 'cloud ok' }], structuredContent: { cloud: true } });
+  const other = await allowed.call('read_wave', { project_id: 'p1', wave_id: 'w1' });
+  assert.equal(other.isError, true, 'only the named read passes through');
+  assert.equal(client.reached.length, 1);
+});
+
+test('wave, review, storyboard and style tools return an isError local_mode_unavailable result', async () => {
+  const client = spyClient();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log: () => {} });
+  const names = ['request_wave_approval', 'submit_review', 'prepare_wave_item', 'approve_storyboard', 'compose_style_sheet', 'set_master_audio'];
+  for (const name of names) {
+    const out = await guarded.call(name, { project_id: 'p1', wave_id: 'wave_' + '1'.repeat(32) });
+    assert.equal(out.isError, true, name);
+    assert.equal(out.content.length, 1, name);
+    assert.equal(out.content[0].type, 'text', name);
+    assert.equal(out.content[0].text, 'local_mode_unavailable: ' + name + ' needs the cloud; Local Studio keeps all data local (D12).', name);
+  }
+  assert.deepEqual(client.reached, []);
+});
+
+test('provider job writes are blocked, and the provider start path is blocked for direct fetches', async () => {
+  const client = spyClient();
+  const guarded = guardCloudClient({ service: 'mw', client, local: localSpy(), log: () => {} });
+  for (const name of ['prepare_provider_job', 'execute_provider_job', 'cancel_provider_job', 'collect_provider_job']) {
+    assert.equal((await guarded.call(name, { project_id: 'p1' })).isError, true, name);
+  }
+  assert.deepEqual(client.reached, []);
+  assert.deepEqual(isCloudWritePath('POST', 'https://mw.example/providers/higgsfield/start'), { blocked: true, reason: 'provider_connection_start' });
+  assert.deepEqual(isCloudWritePath('POST', '/providers/' + 'runway' + '/start'), { blocked: true, reason: 'provider_connection_start' });
+  assert.deepEqual(isCloudWritePath('POST', 'https://mw.example/internal/job_approve'), { blocked: true, reason: 'provider_job_press' });
+});
+
+test('isCloudWritePath passes provider reads and logs one line for a blocked call', () => {
+  assert.deepEqual(isCloudWritePath('GET', 'https://mw.example/providers/connections'), { blocked: false });
+  assert.deepEqual(isCloudWritePath('get', '/providers/higgsfield/balance'), { blocked: false });
+  assert.equal(isCloudWritePath('POST', '/providers/higgsfield/images').blocked, true);
+  const { lines, log } = logSink();
+  isCloudWritePath('POST', '/providers/higgsfield/start', log);
+  isCloudWritePath('GET', '/providers/connections', log);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].action, 'blocked');
+  assert.equal(lines[0].service, 'mw');
+  assert.equal(JSON.stringify(lines).includes('/start'), false, 'the path is not logged');
+});
+
+test('a non-mw service is returned untouched', () => {
+  const client = spyClient();
+  assert.equal(guardCloudClient({ service: 'sa', client, local: localSpy() }), client);
+  assert.equal(guardCloudClient({ service: 'sdk', client, local: localSpy() }), client);
+});
