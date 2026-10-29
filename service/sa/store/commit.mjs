@@ -544,6 +544,26 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       }
     },
 
+    // Read the backing tables, not the per-project memory copy. This is the
+    // read-after-write receipt used by graph completion status.
+    async canonicalGraphReadback(p, { waitMs = 8000 } = {}) {
+      if (!isOn(p)) return canonicalCounts(base, p);
+      const release = await acquire(p);
+      try {
+        let timer;
+        const applied = await Promise.race([
+          settle(p).then(() => true, () => false),
+          new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, waitMs)); }),
+        ]).finally(() => clearTimeout(timer));
+        if (!applied || this.busy(p)) return { status: 'pending', pending_commits: (await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 })).length, counts: null };
+        const pending = await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 });
+        if (pending.length) return { status: 'pending', pending_commits: pending.length, counts: null };
+        return canonicalCounts(base, p);
+      } finally {
+        release();
+      }
+    },
+
     ownerOf,
 
     stats() {
@@ -557,4 +577,15 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     api[k] = (...args) => base[k](...args);
   }
   return api;
+}
+
+async function canonicalCounts(base, projectId) {
+  const [nodes, edges, timePoints, sources] = await Promise.all([
+    base.list('sa_nodes', { project_id: projectId }),
+    base.list('sa_edges', { project_id: projectId }),
+    base.list('sa_time_points', { project_id: projectId }),
+    base.list('sa_sources', { project_id: projectId }),
+  ]);
+  const counts = { nodes: nodes.length, edges: edges.length, time_points: timePoints.length, sources: sources.length };
+  return { status: counts.nodes > 0 ? 'saved' : 'empty', pending_commits: 0, counts };
 }

@@ -40,7 +40,12 @@ export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
     ...(runStage.has(row.id) ? { stage: runStage.get(row.id) } : {}),
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
-    ...(['pregraph_build', 'timegraph_build', 'graphbinding_build', 'addsource_build'].includes(row.kind) ? { completion_scope: 'graph_workflow', steps: row.result?.steps ?? ENGINE_STEPS[row.kind], graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown') } : {}),
+    ...(['pregraph_build', 'timegraph_build', 'graphbinding_build', 'addsource_build'].includes(row.kind) ? {
+      completion_scope: 'graph_workflow', steps: row.result?.steps ?? ENGINE_STEPS[row.kind],
+      workflow_graph_status: row.status === 'running' ? 'running' : row.result?.workflow_graph_status ?? null,
+      graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown'),
+      ...(row.result?.graph_readback ? { graph_readback: row.result.graph_readback } : {}),
+    } : {}),
     ...(row.kind.startsWith('graph_note_') ? { completion_scope: 'graph_note' } : {}),
     ...(row.kind === 'ingest_source' ? { completion_scope: 'ingestion', graph_status: 'not_checked',
       ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };

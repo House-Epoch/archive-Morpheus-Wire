@@ -6,6 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects, getProject, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
+import { graphReadback } from './graph_readback.mjs';
 import { startPregraphRun } from './pregraph_runs.mjs';
 import { setCover } from './cover.mjs';
 import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
@@ -97,6 +98,8 @@ export const TOOLS = [
   { name: 'story_atom_window', annotations: READ, description: 'Read the time points from..to with verbatim source text, their TIME POINT fields and the nodes touching them.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_graph', annotations: READ, description: 'Read the whole active graph: time points with verbatim text, nodes, born_from parents, semantic facts and counts.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
@@ -267,11 +270,23 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);
     case 'story_atom_graph': await owned(); return readGraph(store, a.project_id);
+    case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
       const r = await readRun(store, a.run);
       if (!r.project_id) fail('NO_SUCH_RUN');
       await ownedProject(store, user, r.project_id).catch(() => fail('NO_SUCH_RUN'));
+      if (r.completion_scope === 'graph_workflow' && r.done) {
+        const workflowStatus = r.result?.workflow_graph_status ?? r.graph_status;
+        const readback = await graphReadback(store, user, r.project_id, { waitMs: 250 });
+        const graphStatus = workflowStatus !== 'satisfied' ? workflowStatus
+          : readback.status === 'saved' ? 'satisfied'
+            : readback.status === 'empty' ? 'empty' : 'persistence_pending';
+        if (r.result?.graph_status !== graphStatus || JSON.stringify(r.result?.graph_readback) !== JSON.stringify(readback)) {
+          await store.update('sa_runs', { id: r.run }, { result: { ...r.result, workflow_graph_status: workflowStatus, graph_status: graphStatus, graph_readback: readback } });
+        }
+        return readRun(store, a.run);
+      }
       return r;
     }
     case 'story_atom_projects': {

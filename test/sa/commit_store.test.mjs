@@ -247,6 +247,37 @@ test('ordering and limits through the commit store match supabase.mjs over the s
   assert.deepEqual(await cs.list('sa_nodes', { project_id: P }, { limit: 0 }), []);
 });
 
+test('canonical graph readback waits for applied commits and reads the backing tables', async () => {
+  const raw = strictMemory();
+  let releaseNodes, nodeWriteStarted = false;
+  const gate = new Promise(resolve => { releaseNodes = resolve; });
+  const slow = {
+    ...raw,
+    async bulkUpsert(table, rows) {
+      if (table === 'sa_nodes') {
+        nodeWriteStarted = true;
+        await gate;
+      }
+      return raw.bulkUpsert(table, rows);
+    },
+  };
+  const store = createCommitStore({ base: slow, log: () => {} });
+  await store.insert('sa_projects', { id: P, name: 'Readback', owner_id: 'user_readback' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_saved', kind: 'props', name: 'saved', version: 1 });
+  while (!nodeWriteStarted) await sleep(1);
+
+  const pending = await store.canonicalGraphReadback(P, { waitMs: 5 });
+  assert.equal(pending.status, 'pending');
+  assert.ok(pending.pending_commits > 0);
+
+  releaseNodes();
+  await store.flush();
+  const saved = await store.canonicalGraphReadback(P);
+  assert.equal(saved.status, 'saved');
+  assert.deepEqual(saved.counts, { nodes: 1, edges: 0, time_points: 0, sources: 0 });
+  assert.equal(saved.pending_commits, 0);
+});
+
 test('onCommit fires once per durable commit; an excluded project goes straight to base with no sa_runs rows', async () => {
   const base = strictMemory();
   const X = 'project_excluded';
