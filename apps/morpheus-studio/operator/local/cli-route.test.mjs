@@ -99,7 +99,7 @@ test('childEnv keeps an allowlist and drops secrets', () => {
   for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'STUDIO_SECRET', 'GITHUB_TOKEN', 'RANDOM_VAR']) assert.equal(env[k], undefined, k);
 });
 
-const mcpScript = write('mcp.mjs', "import fs from 'node:fs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);const m=r.mcp;const cfg=m&&m.config_path&&fs.existsSync(m.config_path)?fs.readFileSync(m.config_path,'utf8'):null;console.log(JSON.stringify({ok:true,text:JSON.stringify({mcp:m,cfg,h0:process.env.STUDIO_MCP_H0||null,leak:process.env.OPENAI_API_KEY||null})}));});");
+const mcpScript = write('mcp.mjs', "import fs from 'node:fs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);const m=r.mcp;const cfg=m&&m.config_path&&fs.existsSync(m.config_path)?fs.readFileSync(m.config_path,'utf8'):null;console.log(JSON.stringify({ok:true,text:JSON.stringify({mcp:m,cfg,h0:process.env.STUDIO_MCP_H0||null,gt:process.env.GROK_FOLDER_TRUST||null,kt:process.env.KIMI_CODE_TRUST_WORKSPACE||null,leak:process.env.OPENAI_API_KEY||null})}));});");
 const mcp = { url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer SECRET123' } };
 
 test('claude: mcp config is a temp file with the secret, deleted after the turn; secret never in the request', async () => {
@@ -120,6 +120,24 @@ test('codex: secret travels by env var, not by request or file', async () => {
   assert.deepEqual(r.mcp.header_envs, { Authorization: 'STUDIO_MCP_H0' });
   assert.equal(r.h0, 'Bearer SECRET123');
   assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
+});
+
+for (const [id, gt, kt] of [['grok', '0', null], ['kimi', null, '1']]) {
+  test(`${id}: secret travels by env var (the entry writes the project config), folder trust set for this turn only`, async () => {
+    const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: id, log: () => {} });
+    const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
+    assert.deepEqual(r.mcp, { url: mcp.url, header_envs: { Authorization: 'STUDIO_MCP_H0' } });
+    assert.equal(r.h0, 'Bearer SECRET123');
+    assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
+    assert.equal(r.gt, gt); assert.equal(r.kt, kt);
+    assert.equal(process.env.GROK_FOLDER_TRUST, undefined); assert.equal(process.env.KIMI_CODE_TRUST_WORKSPACE, undefined);
+  });
+}
+
+test('agy: no per-invocation MCP route, the request carries only the url', async () => {
+  const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: 'agy', log: () => {} });
+  const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
+  assert.deepEqual(r.mcp, { url: mcp.url }); assert.equal(r.h0, null); assert.equal(r.gt, null); assert.equal(r.kt, null);
 });
 
 test('claude: temp config is removed even when the CLI fails', async () => {

@@ -6,19 +6,21 @@ stdout: {"ok": true, "text": "..."}  or  {"ok": false, "error": "..."} (exit 2)
 Reuses pipeline.llm.director_chat (PROVIDERS / run_cli); runs in an empty temp folder.
 
 Chat is tool-less for shell/edit/filesystem: chat_command() never grants them. The Studio MCP server
-(request["mcp"]) is the only tool surface; secrets reach the CLI by temp config file (claude) or env vars (codex),
-never argv. agy/grok/kimi: no MCP routing here, so they stay text-only.
+(request["mcp"]) is the only tool surface; secrets reach the CLI by temp config file (claude), env vars (codex) or a
+project config written into this turn's throwaway working folder (grok, kimi), never argv. agy: text-only (its MCP
+config is global-only, see logs/port-lead/evidence/d3-provider-mcp.txt).
   claude : --tools "" (all built-in tools off), no MCP, permission-mode dontAsk. Guaranteed.
   codex  : --sandbox read-only, approval_policy never, ephemeral. No writes; it may still read files
            (and run read-only commands) it can reach. No flag disables its shell entirely.
   agy    : --mode plan (closest equivalent). Not guaranteed tool-free.
   grok   : --permission-mode plan plus deny rules for Bash/Write/Edit. Not guaranteed tool-free.
-  kimi   : --plan (no yolo). Not guaranteed tool-free.
+  kimi   : no --yolo/--auto (`kimi -p` refuses --plan: "Cannot combine --prompt with --plan"). Not guaranteed tool-free.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -37,6 +39,26 @@ if str(REPO_ROOT) not in sys.path:
 
 ARGV_PROMPT_PROVIDERS = ("agy", "grok", "kimi")
 SHIMS = (".cmd", ".bat", ".ps1")
+
+
+def _header_values(mcp: dict) -> dict[str, str]:
+    """Header name -> value, read from the environment variables the operator set for this turn."""
+    out = {}
+    for name, var in (mcp.get("header_envs") or {}).items():
+        value = os.environ.get(str(var))
+        if value is None:
+            raise ValueError(f"MCP header {name} has no value in the environment variable {var}.")
+        out[str(name)] = value
+    return out
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
 
 
 def chat_command(provider, binary: str, model: str, effort: str, prompt: str, root: Path,
@@ -83,13 +105,30 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
                "--permission-mode", "plan"]
         for rule in ("Bash", "Write", "Edit"):
             cmd += ["--deny", rule]
+        if mcp and mcp.get("url"):
+            # Project-scoped server in this turn's throwaway folder (--cwd): the user's own config is never edited.
+            # The operator sets GROK_FOLDER_TRUST=0 for the turn, otherwise grok skips repo-local servers.
+            headers = ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in _header_values(mcp).items())
+            _write_private(root / ".grok" / "config.toml",
+                           '[mcp_servers.studio]\ntype = "http"\n'
+                           f'url = {json.dumps(str(mcp["url"]))}\nheaders = {{ {headers} }}\n')
+            cmd += ["--allow", "mcp__studio__*"]
         if model:
             cmd += ["-m", model]
         if effort:
             cmd += ["--reasoning-effort", effort]
         return cmd, None
     if provider.id == "kimi":
-        cmd = [binary, "-p", prompt, "--output-format", "text", "--plan"]
+        # `kimi -p` refuses --plan, and its print-mode policy for shell/edit tools is not verified yet, so Studio chat
+        # stays off for kimi unless the person opts in (STUDIO_KIMI_CHAT=1) after checking it on their own install.
+        if os.environ.get("STUDIO_KIMI_CHAT") != "1":
+            raise ValueError("kimi Studio chat is off until its tool policy is verified (set STUDIO_KIMI_CHAT=1 to opt in)")
+        cmd = [binary, "-p", prompt, "--output-format", "text"]
+        if mcp and mcp.get("url"):
+            # Project .mcp.json in this turn's throwaway working folder; the operator sets KIMI_CODE_TRUST_WORKSPACE=1
+            # for the turn, otherwise kimi skips project-level servers.
+            _write_private(root / ".mcp.json", json.dumps(
+                {"mcpServers": {"studio": {"type": "http", "url": str(mcp["url"]), "headers": _header_values(mcp)}}}))
         if model:
             cmd += ["-m", model]
         return cmd, None

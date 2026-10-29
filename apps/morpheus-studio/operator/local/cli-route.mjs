@@ -96,7 +96,8 @@ export function childEnv(source = process.env, extra = {}) {
   return { ...env, ...extra, PYTHONIOENCODING: 'utf-8' };
 }
 
-/** Studio MCP routing for one turn. Secrets go to a 0600 temp file (claude) or env vars (codex), never argv. */
+/** Studio MCP routing for one turn. Secrets go to a 0600 temp file (claude) or env vars (codex, grok, kimi; the Python entry writes grok/kimi a project config
+ * inside its throwaway working folder), never argv. agy has no per-invocation MCP route: text-only. */
 function prepareMcp(mcp, id) {
   if (!mcp?.url) return { request: null, env: {}, cleanup: () => {} };
   const headers = mcp.headers || {};
@@ -107,13 +108,16 @@ function prepareMcp(mcp, id) {
     file = path.join(os.tmpdir(), `studio-mcp-${randomUUID()}.json`);
     fs.writeFileSync(file, JSON.stringify({ mcpServers: { studio: { type: 'http', url: request.url, headers } } }), { mode: 0o600 });
     request.config_path = file;
-  } else if (id === 'codex') {
+  } else if (id === 'codex' || id === 'grok' || id === 'kimi') {
     request.header_envs = {};
     Object.entries(headers).forEach(([name, value], i) => {
       const variable = `STUDIO_MCP_H${i}`;
       env[variable] = String(value);
       request.header_envs[name] = variable;
     });
+    // grok and kimi skip project-level MCP servers in an untrusted folder; the folder is this turn's empty temp dir.
+    if (id === 'grok') env.GROK_FOLDER_TRUST = '0';
+    if (id === 'kimi') env.KIMI_CODE_TRUST_WORKSPACE = '1';
   }
   return { request, env, cleanup: () => { if (file) try { fs.rmSync(file, { force: true }); } catch { /* best effort */ } } };
 }

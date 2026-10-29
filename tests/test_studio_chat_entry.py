@@ -2,6 +2,11 @@ from pathlib import Path
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _kimi_opt_in(monkeypatch):
+    monkeypatch.setenv("STUDIO_KIMI_CHAT", "1")
+
 from cli.studio_chat_entry import chat_command
 from pipeline.llm import director_chat as dc
 
@@ -67,10 +72,46 @@ def test_codex_turn_ignores_user_config_and_connectors():
     assert not any("default_tools_approval_mode" in a for a in cmd)  # no MCP routing -> nothing pre-approved
 
 
-@pytest.mark.parametrize("pid", ["agy", "grok", "kimi"])
-def test_text_only_providers_ignore_mcp(pid):
-    with_mcp = chat_command(dc.PROVIDERS[pid], "BIN", "", "", "P", Path("T"), MCP_CODEX)[0]
-    assert with_mcp == chat_command(dc.PROVIDERS[pid], "BIN", "", "", "P", Path("T"))[0]
+def test_agy_stays_text_only_with_mcp():
+    # agy's MCP config is global-only (~/.gemini/config/mcp_config.json); no per-invocation route exists.
+    with_mcp = chat_command(dc.PROVIDERS["agy"], "BIN", "", "", "P", Path("T"), MCP_CODEX)[0]
+    assert with_mcp == chat_command(dc.PROVIDERS["agy"], "BIN", "", "", "P", Path("T"))[0]
+
+
+def test_grok_mcp_is_a_project_config_in_the_turn_folder_not_argv(tmp_path, monkeypatch):
+    monkeypatch.setenv("STUDIO_MCP_H0", SECRET)
+    cmd = chat_command(dc.PROVIDERS["grok"], "BIN", "", "", "P", tmp_path, MCP_CODEX)[0]
+    cfg = (tmp_path / ".grok" / "config.toml").read_text(encoding="utf-8")
+    assert '[mcp_servers.studio]' in cfg and 'type = "http"' in cfg and 'url = "http://127.0.0.1:9/mcp"' in cfg
+    assert f'headers = {{ "Authorization" = "{SECRET}" }}' in cfg
+    assert SECRET not in " ".join(cmd)
+    assert cmd[cmd.index("--permission-mode") + 1] == "plan"
+    assert [cmd[i + 1] for i, a in enumerate(cmd) if a == "--deny"] == ["Bash", "Write", "Edit"]
+    assert cmd[cmd.index("--allow") + 1] == "mcp__studio__*"
+    assert not {"--always-approve", "--yolo"} & set(cmd)
+
+
+def test_kimi_mcp_is_a_project_mcp_json_in_the_turn_folder_not_argv(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv("STUDIO_MCP_H0", SECRET)
+    cmd = chat_command(dc.PROVIDERS["kimi"], "BIN", "", "", "P", tmp_path, MCP_CODEX)[0]
+    cfg = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))
+    assert cfg == {"mcpServers": {"studio": {"type": "http", "url": MCP_CODEX["url"], "headers": {"Authorization": SECRET}}}}
+    assert SECRET not in " ".join(cmd)
+    assert not {"--yolo", "-y", "--auto", "--plan"} & set(cmd)  # `kimi -p` refuses --plan
+
+
+@pytest.mark.parametrize("pid", ["grok", "kimi"])
+def test_grok_kimi_without_mcp_write_no_config(pid, tmp_path):
+    chat_command(dc.PROVIDERS[pid], "BIN", "", "", "P", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("pid", ["grok", "kimi"])
+def test_missing_header_env_fails_loudly(pid, tmp_path, monkeypatch):
+    monkeypatch.delenv("STUDIO_MCP_H0", raising=False)
+    with pytest.raises(ValueError, match="STUDIO_MCP_H0"):
+        chat_command(dc.PROVIDERS[pid], "BIN", "", "", "P", tmp_path, MCP_CODEX)
 
 
 META = 'a & b | c ^ d " e %PATH% < f > g\n& echo INJECTED > {canary}'
@@ -99,3 +140,9 @@ def test_claude_and_codex_prompts_use_stdin_even_through_shims():
     for pid in ("claude", "codex"):
         cmd, stdin = chat_command(dc.PROVIDERS[pid], "x.cmd", "", "", META, Path("T"))
         assert stdin == META and META not in cmd
+
+
+def test_kimi_chat_is_off_without_opt_in(tmp_path, monkeypatch):
+    monkeypatch.delenv("STUDIO_KIMI_CHAT", raising=False)
+    with pytest.raises(ValueError, match="kimi Studio chat is off"):
+        chat_command(dc.PROVIDERS["kimi"], "BIN", "", "", "P", tmp_path, None)
