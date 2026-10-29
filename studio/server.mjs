@@ -41,6 +41,7 @@ import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
 import { createWaveApprovals } from './waves.mjs';
@@ -211,7 +212,7 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
 
 const app = express();
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
-app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && req.is('application/json') }));
+app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
@@ -219,6 +220,17 @@ const route = handler => async (req, res) => {
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
+// Local Studio explore images: bearer-authorized, cloud-held keys, charged and logged as chat explore (studio/local-serve.mjs).
+mountLocalServe(app, {
+  verify: createBearerVerifier({
+    internalUrl: (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, ''), serviceToken: env.SERVICE_TOKEN || '',
+    audience: new Set((env.LOCAL_SERVE_AUDIENCE || SERVICES.sa.replace(/\/+$/, '') + '/mcp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)),
+    connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
+  }),
+  makeExplore: ({ person, project, prompts }) => makeExploreImages({ person, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore }),
+  readExplore: ({ person, id }) => exploreFile({ person, id, store: money.explore }),
+  log: entry => console.log(JSON.stringify(entry)),
+});
 
 // The services' own tools, as the person sees them.
 app.get('/studio-api/tools', route(async (req, res) => {
