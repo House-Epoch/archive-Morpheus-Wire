@@ -11,7 +11,6 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
-import { IdentityPanel } from './IdentityPanel';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -67,9 +66,9 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const navRef = useRef<GraphNavigator | null>(null);
   const rawRef = useRef<Graph | null>(null);
   const shapedRef = useRef<Shaped | null>(null);
-  const [detail, setDetail] = useState<string | null>(null);
+  const [, setDetail] = useState<string | null>(null);
   // The time points in view (timeline positions, inclusive); the details panel shows only what they touch.
-  const [range, setRange] = useState<[number, number] | null>(null);
+  const [, setRange] = useState<[number, number] | null>(null);
   const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -100,13 +99,6 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
     if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
-    // Double-click opens the details of the node the navigator just selected (never a time point).
-    const onDouble = () => setTimeout(() => {
-      const sel = nav.snapshot().selected;
-      if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
-      setDetail(sel.id);
-    }, 0);
-    el.addEventListener('dblclick', onDouble);
     const stop = new AbortController();
     let graph: Graph | null = null, revision = '', wait = 1000, loaded = false, frame = 0;
     // One node per identity: the navigator gets the shaped graph; the panel keeps the raw one for every name's evidence.
@@ -158,15 +150,11 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       }
     };
     void run();
-    return () => { stop.abort(); cancelAnimationFrame(frame); el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
   return (
     <div className="st-graph">
       <div ref={box} className="st-graph-root" />
-      {detail && navRef.current && rawRef.current && shapedRef.current && shapedRef.current.graph.nodes.some(n => n.id === detail) ? (
-        <IdentityPanel token={token} project={project} graph={rawRef.current} shaped={shapedRef.current} nodeId={detail} nav={navRef.current} range={range}
-          onClose={() => setDetail(null)} onOpen={setDetail} />
-      ) : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
