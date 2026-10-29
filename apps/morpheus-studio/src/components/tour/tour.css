@@ -79,6 +79,11 @@
   background: transparent; color: #ff5a64; cursor: pointer; transition: box-shadow 0.2s, background-color 0.2s;
 }
 .mw-help-mark { font-size: 15px; font-weight: 800; line-height: 1; transform: translateY(0.5px); }
+/* Phone width: the room composer spans nearly the full width at bottom left, so the help ring moves to the
+   right gutter beside it (not docked; the docked ring keeps its own corner). */
+@media (max-width: 520px) {
+  .mw-help:not(.is-docked) { left: auto; right: 4px; }
+}
 .mw-help:hover, .mw-help:focus-visible { outline: none; background-color: rgba(255, 90, 100, 0.08); box-shadow: 0 0 0 4px rgba(255, 90, 100, 0.12), 0 0 18px rgba(255, 90, 100, 0.35); }
 /* On the composer's top-right corner, straddling its edge; filled with the composer's colour so the
    edge does not run through the ring. */

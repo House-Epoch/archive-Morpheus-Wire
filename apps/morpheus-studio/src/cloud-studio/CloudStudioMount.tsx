@@ -3,6 +3,7 @@ import { studio } from './studio/api';
 import { landingHash, pickProject, routeProject } from './studio/landing';
 import { StudioPage } from './studio/StudioPage';
 import './styles.css';
+import './local-overrides.css';
 
 /** The local operator runs on this machine and ignores the token; StudioPage only needs a non-empty one. */
 export const LOCAL_STUDIO_TOKEN = 'local';

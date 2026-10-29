@@ -143,12 +143,13 @@ body::before {
   color: var(--text-primary);
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+/* Scoped out of the cloud Studio mount: its headings keep the cloud type (:not with :where adds no specificity). */
+h1:not(:where(.cloud-studio-root *)),
+h2:not(:where(.cloud-studio-root *)),
+h3:not(:where(.cloud-studio-root *)),
+h4:not(:where(.cloud-studio-root *)),
+h5:not(:where(.cloud-studio-root *)),
+h6:not(:where(.cloud-studio-root *)) {
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 700;
   letter-spacing: -0.04em;

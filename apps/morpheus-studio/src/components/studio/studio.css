@@ -387,6 +387,19 @@
   .studio-np-row { flex-direction: column; }
 }
 
+/* Phone width: the centre cluster and the right-hand pills may shrink (their content clips) instead of pushing
+   the top bar past the viewport. */
+@media (max-width: 520px) {
+  .studio-topbar { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 0 8px; }
+  .studio-topbar-left, .studio-topbar-right { min-width: 0; }
+  .studio-cluster { min-width: 0; max-width: 100%; }
+  .studio-model, .studio-cluster-btn { min-width: 0; max-width: 100%; }
+  .studio-cluster-btn { overflow: hidden; }
+  .studio-cluster-btn > span:not(.studio-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .studio-topbar-right .studio-pill { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+  .studio-model-menu { left: 0; transform: none; width: min(320px, calc(100vw - 16px)); }
+}
+
 /* ---------- one-click CLI setup ---------- */
 .studio-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px 8px; }
 .studio-card.is-list > .studio-card-head h2 { padding: 0; }
