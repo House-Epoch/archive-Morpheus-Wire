@@ -56,7 +56,7 @@ const env = process.env;
 // Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
 // unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
 const LOCAL = env.STUDIO_LOCAL === '1';
-const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs') } : null;
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs') } : null;
 const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
 const LOCAL_PERSON = Object.freeze({ id: 'local', email: 'local@localhost', name: 'Local', jwt: '' });
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -113,8 +113,9 @@ const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
 const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
 // One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
 // The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn.
-const studioMcp = LOCAL ? local.createStudioMcp({ port: PORT }) : null;
-const turnBridge = () => { let handle = null; return { open: api => (handle = studioMcp.open(api)), close: () => handle?.close() }; };
+const mediaMirror = LOCAL ? local.createMediaMirror({ db: localDb, callTool: (name, args) => mediaTools(LOCAL_PERSON, mcp).call(name, args) }) : null;
+const studioMcp = LOCAL ? local.createStudioMcp({ port: PORT, onToolResult: mediaMirror.onToolResult }) : null;
+const turnBridge = project => { let handle = null; return { open: api => (handle = studioMcp.open({ ...api, project })), close: () => handle?.close() }; };
 const modelCaller = effort => LOCAL ? local.cliRouteCaller({ repoRoot: REPO_ROOT }) : openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort });
 
 // Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
@@ -263,6 +264,7 @@ if (LOCAL) {
   app.use(['/studio-api/connector', '/oauth/callback'], localOnly);
   local.registerConnectorRoutes(app, connector);
   // The MCP bridge for the CLI's tool calls: its own secret and per-turn token (local/studio-mcp.mjs), not the launch secret.
+  mediaMirror.registerRoutes(app, local.fromThisMachine);
   app.post('/studio-mcp/:turn', route(studioMcp.handle));
   app.all('/studio-mcp/:turn', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
 }
@@ -962,7 +964,7 @@ function createLateToolNotices(runtime) {
       send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
       dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
-      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge() } : {}),
+      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge(item.project) } : {}),
       record: entry => recordCost({ user: item.person.id, ...entry }),
     }),
     onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
@@ -1185,7 +1187,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
       ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
       dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
-      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge() } : {}),
+      callModel: modelCaller(CHAT_EFFORT), ...(LOCAL ? { toolBridge: turnBridge(project) } : {}),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});

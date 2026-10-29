@@ -73,6 +73,21 @@ test('abort kills the child and rejects', async () => {
   await assert.rejects(call({ messages: [], signal: ac.signal }), e => e.code === 'aborted');
 });
 
+test('a pre-aborted signal never spawns, and the failure line carries the caller tag', async () => {
+  const lines = [];
+  const ac = new AbortController();
+  ac.abort();
+  // A nonexistent interpreter: had it reached resolve/spawn, the logged error would be python_not_found/spawn_failed, not aborted.
+  const call = cliRouteCaller({ repoRoot: fakeRepo, python: '/nonexistent/python', provider: 'claude', log: l => lines.push(l) });
+  await assert.rejects(call({ messages: [], signal: ac.signal, tag: 'turn-123' }), e => e.code === 'aborted');
+  assert.equal(lines.length, 1);
+  const j = JSON.parse(lines[0]);
+  assert.equal(j.error, 'aborted'); assert.equal(j.tag, 'turn-123'); assert.equal(j.cli_route, 'chat');
+  const untagged = [];
+  await assert.rejects(cliRouteCaller({ repoRoot: fakeRepo, python: '/nonexistent/python', provider: 'claude', log: l => untagged.push(l) })({ messages: [], signal: ac.signal }), e => e.code === 'aborted');
+  assert.equal('tag' in JSON.parse(untagged[0]), false);
+});
+
 test('childEnv keeps an allowlist and drops secrets', () => {
   const env = childEnv({
     PATH: '/bin', Path: 'x', SystemRoot: 'C:\Windows', HOME: '/h', CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x',

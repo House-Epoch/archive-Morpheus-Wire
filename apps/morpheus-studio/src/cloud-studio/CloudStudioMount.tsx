@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { landingHash, routeProject } from './studio/landing';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { studio } from './studio/api';
+import { landingHash, pickProject, routeProject } from './studio/landing';
 import { StudioPage } from './studio/StudioPage';
 import './styles.css';
 
@@ -8,10 +9,24 @@ export const LOCAL_STUDIO_TOKEN = 'local';
 
 /** The Studio hash route (#/studio, #/studio/<project_id>), read the same way the cloud App reads it. */
 function useStudioRoute() {
-  const read = () => {
-    // A project room opens only from a pick on this page; any other project address shows the shelf.
+  // Local: a direct or reloaded room URL for a project that exists here is a pick (cloud sends it to the shelf).
+  const verifying = useRef(0);
+  const read = (): string => {
     const hash = landingHash(window.location.hash);
-    if (hash !== window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    if (hash !== window.location.hash) {
+      const id = routeProject(window.location.hash.replace(/^#\/?/, '').split('?')[0]);
+      if (id) {
+        const ticket = ++verifying.current;
+        studio(LOCAL_STUDIO_TOKEN, '/projects/' + encodeURIComponent(id)).then(() => {
+          if (ticket === verifying.current) { pickProject(id); setRoute(read()); }
+        }).catch(() => {
+          if (ticket === verifying.current) history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+          if (ticket === verifying.current) setRoute(hash.replace(/^#\/?/, ''));
+        });
+        return 'studio'; // shelf shows only until the project is confirmed
+      }
+      history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    }
     return hash.replace(/^#\/?/, '');
   };
   const [route, setRoute] = useState(read);

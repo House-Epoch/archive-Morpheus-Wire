@@ -122,7 +122,7 @@ const estimateTokens = s => Math.ceil(String(s || '').length / 4);
 
 export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, python, provider, log = line => console.log(line), timeoutMs, entryArgs = ['-B', '-m', 'cli.studio_chat_entry'] } = {}) {
   // tools and cacheKey are accepted for shape-compatibility and ignored: the CLI does not run operator tools.
-  return async function callModel({ messages, tools, signal, onText, cacheKey, mcp } = {}) {
+  return async function callModel({ messages, tools, signal, onText, cacheKey, mcp, tag } = {}) {
     const started = Date.now();
     const id = provider || selectedProvider(settingsFile);
     const settings = readSettings(settingsFile);
@@ -139,7 +139,7 @@ export function cliRouteCaller({ repoRoot = DEFAULT_REPO_ROOT, settingsFile, pyt
       timeout: Math.floor(limit / 1000),
     });
     const fail = (code, message) => {
-      log(JSON.stringify({ cli_route: 'chat', provider: id, ms: Date.now() - started, ok: false, error: code }));
+      log(JSON.stringify({ cli_route: 'chat', provider: id, ms: Date.now() - started, ok: false, error: code, ...(tag ? { tag: String(tag) } : {}) }));
       const err = new Error(message);
       err.code = code;
       return err;

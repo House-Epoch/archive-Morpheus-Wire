@@ -28,9 +28,10 @@ const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error
 
 /**
  * createStudioMcp({ port, log, ttlMs }) -> { secret, open(turnApi) -> { mcp, close }, handle(req, res) }
- * turnApi = { tools: () => [{ type:'function', function:{ name, description, parameters } }], execute: async (name, argsJson) => { ok, text, structured } }
+ * onToolResult({ project, tool, args, structured, text }) runs after a successful call, fire and forget (local/media-mirror.mjs); its failure never reaches the turn.
+ * turnApi = { project?, tools: () => [{ type:'function', function:{ name, description, parameters } }], execute: async (name, argsJson) => { ok, text, structured } }
  */
-export function createStudioMcp({ port, log = line => console.log(line), ttlMs = 2 * 3600 * 1000, secret = randomBytes(32).toString('hex') } = {}) {
+export function createStudioMcp({ port, log = line => console.log(line), ttlMs = 2 * 3600 * 1000, secret = randomBytes(32).toString('hex'), onToolResult = null } = {}) {
   const turns = new Map();
   const open = turnApi => {
     const token = randomBytes(16).toString('hex');
@@ -55,6 +56,7 @@ export function createStudioMcp({ port, log = line => console.log(line), ttlMs =
     try { out = await turn.execute(name, JSON.stringify(args)); }
     catch (error) { out = { ok: false, text: String(error?.message ?? 'tool_error').slice(0, 500) }; }
     log(JSON.stringify({ studio_mcp: 'call', tool: name, ms: Date.now() - started, ok: Boolean(out?.ok) }));
+    if (out?.ok && onToolResult) { try { Promise.resolve(onToolResult({ project: turn.project, tool: name, args, structured: out.structured ?? null, text: out.text })).catch(() => {}); } catch { /* the mirror never reaches the turn */ } }
     return { result: { content: [{ type: 'text', text: String(out?.text ?? '') }], ...(out?.structured ? { structuredContent: out.structured } : {}), isError: !out?.ok } };
   }
 

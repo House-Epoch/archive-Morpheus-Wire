@@ -343,7 +343,7 @@ const lateResultContent = notice => {
 /** How long a person message waits for a running notice turn before it gets chat_busy as before. */
 export const NOTICE_WAIT_MS = 60000;
 /** A build notice's whole turn ends by this time (N33, N36): one model call, no tools; past it the step line and the fallback question are the reply. */
-export const NOTICE_MS = 10000;
+export const NOTICE_MS = localMs('STUDIO_LOCAL_NOTICE_MS', 45000, 10000);
 /**
  * One turn at a time per person and project. A build notice that comes while a person turn runs is folded into that turn: its fact is
  * read on the turn's next model call, so the step gets no reply of its own. A person message that comes while a notice turn runs waits
@@ -2023,7 +2023,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
-      try { return await callModel({ messages, tools, signal: sig, cacheKey: promptCacheKey(user, project), ...(bridgeMcp && tools?.length ? { mcp: bridgeMcp } : {}), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
+      try { return await callModel({ messages, tools, signal: sig, tag: turnId, cacheKey: promptCacheKey(user, project), ...(bridgeMcp && tools?.length ? { mcp: bridgeMcp } : {}), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
       catch (error) {
         const wait = retryWaits[tries];
         if (wait === undefined || sig?.aborted || partial.trim() || !retryable(error) || endsBy - elapsed() < wait + RETRY_CALL_MS) throw error;
@@ -2230,7 +2230,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const started = Date.now();
     const call = timed(NOTICE_MS);
     let r = null;
-    try { r = await ask([], [], call.signal, false, NOTICE_MS); }
+    // No budget left (or the signal is already aborted): skip the call and take the stand-in path, rather than spawn a call that aborts at once.
+    const spent = NOTICE_MS - elapsed() <= 0 || call.signal.aborted;
+    try { if (!spent) r = await ask([], [], call.signal, false, NOTICE_MS); }
     catch {
       if (signal?.aborted) {
         log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: 'interrupted' });

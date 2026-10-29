@@ -749,7 +749,7 @@ export function createSupabaseStore({ db }) {
         if (conv) { text = conv.text; Object.assign(meta, { words: conv.words, text_chars: conv.text.length }); }
         else meta.convert_error = 'unreadable';
       }
-      await db.storage.upload(key, Buffer.from(file.bytes), meta.type);
+      await db.storage.upload(key, Buffer.from(file.bytes), meta.type, { name: meta.name, kind: 'sources', project_id: project });
       // The row lands last: it marks a complete upload, as the metadata file does in the file backend.
       await db.upsert('studio_attachments', {
         user_id: user, project_id: project, id, name: meta.name, type: meta.type, size: meta.size, kind: meta.kind,

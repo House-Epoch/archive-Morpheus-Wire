@@ -57,3 +57,12 @@ test('a person message queued behind a 20 s notice turn starts by 10 s', async (
     mock.timers.reset();
   }
 });
+
+test('a notice turn with no budget left skips the model call', async () => {
+  const store = createMemoryStore();
+  let calls = 0;
+  const callModel = async () => { calls++; return { text: 'late', calls: [], usage: {} }; };
+  // The notice arrived NOTICE_MS ago (queued behind another turn): nothing is left, so no CLI/model call is made.
+  await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'learning' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true, arrivedAt: Date.now() - NOTICE_MS - 1 });
+  assert.equal(calls, 0);
+});

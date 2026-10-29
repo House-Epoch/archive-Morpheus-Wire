@@ -50,3 +50,46 @@ test('runStoryAtomBuild: a failed run throws Story Atom\'s error; a stop ends th
   const { result } = await runStoryAtomBuild({ call: running, project: P, signal: stop.signal, sleep: async () => undefined });
   assert.deepEqual(result, { done: false, stopped: true, run: 'run_3' });
 });
+
+const doneRun = (readback, extra = {}) => ({ run: 'run_r', status: 'done', done: true, graph_readback: readback, result: { done: true, time_points: 636 }, ...extra });
+const EMPTY = { status: 'empty', counts: { nodes: 0, edges: 0, time_points: 636 } };
+const SAVED = { status: 'saved', counts: { nodes: 178, edges: 300, time_points: 636 } };
+
+test('readback empty then saved on the 2nd poll -> satisfied, with backoff sleeps and mvg', async () => {
+  const polls = [doneRun(EMPTY, { workflow_graph_status: 'satisfied' }), doneRun(EMPTY, { workflow_graph_status: 'satisfied' }), doneRun(SAVED, { workflow_graph_status: 'satisfied' })];
+  const sleeps = [], events = [];
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_r' } : polls.shift();
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async ms => { sleeps.push(ms); } });
+  assert.equal(result.graph_status, 'satisfied');
+  assert.equal(result.graph_readback.status, 'saved');
+  assert.equal(result.workflow_graph_status, 'satisfied');
+  assert.deepEqual(sleeps, [3000, 6000]);
+  assert.equal(events.filter(e => e.type === 'mvg').length, 1);
+});
+
+test('always empty but Story Atom workflow satisfied -> persistence_pending after 5 re-polls', async () => {
+  let n = 0;
+  const call = async name => { if (name === 'story_atom_pregraph_start') return { run: 'run_r' }; n++; return doneRun(EMPTY, { workflow_graph_status: 'satisfied' }); };
+  const sleeps = [];
+  const { result } = await runStoryAtomBuild({ call, project: P, sleep: async ms => { sleeps.push(ms); } });
+  assert.equal(result.graph_status, 'persistence_pending');
+  assert.equal(result.workflow_graph_status, 'satisfied');
+  assert.equal(n, 6);
+  assert.deepEqual(sleeps, [3000, 6000, 12000, 24000, 30000]);
+});
+
+test('empty readback and workflow not satisfied -> empty', async () => {
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_r' } : doneRun(EMPTY, { workflow_graph_status: 'failed' });
+  const { result } = await runStoryAtomBuild({ call, project: P, sleep: async () => undefined });
+  assert.equal(result.graph_status, 'empty');
+  assert.equal(result.workflow_graph_status, 'failed');
+});
+
+test('abort during the readback re-poll stops without a graph verdict', async () => {
+  const stop = new AbortController();
+  let n = 0;
+  const call = async name => { if (name === 'story_atom_pregraph_start') return { run: 'run_r' }; n++; return doneRun(EMPTY, { workflow_graph_status: 'satisfied' }); };
+  const { result } = await runStoryAtomBuild({ call, project: P, signal: stop.signal, sleep: async () => { stop.abort(); } });
+  assert.deepEqual(result, { done: false, stopped: true, run: 'run_r' });
+  assert.equal(n, 1);
+});

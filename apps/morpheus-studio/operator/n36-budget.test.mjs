@@ -69,3 +69,13 @@ test('N36 budgets: the deadline is 40 s, the tool budget 18 s, a notice turn 10 
   assert.equal(NOTICE_MS, 10000);
 });
 
+test('NOTICE_MS: cloud stays 10 s; local defaults to 45 s and honours STUDIO_LOCAL_NOTICE_MS', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const read = env => Number(execFileSync(process.execPath, ['--input-type=module', '-e', "import('./chat.mjs').then(m => console.log(m.NOTICE_MS))"], {
+    cwd: new URL('.', import.meta.url), env: { ...process.env, STUDIO_LOCAL: '', STUDIO_LOCAL_NOTICE_MS: '', ...env }, encoding: 'utf8' }).trim().split('\n').pop());
+  assert.equal(read({}), 10000);
+  assert.equal(read({ STUDIO_LOCAL_NOTICE_MS: '99999' }), 10000);
+  assert.equal(read({ STUDIO_LOCAL: '1' }), 45000);
+  assert.equal(read({ STUDIO_LOCAL: '1', STUDIO_LOCAL_NOTICE_MS: '30000' }), 30000);
+});
+
