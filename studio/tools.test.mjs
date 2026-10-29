@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -250,7 +250,7 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(foreign.ok, false);
   assert.equal(foreign.data.error, 'not_found');
   assert.equal((await listMerged(ctx))[0].archived, true);
-  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false, added_rank: 0, created_at: null, opened_at: null });
+  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, identity_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false, added_rank: 0, created_at: null, opened_at: null });
   const two = mergeProjects([{ project_id: 'project_x', name: 'X' }, { project_id: P, name: 'N' }], { [P]: { created_at: '2026-01-01T00:00:00.000Z', opened_at: '2026-02-01T00:00:00.000Z' } });
   assert.deepEqual(two.map(p => p.added_rank), [0, 1]);
   assert.equal(two[1].created_at, '2026-01-01T00:00:00.000Z');
@@ -260,19 +260,21 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   const uuid = 'project_' + 'a'.repeat(32);
   const legacy = 'project_the_orchids_gambit';
   const restored = mergeProjects([{
-    project_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit',
+    project_id: legacy, identity_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit',
   }], { [legacy]: { name: 'Original display name', created_at: '2026-01-01T00:00:00.000Z' } })[0];
   assert.equal(restored.project_id, legacy, 'the picked Studio project keeps its existing storage key');
+  assert.equal(restored.identity_id, uuid, 'the UUID remains available as an alias');
+  assert.equal(findMergedProject([restored], uuid), restored, 'a UUID direct link resolves to its saved Studio project');
   assert.equal(restored.name, 'Original display name', 'existing Studio project metadata joins by storage key');
   const listedAgain = await listMerged({
     person: { id: 'u1' },
-    async sa() { return ok({ projects: [{ project_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit' }] }); },
+    async sa() { return ok({ projects: [{ project_id: legacy, identity_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit' }] }); },
     store: { async getProjects(user) { assert.equal(user, 'u1'); return { [legacy]: { name: 'Original display name' } }; } },
   });
   assert.equal(listedAgain[0].project_id, legacy, 'the API adapter returns the legacy key used by Studio chat and media records');
   const newProjectId = 'project_' + 'b'.repeat(32);
   const newProject = mergeProjects([{
-    project_id: newProjectId, storage_project_id: newProjectId, legacy_project_id: 'project_new_story', name: 'New Story',
+    project_id: newProjectId, identity_id: newProjectId, storage_project_id: newProjectId, legacy_project_id: 'project_new_story', name: 'New Story',
   }], {})[0];
   assert.equal(newProject.project_id, newProjectId, 'new Studio projects keep their actual storage key');
 });
