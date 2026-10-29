@@ -654,11 +654,19 @@ export async function storyWorld(ctx, project, now = Date.now()) {
 }
 /** The held story-look note's style line, genre and tone, read fresh (a hold made this turn counts at once); '' when none. */
 async function heldLookOf(ctx, project) {
-  if (!ctx?.store?.readHeld || !ctx?.person?.id) return '';
-  const notes = await ctx.store.readHeld(ctx.person.id, project);
-  const look = [...notes].reverse().find(n => String(n?.name ?? '').trim().toLowerCase() === 'the story look' || n?.fields?.style_line);
-  const f = look?.fields ?? {};
-  return [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+  if (!ctx?.person?.id) return '';
+  if (ctx?.store?.readHeld) {
+    const notes = await ctx.store.readHeld(ctx.person.id, project).catch(() => []);
+    const look = [...notes].reverse().find(n => String(n?.name ?? '').trim().toLowerCase() === 'the story look' || n?.fields?.style_line);
+    const f = look?.fields ?? {};
+    const fromHeld = [f.style_line, f.genre, f.tone].map(x => String(x ?? '').trim()).filter(Boolean).join('; ');
+    if (fromHeld) return fromHeld;
+  }
+  if (typeof ctx?.store?.getProjects === 'function') {
+    const proj = (await ctx.store.getProjects(ctx.person.id).catch(() => ({})))?.[project];
+    if (proj?.style_preset_prompt) return String(proj.style_preset_prompt).trim();
+  }
+  return '';
 }
 // The cache is per person and project: two people's projects can share an id, and one person's story never reaches another's sketch.
 const worldKey = (ctx, project) => `${ctx?.person?.id ?? ''}\u0000${project}`;

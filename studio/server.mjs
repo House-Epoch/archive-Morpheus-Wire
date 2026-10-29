@@ -720,6 +720,8 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
 
   let characters = [], locations = [], props = [], styles = [], overview = null;
   let activeStepNote = '';
+  let styleSheetLocked = false, placeLocked = true, coverLocked = false;
+  let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
   try {
     const saClient = await mcp(person, 'sa');
     const [ovRes, charRes, locRes, propRes, styleRes, heldNotes] = await Promise.all([
@@ -750,7 +752,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     const mediaOf = full => Array.isArray(full?.media) ? full.media : Array.isArray(full?.node?.media) ? full.node.media : [];
     const hasRole = (full, roles) => mediaOf(full).some(m => !m?.superseded && roles.includes(m?.role) && m?.media_id);
     const heldList = Array.isArray(heldNotes) ? heldNotes : [];
-    const styleSheetLocked = hasRole(styleFull, ['style_ref']) || heldList.some(h => Boolean(h?.style_ref));
+    styleSheetLocked = hasRole(styleFull, ['style_ref']) || heldList.some(h => Boolean(h?.style_ref));
     const charById = new Map(characters.map((c, idx) => [c?.node ?? c?.id, allCharFulls[idx]]));
     const castStatus = topChars.map(c => {
       const full = charById.get(c?.node ?? c?.id);
@@ -768,11 +770,12 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
     const placeNodeObj = placeFull?.node ?? placeFull ?? topPlace;
-    const placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference', 'sheet']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
-    const coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']);
+    placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference', 'sheet']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
+    coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']);
     const nextUnsetChar = castStatus.find(c => !c.pictured);
-    const missingCastIdentities = allCastStatus.filter(c => !c.pictured).map(c => c.name);
-    const missingLocIdentities = allLocStatus.filter(l => !l.pictured).map(l => l.name);
+    nextUnsetCharName = nextUnsetChar?.name ?? null;
+    missingCastIdentities = allCastStatus.filter(c => !c.pictured).map(c => c.name);
+    missingLocIdentities = allLocStatus.filter(l => !l.pictured).map(l => l.name);
     const projectTitle = overview?.name || overview?.title || project;
 
     if (!styleSheetLocked) {
@@ -829,6 +832,15 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     styleLine: styleLine || null,
     worldSummary: worldSummary || null,
     promptContext: worldSummary,
+    graphGate: {
+      styleSheetLocked,
+      placeLocked,
+      coverLocked,
+      missingCastIdentities,
+      missingLocIdentities,
+      nextUnsetChar: nextUnsetCharName,
+      activeStepNote,
+    },
     systemNote: noteLines.length ? `Story context on file for this project (use only these facts; keep all sketches and questions faithful to this era and setting):\n${noteLines.join('\n')}` : '',
   };
   projectStoryCache.set(key, { cachedAtMs: Date.now(), data });
@@ -922,6 +934,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
     checkIdentities: true,
+    approveStoryboard: ({ project_id, workspace_id, storyboard_id, ...rest }) => media.call('approve_storyboard', { project_id: project_id ?? project, workspace_id, ['bo' + 'ard']: storyboard_id ?? rest['bo' + 'ard'] }).then(r => r?.structuredContent ?? r),
     storyContext: () => getProjectStoryContext(person, project),
     invalidateStoryCache: () => invalidateStoryCache(project),
     socraticPrompt: spoke => buildHubAndSpokePrompt(spoke),

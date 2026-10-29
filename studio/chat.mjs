@@ -57,7 +57,7 @@ export const SAVE_ROOM_MS = 10000;
 export function isQuickSave(name, args) {
   const a = argsObj(args);
   if (name === 'media') return a.action === 'link';
-  if (name === 'workspace') return ['create', 'aspect', 'style', 'select'].includes(a.action);
+  if (name === 'workspace') return ['create', 'aspect', 'style', 'select', 'song'].includes(a.action);
   if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
   if (name === 'fill_fields') return a.action === 'write';
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
@@ -66,6 +66,7 @@ export function isQuickSave(name, args) {
   // The card the person will approve, and their confirmation of the story (loop 8: a wave request was "not run" twice after the
   // turn's tool budget went on reading).
   if (name === 'wave') return a.action === 'request_approval';
+  if (name === 'review') return a.action === 'submit';
   if (name === 'projects') return a.action === 'confirm_story';
   return name === 'graph_note' && a.action === 'note';
 }
@@ -572,10 +573,10 @@ const PHASES = [
   '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
   '3 LOOK: (Style Sheet First) checkpoint 1. Genre, theme, palette, vibe; sketch looks (fill_fields explore, node "the story look") until 6 are approved; cover style_ref (explore_ids) locks the 6-cell Style Sheet. Exit: style reference set.',
-  '4 COVER: making the cover gathers the settings, cast bases and main places: lock each main character identity picture one by one (fill_fields explore -> media link), lock main place, then cover sketch (movie cover with title) -> set. Exit: cover approved.',
-  '5 GAPS: lock every remaining cast & location identity picture (and important props) before talking about final output movement. Exit: all identities locked.',
+  '4 COVER: making the cover gathers the settings, cast bases and main places: lock main cast & place identities, then cover sketch with title -> set. Exit: cover approved.',
+  '5 GAPS: lock every remaining cast & location identity before talking about final output movement. Exit: all identities locked.',
   '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed with the person (keep or redo). Exit: storyboard approved.',
-  '7 VIDEO + FINAL CUT: later. Exit: final cut.',
+  '7 VIDEO + FINAL CUT: once frames are kept, wave "output" makes clips. Exit: final cut.',
   'You may swing back to an earlier phase for details.',
 ];
 // Tier 1 of the skills: one trigger line each, in phase order. Full steps load through the skill tool (Tier 2).
@@ -1350,17 +1351,19 @@ const innerQuestion = (step, held = []) => {
  * A phase is open while its gap is unanswered; it is accepted once the person said yes to it (acceptedSteps). `missing` lists the
  * needed steps still open and not accepted; `ready` is true when none is missing.
  */
-export function forwardState({ held = [], entries = [], making = null } = {}) {
+export function forwardState({ held = [], entries = [], making = null, graphGate = null } = {}) {
   // The settled topics (answeredTopics, N58): a character's look, the overall look and the places are read from the one place.
   const { look: looked, place: placed, lookless } = answeredTopics(entries, held);
   const accepted = acceptedSteps(entries);
-  const open = { cast_looks: lookless.length > 0 || !looked, world: !placed, storyboard: true };
+  const gateCastOpen = Boolean(graphGate && (!graphGate.styleSheetLocked || (Array.isArray(graphGate.missingCastIdentities) && graphGate.missingCastIdentities.length > 0)));
+  const gateWorldOpen = Boolean(graphGate && (!graphGate.placeLocked || (Array.isArray(graphGate.missingLocIdentities) && graphGate.missingLocIdentities.length > 0)));
+  const open = { cast_looks: lookless.length > 0 || !looked || gateCastOpen, world: !placed || gateWorldOpen, storyboard: true };
   const phases = [
     { step: 'cast_looks', question: CAST_FORWARD },
     { step: 'world', question: WORLD_FORWARD },
     { step: 'storyboard', question: FORWARD_QUESTION[making] },
   ].map(p => {
-    const missing = (FORWARD_NEEDS[p.step] ?? []).filter(n => open[n] && !accepted.includes(n));
+    const missing = (FORWARD_NEEDS[p.step] ?? []).filter(n => open[n] && (!accepted.includes(n) || (n === 'cast_looks' && gateCastOpen) || (n === 'world' && gateWorldOpen)));
     return { ...p, open: open[p.step], accepted: accepted.includes(p.step), missing, ready: missing.length === 0 };
   });
   return { phases, looked, placed, lookless };
@@ -1473,8 +1476,8 @@ const assistantText = (entries = []) => (entries ?? []).filter(e => e?.role === 
 // `after` is the forward step the person said yes to (excluded from the forward questions); `started` is that step when it started now (its inner question leads).
 // `complete` is true once the build's Complete step is seen (N58, B14): the making question is asked only after it.
 // `avoidSameTopic` (N58, B10) is set by the repeat guard: the pick is then never on the topic the previous reply asked.
-export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false } = {}) {
-  const { phases, looked, placed, lookless } = forwardState({ held, entries, making });
+export function fallbackQuestion({ finished = false, making = null, building = false, cover = false, held = [], entries = [], after = null, started = null, complete = true, avoidSameTopic = false, script = '', deferred = false, graphGate = null } = {}) {
+  const { phases, looked, placed, lookless } = forwardState({ held, entries, making, graphGate });
   // N64 (item 1): the concrete steps for the form (never a generic gate); the last of them is the fallback when every other pick is used up.
   const concrete = stepQuestions({ making, held, entries, script });
   // Forward mode: a finished graph with its making stored. Its phases follow the cover in order (cast looks, places, storyboard), each
@@ -1855,9 +1858,12 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const yesStep = !ctx?.socraticHost && !notice && (isYes(text) || askedYesNo) ? (prevReply?.forward ?? forwardStep(prevReply?.content) ?? null) : null;
   let startStep = null, waitFor = null;
   if (yesStep && !acceptedSteps(stored).includes(yesStep)) {
-    let heldNotes = [];
+    let heldNotes = [], graphGate = null;
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
-    const phase = forwardState({ held: heldNotes, entries: stored }).phases.find(p => p.step === yesStep);
+    if (typeof ctx?.storyContext === 'function') {
+      try { graphGate = (await ctx.storyContext(project))?.graphGate ?? null; } catch { graphGate = null; }
+    }
+    const phase = forwardState({ held: heldNotes, entries: stored, graphGate }).phases.find(p => p.step === yesStep);
     if (phase.ready) startStep = yesStep;
     else waitFor = phase.missing[0];
   }
@@ -1985,15 +1991,23 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
-    let storyContextNote = '';
+    let storyContextNote = '', socraticNote = '';
     if (typeof ctx?.storyContext === 'function') {
       try {
         const sc = await ctx.storyContext(project);
         storyContextNote = typeof sc?.systemNote === 'string' ? sc.systemNote.trim() : '';
-      } catch { storyContextNote = ''; }
+        if (typeof ctx?.socraticPrompt === 'function' && sc) {
+          const g = sc.graphGate;
+          const spoke = !sc.timePoints ? 'WORKSPACE_INTAKE'
+            : (!g?.styleSheetLocked || g?.nextUnsetChar || g?.missingCastIdentities?.length) ? 'CHARACTER_LOOKS'
+            : (!g?.placeLocked || g?.missingLocIdentities?.length) ? 'LOCATIONS_PROPS'
+            : 'MEDIA_READINESS';
+          socraticNote = String(ctx.socraticPrompt(spoke) ?? '').trim();
+        }
+      } catch { storyContextNote = ''; socraticNote = ''; }
     }
     const answered = answeredNote(heldNotes, entries);
-    const settled = [...(storyContextNote ? [{ role: 'system', content: storyContextNote }] : []), ...(answered ? [{ role: 'system', content: answered }] : []), ...matchedNote, ...yesNote, ...passiveNote];
+    const settled = [...(storyContextNote ? [{ role: 'system', content: storyContextNote }] : []), ...(socraticNote ? [{ role: 'system', content: socraticNote }] : []), ...(answered ? [{ role: 'system', content: answered }] : []), ...matchedNote, ...yesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const taken = takeFoldedNow();
     carried.push(...taken);
@@ -2156,9 +2170,13 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const started = Date.now();
     // The gap question is read in parallel (it reads the graph): it is only the fallback when the model gives no reply in time.
     // The facts the opening message is written from: the stage, the form, the settled topics, the steps not started and the chat so far.
-    const heldNow = await heldOf(), scriptNow = await scriptText();
+    const [heldNow, scriptNow, scOpen] = await Promise.all([
+      heldOf(),
+      scriptText(),
+      typeof ctx?.storyContext === 'function' ? ctx.storyContext(project).catch(() => null) : Promise.resolve(null),
+    ]);
     const a = answeredTopics(entries, heldNow, scriptNow);
-    const fwd = forwardState({ held: heldNow, entries, making: state.making });
+    const fwd = forwardState({ held: heldNow, entries, making: state.making, graphGate: scOpen?.graphGate ?? null });
     const recent = entries.filter(e => (e?.role === 'user' && !e.notice) || (e?.role === 'assistant' && String(e.content ?? '').trim()))
       .slice(-8).map(e => `${e.role === 'user' ? 'Person' : 'You'}: ${clip(String(e.display ?? e.content ?? ''), 300)}`);
     const visited = entries.some(e => (e?.role === 'user' && !e.notice) || (e?.role === 'assistant' && String(e.content ?? '').trim()));
@@ -2169,6 +2187,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       `Overall look and style: ${a.look ? 'talked about' : 'not decided'}. Places: ${a.place ? 'decided' : 'not decided'}.` + (a.lookless?.length ? ` Characters still without a look: ${a.lookless.slice(0, 6).join(', ')}.` : ''),
       // What is stored, not only what was said (EJ loop 7: the opener moved on to places while the style picture was not set).
       `Stored now: workspace ${state.facts?.workspace === true ? 'set' : state.facts?.workspace === false ? 'not set' : 'unknown'}; style reference picture ${state.facts?.styleRef === true ? 'set' : state.facts?.styleRef === false ? 'NOT set (the first thing still needed, before places or cast)' : 'unknown'}.`,
+      ...(scOpen?.systemNote ? [scOpen.systemNote] : []),
       `Steps not started yet: ${fwd.phases.filter(p => p.open && !p.accepted).map(p => STEP_LABEL[p.step]).join(', ') || 'none'}.`,
       answeredNote(heldNow, entries) || 'Nothing is settled in the chat yet.',
       recent.length ? 'The chat so far (latest last):\n' + recent.join('\n') : 'The chat is empty: this is the first visit.',

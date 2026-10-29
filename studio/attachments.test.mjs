@@ -276,3 +276,23 @@ test('transcribeAudio posts the file to the Whisper endpoint and returns its tex
   assert.equal(await transcribeAudio({ key: '', bytes: Buffer.alloc(10), fetchImpl }), '');
   assert.equal(await transcribeAudio({ key: 'k', bytes: Buffer.alloc(10), fetchImpl: async () => ({ ok: false }) }), '');
 });
+
+test('alignLyricsToBeats & audioNote: maps LRC timestamps and Whisper transcripts into 5s per-beat slices', async () => {
+  const { alignLyricsToBeats, audioNote } = await import('./attachments.mjs');
+  const lrc = '[00:01.00] Neon rain on the glass\n[00:06.50] Footsteps in the alley';
+  const alignedLrc = alignLyricsToBeats(lrc, 2);
+  assert.match(alignedLrc, /Beat 1 \(0-5s\): "Neon rain on the glass"/);
+  assert.match(alignedLrc, /Beat 2 \(5-10s\): "Footsteps in the alley"/);
+
+  const note = audioNote({
+    id: 'att_song1',
+    name: 'theme.mp3',
+    size: 40960,
+    duration_sec: 10,
+    estimated_beats: 2,
+    vision_summary: 'Transcript: First five seconds of vocals here and then the second five seconds of chorus',
+  });
+  assert.match(note, /Per-beat 5s lyric alignment:/);
+  assert.match(note, /Beat 1 \(0-5s\):/);
+  assert.match(note, /Beat 2 \(5-10s\):/);
+});

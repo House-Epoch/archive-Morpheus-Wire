@@ -543,6 +543,17 @@ const BASE_TOOLS = [
       if (!a.decisions?.length) throw new Error('decisions_required');
       if (new Set(a.decisions.map(d => d.item)).size !== a.decisions.length) throw new Error('duplicate_item');
       const out = await mw(ctx, 'submit_review', { project_id, wave_id: a.wave_id, decisions: a.decisions });
+      // When all reviewed storyboard frames of a board are kept (0 rejected), record the board's storyboard approval on the server so video clips can run next.
+      if (out && typeof out === 'object' && !out.approve && a.decisions.every(d => d.decision === 'keep') && typeof ctx.approveStoryboard === 'function') {
+        const wsId = out.workspace_id ?? (await activeWorkspaceId(ctx, project_id).catch(() => null));
+        const boards = [...new Set(a.decisions.map(d => String(d?.item ?? '').split(':')[0]).filter(b => /^board_[a-z0-9_]+$/i.test(b)))];
+        const approvedBoards = [];
+        for (const board of boards) {
+          const app = await ctx.approveStoryboard({ project_id, workspace_id: wsId, board }).catch(() => null);
+          if (app?.approved) approvedBoards.push(board);
+        }
+        if (approvedBoards.length) return { ...out, storyboard_approved: true, approved_boards: approvedBoards };
+      }
       // A redo wave carries its approval card, like every wave; nothing runs before the person presses Approve.
       return out && typeof out === 'object' && out.approve ? { ...out, ...waveCard(out) } : out;
     },

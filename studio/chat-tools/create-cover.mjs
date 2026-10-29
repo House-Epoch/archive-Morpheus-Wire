@@ -733,18 +733,35 @@ async function styleRefOnce(ctx, project, a) {
   // where Story Atom reads a style reference. The link goes through Morpheus, which checks the picture is this person's.
   const loggedCandidate = await trialCandidateStyleOf(ctx, project).catch(() => '');
   const styleLineCandidate = txt(a.fields?.style_line ?? a.text) || loggedCandidate;
+  const givenExploreIds = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
+  const storedProj = (ctx.person?.id && typeof ctx.store?.getProjects === 'function' ? (await ctx.store.getProjects(ctx.person.id).catch(() => ({})))?.[project] : null) ?? {};
+  const heldBefore = (ctx.person?.id && typeof ctx.store?.readHeld === 'function' ? await ctx.store.readHeld(ctx.person.id, project).catch(() => []) : []) ?? [];
+  const heldLookBefore = heldBefore.find(n => isLookNote(n));
+  const accumulatedExploreIds = [...new Set([
+    ...givenExploreIds,
+    ...(Array.isArray(heldLookBefore?.approved_explore_ids) ? heldLookBefore.approved_explore_ids : []),
+    ...(Array.isArray(storedProj?.approved_style_explore_ids) ? storedProj.approved_style_explore_ids : []),
+  ].filter(id => EXPLORE_ID.test(String(id ?? ''))))].slice(0, 12);
+  if (ctx.person?.id && typeof ctx.store?.setProject === 'function' && (accumulatedExploreIds.length || styleLineCandidate)) {
+    await ctx.store.setProject(ctx.person.id, project, {
+      ...(accumulatedExploreIds.length ? { approved_style_explore_ids: accumulatedExploreIds } : {}),
+      ...(styleLineCandidate ? { style_preset_prompt: styleLineCandidate } : {}),
+    }).catch(() => {});
+  }
   if (!style && !building) style = await ensureStyleNode(ctx, project, styleLineCandidate).catch(() => null);
   if (!style) {
     const held = await ctx.store.readHeld(ctx.person.id, project);
     const at = held.findIndex(n => isLookNote(n));
-    const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id, ...(styleLineCandidate && !n.fields?.style_line ? { fields: { ...n.fields, style_line: styleLineCandidate } } : {}) } : n))
-      : [...held, { id: nextId(held), name: STORY_LOOK, fields: styleLineCandidate ? { style_line: styleLineCandidate } : {}, text: '', style_ref: media_id, at: new Date().toISOString() }];
+    const extraHeld = { ...(accumulatedExploreIds.length ? { approved_explore_ids: accumulatedExploreIds } : {}) };
+    const next = at >= 0 ? held.map((n, i) => (i === at ? { ...n, style_ref: media_id, ...extraHeld, ...(styleLineCandidate && !n.fields?.style_line ? { fields: { ...n.fields, style_line: styleLineCandidate } } : {}) } : n))
+      : [...held, { id: nextId(held), name: STORY_LOOK, fields: styleLineCandidate ? { style_line: styleLineCandidate } : {}, text: '', style_ref: media_id, ...extraHeld, at: new Date().toISOString() }];
     await ctx.store.writeHeld(ctx.person.id, project, next);
-    return { held: true, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
+    return { held: true, approved: accumulatedExploreIds.length, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
   // EJ: the style reference is a composed sheet (six cells, 16:9, the STYLE REFERENCE band); the clean pick stays on the look node
   // as a plain reference. When the sheet cannot be made, the clean picture is the style reference, as before.
-  const sheet = await styleSheet(ctx, project, a, media_id).catch(() => null);
+  const enrichedArgs = accumulatedExploreIds.length ? { ...a, explore_ids: accumulatedExploreIds } : a;
+  const sheet = await styleSheet(ctx, project, enrichedArgs, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
   // The clean pick stays beside the sheet (Story Atom keeps a look's pictures current when its words change; the newest one counts).
   if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
@@ -758,7 +775,7 @@ async function styleRefOnce(ctx, project, a) {
       .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
       .catch(() => undefined);
   }
-  const approvedCount = new Set([a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')))).size;
+  const approvedCount = accumulatedExploreIds.length;
   return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), approved: approvedCount,
     tell: 'That picture is now the look of the story.' + (approvedCount && approvedCount < 6 ? ` Only ${approvedCount} of 6 images were approved: show more in this look until six are approved, then set the look again with all six (explore_ids).` : '') };
 }

@@ -549,3 +549,48 @@ test('workspace song (D-20261028-023): an uploaded track becomes the workspace A
   assert.deepEqual(calls, [['set_master_audio', { project_id: 'project_mv', workspace_id: 'workspace_mv', media_id: MEDIA, duration_sec: 62.4, idempotency_key: 'song-workspace_mv-' + MEDIA }]]);
   await assert.rejects(conversationWorkspace(ctx, { action: 'song', project_id: 'project_mv', duration_sec: 10 }), /media_id_required/);
 });
+
+test('review submit: automatically calls approveStoryboard when all frames of a board are kept, and skips when any frame is redone', async () => {
+  const approved = [];
+  const WAVE = 'wave_' + 'a'.repeat(32);
+  const ctx = {
+    person: { id: 'u1' },
+    project: 'project_julie_opening',
+    store: null,
+    idempotencyKey: () => 'k1',
+    async sa() { return { structuredContent: { workspaces: [{ id: 'ws_main', selected: true }] } }; },
+    async morpheus(native, args) {
+      if (native === 'submit_review') return { structuredContent: { workspace_id: 'ws_main', submitted: args.decisions.length } };
+      return { structuredContent: {} };
+    },
+    async approveStoryboard(args) {
+      approved.push(args);
+      return { approved: true };
+    },
+  };
+  const rKeep = await runTool(ctx, 'review', JSON.stringify({
+    action: 'submit',
+    wave_id: WAVE,
+    decisions: [
+      { item: 'board_0001:time_point_0001', decision: 'keep' },
+      { item: 'board_0001:time_point_0002', decision: 'keep' },
+    ],
+  }));
+  assert.equal(rKeep.ok, true);
+  assert.equal(rKeep.data.storyboard_approved, true);
+  assert.deepEqual(rKeep.data.approved_boards, ['board_0001']);
+  assert.equal(approved.length, 1);
+  assert.equal(approved[0].board, 'board_0001');
+
+  const rRedo = await runTool(ctx, 'review', JSON.stringify({
+    action: 'submit',
+    wave_id: WAVE,
+    decisions: [
+      { item: 'board_0002:time_point_0001', decision: 'keep' },
+      { item: 'board_0002:time_point_0002', decision: 'redo', note: 'Wrong lighting' },
+    ],
+  }));
+  assert.equal(rRedo.ok, true);
+  assert.equal(Boolean(rRedo.data.storyboard_approved), false);
+  assert.equal(approved.length, 1);
+});

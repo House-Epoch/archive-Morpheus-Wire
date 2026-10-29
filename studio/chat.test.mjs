@@ -1328,3 +1328,72 @@ test('uploadedImagesNote instructs the chat to ask to reuse styling, practice th
   assert.match(note, /fall back to ChatGPT Image 2 \(gpt-image-2\) with the given sample\(s\) as image input/i);
   assert.match(note, /use_sample_input: true/);
 });
+
+test('forwardState with graphGate: blocks storyboard until styleSheetLocked, placeLocked, and 100% of cast and location identities are locked', () => {
+  const entries = [
+    { role: 'assistant', content: 'Look set. Ready to walk through the cast looks?' },
+    { role: 'user', content: 'yes' },
+    { role: 'assistant', content: 'Cast looks set. Ready to walk through the places?' },
+    { role: 'user', content: 'yes' },
+  ];
+  const held = [
+    { kind: 'look', text: '90s anime cel shaded' },
+    { kind: 'place', text: 'Rooftop Dojo' },
+    { kind: 'character', name: 'Julie', text: 'Julie is 17 with a red jacket' },
+  ];
+  const blocked = forwardState({
+    held,
+    entries,
+    making: 'video',
+    graphGate: {
+      styleSheetLocked: true,
+      placeLocked: true,
+      coverLocked: true,
+      missingCastIdentities: ['Marcus'],
+      missingLocIdentities: [],
+    },
+  });
+  const sbBlocked = blocked.phases.find(p => p.step === 'storyboard');
+  assert.equal(sbBlocked.ready, false);
+  assert.ok(sbBlocked.missing.includes('cast_looks'));
+
+  const unlocked = forwardState({
+    held,
+    entries,
+    making: 'video',
+    graphGate: {
+      styleSheetLocked: true,
+      placeLocked: true,
+      coverLocked: true,
+      missingCastIdentities: [],
+      missingLocIdentities: [],
+    },
+  });
+  const sbUnlocked = unlocked.phases.find(p => p.step === 'storyboard');
+  assert.equal(sbUnlocked.ready, true);
+});
+
+test('isQuickSave includes workspace song and review submit; project store persists cover_media_id and style_preset_prompt', async () => {
+  const { isQuickSave } = await import('./chat.mjs');
+  assert.equal(isQuickSave('workspace', { action: 'song' }), true);
+  assert.equal(isQuickSave('review', { action: 'submit' }), true);
+  const st = createMemoryStore();
+  await st.setProject('u1', P, {
+    name: 'Orchid Gambit',
+    making: 'video',
+    cover_media_id: 'media_' + 'c'.repeat(32),
+    style_preset_prompt: '35mm anamorphic noir, rain-slicked neon',
+    approved_style_explore_ids: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'],
+  });
+  const got = (await st.getProjects('u1'))[P];
+  assert.equal(got.cover_media_id, 'media_' + 'c'.repeat(32));
+  assert.equal(got.style_preset_prompt, '35mm anamorphic noir, rain-slicked neon');
+  assert.deepEqual(got.approved_style_explore_ids, ['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+  // Updating name only preserves cover_media_id and style_preset_prompt
+  await st.setProject('u1', P, { name: 'Orchid Gambit Renamed' });
+  const gotAfter = (await st.getProjects('u1'))[P];
+  assert.equal(gotAfter.name, 'Orchid Gambit Renamed');
+  assert.equal(gotAfter.cover_media_id, 'media_' + 'c'.repeat(32));
+  assert.equal(gotAfter.style_preset_prompt, '35mm anamorphic noir, rain-slicked neon');
+  assert.deepEqual(gotAfter.approved_style_explore_ids, ['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+});

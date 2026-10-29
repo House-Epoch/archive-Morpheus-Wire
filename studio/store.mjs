@@ -114,6 +114,25 @@ function patchEntry(current, patch) {
     else if (MAKING.includes(patch.making)) next.making = patch.making;
     else throw bad('invalid_making');
   }
+  if (patch && 'cover_media_id' in patch) {
+    if (patch.cover_media_id === null) delete next.cover_media_id;
+    else if (typeof patch.cover_media_id === 'string' && patch.cover_media_id.trim()) next.cover_media_id = patch.cover_media_id.trim();
+    else throw bad('invalid_cover_media_id');
+  }
+  if (patch && 'style_preset_prompt' in patch) {
+    if (patch.style_preset_prompt === null) delete next.style_preset_prompt;
+    else if (typeof patch.style_preset_prompt === 'string') {
+      const p = patch.style_preset_prompt.trim().slice(0, 2000);
+      if (p) next.style_preset_prompt = p; else delete next.style_preset_prompt;
+    } else throw bad('invalid_style_preset_prompt');
+  }
+  if (patch && 'approved_style_explore_ids' in patch) {
+    if (patch.approved_style_explore_ids === null) delete next.approved_style_explore_ids;
+    else if (Array.isArray(patch.approved_style_explore_ids)) {
+      const ids = [...new Set(patch.approved_style_explore_ids.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))];
+      if (ids.length) next.approved_style_explore_ids = ids; else delete next.approved_style_explore_ids;
+    } else throw bad('invalid_approved_style_explore_ids');
+  }
   next.updated = new Date().toISOString();
   return next;
 }
@@ -609,6 +628,9 @@ export function createSupabaseStore({ db }) {
     ...(row.project_created_at ? { created_at: iso(row.project_created_at) } : {}),
     ...(row.opened_at ? { opened_at: iso(row.opened_at) } : {}),
     ...(row.making ? { making: row.making } : {}),
+    ...(row.cover_media_id ? { cover_media_id: row.cover_media_id } : {}),
+    ...(row.style_preset_prompt ? { style_preset_prompt: row.style_preset_prompt } : {}),
+    ...(Array.isArray(row.approved_style_explore_ids) && row.approved_style_explore_ids.length ? { approved_style_explore_ids: [...row.approved_style_explore_ids] } : {}),
     updated: iso(row.updated_at),
   });
   const conversationOf = row => row ? ({
@@ -768,7 +790,7 @@ export function createSupabaseStore({ db }) {
       return {
         name: row.name, type: row.type, size: row.size, kind: row.kind,
         ...(row.media_id ? { media_id: row.media_id } : {}), ...(row.media_error ? { media_error: row.media_error } : {}),
-        ...(row.kind === 'image' && row.body ? { vision_summary: row.body } : {}), bytes,
+        ...((row.kind === 'image' || row.kind === 'audio') && (row.vision_summary || row.body) ? { vision_summary: row.vision_summary || row.body } : {}), bytes,
       };
     },
     async getComicOrder(user, project, workspace) {
@@ -834,10 +856,23 @@ export function createSupabaseStore({ db }) {
       return serial('projects/' + user + '/' + project_id, async () => {
         const [row] = await db.select('studio_projects', { user_id: user, project_id }, { limit: 1 });
         const next = patchEntry(row ? entryOf(row) : undefined, patch);
-        await db.upsert('studio_projects', {
+        const baseRow = {
           user_id: user, project_id, name: next.name ?? null, archived: Boolean(next.archived),
           project_created_at: next.created_at ?? null, opened_at: next.opened_at ?? null, making: next.making ?? null, updated_at: next.updated,
-        }, ['user_id', 'project_id']);
+        };
+        const hasExt = next.cover_media_id !== undefined || next.style_preset_prompt !== undefined || next.approved_style_explore_ids !== undefined;
+        if (hasExt) {
+          const extRow = {
+            ...baseRow,
+            cover_media_id: next.cover_media_id ?? null,
+            style_preset_prompt: next.style_preset_prompt ?? null,
+            approved_style_explore_ids: next.approved_style_explore_ids ?? [],
+          };
+          try { await db.upsert('studio_projects', extRow, ['user_id', 'project_id']); }
+          catch { await db.upsert('studio_projects', baseRow, ['user_id', 'project_id']); }
+        } else {
+          await db.upsert('studio_projects', baseRow, ['user_id', 'project_id']);
+        }
         return next;
       });
     },
