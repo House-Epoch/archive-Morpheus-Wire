@@ -15,11 +15,12 @@ export const PRE_GRAPH = {
     oneOf: [{ required: ['project_id'] }, { required: ['name', 'text'] }],
     additionalProperties: false,
   },
-  output: 'Resolves to { project, mvg, done, status, result }. status: done | needs_repair | stage1_done | blocked | stopped. mvg is true when the binding mode reported an "mvg" event.',
+  output: 'Resolves to { project, mvg, done, status, result }. Workflow completion is distinct from canonical graph readback; mvg is true only when saved graph nodes are confirmed.',
 };
 
 /** The run status the operator route reports for a finished result. */
-const statusOf = r => r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped';
+const statusOf = r => r.done ? r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified'
+  : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped';
 
 /**
  * Runs the pregraph for `project` in binding mode. `client.call(name, args)` calls Story Atom as the person; `report(event)` gets
@@ -31,5 +32,5 @@ export async function preGraph({ client, project, source, report = () => {}, rec
   let mvg = false;
   const seen = e => { if (e?.type === 'mvg') mvg = true; return report(e); };
   const result = await run({ client, project, source, report: seen, record, signal, stage1Only, ...(scope ? { scope } : {}), ...(config ? { config } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
-  return { project, mvg, done: Boolean(result.done), status: statusOf(result), result };
+  return { project, mvg: mvg && result.graph_status === 'satisfied', done: Boolean(result.done), status: statusOf(result), result };
 }

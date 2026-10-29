@@ -16,7 +16,7 @@ test('runStoryAtomBuild: starts the build by project, polls story_atom_run, repo
     { run: 'run_1', status: 'running', job: 'stage1', done: false },
     { run: 'run_1', status: 'running', job: 'stage1', done: false },
     { run: 'run_1', status: 'running', job: 'binding', done: false },
-    { run: 'run_1', status: 'done', job: 'binding', done: true, graph_status: 'satisfied', result: { done: true, time_points: 168, flagged: 0 } },
+    { run: 'run_1', status: 'done', job: 'binding', done: true, graph_status: 'satisfied', graph_readback: { status: 'saved', counts: { nodes: 12, edges: 20, time_points: 168 } }, result: { done: true, time_points: 168, flagged: 0 } },
   ];
   const call = async (name, args) => {
     calls.push([name, args]);
@@ -26,7 +26,20 @@ test('runStoryAtomBuild: starts the build by project, polls story_atom_run, repo
   assert.deepEqual(calls[0], ['story_atom_pregraph_start', { project_id: P }]);
   assert.ok(calls.slice(1).every(([n, a]) => n === 'story_atom_run' && a.run === 'run_1'));
   assert.deepEqual(events.map(e => e.type + (e.job ? ':' + e.job : '')), ['build_started', 'build_job:stage1', 'build_job:binding', 'mvg']);
-  assert.deepEqual(result, { done: true, time_points: 168, flagged: 0, graph_status: 'satisfied', run: 'run_1' });
+  assert.deepEqual(result, { done: true, time_points: 168, flagged: 0, workflow_done: true, graph_status: 'satisfied', graph_readback: { status: 'saved', counts: { nodes: 12, edges: 20, time_points: 168 } }, run: 'run_1' });
+});
+
+test('a completed cursor with no canonical rows is reported as missing, not MVG', async () => {
+  const events = [];
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_empty' } : {
+    run: 'run_empty', status: 'done', done: true, graph_status: 'empty',
+    graph_readback: { status: 'empty', counts: { nodes: 0, edges: 0, time_points: 1 } },
+    result: { done: true, time_points: 1 },
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async () => undefined });
+  assert.equal(result.workflow_done, true);
+  assert.equal(result.graph_status, 'empty');
+  assert.equal(events.some(e => e.type === 'mvg'), false);
 });
 
 test('runStoryAtomBuild: a failed run throws Story Atom\'s error; a stop ends the polling', async () => {

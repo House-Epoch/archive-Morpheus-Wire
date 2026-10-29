@@ -424,7 +424,7 @@ test('a held resume: build_graph_status says Continue building, not Approve', as
 });
 
 test('no tell the person can see says "graph" or carries a digit, whatever the status, the offer or the start', async () => {
-  const statuses = ['running', 'done', 'interrupted', 'stopped', 'blocked', 'needs_repair', 'stage1_done', 'failed', 'expired', 'declined', 'awaiting_approval'];
+  const statuses = ['running', 'done', 'graph_missing', 'graph_unverified', 'interrupted', 'stopped', 'blocked', 'needs_repair', 'stage1_done', 'failed', 'expired', 'declined', 'awaiting_approval'];
   const views = Object.fromEntries(statuses.map(status => [`r_${status}`, { run_id: `r_${status}`, project_id: 'project_x', name: 'Julie', status, counts: { scenes: 3, characters: 1, places: 2 }, awaiting_resume: status === 'awaiting_approval' }]));
   const ctx = fakeCtx({ views, overviews: { project_x: { time_points: 12, living_stage_complete: false } } });
   const tells = [];
