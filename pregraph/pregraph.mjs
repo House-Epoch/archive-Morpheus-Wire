@@ -14,6 +14,7 @@ import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
 import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S, castMention } from './skill/schema.mjs';
 import { headingOnly } from './skill/places.mjs';
+import { createGovernor, GovernorGaveUp, GOVERNOR_DEFAULTS } from './governor.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -36,12 +37,17 @@ export const CONFIG = {
   collisionBucketMax: num(env.PREGRAPH_COLLISION_BUCKET_MAX, 18),
   twoWaveLocations: env.PREGRAPH_TWO_WAVE_LOCATIONS !== '0',
   twoWaveCharacters: env.PREGRAPH_TWO_WAVE_CHARACTERS !== '0',
-  // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
-  stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
+  // Time Graph: a failed call goes again alone, up to this many times, inside the wave. 0 by default: callModel already
+  // retries 429/5xx/network (governor.mjs, max 3); a second retry layer multiplied the calls (incident 2026-10-29).
+  stage1Retries: Math.min(1, num(env.PREGRAPH_STAGE1_RETRIES, 0)),
   // Time Graph batch save: the most time points one Story Atom write carries.
   stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 32),
-  // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
+  // Calls in flight per build (incident 2026-10-29: 0 used to mean every Stage 1 call at once). The build's governor caps
+  // every model call of the build at maxInFlight whatever this says; 0 or unset = that cap.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
+  // Per-build governor (governor.mjs): in-flight cap, call budget, retry policy and the one model each role may use.
+  maxInFlight: GOVERNOR_DEFAULTS.maxInFlight,
+  callBudget: GOVERNOR_DEFAULTS.budget,
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
   stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
   // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
@@ -119,6 +125,30 @@ async function defsFor(config, given) {
 }
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
+/** The models a build may call: one per role (stage1Model, repairModel), nothing else. */
+/** A config without its own role models (a partial test or caller config) falls back to CONFIG's, never to "none allowed". */
+export const allowedModels = config => [...new Set([config.stage1Model ?? CONFIG.stage1Model, config.repairModel ?? CONFIG.repairModel].filter(Boolean).map(m => String(m).replace(/^openai\//, '')))];
+/** A build's governor (config.governor); a call outside a build gets its own, so the retry policy holds there too. */
+const governorOf = config => config.governor ?? createGovernor({ budget: GOVERNOR_DEFAULTS.maxRetries + 1, models: allowedModels(config), jitterMs: config.retryJitterMs });
+/**
+ * One provider attempt through the governor. Returns the Response (ok or not); a build abort or a network failure throws.
+ * `rate` counts this call's 429 waits (rate_limited, rate_wait_ms) and tells config.onRateLimit about each, as before the governor.
+ */
+async function governed(config, model, signal, request, rate) {
+  const onRetry = e => {
+    if (e.status !== 429) return;
+    rate.limited++; rate.waited += e.wait_ms;
+    config.onRateLimit?.({ attempt: rate.limited, wait_ms: e.wait_ms, code: e.code, limits: e.headers ? limitsOf(e.headers) : null });
+  };
+  try { return await governorOf(config).send(model, s => request(signal ? AbortSignal.any([signal, s]) : s), onRetry); }
+  catch (e) {
+    if (e instanceof GovernorGaveUp) return e.response;
+    if (e?.buildAbort || signal?.aborted) throw e;
+    throw new TransportError('network: ' + e.message);
+  }
+}
+/** A non-retryable provider answer: the governor already retried what may be retried, so nothing above it tries again. */
+const httpFailure = (status, message, extra) => Object.assign(new Error(`http ${status}: ${String(message || '').slice(0, 300)}`), { transport: false, status }, extra);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // OpenAI's rate-limit headers, without the "x-ratelimit-" prefix (limit/remaining/reset for requests and tokens).
@@ -174,7 +204,7 @@ const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.
  * Directive C1 (correction.wadd.5): the Responses API. chat/completions refuses function tools together with a reasoning effort,
  * so any openai call that carries tools goes here. Messages are converted to Responses input items (assistant tool calls echoed as
  * function_call, tool results as function_call_output). Returns the same shape callModel returns on the chat path, so the caller's
- * loop is unchanged. A 429 is waited out and the same call retried, as on the chat path.
+ * loop is unchanged. A 429 is waited out and the same call retried (at most 3 times, governor.mjs), as on the chat path.
  */
 export async function responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config = CONFIG }) {
   const input = [];
@@ -196,21 +226,14 @@ export async function responsesCall({ callType, model, system, prompt, messages,
     ...(responseFormat ? { text: { format: { type: 'json_schema', ...responseFormat.json_schema } } } : {}),
     ...(cacheKey ? { prompt_cache_key: cacheKey } : {}) });
   const doFetch = config.fetch ?? fetch;
-  let limited = 0, waited = 0;
-  for (;;) {
-    let res;
-    try { res = await doFetch(`${config.openaiBase}/responses`, { method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' }, body, signal }); }
-    catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+  const rate = { limited: 0, waited: 0 };
+  {
+    // 429/5xx/network are retried inside the governor (max 3, backoff + jitter, Retry-After); 401/403 stop the build.
+    const res = await governed(config, model, signal, sig => doFetch(`${config.openaiBase}/responses`, { method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' }, body, signal: sig }), rate);
+    const { limited, waited } = rate;
     const data = await res.json().catch(() => ({}));
     const limits = limitsOf(res.headers);
-    if (res.status === 429 && data.error?.code !== 'insufficient_quota') {
-      const ms = retryWaitMs(res.headers, limited++, config);
-      config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: data.error?.code ?? data.error?.type ?? null, limits });
-      waited += ms; await sleep(ms);
-      if (signal?.aborted) throw new Error('aborted');
-      continue;
-    }
-    if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(data.error?.message || data.error || '').slice(0, 300)}`), { limited, waited });
+    if (!res.ok) throw httpFailure(res.status, data.error?.message || data.error, { limited, waited });
     const out = Array.isArray(data.output) ? data.output : [];
     const text = out.filter(i => i.type === 'message').flatMap(i => i.content ?? []).filter(c => c.type === 'output_text').map(c => c.text).join('');
     const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
@@ -234,30 +257,23 @@ export async function callModel({ callType, model, system, prompt, messages, too
         ...(fmt ? { response_format: fmt } : {}), ...(cacheKey && state.cacheKey ? { prompt_cache_key: cacheKey } : {}) });
     };
     const headers = { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' };
-    // Directive 20: a 429 (rate limit or slow_down) is waited out and the SAME call retried until it goes through; it is
-    // never dropped. Only an empty quota (insufficient_quota) is final. Rate-limit headers come back with every answer.
+    // Incident 2026-10-29 (was directive 20's "a 429 is retried until it goes through"): every attempt goes through the build's
+    // governor (governor.mjs): at most 3 retries on 429/5xx/network with backoff + jitter and Retry-After honored, none on
+    // 400/404, and a 401/403 or an empty quota stops the whole build. Rate-limit headers come back with every answer.
     const doFetch = config.fetch ?? fetch;
-    let limited = 0, waited = 0;
+    const rate = { limited: 0, waited: 0 };
     for (;;) {
-      let res;
-      try { res = await doFetch(`${config.openaiBase}/chat/completions`, { method: 'POST', headers, body: bodyFor(), signal }); }
-      catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+      const res = await governed(config, model, signal, sig => doFetch(`${config.openaiBase}/chat/completions`, { method: 'POST', headers, body: bodyFor(), signal: sig }), rate);
+      const { limited, waited } = rate;
       const body = await res.json().catch(() => ({}));
       const limits = limitsOf(res.headers);
-      if (res.status === 429 && body.error?.code !== 'insufficient_quota') {
-        const ms = retryWaitMs(res.headers, limited++, config);
-        config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: body.error?.code ?? body.error?.type ?? null, limits });
-        waited += ms; await sleep(ms);
-        if (signal?.aborted) throw new Error('aborted');
-        continue;
-      }
       if (responseFormat && state.jsonSchema && formatRefused(res.status, body)) {
         state.jsonSchema = false; state.fallbackReason = String(body.error?.message ?? 'refused').slice(0, 300);
         config.onFormatFallback?.({ from: 'json_schema', to: 'json_object', reason: state.fallbackReason });
         continue;
       }
       if (cacheKey && state.cacheKey && cacheKeyRefused(res.status, body)) { state.cacheKey = false; config.onFormatFallback?.({ dropped: 'prompt_cache_key', reason: String(body.error?.message ?? '').slice(0, 300) }); continue; }
-      if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
+      if (!res.ok) throw httpFailure(res.status, body.error?.message || body.error, { limited, waited });
       const u = body.usage || {};
       const cached = nz(u.prompt_tokens_details?.cached_tokens);
       return answerLogged(config, callType, model, { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
@@ -476,7 +492,9 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
   const system = tier1;
   const t0 = Date.now();
   let out = null, error = '', limited = 0, waited = 0, fields = { call_type: 'time_graph', response_format: 'none' };
-  for (let attempt = 1; attempt <= 2 && !out; attempt++) {
+  // One attempt: callModel's governor already retried what may be retried (two more layers here made 6 calls per batch).
+  let abort = null;
+  for (let attempt = 1; attempt <= 1 && !out; attempt++) {
     if (signal?.aborted) { error = 'aborted'; break; }
     try {
       const r = d
@@ -484,7 +502,7 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
         : { out: await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }) };
       out = r.out; if (r.fields) fields = r.fields;
     }
-    catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (!e.transport || signal?.aborted) break; }
+    catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (e?.buildAbort) abort = e; if (!e.transport || signal?.aborted) break; }
   }
   if (!d) fields = { ...usageFields(out, 'time_graph', tier1, ''), response_format: 'none' };
   const ended = Date.now(), ms = ended - t0;
@@ -507,13 +525,13 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
     items: n <= 1 ? countsOf(answer) : Object.fromEntries(rows.map(r => [r.time_point, countsOf(r.answer)])),
     answer, raw: String(out?.text ?? '').slice(0, 2000 * n) });
   return { time_points: tps.map(t => t.time_point), tokens, ms, started: t0, ended, rate_limited: limited, rate_wait_ms: waited, limits: out?.limits ?? null,
-    ...(out ? {} : { error: error || 'failed' }), rows,
+    ...(out ? {} : { error: error || 'failed' }), ...(abort ? { abort } : {}), rows,
     // the one-point shape, kept for callers of a single time point
     ...(n === 1 ? { time_point: tps[0].time_point, text: tps[0].text, answer } : {}) };
 }
 /** Story Atom time points cut into Stage 1 calls of `size` consecutive points. */
 export const batchesOf = (tps, size = 1) => Array.from({ length: Math.ceil(tps.length / size) }, (_, i) => tps.slice(i * size, i * size + size));
-const limitOf = (config, n) => config.parallel > 0 ? config.parallel : n;
+const limitOf = (config, n) => Math.min(n, config.parallel > 0 ? config.parallel : config.maxInFlight ?? GOVERNOR_DEFAULTS.maxInFlight);
 
 /**
  * Offline measurement: the text cut into Story Atom's time points, stage1Batch per call, all calls in one wave
@@ -600,10 +618,34 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
  * model call for the cost log. Story Atom's validator findings at the end are returned as information (`validator`),
  * never acted on. The time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, replicateToken, config: given, context = null, checkpoint }) {
-  const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
-  const ready = providerReady(config);
-  if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
+export async function runPregraph(args) {
+  const base = args.config ?? (args.replicateToken ? { ...CONFIG, replicateToken: args.replicateToken } : CONFIG);
+  const ready = providerReady(base);
+  if (!ready.ok && !base.callModel) throw new Error('missing ' + ready.missing_key_name);
+  // Incident 2026-10-29: one governor per build (governor.mjs). Every model call of this build, Stage 1 and Binding, shares
+  // its in-flight cap and call budget; a 401/403, an empty quota, a spent budget or a non-allow-listed model aborts the build.
+  const ctl = new AbortController();
+  if (args.signal) { if (args.signal.aborted) ctl.abort(); else args.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
+  const governor = base.governor ?? createGovernor({ maxInFlight: base.maxInFlight, budget: base.callBudget, models: allowedModels(base), signal: args.signal,
+    onRetry: e => args.report?.({ type: 'model_retry', ...e }) });
+  governor.signal.addEventListener('abort', () => ctl.abort(), { once: true });
+  const config = { ...base, governor };
+  const stopped = () => {
+    const r = governor.reason;
+    // A stopped build is never done, whatever the body returned (2026-10-29: an auth abort ended done and read "graph ready").
+    const reason = r.message, out = { done: false, blocked: true, abort: r.code, reason, calls: governor.stats() };
+    args.report?.({ type: 'blocked', abort: r.code, reason, calls: out.calls });
+    return out;
+  };
+  let result;
+  try { result = await pregraphBody({ ...args, config, signal: ctl.signal }); }
+  catch (e) { if (e?.buildAbort && governor.aborted && governor.reason.code !== 'aborted') return stopped(); throw e; }
+  if (governor.aborted && governor.reason.code !== 'aborted') return { ...result, ...stopped(), time_points: result?.time_points ?? 0 };
+  await args.record?.({ kind: 'model_calls', ...governor.stats() });
+  return { ...result, calls: governor.stats() };
+}
+
+async function pregraphBody({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, config, context = null, checkpoint }) {
   const ask = config.callModel ?? callModel;
   const tally = { time_points: 0, flagged: 0, jobs: 0 };
   const result = (extra, summary) => ({ ...extra, stage1: summary ?? null, ...tally });
@@ -724,7 +766,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const fan = pool(batches, limit, async b => {
       let call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
       // only a failed call goes again, alone (stage1Retries); the rest of the wave never waits on it
-      for (let n = 1; call.error && call.error !== 'aborted' && n <= (config.stage1Retries ?? 2) && !ctl.signal.aborted; n++) {
+      for (let n = 1; call.error && call.error !== 'aborted' && !call.abort && n <= (config.stage1Retries ?? 0) && !ctl.signal.aborted; n++) {
         report({ type: 'stage1_retry', time_points: b.map(t => t.time_point), attempt: n });
         call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
       }
@@ -830,6 +872,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
 
   // ---- Stage 2: Graph Binding (studio/skill/binding.mjs) --------------------------------------------------------------
   let binding = null;   // runBinding's answer: its per-step stats travel on the result (binding_round1), nothing else changes
+  if (config.governor?.aborted) return result({ stopped: true }, summary);
   if (!done(job)) {
     const { runBinding } = await import('./skill/binding.mjs');
     const t2 = Date.now();

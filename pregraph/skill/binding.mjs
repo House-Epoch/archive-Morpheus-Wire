@@ -529,9 +529,11 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
         toolRounds += loop.rounds;
         res = { out: loop, fields: usageFields({ ...loop, cache_key: cacheKey(callType, tier1, tier2) }, callType, tier1, tier2) };
       } else res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
-    } catch {
+    } catch (e) {
+      // The provider layer (governor.mjs) already retried what may be retried; a build abort ends Binding.
+      if (e?.buildAbort) throw e;
       outcome = 'failed';
-      continue;
+      break;
     }
     const out = res.out;
     fields = res.fields; cached += res.fields.cached_tokens; uncached += res.fields.uncached_tokens;
@@ -573,6 +575,7 @@ const toolRoundsOf = kind => TOOL_ROUNDS[kind] ?? 8;
 
 async function guard(ctx, label, fn, fallback) {
   try { return await fn(); } catch (error) {
+    if (error?.buildAbort) throw error;
     await ctx.record({ kind: 'binding_error', mode: 'binding', project: ctx.project, label, error: String(error.message).slice(0, 600) });
     return fallback;
   }
@@ -815,7 +818,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_characters', step: 'parallel_2_wave_micro_char_w1', mode: 'binding', round: 1, job: `char_w1_${n.id}`,
       callType: 'binding_characters_wave1', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
@@ -917,7 +920,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_characters', step: 'parallel_2_wave_micro_char_w2', mode: 'binding', round: 1, job: `char_w2_${r.id}`,
       callType: 'binding_characters_wave2', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
@@ -1060,7 +1063,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w1', mode: 'binding', round: 1, job: `loc_w1_${n.id}`,
       provider: config?.provider, model: config?.repairModel, effort, project,
@@ -1111,7 +1114,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w2', mode: 'binding', round: 1, job: `loc_w2_${r.id}`,
       provider: config?.provider, model: config?.repairModel, effort, project,
