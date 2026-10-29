@@ -32,6 +32,8 @@ const plural = (kind, n) => (n === 1 ? kind : PLURAL[kind] ?? kind);
 const initials = (label) => String(label || "?").replace(/\([^)]*\)/g, " ").split(/[\s/-]+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w.match(/[\p{L}\p{N}]/u)[0].toUpperCase()).join("") || "?";
 const thumbOf = (n) => n?.thumbnail_url || n?.media?.find((m) => m.thumbnail_url)?.thumbnail_url || "";
 const tpNo = (n) => (n?.timeIndex ?? 0) + 1;
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const LEGEND = '<span class="mwp-legend"><i></i>In view</span>';
 /** A label that is only an id ("time_point_0041") is never shown: empty for a time point, the kind otherwise. */
 const nameOf = (n) => { const l = String(n?.label ?? "").trim(); return !l || l === n?.id || ID_LIKE.test(l) ? (n?.type === TP ? "" : kindOf(n?.type)) : l; };
 const idOf = (x) => (typeof x === "object" && x ? x.id : x);
@@ -62,8 +64,8 @@ function rankMedia(e) {
   return media.map((m, i) => [m, rank(m), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([m, r]) => ({ ...m, reference: r <= refs.length }));
 }
 
-function section(title, n, body, label = title) {
-  return `<section class="mwp-sec" aria-label="${esc(label)}"><h4 class="mwp-h">${esc(title)}${n == null ? "" : `<span class="mwp-n">${n}</span>`}</h4>${body}</section>`;
+function section(title, n, body, label = title, extra = "") {
+  return `<section class="mwp-sec" aria-label="${esc(label)}"><h4 class="mwp-h">${esc(title)}${n == null ? "" : `<span class="mwp-n">${n}</span>`}${extra}</h4>${body}</section>`;
 }
 const more = (key, open, total, shown, word = "Show all") => (total > shown ? `<button type="button" class="mwp-more" data-mwp-act="toggle" data-key="${esc(key)}">${open ? "Show less" : `${word} ${total}`}</button>` : "");
 
@@ -160,7 +162,7 @@ function sourceText(nav, key, ids) {
   return toggle + body + more(ak, nav.mwpOpen.has(ak), tps.length, SOURCE);
 }
 function nameRow(nav, key, label, ids, showLabel) {
-  return `<div class="mwp-name">${showLabel ? `<div class="mwp-name-head"><strong>${esc(label)}</strong></div>` : ""}${chips(nav, ids, "chips:" + key)}${sourceText(nav, key, ids)}</div>`;
+  return `<div class="mwp-name">${showLabel ? `<div class="mwp-name-head"><strong>${esc(label)}</strong></div>` : ""}<p class="mwp-cap">Appears in</p>${chips(nav, ids, "chips:" + key)}${sourceText(nav, key, ids)}</div>`;
 }
 const nodeButton = (nav, id) => {
   const n = nav.nodes.get(id);
@@ -190,7 +192,11 @@ export function detailHtml(nav, e, kit) {
   const connections = around.filter((n) => n.type !== TP).length;
   const idn = nav.opts?.identityOf?.(e.id) ?? null;
   const propAka = e.props?.["Also known as"];
-  const aka = idn?.names?.length > 1 ? idn.names.slice(1).map((n) => n.label) : Array.isArray(propAka) ? propAka : propAka ? [String(propAka)] : [];
+  const akaAll = idn?.names?.length > 1 ? idn.names.slice(1).map((n) => n.label) : Array.isArray(propAka) ? propAka : propAka ? [String(propAka)] : [];
+  // Other names worth reading: never a fragment of the main name, never the same name twice, at most three.
+  const words = (x) => " " + String(x ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ", main = words(e.label), seenAka = new Set();
+  const akaClean = akaAll.map((a) => String(a).trim()).filter((a) => { const k = words(a); if (!k.trim() || main.includes(k) || seenAka.has(k)) return false; seenAka.add(k); return true; });
+  const aka = akaClean.slice(0, 3).concat(akaClean.length > 3 ? [`+${akaClean.length - 3} more`] : []);
 
   // (1) picture: the identity reference leads; a monogram (or the time point's number) when there is none.
   const media = rankMedia(e), hero = media[0]?.thumbnail_url || e.thumbnail_url || "";
@@ -218,8 +224,8 @@ export function detailHtml(nav, e, kit) {
   const tpHtml = !isTp && tps.length ? section("Time points", tps.length, `<div class="mwp-tiles">${tList.map((t) => {
       const img = thumbOf(t);
       return `<button type="button" class="mwp-tile${nav.inWindow(t.timeIndex) ? " is-inview" : ""}" data-node="${esc(t.id)}" aria-label="Time point ${tpNo(t)}">
-        ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="mwp-tile-n">${tpNo(t)}</span>`}<span class="mwp-tile-l${nameOf(t) ? "" : " is-quiet"}">${img ? `<b>${tpNo(t)}</b> ` : ""}${esc(nameOf(t) || "No description yet")}</span></button>`;
-    }).join("")}</div>${more("tps", tOpen, tps.length, tList.length)}`) : "";
+        ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="mwp-tile-n">${tpNo(t)}</span>`}<span class="mwp-tile-l${nameOf(t) ? "" : " is-quiet"}">${img ? `<b>${tpNo(t)}</b> ` : ""}${esc(cap(nameOf(t)) || "Time point " + tpNo(t))}</span><span class="mwp-go" aria-hidden="true">›</span></button>`;
+    }).join("")}</div>${more("tps", tOpen, tps.length, tList.length)}`, "Time points", tps.some((t) => nav.inWindow(t.timeIndex)) ? LEGEND : "") : "";
   // (5) dialogue per time point, starting at the first one in view
   let dlgHtml = "";
   const spoken = spokenTps(nav, e, tps);
@@ -232,7 +238,7 @@ export function detailHtml(nav, e, kit) {
   // Where each name appears, with the script behind it.
   const nameList = idn?.names?.length ? idn.names : !isTp && tps.length ? [{ id: e.id, label: e.label, timepoints: tps.map((t) => t.id) }] : [];
   const shown = nameList.filter((n) => n.timepoints?.length);
-  const namesHtml = shown.length ? section(shown.length > 1 ? "Each name" : "Script", null, shown.map((n) => nameRow(nav, n.id, n.label, n.timepoints, shown.length > 1)).join(""), shown.length > 1 ? "Where each name appears" : "Script") : "";
+  const namesHtml = shown.length ? section(shown.length > 1 ? "Script by name" : "Script", null, shown.map((n) => nameRow(nav, n.id, n.label, n.timepoints, shown.length > 1)).join(""), shown.length > 1 ? "Where each name appears" : "Script") : "";
   const areas = (idn?.areas ?? []).filter((a) => a.timepoints?.length || a.members?.length || a.present?.length);
   const areasHtml = areas.length ? section("Areas", areas.length, areas.map((a) => `<div class="mwp-area">
       ${nameRow(nav, a.id, a.label, a.timepoints ?? [], true)}
@@ -249,10 +255,10 @@ export function detailHtml(nav, e, kit) {
     const k = kindOf(n.type);
     byKind.has(k) ? byKind.get(k).push(n) : byKind.set(k, [n]);
   }
-  const linksHtml = byKind.size ? section(isTp ? "In this time point" : "Linked in view", null, [...byKind].map(([k, list]) => {
+  const linksHtml = byKind.size ? section(isTp ? "In this time point" : "Connections in view", null, [...byKind].map(([k, list]) => {
     const key = "lk:" + k, open = nav.mwpOpen.has(key), shownL = open ? list : list.slice(0, LINKS);
     return `<div class="mwp-group"><p class="mwp-group-h" style="--mwp-dot:${kit.typeHue(list[0].type)}">${esc(plural(k, list.length))}<span class="mwp-n">${list.length}</span></p>
-      <div class="mwp-links">${shownL.map((n) => `<button type="button" class="mwp-pill" data-node="${esc(n.id)}">${esc(nameOf(n))}</button>`).join("")}${more(key, open, list.length, LINKS)}</div></div>`;
+      <div class="mwp-links">${shownL.map((n) => `<button type="button" class="mwp-pill" data-node="${esc(n.id)}" title="${esc(nameOf(n))}">${esc(nameOf(n))}</button>`).join("")}${more(key, open, list.length, LINKS)}</div></div>`;
   }).join(""), "Links") : "";
 
   return `<div class="mwp" style="--mwp-hue:${hue}">
