@@ -200,10 +200,10 @@ export function Balances({ token }: { token: string }) {
       .finally(() => setRequesting(false));
   };
 
-  // The same Morpheus sign-in as the Connectors page; this tab goes to the provider and comes back to this Studio page.
+  // The same Morpheus sign-in as the Connectors page; this tab goes to the provider and comes back to the Studio shelf.
   const signIn = (id: Media['id']) => {
     setNote(''); setBusy(true);
-    sessionStorage.setItem(STUDIO_RETURN, window.location.hash.split('?')[0] || '#/studio');
+    sessionStorage.setItem(STUDIO_RETURN, '#/studio');
     studio<{ url: string }>(token, '/providers/' + id + '/connect', { method: 'POST' })
       .then(r => {
         const url = new URL(r.url);
