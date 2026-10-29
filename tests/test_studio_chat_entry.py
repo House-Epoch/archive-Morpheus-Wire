@@ -55,6 +55,16 @@ def test_codex_mcp_keeps_read_only_and_secret_stays_in_env():
     assert 'mcp_servers.studio.url="http://127.0.0.1:9/mcp"' in joined
     assert 'env_http_headers={ "Authorization" = "STUDIO_MCP_H0" }' in joined
     assert SECRET not in joined
+    # approval_policy="never" rejects MCP calls unless the server is pre-approved; only the studio server is.
+    assert 'mcp_servers.studio.default_tools_approval_mode="approve"' in cmd
+    assert sum("default_tools_approval_mode" in a for a in cmd) == 1
+
+
+def test_codex_turn_ignores_user_config_and_connectors():
+    cmd = argv("codex")
+    assert "--ignore-user-config" in cmd
+    assert cmd[cmd.index("--disable") + 1] == "apps"
+    assert not any("default_tools_approval_mode" in a for a in cmd)  # no MCP routing -> nothing pre-approved
 
 
 @pytest.mark.parametrize("pid", ["agy", "grok", "kimi"])

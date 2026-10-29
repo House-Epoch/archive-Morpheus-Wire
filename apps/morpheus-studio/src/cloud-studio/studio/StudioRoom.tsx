@@ -804,6 +804,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const stop = new AbortController();
     turn.current = stop;
     let gone = false;
+    const toolNames = new Map<string, string>();
     // A reply that never started is dropped; one that began stays, and the person can resend the same text. A notice is not resent.
     const fail = () => {
       setError('');
@@ -816,8 +817,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured']; conversation?: StudioConversation };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
       else if (event === 'replace') update(m => replaceText(m, d.from ?? '', d.text ?? ''));
-      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running', args: d.args }));
-      else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.skipped ? 'skipped' : d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
+      else if (event === 'tool') { toolNames.set(d.id ?? '', d.name ?? ''); update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running', args: d.args })); }
+      else if (event === 'tool_result') {
+        update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.skipped ? 'skipped' : d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
+        // A project rename/archive changes what the header shows: re-read the project so the breadcrumb follows without a reload.
+        if (d.ok && !d.skipped && toolNames.get(d.id ?? '') === 'projects') {
+          studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
+            .then(p => { if (p.name && isCurrentTurn()) { knownNames.set(project, p.name); setName(p.name); } })
+            .catch(() => undefined);
+        }
+      }
       else if (event === 'conversation_updated' && d.conversation) {
         const updatedConv = d.conversation;
         setConversations(items => items.some(c => c.id === updatedConv.id) ? items.map(c => c.id === updatedConv.id ? updatedConv : c) : [...items, updatedConv]);

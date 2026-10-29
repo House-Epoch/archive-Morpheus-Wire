@@ -57,14 +57,19 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
             cmd += ["--mcp-config", str(mcp["config_path"]), "--allowedTools", "mcp__studio__*"]
         return cmd, prompt
     if provider.id == "codex":
-        cmd = [binary, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
-               "-c", 'approval_policy="never"', "-C", str(root)]
+        # --ignore-user-config and --disable apps keep the user's own MCP servers, hooks and connectors out of the turn:
+        # the only tools the model sees are the Studio MCP tools below.
+        cmd = [binary, "exec", "--ignore-user-config", "--disable", "apps", "--skip-git-repo-check", "--ephemeral",
+               "--sandbox", "read-only", "-c", 'approval_policy="never"', "-C", str(root)]
         if model:
             cmd += ["-m", model]
         if effort:
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
         if mcp and mcp.get("url"):
-            cmd += ["-c", f"mcp_servers.studio.url={json.dumps(str(mcp['url']))}"]
+            cmd += ["-c", f"mcp_servers.studio.url={json.dumps(str(mcp['url']))}",
+                    # Under approval_policy="never" codex rejects MCP tool calls that need approval ("requires approval").
+                    # Pre-approve only this per-turn, secret-guarded loopback server; shell/edit stay off (read-only sandbox).
+                    "-c", 'mcp_servers.studio.default_tools_approval_mode="approve"']
             envs = mcp.get("header_envs") or {}
             if envs:  # header name -> environment variable that holds the value
                 table = ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in envs.items())
