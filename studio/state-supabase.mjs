@@ -7,7 +7,7 @@
 // The client and the backend choice come from db/client.mjs (studioClient, studioBackend). Keys are never logged here.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { assertRunId, checkpointView, reviveLoaded, storedCopy } from './run-journal.mjs';
+import { RUN_ID_RE, assertRunId, checkpointView, reviveLoaded, storedCopy } from './run-journal.mjs';
 import { EXT } from './media.mjs';
 
 export const TABLES = { runs: 'studio_pregraph_runs', state: 'studio_skill_state', log: 'studio_investigator_log', media: 'studio_media_cache' };
@@ -44,7 +44,14 @@ export function createSupabaseRunJournal({ client, table = TABLES.runs }) {
     if (error) throw dbError('run_load');
     return (data ?? []).map(r => r.state).filter(s => s?.id).map(s => reviveLoaded(structuredClone(s)));
   };
-  return { save, load, checkpointFor: state => checkpointView(state, save) };
+  // One run by id, or null: a run the server swept from memory (finished over an hour ago) is still in the table.
+  const get = async id => {
+    if (!RUN_ID_RE.test(String(id))) return null;
+    const { data, error } = await client.from(table).select('state').eq('id', id).maybeSingle();
+    if (error) throw dbError('run_get');
+    return data?.state?.id === id ? reviveLoaded(structuredClone(data.state)) : null;
+  };
+  return { save, load, get, checkpointFor: state => checkpointView(state, save) };
 }
 
 /**
