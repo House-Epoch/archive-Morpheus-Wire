@@ -18,10 +18,16 @@ test('input is validated', async () => {
 test('runs the pregraph and sets the mvg flag from report events', async () => {
   let seen;
   const events = [];
-  const out = await preGraph({ client, project: 'project_a', report: e => events.push(e.type), run: async a => { seen = a; a.report({ type: 'mvg' }); return { done: true, stage1: null }; } });
+  const out = await preGraph({ client, project: 'project_a', report: e => events.push(e.type), run: async a => { seen = a; a.report({ type: 'mvg' }); return { done: true, graph_status: 'satisfied', stage1: null }; } });
   assert.equal(seen.project, 'project_a');
   assert.deepEqual(events, ['mvg']);
   assert.deepEqual({ ...out, result: undefined }, { project: 'project_a', mvg: true, done: true, status: 'done', result: undefined });
+});
+test('workflow completion without a saved graph is surfaced separately', async () => {
+  const out = await preGraph({ client, project: 'project_a', run: async () => ({ done: true, graph_status: 'empty' }) });
+  assert.equal(out.done, true);
+  assert.equal(out.mvg, false);
+  assert.equal(out.status, 'graph_missing');
 });
 test('no mvg event: mvg false, status mapped', async () => {
   const out = await preGraph({ client, project: 'project_a', run: async () => ({ blocked: true }) });

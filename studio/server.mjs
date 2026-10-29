@@ -463,11 +463,24 @@ function launchPregraph(person, state) {
   const build = async () => {
     state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
     if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
-    return preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) });
+    const outcome = await preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal,
+      report: e => e?.type === 'mvg' ? undefined : report(e), record, checkpoint: journal.checkpointFor(state) });
+    if (!outcome.result?.done) return outcome;
+    let readback = null;
+    try { readback = await client.call('story_atom_graph_readback', { project_id: state.project }).then(unwrap); }
+    catch (error) { readback = { status: 'unavailable', error: String(error?.code ?? error?.message ?? 'readback_failed').slice(0, 120) }; }
+    const saved = readback?.status === 'saved' && Number(readback?.counts?.nodes) > 0;
+    if (saved) report({ type: 'mvg' });
+    return { ...outcome, mvg: saved, result: { ...outcome.result, workflow_done: true,
+      graph_status: saved ? 'satisfied' : readback?.status === 'empty' ? 'empty' : 'persistence_pending',
+      graph_readback: readback ? { status: readback.status, counts: readback.counts ?? {} } : null } };
   };
   build()
     .then(({ result: r }) => {
-      state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
+      state.result = r; state.stage1 = r.stage1 ?? null;
+      state.status = !r.done ? r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'
+        : r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified';
+      state.finished = new Date().toISOString();
       invalidateStoryCache(state.project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
