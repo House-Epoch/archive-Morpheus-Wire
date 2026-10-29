@@ -44,7 +44,7 @@ test('story_atom_graph over HTTP: short text content, payload in structuredConte
     assert.ok((await sa.mcp(null,'tools/list',{})).tools.some(t=>t.name==='story_atom_graph'));
     const start=await sa.call(nik.token,'story_atom_start',{text:Array.from({length:60},(_,i)=>'w'+i).join(' '),name:'Julie'});
     const r=await sa.tool(nik.token,'story_atom_graph',{project_id:start.project_id});
-    assert.match(r.content[0].text,/^Graph project_julie: \d+ time points, 0 nodes/);
+    assert.match(r.content[0].text,new RegExp(`^Graph ${start.project_id}: \\d+ time points, 0 nodes`));
     assert.ok(r.content[0].text.length<120);
     assert.deepEqual(Object.keys(r.structuredContent).sort(),['counts','nodes','parents','project_id','semantic','time_points']);
   } finally { await sa.close(); }

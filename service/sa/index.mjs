@@ -3,6 +3,10 @@ export { createStore, createMemoryStore, createSupabaseStore, TABLES } from './s
 export * as levelDag from './level_dag.mjs';
 export * as ids from './ids.mjs';
 export { createUser, getUser, findOrCreateUser, createProject, getProject, ownedProject, listProjects, markLivingStageComplete, reopenLivingStage } from './projects.mjs';
+export { HYBRID_WAVES, ALL_STANDALONE_LENSES, loadLensPromptsSync, runStageATimeGraphFanout, persistNaturalItemOutput,
+  runAllHybridLensWaves, runHybridStoryAtomTreatment } from './lenses.mjs';
+export { TIME_POINT_TOKENS, tokenizeSource, countTokensDeterministic, splitSourceInto25TokenSlices, segmentSourceIntoTokenSlices } from './token-slicer.mjs';
+export { PREFIX_STAGE_ORDER, stableStringify, createInitialCacheState, appendWaveOutputToCache, buildLensMessages } from './cache-assembly.mjs';
 export { buildForm, allForms, submitForm } from './forms.mjs';
 export { validateNode, validateProject, loadGraph } from './validator.mjs';
 export { nodeVersions } from './nodes.mjs';

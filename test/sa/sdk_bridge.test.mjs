@@ -41,6 +41,8 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   assert.deepEqual(library.structuredContent.projects.map(p=>p.project_id),[x.p.id,newProject.id]);
   const ws=await x.call('open_workspace',{project_id:x.p.id});
   assert.equal(ws._meta.graph.project.id,x.p.id);
+  const legacy=await x.call('open_workspace',{project_id:x.p.legacy_id});
+  assert.equal(legacy._meta.graph.project.id,x.p.id,'legacy project aliases resolve to the canonical opaque ID');
   assert.equal(ws.structuredContent._meta,undefined);
   const reopened=await x.call('open_workspace',{project_id:x.p.id});
   assert.equal(typeof ws._meta['story_atom/view_id'],'string');
@@ -165,6 +167,8 @@ test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheu
  }}});
  const r=await bridge(x.headers,{id:1,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}});
  assert.equal(r.body.result._meta.graph.nodes[0].thumbnail_url,'https://storage.example/clean.png');
+ const reopened=await bridge(x.headers,{id:2,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}});
+ assert.equal(reopened.body.result._meta.graph.nodes[0].thumbnail_url,'https://storage.example/clean.png','reopened project reads the same owner-scoped image association');
  assert.ok(!JSON.stringify(r.body.result.structuredContent).includes('clean.png'));
  assert.equal(requests[0].init.headers['x-user-id'],x.u.id);
  assert.equal(JSON.parse(requests[0].init.body).project_id,x.p.id);

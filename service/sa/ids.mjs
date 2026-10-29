@@ -1,5 +1,5 @@
 // IDS - code builds every id; the agent fills text only. Full-word lowercase snake_case (shared contract section 1).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { kindOf, kindFromId } from './level_dag.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -16,7 +16,10 @@ const pad = (n, w) => String(n).padStart(w, '0');
 export const timePointId = order => `time_point_${pad(order, 4)}`;
 export const sourceId = n => `source_${pad(n, 4)}`;
 export const flagId = n => `flag_${pad(n, 6)}`;
+// Retained for legacy aliases and links; new canonical project IDs use newProjectId().
 export const projectId = name => `project_${slug(name) || 'untitled'}`;
+// Project identity is opaque and immutable. The legacy name-derived id stays as an alias.
+export const newProjectId = () => `project_${randomUUID().replaceAll('-', '')}`;
 export const userId = name => `user_${slug(name) || 'unnamed'}`;
 export const workspaceId = name => `workspace_${slug(name) || 'untitled'}`;
 // token rows (never the secret itself): token_<32 hex>

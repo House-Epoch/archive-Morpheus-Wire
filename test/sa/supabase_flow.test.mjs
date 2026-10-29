@@ -12,7 +12,8 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
   const store = createSupabaseStore({ url: 'https://example.supabase.co', key: 'sb_secret_test', fetchImpl: fake.fetchImpl });
   const user = await createUser(store, { name: 'Nik', email: 'nik@example.com' });
   const { id: project_id } = await createProject(store, { owner_id: user.id, name: 'Julie' });
-  assert.equal(project_id, 'project_julie');
+  assert.match(project_id, /^project_[a-f0-9]{32}$/);
+  assert.equal((await store.get('sa_projects', { id: project_id })).legacy_id, 'project_julie');
 
   const run = await startIngest(store, { project_id, text: Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ') });
   await settled(run.run);

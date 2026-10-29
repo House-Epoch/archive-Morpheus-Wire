@@ -1,7 +1,10 @@
-// PROJECTS + USERS - Story Atom owns both (DECIDED Oct 19). Ids are code-built: user_<name>, project_<name>.
+// PROJECTS + USERS - Story Atom owns both (DECIDED Oct 19). User ids remain namespaced; project ids are opaque UUIDs.
 // User ids are authoritative for Story Atom and Morpheus Wire alike (the shared token carries them).
-import { projectId, userId } from './ids.mjs';
+import { newProjectId, projectId, userId } from './ids.mjs';
 import { validateProject } from './validator.mjs';
+
+const missingProjectIdentityColumn = error => ['42703', 'PGRST204'].includes(error?.code)
+  || /(?:identity_id|legacy_id).*(?:does not exist|schema cache|column)|column .*?(?:identity_id|legacy_id).*?(?:does not exist|schema cache)/i.test(error?.message || '');
 
 async function insertWithSuffix(store, table, base, row) {
   for (let n = 1; n < 1000; n++) {
@@ -28,19 +31,96 @@ export async function findOrCreateUser(store, { name, email = null, auth_subject
   return createUser(store, { name, email, auth_subject });
 }
 
-export const createProject = (store, { owner_id, name }) =>
-  insertWithSuffix(store, 'sa_projects', projectId(name), { owner_id, name, living_stage_completed_at: null, default_media_style: null,
-    cover_media_id: null, current_workspace_id: null });
+export async function createProject(store, { owner_id, name }) {
+  const baseAlias = projectId(name);
+  let identityColumns = true;
+  for (let suffix = 1; suffix < 1000; suffix++) {
+    const legacy_id = suffix === 1 ? baseAlias : `${baseAlias}_${suffix}`;
+    let existingAlias = null;
+    if (identityColumns) {
+      try { [existingAlias] = await store.list('sa_projects', { legacy_id }, { limit: 1 }); }
+      catch (error) {
+        if (!missingProjectIdentityColumn(error)) throw error;
+        identityColumns = false;
+      }
+    }
+    if (existingAlias || await store.get('sa_projects', { id: legacy_id })) continue;
+    try {
+      const id = newProjectId();
+      return await store.insert('sa_projects', { id, ...(identityColumns ? { identity_id: id, legacy_id } : {}), owner_id, name,
+        living_stage_completed_at: null, default_media_style: null, cover_media_id: null, current_workspace_id: null });
+    } catch (error) {
+      if (error.message !== 'CONFLICT') throw error;
+      // A concurrent same-name create can claim this alias after the read above.
+    }
+  }
+  throw new Error('PROJECT_ALIAS_EXHAUSTED');
+}
+
+export async function resolveProject(store, id) {
+  if (typeof id !== 'string') return null;
+  const exact = await store.get('sa_projects', { id });
+  if (exact) return exact;
+  try {
+    const [identity] = await store.list('sa_projects', { identity_id: id }, { limit: 1 });
+    if (identity) return identity;
+  } catch (error) {
+    if (!missingProjectIdentityColumn(error)) throw error;
+  }
+  try {
+    const [alias] = await store.list('sa_projects', { legacy_id: id }, { limit: 1 });
+    return alias ?? null;
+  } catch (error) {
+    if (missingProjectIdentityColumn(error)) return null;
+    throw error;
+  }
+}
+
+export const publicProjectId = project => project?.identity_id || project?.id;
+
+export async function publicizeProjectReferences(store, userId, value) {
+  const resolved = new Map();
+  const publicId = async id => {
+    if (typeof id !== 'string') return id;
+    if (resolved.has(id)) return resolved.get(id);
+    const project = await resolveProject(store, id).catch(error => {
+      if (missingProjectIdentityColumn(error)) return null;
+      throw error;
+    });
+    const result = project?.owner_id === userId ? publicProjectId(project) : id;
+    resolved.set(id, result);
+    return result;
+  };
+  const visit = async item => {
+    if (Array.isArray(item)) return Promise.all(item.map(value => visit(value)));
+    if (!item || typeof item !== 'object') return item;
+    const projectId = typeof item.project_id === 'string' ? await publicId(item.project_id) : null;
+    const out = {};
+    for (const [field, child] of Object.entries(item)) {
+      if (field === 'project_id') out[field] = await publicId(child);
+      else if (field === 'content_text' && typeof child === 'string' && typeof item.project_id === 'string')
+        out[field] = child.replaceAll(item.project_id, projectId);
+      else if (field === 'project' && child && typeof child === 'object' && typeof child.id === 'string')
+        out[field] = { ...await visit(child), id: await publicId(child.id) };
+      else out[field] = await visit(child, field);
+    }
+    const contentText = Object.getOwnPropertyDescriptor(item, 'content_text');
+    if (contentText && typeof contentText.value === 'string' && typeof item.project_id === 'string' && !Object.hasOwn(out, 'content_text'))
+      Object.defineProperty(out, 'content_text', { ...contentText, value: contentText.value.replaceAll(item.project_id, projectId) });
+    return out;
+  };
+  return visit(value);
+}
 
 export async function getProject(store, id) {
-  const p = await store.get('sa_projects', { id });
+  const p = await resolveProject(store, id);
   if (!p) throw new Error('NO_SUCH_PROJECT');
   return p;
 }
 
 // Ownership check for every served call: a project that is not the user's reads as missing (never leaks that it exists).
 export async function ownedProject(store, user_id, project_id) {
-  const p = typeof project_id === 'string' ? await store.get('sa_projects', { id: project_id }) : null;
+  const p = await resolveProject(store, project_id);
   if (!p || !user_id || p.owner_id !== user_id) throw new Error('NO_SUCH_PROJECT');
   return p;
 }
@@ -69,7 +149,7 @@ export async function markStoryConfirmed(store, user_id, project_id, at = new Da
   const project = await ownedProject(store, user_id, project_id);   // not theirs reads as NO_SUCH_PROJECT
   if (!project.living_stage_completed_at) throw new Error('GRAPH_NOT_MATURE');
   if (storyConfirmed(project)) return project;
-  return store.update('sa_projects', { id: project_id }, { story_confirmed_at: at });
+  return store.update('sa_projects', { id: project.id }, { story_confirmed_at: at });
 }
 
 // Missing parents are never rejected (client order): a node without a parent stays as it is, a reference to a node

@@ -96,6 +96,27 @@ test('an expired viewer is renewed, ended and dropped; later ticks never write t
  stream.close();
 });
 
+test('a reopened stream refreshes the canonical graph before sending its first snapshot', async () => {
+ const store = createMemoryStore();
+ await store.insert('sa_users', { id: 'user_owner' });
+ await store.insert('sa_projects', { id: 'project_a', owner_id: 'user_owner', name: 'Generic' });
+ await store.insert('sa_graph_revisions', { project_id: 'project_a', revision: 0 });
+ let graph = { project: { id: 'project_a' }, nodes: [{ id: 'character_old' }], timepoints: [], edges: [] };
+ const stream = createGraphStream({ store, secret, getGraph: async () => ({ _meta: { graph: structuredClone(graph) } }), interval: 60000 });
+ const first = fakeRes();
+ await stream.handle(reqFor('user_owner', 'project_a'), first);
+ assert.deepEqual(eventsOf(first), ['snapshot']);
+
+ // Simulate an external canonical update before the hub's periodic revision poll.
+ graph = { project: { id: 'project_a' }, nodes: [], timepoints: [], edges: [] };
+ const reopened = fakeRes();
+ await stream.handle(reqFor('user_owner', 'project_a'), reopened);
+ assert.deepEqual(eventsOf(reopened), ['snapshot']);
+ const data = JSON.parse(reopened.w.join('').match(/data: (.+)/)[1]);
+ assert.deepEqual(data.graph.nodes, [], 'reopened viewers receive current canonical rows, not a stale hub snapshot');
+ stream.close();
+});
+
 const fakeRes=()=>{const w=[],res=new EventEmitter();Object.assign(res,{w,destroyed:false,writableEnded:false,writableLength:0,
  writeHead(){},flushHeaders(){},write(x){w.push(x);return true;},end(){res.writableEnded=true;}});return res;};
 const eventsOf=res=>(res.w.join('').match(/^event: (\w+)/gm)||[]).map(s=>s.slice(7));

@@ -2,7 +2,7 @@
 export const CONTRACT = Object.freeze({
   id: 'storyatom.connection', version: '1.0.0',
   graph_authority: 'story_atom', media_authority: 'morpheus_wire',
-  project_ids: 'opaque Story Atom ids; never coerced to UUID',
+  project_ids: 'opaque UUID-derived Story Atom ids; legacy name-derived IDs remain aliases',
   widget: 'graph-navigator',
   authentication: 'shared Story Atom token or resource-bound existing SDK OAuth token',
   completion: 'connection checks do not certify graph or media generation',
