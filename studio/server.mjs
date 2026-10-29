@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, listMerged, unwrap } from './tools.mjs';
+import { TOOLS, findMergedProject, listMerged, unwrap } from './tools.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -255,7 +255,7 @@ function logStreamFailed(project, step, status, detail, token) {
 }
 app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
-  const project = String(req.query.project || '');
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
   let opened;
   try { opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project }); }
@@ -996,7 +996,7 @@ app.post('/studio-api/attachments',
     res.status(400).json({ error: 'invalid_attachment' });
   }),
   route(async (req, res) => {
-    const project = projectParam(String(req.query.project || ''));
+    const project = await canonicalProjectId(req.person, String(req.query.project || ''));
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
@@ -1021,7 +1021,7 @@ app.post('/studio-api/attachments',
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const file = ATTACHMENT_ID.test(req.params.id) ? await store.getAttachment(person.id, project, req.params.id) : null;
   if (!file) throw fail(404, 'attachment_not_found');
   res.set({ 'Content-Type': file.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -1046,7 +1046,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (notice) text = '';
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
-  const project = projectParam(body.project);
+  const project = await canonicalProjectId(person, body.project);
   const conversation = await conversations.resolve(person, project, body.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   const key = runtime.key;
@@ -1131,14 +1131,14 @@ app.post('/studio-api/chat', route(async (req, res) => {
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
   res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
 }));
 app.delete('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
@@ -1149,16 +1149,24 @@ app.delete('/studio-api/chat', route(async (req, res) => {
 // Projects: Story Atom's list merged with the Studio's display names and archive flags.
 const listProjects = person => listMerged(chatCtx(person, null));
 const findProject = async (person, id) => {
-  const found = (await listProjects(person)).find(p => p.project_id === projectParam(id));
+  const wanted = projectParam(id);
+  const found = findMergedProject(await listProjects(person), wanted);
   if (!found) throw fail(404, 'not_found');
   return found;
 };
+const canonicalProjectId = async (person, id) => {
+  const wanted = projectParam(id);
+  if (!/^project_[a-f0-9]{32}$/.test(wanted)) return wanted;
+  const project = await findProject(person, wanted);
+  return project.project_id;
+};
 app.get('/studio-api/conversations', route(async (req, res) => {
-  res.json(await conversations.list(await personFor(req), projectParam(String(req.query.project || ''))));
+  const person = await personFor(req);
+  res.json(await conversations.list(person, await canonicalProjectId(person, String(req.query.project || ''))));
 }));
 app.post('/studio-api/conversations', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(req.body?.project);
+  const project = await canonicalProjectId(person, req.body?.project);
   if (req.body?.from_conversation_id) {
     res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
     return;
@@ -1182,18 +1190,18 @@ app.get('/studio-api/projects/:id', route(async (req, res) => {
 }));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const person = await personFor(req);
-  await findProject(person, req.params.id);
+  const project = await findProject(person, req.params.id);
   const patch = {};
   if (req.body && 'name' in req.body) patch.name = req.body.name;
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
-  await store.setProject(person.id, req.params.id, patch);
-  res.json(await findProject(person, req.params.id));
+  await store.setProject(person.id, project.project_id, patch);
+  res.json(await findProject(person, project.project_id));
 }));
 app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
   const person = await personFor(req);
-  await findProject(person, req.params.id);
+  const project = await findProject(person, req.params.id);
   const opened_at = new Date().toISOString();
-  await store.setProject(person.id, req.params.id, { opened_at });
+  await store.setProject(person.id, project.project_id, { opened_at });
   res.json({ opened_at });
 }));
 // A project's cover as a short-lived link: the first https url in the media delivery answer, kept 240 s per person and media.

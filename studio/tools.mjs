@@ -213,11 +213,15 @@ export function mergeProjects(saList, storeMap = {}) {
     const project_id = p.storage_project_id ?? p.project_id;
     const own = storeMap[project_id] || {};
     return {
-      project_id, name: own.name || p.name || project_id, source_name: p.source_name ?? p.name ?? null,
+      project_id, identity_id: p.identity_id ?? p.project_id,
+      name: own.name || p.name || project_id, source_name: p.source_name ?? p.name ?? null,
       cover_media_id: p.cover_media_id ?? own.cover_media_id ?? null, archived: Boolean(own.archived),
       added_rank, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null,
     };
   });
+}
+export function findMergedProject(projects, id) {
+  return (projects || []).find(project => project.project_id === id || project.identity_id === id) ?? null;
 }
 export async function listMerged(ctx) {
   const list = await sa(ctx, 'story_atom_projects', { action: 'list' });
