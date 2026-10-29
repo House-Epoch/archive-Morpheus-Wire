@@ -292,7 +292,7 @@ export function boardInputOrder({ template, cast = [], location, props = [], sty
 // Maintain sample audio skill string preserves reference vocal timing; style_line is always placed last.
 export const LIPSYNC_SINGING_PREPROMPT = 'Singing lip-sync performance: synchronize mouth movements, vowel shapes, breath phrasing, and rhythmic cadence precisely to the vocal melody and lyrics.';
 export const LIPSYNC_ACTING_PREPROMPT = 'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.';
-export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain sample audio';
+export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain original audio from sample audio';
 
 export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, style_line = '' } = {}) {
   const pre = lipsync === true ? LIPSYNC_SINGING_PREPROMPT : (lipsync === false ? LIPSYNC_ACTING_PREPROMPT : '');

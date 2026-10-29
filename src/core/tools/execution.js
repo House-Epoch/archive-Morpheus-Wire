@@ -3,7 +3,8 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpd
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, assertRouteReady, clipSeconds, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
-import { composeBoardSheets, dissectAfterIngest } from '../compose/service.js';
+import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
+import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
 import { linkMedia } from '../execution/links.js';
 import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
@@ -217,7 +218,22 @@ async function prepareClipItem(ctx, p, request) {
   ];
   const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
   const seconds = clipSeconds(bi.time_points?.length);
-  const refHeader = orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`).join(' ');
+  // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
+  // five images, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
+  let song = null;
+  const a1 = (await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: request.workspace_id }).catch(() => null))?.a1;
+  const window = a1?.media_id && typeof ctx.runFfmpeg === 'function' ? audioWindow({ offset: bi.workspace_offset, seconds, song_seconds: a1.duration_sec ?? null }) : null;
+  if (window) {
+    const slice = await cutAudio(ctx.runFfmpeg, await bytesOf(ctx, p.project_id, a1.media_id, { tagged: false }), window).catch(() => null);
+    if (slice?.length) {
+      const media_id = await storeDerived(ctx, p.project_id, { bytes: slice, mime_type: 'audio/mpeg', filename: 'song_slice.mp3', kind: 'morpheus.audio_segment/v1', internal: true,
+        of_media_id: a1.media_id, details: { workspace_id: request.workspace_id ?? null, node: bi.node, ...window } });
+      song = { media_id, ...window };
+      inputs.push({ media_id, role: 'audio_references' });
+    }
+  }
+  const refHeader = [...orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
+    ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
     const t0 = idx * 5, t1 = (idx + 1) * 5;
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
@@ -228,11 +244,11 @@ async function prepareClipItem(ctx, p, request) {
     }).join(' ');
     return `${t0}–${t1}s: ${act}${lines ? ' ' + lines : ''}`.trim();
   }).join(' ');
-  const hasDialogue = (bi.time_points ?? []).some(tp => (tp.dialogue ?? []).length > 0);
+  const lipsync = lipsyncFor(bi.time_points ?? [], Boolean(song));
   const prompt = videoClipPrompt({
-    action: [refHeader, beats].filter(Boolean).join(' '),
-    lipsync: hasDialogue ? false : null,
-    maintain_sample_audio: false,
+    action: [refHeader, beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
+    lipsync,
+    maintain_sample_audio: Boolean(song),
     style_line: bi.style_line ?? '',
   });
   const dialogue = (bi.time_points ?? []).map(tp => ({
