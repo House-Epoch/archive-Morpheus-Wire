@@ -125,7 +125,9 @@ const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, servi
 // local Story Atom host, whose OpenAI calls go only through that forwarder. Both start before the first request.
 const providerServe = LOCAL ? { serveOrigin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE, tokenFor: ({ refresh } = {}) => connector.token('sa', { forceRefresh: Boolean(refresh) }) } : null;
 const providerLoopback = LOCAL ? await local.startProviderLoopback(providerServe) : null;
-const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({ openaiBase: providerLoopback.openaiBase }) : null;
+// Every provider call in this process (vendored pregraph Replicate, explore with a key set) goes through the loopback.
+if (LOCAL) (await import('./local/provider-fetch-guard.mjs')).installProviderFetchGuard({ loopback: providerLoopback });
+const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({ openaiBase: providerLoopback.openaiBase, replicateBase: providerLoopback.replicateBase }) : null;
 if (LOCAL) {
   console.log(JSON.stringify({ studio_sa: 'local-host', origin: saHost.origin }));
   Object.assign(SERVICES, { sa: saHost.origin, sdk: saHost.origin });

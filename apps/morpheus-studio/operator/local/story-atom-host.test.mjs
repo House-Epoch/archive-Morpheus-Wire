@@ -265,6 +265,27 @@ test('local secret: a provided secret shorter than 32 characters is refused befo
   assert.equal(fs.existsSync(path.join(root, 'short.sqlite3')), false, 'a refused start opens no database');
 });
 
+test('replicateBase: a non-loopback base is refused; a loopback base sets REPLICATE_API_TOKEN to the placeholder only when it is unset', async () => {
+  await assert.rejects(startLocalStoryAtom({ dbPath: path.join(root, 'replicate.sqlite3'), openaiBase, replicateBase: 'https://api.replicate.com/v1', dataDir, log: quiet }), /STORY_ATOM_REPLICATE_BASE_NOT_LOOPBACK/);
+  assert.equal(fs.existsSync(path.join(root, 'replicate.sqlite3')), false, 'a refused start opens no database');
+  const saved = process.env.REPLICATE_API_TOKEN;
+  try {
+    delete process.env.REPLICATE_API_TOKEN;
+    const unset = await startLocalStoryAtom({ dbPath: path.join(root, 'replicate.sqlite3'), openaiBase, replicateBase: 'http://127.0.0.1:9/replicate', dataDir, log: quiet });
+    assert.equal(process.env.REPLICATE_API_TOKEN, 'via-proxy');
+    await unset.close();
+    process.env.REPLICATE_API_TOKEN = 'already-set';
+    const set = await startLocalStoryAtom({ dbPath: path.join(root, 'replicate.sqlite3'), openaiBase, replicateBase: 'http://127.0.0.1:9/replicate', dataDir, log: quiet });
+    assert.equal(process.env.REPLICATE_API_TOKEN, 'already-set', 'an existing token is left as it is');
+    await set.close();
+    delete process.env.REPLICATE_API_TOKEN;
+    await assert.rejects(startLocalStoryAtom({ dbPath: path.join(root, 'other.sqlite3'), openaiBase, replicateBase: 'http://127.0.0.1:9/replicate', dataDir: path.join(root, 'elsewhere'), log: quiet }), /STORY_ATOM_DATA_DIR_MISMATCH/);
+    assert.equal(process.env.REPLICATE_API_TOKEN, undefined, 'a refused start restores REPLICATE_API_TOKEN');
+  } finally {
+    if (saved === undefined) delete process.env.REPLICATE_API_TOKEN; else process.env.REPLICATE_API_TOKEN = saved;
+  }
+});
+
 test('no Supabase module is reachable from the host (static import graph)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const vendor = path.resolve(here, '../../vendor/story-atom');

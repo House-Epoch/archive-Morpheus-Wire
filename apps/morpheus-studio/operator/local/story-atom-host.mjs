@@ -11,8 +11,11 @@
 //
 // Environment: the vendored core.mjs reads SA_DATA_DIR and SA_RUNS_DIR once, at its import, and lenses.mjs / pregraph.mjs read
 // OPENAI_BASE_URL / OPENAI_API_KEY from process.env. Those four keys are set on process.env here, before the vendored modules are
-// imported (they are imported inside startLocalStoryAtom, never at the top of this file). One host per process: core.mjs keeps the
-// first SA_DATA_DIR, so a later start with another dataDir is refused rather than served from the wrong folder.
+// imported (they are imported inside startLocalStoryAtom, never at the top of this file). With a replicateBase, REPLICATE_API_TOKEN
+// gets the placeholder 'via-proxy' when it is unset: pregraph.mjs needs a non-empty token, and the provider fetch guard
+// (provider-fetch-guard.mjs) sends its Replicate calls through the loopback, which replaces the bearer.
+// One host per process: core.mjs keeps the first SA_DATA_DIR, so a later start with another dataDir is refused rather than
+// served from the wrong folder.
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -46,12 +49,15 @@ export function loopbackHttpBase(value) {
  *                 /^project_[a-f0-9]{32}$/ (else INVALID_PROJECT_ID). adopted:true when this call inserted the row; adopted:false
  *                 when the row already exists (a concurrent insert that answers CONFLICT counts as existing).
  * openaiBase must be a loopback origin (the local proxy); openaiKey defaults to the proxy's placeholder 'via-proxy'.
+ * replicateBase, when given, must be a loopback origin too (else STORY_ATOM_REPLICATE_BASE_NOT_LOOPBACK); it sets
+ * REPLICATE_API_TOKEN to 'via-proxy' only when that variable is unset or empty. The host itself makes no Replicate call.
  * secret, when given, must be at least 32 characters (else STORY_ATOM_SECRET_TOO_SHORT); when omitted, 32 random bytes are generated.
  * Guard: any Origin header, or Sec-Fetch-Site cross-site/same-site, is 403 BROWSER_REQUEST_REFUSED; a missing or wrong
  * x-studio-local is 401 LOCAL_SECRET_REQUIRED; a POST whose media type is not application/json is 415 JSON_REQUIRED.
  */
-export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), openaiBase, openaiKey = 'via-proxy', dataDir, secret: providedSecret, log = rec => console.error(JSON.stringify(rec)) } = {}) {
+export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), openaiBase, openaiKey = 'via-proxy', replicateBase, dataDir, secret: providedSecret, log = rec => console.error(JSON.stringify(rec)) } = {}) {
   if (!loopbackHttpBase(openaiBase)) throw new Error('STORY_ATOM_OPENAI_BASE_NOT_LOOPBACK: openaiBase must be the local OpenAI-compatible proxy (http://127.0.0.1:<port>/v1)');
+  if (replicateBase !== undefined && !loopbackHttpBase(replicateBase)) throw new Error('STORY_ATOM_REPLICATE_BASE_NOT_LOOPBACK: replicateBase must be the local Replicate proxy (http://127.0.0.1:<port>/replicate)');
   if (typeof openaiKey !== 'string' || !openaiKey) throw new Error('STORY_ATOM_OPENAI_KEY_MISSING');
   if (providedSecret !== undefined && (typeof providedSecret !== 'string' || providedSecret.length < 32)) throw new Error('STORY_ATOM_SECRET_TOO_SHORT: a provided secret must be a string of at least 32 characters');
   const secret = providedSecret ?? randomBytes(32).toString('hex');
@@ -61,13 +67,14 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
 
   // Read at the vendored modules' import (core.mjs) or per call (lenses.mjs, pregraph.mjs). Set before the imports below.
   // A refused second start restores the values it found, so process.env keeps describing the engine that is loaded.
-  const ENV_KEYS = ['SA_DATA_DIR', 'SA_RUNS_DIR', 'OPENAI_BASE_URL', 'OPENAI_API_KEY'];
+  const ENV_KEYS = ['SA_DATA_DIR', 'SA_RUNS_DIR', 'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'REPLICATE_API_TOKEN'];
   const previous = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
   const restoreEnv = () => { for (const k of ENV_KEYS) { if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k]; } };
   process.env.SA_DATA_DIR = dataRoot;
   process.env.SA_RUNS_DIR = dataRoot;
   process.env.OPENAI_BASE_URL = openaiBase;
   process.env.OPENAI_API_KEY = openaiKey;
+  if (replicateBase !== undefined && !process.env.REPLICATE_API_TOKEN) process.env.REPLICATE_API_TOKEN = 'via-proxy';
 
   const core = await import(new URL('service/core.mjs', VENDOR).href);
   if (core.DATA !== dataRoot) {
