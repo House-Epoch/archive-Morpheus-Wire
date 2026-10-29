@@ -566,19 +566,13 @@ async function check(ctx, project, a) {
 // Sketch framings per type: each shows only what the story says, framed a different way (Nik 2026-10-25: demonstrate from context).
 const FRAMES = {
   cast: [
-    ['Full figure', 'full-body character concept, standing, head-to-toe, plain background', '9:16'],
-    ['Portrait', 'head-and-shoulders portrait, natural light', '1:1'],
-    ['In the story', 'in a moment from the story, in their setting', '16:9'],
+    ['Portrait', 'single standalone character portrait of one person only, natural light, plain or story background — one single frame, never a multi-panel grid, split-screen, collage, or character sheet', '1:1'],
   ],
   location: [
-    ['Perspective view', 'eye-level perspective view inside the space, architectural depth', '1:1'],
-    ['Wide view', 'wide establishing perspective view', '1:1'],
-    ['Detail', 'close architectural detail of what defines the place', '1:1'],
+    ['Perspective view', 'single standalone eye-level perspective view inside the space, architectural depth — one single frame, never a multi-panel grid or collage', '1:1'],
   ],
   prop: [
-    ['Hero shot', 'the object alone, clear studio light', '1:1'],
-    ['In use', 'the object in use in its story moment', '1:1'],
-    ['Detail', 'close detail of its material and marks', '1:1'],
+    ['Hero shot', 'single standalone view of the object alone, clear studio light — one single frame, never a multi-panel grid or collage', '1:1'],
   ],
   // The style trial: six 1:1 scenarios testing one locked media style (lighting, color grading, animation/medium) across varied scenes.
   style: [
@@ -769,8 +763,9 @@ export function sketchOptions(node, type, context = {}) {
       const demoB = anth.teen ? `a teen human (${anth.teen})` : 'a teen or younger human of this world';
       enrichedFrame = `two people (${demoA} and ${demoB}) talking in this look; anyone of this world, not characters of the story`;
     }
+    const effectiveLabel = type && type !== 'style' && txt(node?.name) ? txt(node.name) : label;
     return {
-      label,
+      label: effectiveLabel,
       ...(size ? { size } : {}),
       prompt: `${node.name}, ${what}. ${enrichedFrame}. ${facts}${setting}${candClause} ${sketchContext(context)} Show only what the story states; invent no extra traits, logos or text.`,
     };
@@ -913,20 +908,33 @@ async function explore(ctx, project, a) {
     const held = await heldFor(ctx, project, node.name).catch(() => []);
     if (held.length) node = { ...node, fields: { ...node.fields, ...Object.assign({}, ...held.map(h => h.fields ?? {})) } };
   }
+  const cleanSingleFrameLook = s => String(s ?? '')
+    .replace(/^\s*(?:a\s+)?(?:six|6|four|4)[- ](?:panel|cell|frame|part)\s+([^:.]*?)\b(?:style\s+sheet|reference\s+sheet|sheet|grid|collage)\b(?:\s+closely\s+matching\s+[^:]+)?\s*[:,-]?\s*/i, '$1: ')
+    .replace(/\b(?:six|6|four|4)[- ](?:panel|cell|frame|part)\s+(?:style\s+|reference\s+|character\s+)?(?:sheet|grid|collage)\b/gi, 'visual style')
+    .replace(/\b(?:style|reference|character)\s+sheet\b/gi, 'visual style')
+    .replace(/\s*:\s*/g, ': ').replace(/^:\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sanitizedLook = type === 'style' ? txt(world?.look) : cleanSingleFrameLook(world?.look);
   // Fluid candidate style prompt: logged across the 6 exploration images, never pre-locked until the user confirms.
   const candidateStyle = type === 'style'
     ? (txt(a.candidate_style) || txt(world?.look) || (node ? storyLine(node) : '') || 'Fluid candidate style: cinematic shot framing, cohesive lighting, color palette, color grading, and animation/medium')
     : '';
-  const context = { ...world, ...(setting ? { setting } : {}), ...(anthology ? { anthology } : {}), ...(txt(a.candidate_style) ? { candidateStyle: txt(a.candidate_style) } : {}) };
+  const context = { ...world, ...(sanitizedLook ? { look: sanitizedLook } : {}), ...(setting ? { setting } : {}), ...(anthology ? { anthology } : {}), ...(txt(a.candidate_style) ? { candidateStyle: txt(a.candidate_style) } : {}) };
   if (!options.length) {
     if (!node) throw new Error('node_not_found: name a character, place or prop, or give options');
     options = sketchOptions(node, type, context);
   } else {
+    // For a named character, place or prop (type !== 'style'), only one single image is shown (never a 4-image grid before approval).
+    if (type && type !== 'style') {
+      options = options.slice(0, 1).map(o => ({ ...o, label: txt(node?.name) || o.label }));
+    }
     // The chat's own options are kept, tied to what the story says and to its world, so the sketch never drifts from it.
     const said = node ? [type === 'cast' && personOf(node) ? `a ${personOf(node)}` : '', storyLine(node)].filter(Boolean).join('; ') : '';
     const place = !context.world && setting ? ` (Story world & setting: ${setting})` : '';
     const candSuffix = type === 'style' && txt(a.candidate_style) ? ` (Candidate media style: ${txt(a.candidate_style)})` : '';
-    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place}${candSuffix} ${sketchContext(context)}` }));
+    const singleRule = type && type !== 'style' ? ' Single standalone frame of one subject only — never a multi-panel grid, split-screen, collage, or character sheet.' : '';
+    options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place}${candSuffix} ${sketchContext(context)}${singleRule}` }));
   }
   if (references.length) {
     const stylePrefix = type === 'style' ? 'Create a new image, copy style from image 1. ' : '';
@@ -934,7 +942,7 @@ async function explore(ctx, project, a) {
   }
   // MEDIA_STYLE_PREFIX (Nik D-20261028-022): Z-Image takes no image input, so every text-only sketch starts with the story's
   // aesthetic prompt (the locked look line, or the candidate look during the style trial), never a medium the person did not pick.
-  const stylePrefix = txt(type === 'style' ? candidateStyle : world?.look);
+  const stylePrefix = txt(type === 'style' ? candidateStyle : sanitizedLook);
   if (firstBase) options = options.map(o => ({ ...o, first_base: true, ...(stylePrefix && !/^Fluid candidate style:/i.test(stylePrefix) && !o.prompt.startsWith(stylePrefix) ? { prompt: `${stylePrefix}. ${o.prompt}` } : {}) }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
@@ -963,7 +971,9 @@ async function explore(ctx, project, a) {
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
-    tell: 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon.'
+    tell: (type === 'style'
+      ? 'Here are 6 style reference previews. The images show on a Style reference card with Yes and No buttons; never write links, image addresses or ids. Ask if this style works (they can click Yes or No on the card, or say yes/no); on yes, call cover with action "style_ref" to stitch all 6 into the 16:9 Style Reference Sheet.'
+      : 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon.')
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
       // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
       + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),

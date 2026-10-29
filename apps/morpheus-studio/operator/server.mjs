@@ -658,6 +658,15 @@ async function resumePregraph(person, id, { approved = true } = {}) {
 async function pregraphView(person, id) {
   const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status === 'graph_missing' || state.status === 'graph_unverified') {
+    const cached = projectStoryCache.get(`${person.id}:${state.project}`)?.data
+      ?? await getProjectStoryContext(person, state.project).catch(() => null);
+    if (cached && (cached.characters?.length > 0 || cached.locations?.length > 0 || Number(cached.timePoints) > 0)) {
+      state.status = 'done';
+      recordEvent(state, { type: 'mvg' });
+      persistRun(state);
+    }
+  }
   return runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {

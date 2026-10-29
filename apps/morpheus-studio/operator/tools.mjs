@@ -334,8 +334,31 @@ async function ownIcon(ctx, project_id, who) {
 }
 // EJ: any picture can go to the story, a picked sketch too: its id (explore_id) is stored in Morpheus Wire first, then linked.
 const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
+async function latestExploreIdFor(ctx, project_id, who) {
+  if (typeof ctx?.store?.readChat !== 'function' || !ctx?.person?.id) return null;
+  const chat = await ctx.store.readChat(ctx.person.id, project_id).catch(() => []);
+  const q = String(who ?? '').replace(/^(character|location|prop)_/i, '').replace(/_/g, ' ').trim().toLowerCase();
+  for (let i = (chat?.length ?? 0) - 1; i >= 0; i--) {
+    const e = chat[i];
+    if (e?.role !== 'tool' || e.name !== 'fill_fields' || !Array.isArray(e.structured?.explore) || !e.structured.explore.length) continue;
+    if (e.structured?.type === 'style') continue;
+    const n = String(e.structured?.node_name ?? '').trim().toLowerCase();
+    if (!q || n === q || n.includes(q) || q.includes(n)) {
+      const id = e.structured.explore[0]?.id;
+      if (EXPLORE_ID.test(String(id ?? ''))) return id;
+    }
+  }
+  return null;
+}
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
+  if (!a.media_id && a.explore_id === undefined && (a.role === 'style_ref' || /^(?:the )?(?:story )?(?:look|style)$/i.test(String(a.name ?? a.node ?? '').trim()))) {
+    return pictureTo(ctx, project_id, { name: 'the story look', role: 'style_ref' });
+  }
+  if (!a.media_id && a.explore_id === undefined && (a.name || a.node) && (!a.role || a.role === 'icon')) {
+    const fallbackExplore = await latestExploreIdFor(ctx, project_id, a.name ?? a.node);
+    if (fallbackExplore) a = { ...a, explore_id: fallbackExplore };
+  }
   const explored = !a.media_id && a.explore_id !== undefined;
   if (explored) {
     if (!EXPLORE_ID.test(String(a.explore_id))) throw new Error('explore_id_invalid');

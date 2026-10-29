@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, scrubIds, dropCardStatus } from '../src/studio/chat-text.ts';
+import { parseMarkdown, scrubIds, dropCardStatus } from '../src/cloud-studio/studio/chat-text.ts';
 
 const inl = text => parseMarkdown(text)[0].inlines;
 
