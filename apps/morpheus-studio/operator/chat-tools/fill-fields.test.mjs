@@ -244,6 +244,21 @@ test('explore: unavailable and failed give a plain tell with the options in word
   }
 });
 
+test('explore: not connected and unreachable give their notices with the options in words; a cast sketch is tagged for the cast folder', async () => {
+  const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
+  const notConnected = await tool.handler(fakeCtx({ explore: Object.assign(new Error('x'), { code: 'explore_not_connected' }) }), { action: 'explore', options });
+  assert.equal('explore' in notConnected, false);
+  assert.match(notConnected.tell, /^I can't make pictures until Morpheus is connected\. Use Connect Morpheus at the top, then ask again\. Here are the choices in words: Red coat and Grey coat\./);
+  assert.deepEqual(notConnected.options, ['Red coat', 'Grey coat']);
+  const unreachable = await tool.handler(fakeCtx({ explore: Object.assign(new Error('x'), { code: 'explore_unreachable' }) }), { action: 'explore', options });
+  assert.equal('explore' in unreachable, false);
+  assert.match(unreachable.tell, /^The Morpheus picture service can't be reached right now\. Here are the choices in words: Red coat and Grey coat\. Pick one, or tell me what to change\. Try again in a moment\.$/);
+  const ctx = fakeCtx({ n: lena() });
+  await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
+  const sent = ctx.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(sent.length && sent.every(o => o.kind === 'cast'), 'cast folder');
+});
+
 test('explore refuses more than 4 options and empty labels', async () => {
   const ctx = fakeCtx();
   await assert.rejects(tool.handler(ctx, { action: 'explore', options: [1, 2, 3, 4, 5].map(i => ({ label: 'L' + i, prompt: 'p' })) }), /options_required/);

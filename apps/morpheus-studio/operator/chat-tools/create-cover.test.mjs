@@ -646,6 +646,27 @@ test('cover sketch: portrait options from the locked look, cast and place; refus
   assert.match(no.tell, /^Before cover options: /);
 });
 
+test('cover sketch: not connected and unreachable give their notices, and the options are sent tagged as cover', async () => {
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful' });
+  look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];
+  const hero = N('character_hero', 'characters', 'Hero', { appearance: 'tall, grey coat' }, { time_points: 9 });
+  hero.media = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
+  const hall = N('location_hall', 'locations', 'Hall', { description: 'a lantern-lit hall' }, { time_points: 5 });
+  for (const code of ['explore_not_connected', 'explore_unreachable']) {
+    const ctx = fakeCtx({ graph: [look, hero, hall], overview: { time_points: 9 } });
+    ctx.explore = async () => { throw Object.assign(new Error(code), { code }); };
+    const r = await run(ctx, { action: 'sketch' });
+    assert.equal(r.ready, false, code);
+    assert.equal('explore' in r, false, code);
+    assert.match(r.tell, /Here are the choices in words: The lead in front and The place\./, code);
+  }
+  const ctx = fakeCtx({ graph: [look, hero, hall], overview: { time_points: 9 } });
+  const sent = [];
+  ctx.explore = async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
+  await run(ctx, { action: 'sketch' });
+  assert.ok(sent.length && sent.every(o => o.kind === 'cover'), 'cover folder');
+});
+
 test('cover set from a picked option keeps the person\'s style picture as the look', async () => {
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
   look.media = [{ role: 'style_ref', media_id: 'media_' + '1'.repeat(32) }];

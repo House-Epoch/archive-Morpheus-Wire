@@ -939,13 +939,17 @@ async function explore(ctx, project, a) {
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
+  // The folder the picture is saved in (local Studio writes it under the project): cast, locations, props, or the look (cover).
+  const kind = { cast: 'cast', location: 'locations', prop: 'props', style: 'cover' }[type];
   try {
-    const got = await ctx.explore(options);
+    const got = await ctx.explore(kind ? options.map(o => ({ ...o, kind })) : options);
     images = Array.isArray(got) ? got : got?.explore ?? [];
   } catch (err) {
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
     if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
     if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
+    if (err?.code === 'explore_not_connected') return { ...about, tell: `I can't make pictures until Morpheus is connected. Use Connect Morpheus at the top, then ask again. ${inWords}`, options: labels };
+    if (err?.code === 'explore_unreachable') return { ...about, tell: `The Morpheus picture service can't be reached right now. ${inWords} Try again in a moment.`, options: labels };
     throw err;
   }
   // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).

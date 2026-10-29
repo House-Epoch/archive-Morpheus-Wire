@@ -56,7 +56,7 @@ const env = process.env;
 // Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
 // unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
 const LOCAL = env.STUDIO_LOCAL === '1';
-const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs') } : null;
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs'), ...await import('./local/studio-mcp.mjs'), ...await import('./local/media-mirror.mjs'), ...await import('./local/serve-explore.mjs') } : null;
 const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
 const LOCAL_PERSON = Object.freeze({ id: 'local', email: 'local@localhost', name: 'Local', jwt: '' });
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -129,6 +129,15 @@ const money = createMoney({
   backend: STORE, dir: path.dirname(COSTS),
   rest: STORE === 'supabase' ? createRest({ client: studioDb }) : null,
 });
+// Local without OpenAI or Replicate keys: example pictures come from the cloud with the person's Morpheus bearer (the connector's sa token),
+// and each one is also saved as a file in its project folder (D9 media store, a studio_objects row with rel_path). Keyed installs keep makeExploreImages.
+const localExplore = LOCAL && !env.OPENAI_API_KEY && !env.REPLICATE_API_TOKEN ? local.createServeExplore({
+  origin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE,
+  // Local mode has one person (LOCAL_PERSON); cloudToken in local mode is the connector's token for the service.
+  token: () => cloudToken(LOCAL_PERSON, 'sa'),
+  store: money.explore,
+  saveToProject: ({ project, kind, name, png, id }) => localDb.storage.upload(`local/${project}/${id}`, png, 'image/png', { name, kind, project_id: project }),
+}) : null;
 
 /** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
 async function recordCost(entry) {
@@ -1000,7 +1009,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),
-    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore }),
+    explore: prompts => (localExplore ? localExplore({ person: person.id, project, prompts }) : makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore })),
     // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
     exploreMedia: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });

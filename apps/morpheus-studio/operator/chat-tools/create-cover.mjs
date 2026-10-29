@@ -317,7 +317,15 @@ async function coverSketch(ctx, project) {
     if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
   }
   const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the 6-cell reference grid or header band, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
-  const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
+  let got;
+  try {
+    got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, kind: 'cover', ...(references.length ? { references } : {}) })));
+  } catch (err) {
+    const inWords = `Here are the choices in words: ${words(options.map(o => o.label))}. Pick one, or tell me what to change.`;
+    if (err?.code === 'explore_not_connected') return { ready: false, tell: `I can't make pictures until Morpheus is connected. Use Connect Morpheus at the top, then ask again. ${inWords}` };
+    if (err?.code === 'explore_unreachable') return { ready: false, tell: `The Morpheus picture service can't be reached right now. ${inWords} Try again in a moment.` };
+    throw err;
+  }
   const images = Array.isArray(got) ? got : got?.explore ?? [];
   return { node_name: 'the cover', type: 'cover', title, explore: images.map(({ id, label }) => ({ id, label })),
     tell: 'Here are movie cover options with your project title on the cover. The images show on a card by themselves; never write links or ids. The card has no pick button: ask the person to name the one they like; it becomes the cover: cover set with its explore_id.' };
