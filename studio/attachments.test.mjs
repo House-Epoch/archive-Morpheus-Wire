@@ -236,7 +236,7 @@ test('GIF is not a Morpheus Wire type: no upload is attempted and the reason is 
 test('turnContent names the media_id of a stored image; attachmentRef keeps it only when present', async () => {
   const withMedia = { id: 'att_' + 'f'.repeat(16), name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA, bytes: PNG };
   const content = await turnContent('Use it', [withMedia]);
-  assert.equal(content[0].text, `Use it\n\n[Attached image "evan.png" is in Morpheus Wire as ${MEDIA}. Link it to its character or place at once (media link with that media_id and the name; before the story is ready it waits and lands then).]`);
+  assert.equal(content[0].text, `Use it\n\n[Attached image "evan.png" is in Morpheus Wire as ${MEDIA}. If the person did not say what it is for, ask in one line: the story's look, a character, a place or an important prop. Then link it (media link with that media_id and the name, or role style_ref for the look; before the story is ready it waits and lands then).]`);
   assert.deepEqual(attachmentRef(withMedia), { id: withMedia.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA });
   const { media_id, ...plain } = withMedia;
   assert.deepEqual(attachmentRef(plain), { id: plain.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image' });
@@ -255,4 +255,24 @@ test('file store: attachMedia writes the link to disk and getAttachment returns 
     assert.ok(back.bytes.equals(PNG));
     await assert.rejects(store.attachMedia('u1', P, 'att_' + '0'.repeat(16), { media_id: MEDIA }), { status: 404 });
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('audio note (D-20261028-022): length, 5-second beats, lyrics and transcript reach the model, with the ask for what the track is for', async () => {
+  const { turnContent } = await import('./attachments.mjs');
+  const f = { id: 'att_0000000000000009', name: 'song.mp3', type: 'audio/mpeg', size: 4000, kind: 'audio', bytes: Buffer.alloc(4000), vision_summary: 'Transcript: under neon rain we run' };
+  const out = await turnContent('Make a video for this', [f], { inspect: () => ({ duration_s: 62.4, beats: 13, lyrics: 'under neon rain' }) });
+  assert.match(out, /Length 62\.4 s = 13 beats of 5 s/);
+  assert.match(out, /Embedded lyrics: under neon rain/);
+  assert.match(out, /Transcript: under neon rain we run/);
+  assert.match(out, /music video soundtrack, narration or voiceover, or a reference/);
+});
+
+test('transcribeAudio posts the file to the Whisper endpoint and returns its text; no key or a failure gives an empty string', async () => {
+  const { transcribeAudio } = await import('./attachments.mjs');
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push([url, init.body.get('model')]); return { ok: true, text: async () => '  hello   world ' }; };
+  assert.equal(await transcribeAudio({ key: 'k', bytes: Buffer.alloc(10), type: 'audio/mpeg', name: 'a.mp3', fetchImpl }), 'hello world');
+  assert.deepEqual(seen, [['https://api.openai.com/v1/audio/transcriptions', 'whisper-1']]);
+  assert.equal(await transcribeAudio({ key: '', bytes: Buffer.alloc(10), fetchImpl }), '');
+  assert.equal(await transcribeAudio({ key: 'k', bytes: Buffer.alloc(10), fetchImpl: async () => ({ ok: false }) }), '');
 });

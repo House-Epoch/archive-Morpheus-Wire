@@ -31,7 +31,7 @@ import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, stream
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
-import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
+import { ATTACHMENT_ID, storeAttachmentMedia, transcribeAudio } from './attachments.mjs';
 import { describeAttachmentImage } from './chat.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
@@ -972,6 +972,11 @@ app.post('/studio-api/attachments',
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
+    // Audio (Nik D-20261028-022): its words are transcribed once at upload, so the chat can sync a story to them.
+    if (saved.kind === 'audio' && env.OPENAI_API_KEY) {
+      const words = await transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name });
+      if (words) { await store.attachMedia(req.person.id, project, saved.id, { vision_summary: 'Transcript: ' + words }).catch(() => {}); return res.json({ ...saved, vision_summary: 'Transcript: ' + words }); }
+    }
     // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
     if (saved.kind !== 'image') return res.json(saved);
     res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,

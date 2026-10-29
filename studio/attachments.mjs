@@ -97,21 +97,52 @@ const DOC_LABEL = { pdf: 'PDF', doc: 'document', text: 'text' };
  * Document files arrive with their converted text (text, words) or convert_error (store.getAttachmentText); they are not converted here.
  * With images the content is an OpenAI-style parts array (text first, then one image_url per image); otherwise a string.
  */
-export async function turnContent(text, files = []) {
+export async function turnContent(text, files = [], { inspect = inspectAudio } = {}) {
   const notes = [], images = [];
   for (const f of files) {
     if (f.kind === 'image') {
       images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
-      if (f.media_id) notes.push(`[Attached image "${f.name}" is in Morpheus Wire as ${f.media_id}. Link it to its character or place at once (media link with that media_id and the name; before the story is ready it waits and lands then).]`);
+      // Purpose first (Nik D-20261028-022): an image is the look, a character, a place or an important prop; ask unless the person said.
+      if (f.media_id) notes.push(`[Attached image "${f.name}" is in Morpheus Wire as ${f.media_id}. If the person did not say what it is for, ask in one line: the story's look, a character, a place or an important prop. Then link it (media link with that media_id and the name, or role style_ref for the look; before the story is ready it waits and lands then).]`);
       else if (f.media_error) notes.push(`[Attached image "${f.name}" is held by the Studio. It is not in Morpheus Wire (${f.media_error}), so it cannot be linked to a story node yet.]`);
     } else if (TEXT_KINDS.has(f.kind)) {
       notes.push(documentNote(f));
+    } else if (f.kind === 'audio') {
+      notes.push(audioNote(f, f.bytes ? inspect(f.bytes) : null));
     } else {
       notes.push(`[Attached ${f.kind} "${f.name}" (id ${f.id}, ${f.type}, ${f.size} bytes). The Studio holds the file.]`);
     }
   }
   const str = [text, ...notes].filter(Boolean).join('\n\n');
   return images.length ? [{ type: 'text', text: str }, ...images] : str;
+}
+
+// Audio (Nik D-20261028-022): the chat knows the track's length, its 5-second beat count, any lyrics and its transcript, and asks
+// what the track is for before acting on it.
+const AUDIO_TEXT_CHARS = 6000;
+function audioNote(f, info) {
+  const head = `[Attached audio "${f.name}" (id ${f.id}, ${f.type}, ${f.size} bytes). The Studio holds the file.`;
+  if (!info && !f.vision_summary) return head + ']';
+  const parts = [head];
+  if (info) parts.push(`Length ${info.duration_s} s = ${info.beats} beats of 5 s (one time point each).`);
+  if (info?.lyrics) parts.push(`Embedded lyrics: ${info.lyrics.slice(0, AUDIO_TEXT_CHARS)}`);
+  if (f.vision_summary) parts.push(String(f.vision_summary).slice(0, AUDIO_TEXT_CHARS));
+  parts.push('If the person did not say, ask what it is for: a music video soundtrack, narration or voiceover, or a reference. For a soundtrack, offer a story sized to exactly that many beats, synced to the words (build_graph action write).');
+  return parts.join(' ') + ']';
+}
+
+/** Whisper transcript of an uploaded audio file ('' when it cannot be read). Over 25 MB is skipped (the API limit). */
+export async function transcribeAudio({ key, bytes, type, name, fetchImpl = fetch, model = 'whisper-1', timeoutMs = 45000 }) {
+  if (!key || !bytes?.length || bytes.length > 25 * 1024 * 1024) return '';
+  try {
+    const form = new FormData();
+    form.append('model', model);
+    form.append('response_format', 'text');
+    form.append('file', new Blob([bytes], { type: type || 'audio/mpeg' }), name || 'audio.mp3');
+    const res = await fetchImpl('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return '';
+    return String(await res.text()).replace(/\s+/g, ' ').trim().slice(0, AUDIO_TEXT_CHARS);
+  } catch { return ''; }
 }
 
 /** What the model reads about one converted document: its text up to TEXT_CHARS, or the reason it could not be read. */

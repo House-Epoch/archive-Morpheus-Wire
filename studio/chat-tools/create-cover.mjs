@@ -758,7 +758,9 @@ async function styleRefOnce(ctx, project, a) {
       .then(line => (line ? fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: line }, project_id: project }) : null))
       .catch(() => undefined);
   }
-  return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), tell: 'That picture is now the look of the story.' };
+  const approvedCount = new Set([a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')))).size;
+  return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), approved: approvedCount,
+    tell: 'That picture is now the look of the story.' + (approvedCount && approvedCount < 6 ? ` Only ${approvedCount} of 6 images were approved: show more in this look until six are approved, then set the look again with all six (explore_ids).` : '') };
 }
 /** The look's clean picture: its plain reference (kept beside the sheet), else its style reference; null when the story has none. */
 async function currentLookPicture(ctx, project) {
@@ -783,7 +785,9 @@ async function styleSheet(ctx, project, a, media_id) {
   const first = picked && typeof ctx.exploreBytes === 'function' ? await ctx.exploreBytes(picked) : null;
   const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
   const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
-  const ids = (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked).slice(0, 5);
+  // The approved images (Nik D-20261028-022): the six the person said yes to become the sheet; else the latest trial's other cells.
+  const approved = (Array.isArray(a.explore_ids) ? a.explore_ids : []).filter(id => EXPLORE_ID.test(String(id)) && id !== picked);
+  const ids = (approved.length ? [...new Set(approved)] : (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked)).slice(0, 5);
   const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
   const sampleMediaIds = [...chat].reverse()
     .flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : []))
@@ -872,7 +876,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Story look and cover. plan: what is missing. hold: an answer or sketch mid-build. held: list. progress: names mid-build. match: held answers (choice once asked). sketch: cover options; set: the picked one. style_ref: sketch or picture as the look.',
+    description: 'Look and cover. plan: gaps. hold: answer mid-build. held: list. progress: new names. match: held answers. sketch: cover options; set: picked one. style_ref: look (explore_ids: 6 approved).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },
@@ -881,6 +885,7 @@ export const TOOLS = [
       choices: { type: 'object' },
       media_id: { type: 'string' },
       explore_id: { type: 'string' },
+      explore_ids: { type: 'array', items: { type: 'string' } },
       role: { type: 'string', maxLength: 20 },
     }, ['action']),
     async handler(ctx, a) {

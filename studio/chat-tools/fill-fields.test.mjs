@@ -868,3 +868,30 @@ test('explore iteration routing: first & fresh uses Z-Image (first_base: true), 
   assert.equal(sent.at(-1)[0].references.length, 1, 'prior rejected sketch is excluded');
   forgetWorld('project_iter');
 });
+
+test('MEDIA_STYLE_PREFIX (D-20261028-022): a text-only Z-Image sketch starts with the locked look line', async () => {
+  const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  forgetWorld('project_prefix');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 1, 1]);
+  const STYLE = 'media_' + '1'.repeat(32);
+  const sent = [];
+  const ctx = {
+    project: 'project_prefix', person: { id: 'u1' },
+    mediaBytes: async () => PNG,
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: { style_line: '2D cel-shaded anime, crisp ink linework' } }, media: [{ role: 'style_ref', media_id: STYLE }] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_mei', kind: 'characters', name: 'Mei', fields: { appearance: '24, indigo coat' } }, media: [] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i + 1).padStart(12, '0'), label: o.label })); },
+  };
+  await tool.handler(ctx, { action: 'explore', node: 'Mei' });
+  assert.ok(sent.length > 0);
+  for (const o of sent) {
+    assert.equal(o.first_base, true);
+    assert.ok(o.prompt.startsWith('2D cel-shaded anime, crisp ink linework'), o.prompt.slice(0, 80));
+  }
+  forgetWorld('project_prefix');
+});

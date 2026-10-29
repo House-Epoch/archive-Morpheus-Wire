@@ -921,7 +921,10 @@ async function explore(ctx, project, a) {
     const stylePrefix = type === 'style' ? 'Create a new image, copy style from image 1. ' : '';
     options = options.map(o => ({ ...o, prompt: `${stylePrefix}${o.prompt}${refNote}`, references }));
   }
-  if (firstBase) options = options.map(o => ({ ...o, first_base: true }));
+  // MEDIA_STYLE_PREFIX (Nik D-20261028-022): Z-Image takes no image input, so every text-only sketch starts with the story's
+  // aesthetic prompt (the locked look line, or the candidate look during the style trial), never a medium the person did not pick.
+  const stylePrefix = txt(type === 'style' ? candidateStyle : world?.look);
+  if (firstBase) options = options.map(o => ({ ...o, first_base: true, ...(stylePrefix && !/^Fluid candidate style:/i.test(stylePrefix) && !o.prompt.startsWith(stylePrefix) ? { prompt: `${stylePrefix}. ${o.prompt}` } : {}) }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;

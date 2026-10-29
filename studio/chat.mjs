@@ -571,9 +571,9 @@ const RULES = [
 const PHASES = [
   '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
-  '3 LOOK: (Style Sheet First) checkpoint 1. Describe the medium, light & grading; sketch looks (fill_fields explore, node "the story look"); on a pick, cover style_ref locks the 6-cell Style Sheet. Exit: style reference set.',
+  '3 LOOK: (Style Sheet First) checkpoint 1. Genre, theme, palette, vibe; sketch looks (fill_fields explore, node "the story look") until 6 are approved; cover style_ref (explore_ids) locks the 6-cell Style Sheet. Exit: style reference set.',
   '4 COVER: making the cover gathers the settings, cast bases and main places: lock each main character identity picture one by one (fill_fields explore -> media link), lock main place, then cover sketch (movie cover with title) -> set. Exit: cover approved.',
-  '5 GAPS: lock every remaining cast & location identity picture (props only when asked) before talking about final output movement. Exit: all identities locked.',
+  '5 GAPS: lock every remaining cast & location identity picture (and important props) before talking about final output movement. Exit: all identities locked.',
   '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed with the person (keep or redo). Exit: storyboard approved.',
   '7 VIDEO + FINAL CUT: later. Exit: final cut.',
   'You may swing back to an earlier phase for details.',
@@ -846,6 +846,7 @@ export function uploadedImagesNote(entries = []) {
   return [
     'Cached reference images provided by the person in this chat (NEVER propose an unrelated look like "painterly" when they provided specific reference images):',
     ...lines,
+    'PURPOSE FIRST: if the person did not say what an image is for, ask in one line (the story\'s look, a character, a place or an important prop) before linking it.',
     'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference Sheet is not locked yet, ask them if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to generate the 6-cell Style Reference Sheet.',
   ].join('\n');
 }
