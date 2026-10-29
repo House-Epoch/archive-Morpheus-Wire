@@ -59,6 +59,10 @@
   border: 1px solid rgba(155, 170, 255, 0.3); background: rgba(123, 92, 255, 0.12); color: #dfe4ff; font-size: 12px; }
 .st-attach button { width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; }
 .st-attach.is-sent { margin: 0 0 6px; padding-right: 12px; }
+/* The next message, held while a reply runs. */
+.st-attach.st-queued { max-width: calc(100% - 28px); margin-bottom: 6px; border-style: dashed; }
+.st-queued-label { flex: none; color: rgba(170, 186, 230, 0.75); }
+.st-queued-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-msg.is-user .st-attach.is-sent { align-self: flex-end; }
 .st-attach-btn { flex: none; width: 32px; height: 32px; margin-bottom: 2px; border: 0; border-radius: 50%; background: transparent; color: rgba(200, 210, 255, 0.75); cursor: pointer; }
 .st-attach-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: #fff; }
