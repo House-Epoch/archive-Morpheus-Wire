@@ -20,6 +20,39 @@ test('users are user_<name>, full-word snake_case; the same sign-in subject maps
   assert.equal((await findOrCreateUser(store, { name: 'Nik Ostrowski', auth_subject: 'web_home:999' })).id, 'user_nik_ostrowski_2');
 });
 
+test('canonical auth-user mapping wins over a legacy subject-only account', async () => {
+  const store = createMemoryStore();
+  const authId = '11111111-2222-4333-8444-555555555555';
+  await store.insert('sa_users', { id: 'user_legacy', email: 'nik@example.com', auth_subject: authId, auth_user_id: null });
+  const canonical = await store.insert('sa_users', { id: 'user_canonical', email: 'nik@example.com', auth_subject: null, auth_user_id: authId });
+  const resolved = await findOrCreateUser(store, { name: 'Nik Ostrowski', email: 'nik@example.com', auth_subject: authId, auth_user_id: authId });
+  assert.equal(resolved.id, canonical.id, 'legacy subject collisions must not switch the person to the legacy account');
+});
+
+test('ambiguous legacy subject mappings fail instead of selecting an arbitrary account', async () => {
+  const store = createMemoryStore();
+  const authId = '11111111-2222-4333-8444-555555555555';
+  await store.insert('sa_users', { id: 'user_legacy_a', auth_subject: authId, auth_user_id: null });
+  await store.insert('sa_users', { id: 'user_legacy_b', auth_subject: authId, auth_user_id: null });
+  await assert.rejects(findOrCreateUser(store, { name: 'Nik Ostrowski', email: 'nik@example.com', auth_subject: authId }), /AMBIGUOUS_AUTH_SUBJECT_MAPPING/);
+});
+
+test('an unmapped authenticated identity does not fall back to a matching email account', async () => {
+  const store = createMemoryStore();
+  await store.insert('sa_users', { id: 'user_existing', email: 'nik@example.com', auth_subject: 'other-person', auth_user_id: null });
+  const resolved = await findOrCreateUser(store, { name: 'Nik Ostrowski', email: 'nik@example.com', auth_subject: 'new-person' });
+  assert.notEqual(resolved.id, 'user_existing');
+  assert.equal(resolved.auth_subject, 'new-person');
+});
+
+test('new OAuth users retain both auth identifiers when the mapping column exists', async () => {
+  const store = createMemoryStore();
+  const authId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const created = await findOrCreateUser(store, { name: 'New Person', auth_subject: authId, auth_user_id: authId });
+  assert.equal(created.auth_subject, authId);
+  assert.equal(created.auth_user_id, authId);
+});
+
 test('issue -> verify -> refresh (rotating) -> revoke; only a hash is stored', async () => {
   const { store, u } = await user();
   const t0 = Date.parse('2026-10-19T12:00:00Z');
