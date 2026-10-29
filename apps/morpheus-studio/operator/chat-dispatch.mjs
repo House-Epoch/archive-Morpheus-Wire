@@ -39,7 +39,7 @@ export const repetitive = (open, labels) => {
   for (const o of open) for (const r of runsOf(o.ask, labels.get(o.field))) count.set(r, (count.get(r) || 0) + 1);
   return Math.max(0, ...count.values()) >= Math.ceil(open.length / 2);
 };
-export const DISPATCH_MS = 15000;
+export const DISPATCH_MS = process.env.STUDIO_LOCAL === '1' ? (Number(process.env.STUDIO_LOCAL_DISPATCH_MS) || 90000) : 15000;
 // The dispatch and the opening message run on the chat's model at a low reasoning effort, so they come back in seconds
 // (CHAT_DISPATCH_EFFORT overrides it); the interview itself runs at medium.
 export const DISPATCH_EFFORT = 'low';

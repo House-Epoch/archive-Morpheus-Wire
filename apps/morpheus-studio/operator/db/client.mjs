@@ -4,11 +4,17 @@
 //   createRest({ client }) -> { select, count, insert, update, rpc }, the call shapes the money adapters use (db/money.mjs)
 // The publishable-key client that verifies a person's session stays in server.mjs (auth only, never data).
 // The key is read from env here and never logged. Errors carry .status and .code; the key never appears in them.
-import { createClient } from '@supabase/supabase-js';
 
-/** Which backend: Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY are set and STUDIO_STORE is not 'file'; otherwise 'file'. */
+// Local Studio (STUDIO_LOCAL=1) never loads @supabase/supabase-js: it is not installed there and no path in local mode reaches it.
+// Cloud: loaded as before; a load failure is kept and thrown by studioClient (the only user), so pure helpers (createRest) still import.
+let createClient = null, loadError = null;
+if (process.env.STUDIO_LOCAL !== '1') {
+  try { ({ createClient } = await import('@supabase/supabase-js')); } catch (error) { loadError = error; }
+}
+
+/** Which backend: Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY are set and STUDIO_STORE is not 'file'; otherwise 'file'. Local mode is always 'file' here (its sqlite store is passed in by the server). */
 export function studioBackend(env = {}) {
-  if (env.STUDIO_STORE === 'file') return 'file';
+  if (env.STUDIO_LOCAL === '1' || env.STUDIO_STORE === 'file') return 'file';
   return env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? 'supabase' : 'file';
 }
 
@@ -16,6 +22,7 @@ let memo = null;
 /** The service-role client for this process, created once per URL and key. Null on the file backend. */
 export function studioClient(env = {}) {
   if (studioBackend(env) !== 'supabase') return null;
+  if (!createClient) throw loadError ?? new Error('supabase_unavailable_in_local_mode');
   if (!memo || memo.url !== env.SUPABASE_URL || memo.key !== env.SUPABASE_SECRET_KEY) {
     const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
     memo = { url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, client };

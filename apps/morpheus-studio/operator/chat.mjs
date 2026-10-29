@@ -26,8 +26,11 @@ export function loadSkillNotes(dir) {
 /** Bump when the system prompt changes meaning; recorded with every model call in the cost log. */
 export const PROMPT_VERSION = 'chat-8';
 
+// Local Studio (STUDIO_LOCAL=1): a CLI-routed model turn takes ~35 s, so the turn limits below come from env with roomy local defaults.
+// With STUDIO_LOCAL unset they are the fixed cloud values.
+const localMs = (name, local, cloud) => process.env.STUDIO_LOCAL === '1' ? (Number(process.env[name]) || local) : cloud;
 /** One person turn: its reply is stored this many ms after the person's message arrived (a wait behind a notice turn counts, N36). */
-export const DEADLINE_MS = 40000;
+export const DEADLINE_MS = localMs('STUDIO_LOCAL_CHAT_DEADLINE_MS', 180000, 40000);
 /** A person turn's tool work stops taking new calls after this many ms (from the arrival of the message) or this many rounds with tools; the reply is then written with no tools. */
 export const TOOL_BUDGET_MS = 18000;
 export const TOOL_ROUNDS = 3;
@@ -35,7 +38,7 @@ export const TOOL_ROUNDS = 3;
 export const TOOL_WAIT_MS = 30000;
 /** The final reply always has this much of the deadline: tool calls and tool rounds stop being awaited this long before it (loop
  *  NK-20261026: a sketch awaited until 35 s left the final call 5 s, and the reply was cut to its first word). */
-export const FINAL_RESERVE_MS = 12000;
+export const FINAL_RESERVE_MS = localMs('STUDIO_LOCAL_CHAT_RESERVE_MS', 30000, 12000);
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
 // A look-up the turn had no time for (a receipt, a check, a plan) saves nothing, so it is never news (loop 7: a skipped receipt for a note
@@ -301,7 +304,7 @@ const NOTICE_PREFIX = '[Build notice, from the Studio, not the person] ';
 export const OPEN_STEP = 'open';
 const OPEN_PREFIX = '[Studio, not the person: the person just opened this project] ';
 /** The open rundown's whole turn ends by this time: one model call, no tools; past it the lead and the gap question are the reply. */
-export const OPEN_MS = 45000;
+export const OPEN_MS = localMs('STUDIO_LOCAL_OPEN_MS', 180000, 45000);
 // The opening message's own system prompt (Nik 2026-10-25): the open rundown does not use the interview prompt (SYSTEM) or its reply guards.
 export const OPEN_SYSTEM = [
   'You write the opening message of a story project chat in the Morpheus Wire Studio. The person just opened their project.',

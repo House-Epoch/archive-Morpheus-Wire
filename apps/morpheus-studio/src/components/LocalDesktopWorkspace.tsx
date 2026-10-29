@@ -1,33 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { projectFromSnapshot, useMorpheusStore } from '../store';
 import type { Project, WorkspaceSnapshot } from '../types';
-import { LoadingScreen } from './LoadingScreen';
-import { ProjectShelf, type NewProjectRequest } from './studio/ProjectShelf';
+import { CloudStudioMount } from '../cloud-studio/CloudStudioMount';
 import { SettingsPage, type SettingsSection } from './studio/SettingsPage';
 import { Splash } from './studio/Splash';
 import { StudioTopBar } from './studio/StudioTopBar';
-import { queueFirstTurn } from './studio/directorTurns';
 import { GuidedTour } from './tour/GuidedTour';
 import { HelpButton, OPEN_TOUR_EVENT } from './tour/HelpButton';
 import { markTourSeen, tourSeen, type TourActions } from './tour/tourSteps';
 import './studio/studio.css';
 
-const ProjectWorkspace = lazy(() =>
-  import('./ProjectWorkspace').then((module) => ({ default: module.ProjectWorkspace })),
-);
-
 const SPLASH_MIN_MS = 1400;
 const LAST_PROJECT_KEY = 'morpheus.lastProjectPath';
-
-function readFileBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
-    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
-    reader.readAsDataURL(file);
-  });
-}
 
 function openedProject(snapshot: WorkspaceSnapshot, inspection: Extract<LocalProjectInspection, { outcome: 'ok' }>): Project {
   return { ...projectFromSnapshot(snapshot.project), id: inspection.identity.projectId, name: inspection.display.name, localPath: inspection.path };
@@ -42,9 +27,6 @@ export function LocalDesktopWorkspace() {
   const currentProject = useMorpheusStore((state) => state.currentProject);
   const [splash, setSplash] = useState(true);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
-  const [showNew, setShowNew] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [touring, setTouring] = useState(false);
 
   const openProject = useCallback((project: Project) => {
@@ -80,49 +62,14 @@ export function LocalDesktopWorkspace() {
     return () => window.clearTimeout(timer);
   }, [openPath]);
 
-  const createProject = async (request: NewProjectRequest) => {
-    const api = window.electronAPI;
-    if (!api?.initProject) { setCreateError('Project creation is unavailable.'); return; }
-    setCreating(true);
-    setCreateError(null);
-    try {
-      const name = request.name || 'Untitled';
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'untitled';
-      const sep = request.parentDir?.includes('\\') ? '\\' : '/';
-      const targetDir = request.parentDir ? `${request.parentDir.replace(/[\\/]+$/, '')}${sep}${slug}` : undefined;
-      const created = await api.initProject({ targetDir, name, scope: 'film', style: 'live_clear', prompt: request.brief.trim() || undefined });
-      const root = created?.targetDir || created?.root;
-      if (!root) throw new Error(created?.error || 'The project folder could not be created.');
-      const inspection = await api.readProject(root);
-      if (inspection?.outcome !== 'ok') throw new Error('The new project could not be verified. Its folder was kept.');
-      if (request.cover) {
-        try {
-          const upload = await api.chatUpload(inspection.path, [{ name: request.cover.name, data: await readFileBase64(request.cover) }]);
-          const coverPath = upload?.attachments?.[0]?.path;
-          if (coverPath) await api.chatSetCover(inspection.path, coverPath);
-        } catch {
-          toast.error('The cover could not be saved; the project was still created.');
-        }
-      }
-      queueFirstTurn(inspection.path, { text: request.brief, files: request.files });
-      const snapshot = await api.getWorkspaceSnapshot(inspection.path);
-      const project = openedProject(snapshot, inspection);
-      useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: { ...snapshot.project, localPath: inspection.path } });
-      setShowNew(false);
-      openProject(project);
-    } catch (error) {
-      setCreateError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setCreating(false);
-    }
-  };
-
   const goProjects = useCallback(() => {
     const state = useMorpheusStore.getState();
     state.clearSelection();
     state.selectProject(null);
     state.setCurrentView('home');
     setSettings(null);
+    // The Studio's own shelf is the projects list.
+    if (window.location.hash !== '#/studio') window.location.hash = '/studio';
   }, []);
 
   // Harbor Light, the demo the tour walks through: copied into the projects folder on first use.
@@ -161,7 +108,7 @@ export function LocalDesktopWorkspace() {
   return (
     <div className="app local-desktop-shell studio-shell">
       <StudioTopBar
-        projectName={inProject && !settings ? currentProject?.name ?? null : null}
+        projectName={null}
         onProjects={goProjects}
         onSettings={(section) => setSettings((section as SettingsSection) || 'models')}
         settingsActive={Boolean(settings)}
@@ -173,17 +120,10 @@ export function LocalDesktopWorkspace() {
         ) : null}
         {/* The workspace stays mounted under Settings so a running stage keeps reporting. */}
         <div className="studio-view" hidden={Boolean(settings)}>
-          {inProject ? (
-            <Suspense fallback={<LoadingScreen message="Opening project…" />}>
-              <ProjectWorkspace />
-            </Suspense>
-          ) : (
-            <ProjectShelf onOpen={openProject} onCreate={(r) => void createProject(r)} creating={creating}
-              createError={createError} showNew={showNew} setShowNew={(open) => { setShowNew(open); if (!open) setCreateError(null); }} />
-          )}
+          <CloudStudioMount />
         </div>
       </main>
-      {inProject && !settings ? null : <HelpButton />}
+      <HelpButton />
       {touring ? <GuidedTour actions={tourActions} onClose={() => { markTourSeen(); setTouring(false); }} /> : null}
     </div>
   );

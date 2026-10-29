@@ -17,7 +17,10 @@ export type Render = { id: string; project: string; created_at: string; duration
 export type EditorState = { timeline: Timeline; media: MediaItem[]; local_media: boolean };
 
 export class EditorError extends Error {
-  constructor(public code: string, public errors: string[] = [], public status = 0) { super(code); }
+  code: string;
+  errors: string[];
+  status: number;
+  constructor(code: string, errors: string[] = [], status = 0) { super(code); this.code = code; this.errors = errors; this.status = status; }
 }
 
 const base = (project: string) => '/studio-api/editor/' + encodeURIComponent(project);

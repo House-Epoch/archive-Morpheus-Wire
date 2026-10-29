@@ -12,6 +12,8 @@ const require = createRequire(import.meta.url);
 const { createStudioChannels } = require('./electron/studio-channels.cjs');
 const { handleAppRequest } = require('./electron/app-protocol.cjs');
 const { findPython } = require('./electron/engine.cjs');
+const { guardResponse } = require('./electron/loopback-guard.cjs');
+const { startOperator, operatorPort, OPERATOR_HOST } = require('./electron/operator-process.cjs');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
@@ -98,12 +100,30 @@ function studioBridgePlugin() {
   };
 }
 
+/** `npm run dev` also boots the local Studio operator (STUDIO_LOCAL=1) unless one already listens; it stops with the dev server. */
+function operatorPlugin() {
+  return {
+    name: 'local-studio-operator',
+    apply: 'serve' as const,
+    configureServer(server: any) {
+      if (process.env.VITEST) return;
+      // The operator has no sign-in: only this computer may call it, even if the dev server were reachable on a LAN.
+      server.middlewares.use('/studio-api', (req: any, res: any, next: any) => { if (guardResponse(req, res)) next(); });
+      let stop = () => {};
+      void startOperator({ root: __dirname, log: (line: string) => console.log(`[operator] ${line}`) }).then((op: any) => { stop = op.stop; });
+      server.httpServer?.once('close', () => stop());
+      for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { stop(); process.exit(0); });
+      process.once('exit', () => stop());
+    },
+  };
+}
+
 const allowedHosts = ['localhost', '127.0.0.1', 'host.docker.internal', '.local'];
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
-  plugins: [react(), studioBridgePlugin()],
+  plugins: [react(), studioBridgePlugin(), operatorPlugin()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -112,9 +132,18 @@ export default defineConfig({
   // REP-WEB reaches the dev server through host.docker.internal; Vite rejects
   // unknown Host headers unless they are listed.
   server: {
-    host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts,
+    // Serving also boots the no-auth operator behind /studio-api, so the dev server listens on this computer only.
+    host: command === 'serve' && !process.env.VITEST ? '127.0.0.1' : '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts,
     // Installer builds land in release/ and lock their binaries; they are never part of the page.
     watch: { ignored: ['**/release/**'] },
+    // The local Studio operator (operator/server.mjs) serves /studio-api; /oauth/callback is served by it directly.
+    proxy: {
+      '/studio-api': {
+        target: `http://${OPERATOR_HOST}:${operatorPort()}`,
+        // Second guard, in case the middleware is bypassed: the socket here is the original client's.
+        configure: (proxy: any) => { proxy.on('proxyReq', (proxyReq: any, req: any, res: any) => { if (!guardResponse(req, res)) proxyReq.destroy(); }); },
+      },
+    },
   },
   preview: { host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts },
   build: {
@@ -140,4 +169,4 @@ export default defineConfig({
     environmentOptions: { jsdom: { url: 'http://localhost/' } },
     setupFiles: ['./src/testSetup.ts'],
   },
-});
+}));

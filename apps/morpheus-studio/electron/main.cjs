@@ -8,6 +8,7 @@ const { rendererBoundary, APP_ORIGIN } = require('./renderer-boundary.cjs');
 const { handleAppRequest } = require('./app-protocol.cjs');
 const { resolveAppIcon } = require('./app-icon.cjs');
 const { createStudioChannels } = require('./studio-channels.cjs');
+const { startOperator } = require('./operator-process.cjs');
 const { backendRoot, findPython: resolvePython, defaultProjectsDir } = require('./engine.cjs');
 
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
@@ -276,7 +277,16 @@ function buildAppMenu() {
   ]);
 }
 
+// The Studio view talks to the local operator on 127.0.0.1:3106; start it unless one is already listening.
+let operator = null;
+app.on('before-quit', () => { if (operator) operator.stop(); });
+
 app.whenReady().then(() => {
+  startOperator({
+    root: path.resolve(__dirname, '..'),
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+    log: (line) => console.log(`[operator] ${line}`),
+  }).then((started) => { operator = started; }).catch((err) => console.error(`[operator] ${err.message}`));
   if (process.platform === 'win32') app.setAppUserModelId('io.morpheuswire.studio');
   Menu.setApplicationMenu(buildAppMenu());
   protocol.handle('app', (request) => handleAppRequest(request, { distDir: rendererDist, mediaFile: studio.mediaFile }));

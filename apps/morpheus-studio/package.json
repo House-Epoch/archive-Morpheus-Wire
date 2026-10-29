@@ -16,7 +16,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "npm run dev:web",
-    "dev:web": "vite --configLoader runner --host 0.0.0.0",
+    "dev:web": "vite --configLoader runner",
     "dev:electron": "electron electron/main.cjs",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build --configLoader runner",

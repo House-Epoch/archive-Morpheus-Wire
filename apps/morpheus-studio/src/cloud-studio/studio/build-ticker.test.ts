@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, buildPhaseOf, buildCardOf, resumeCall, type SeenKey, type TickerState } from './build-ticker.ts';
-import { seenKey } from '../../studio/pregraph-record.mjs';
+import { seenKey } from '../../../operator/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
 // Fixture positions: 0-2 waiting, 3 stage1, 4 progress, 5 time_graph_presence, 6 stage2_mode, 7 binding_write round 1,
@@ -130,8 +130,8 @@ test('a reload whose window holds only Relating and Verifying events still shows
 });
 
 test('the event names the ticker reads are emitted by the pipeline sources', () => {
-  const sources = ['../../studio/pregraph.mjs', '../../studio/skill/binding.mjs',
-    '../../studio/skill/mentions.mjs', '../../studio/time-graph-owners.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+  const sources = ['../../../operator/pregraph.mjs', '../../../operator/skill/binding.mjs',
+    '../../../operator/skill/mentions.mjs', '../../../operator/time-graph-owners.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
   const names = ['stage1', 'windows_done', 'stage1_wave_done', 'stage1_batch_saved', 'progress', 'place', 'stage1_done',
     'stage2_mode', 'binding_write', 'binding_loop', 'binding_loops_done', 'mvg', 'done', 'blocked', 'windows_failed',
     'waiting', 'submit_answer_lost', 'internal_error_recovered', 'time_graph_presence'];
@@ -286,7 +286,7 @@ test('Complete is active until the done event, never done before it', () => {
 });
 
 test('the binding stage names the ticker reads are the names the binding sources write', () => {
-  const src = ['../../studio/skill/binding.mjs', '../../studio/skill/mentions.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+  const src = ['../../../operator/skill/binding.mjs', '../../../operator/skill/mentions.mjs'].map(p => fs.readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
   for (const literal of ['binding_1_parents', 'binding_1_characters', 'binding_1_time_of_day', 'binding_2_levels', 'binding_2_semantic', 'binding_1_mark_unresolved']) {
     assert.ok(src.includes(`'${literal}'`), literal);
   }

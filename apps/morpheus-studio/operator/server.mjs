@@ -15,11 +15,11 @@
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
 import { readFile, readdir } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
-import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
@@ -53,6 +53,15 @@ import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runVi
 import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
+// Local Studio (STUDIO_LOCAL=1): this machine's sqlite store, the CLI router for chat, and the person's cloud connector. Cloud behaviour is
+// unchanged when it is unset. Local mode never loads @supabase/supabase-js (not installed there); the local modules load only in local mode.
+const LOCAL = env.STUDIO_LOCAL === '1';
+const local = LOCAL ? { ...await import('./local/sqlite-db.mjs'), ...await import('./local/cli-route.mjs'), ...await import('./local/connector.mjs') } : null;
+const { createClient } = LOCAL ? {} : await import('@supabase/supabase-js');
+const LOCAL_PERSON = Object.freeze({ id: 'local', email: 'local@localhost', name: 'Local', jwt: '' });
+const REPO_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
+// Local files (cost log, run journal, wallet, editor, comic cache ...) go under ~/.morpheuswire/studio-data unless FILE_DIR is set.
+if (LOCAL && !env.FILE_DIR) env.FILE_DIR = path.join(os.homedir(), '.morpheuswire', 'studio-data');
 const PORT = Number(env.STUDIO_PORT) || 3106;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
 // The chat agent (Nik 2026-10-25): Luna on OpenAI, gpt-6-luna at medium reasoning effort. The question dispatch and the opening message
@@ -65,7 +74,10 @@ const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
 // whose open_workspace carries the Graph Navigator's data (Story Atom's SDK; MORPHEUS_SDK_ORIGIN is the older name of its setting). The chat uses sa and mw; the views read sdk too.
+// Local mode defaults to the cloud services (the person's connector token reaches them); env still overrides.
+const LOCAL_SERVICES = { sa: 'https://storyatom-cloud-mcp-production.up.railway.app', mw: 'https://morpheus-cloud-mcp-production.up.railway.app', sdk: 'https://morpheus-cloud-sdk-production.up.railway.app' };
 const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STUDIO_SA_DEV_TOKENLESS === '1' ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216') : (env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN) };
+if (LOCAL) Object.assign(SERVICES, { sa: env.STORY_ATOM_ORIGIN || LOCAL_SERVICES.sa, mw: env.MORPHEUS_CLOUD_ORIGIN || LOCAL_SERVICES.mw, sdk: env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN || LOCAL_SERVICES.sdk });
 for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
 // Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
 const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
@@ -90,12 +102,17 @@ if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW
 const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
 const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
 const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
-if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
+if (!LOCAL && (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
-const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const supabase = LOCAL ? null : createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 // The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
 const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
+// Local mode: the one sqlite file (chat, projects, conversations, connector grants) and the connector to the cloud services.
+const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
+const connector = LOCAL ? local.createConnector({ db: localDb, port: PORT, services: SERVICES, log: line => console.log(typeof line === 'string' ? line : JSON.stringify(line)) }) : null;
+// One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
+const modelCaller = effort => LOCAL ? local.cliRouteCaller({ repoRoot: REPO_ROOT }) : openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort });
 
 // Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
 // SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
@@ -127,13 +144,13 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
-  if (DEV_NO_AUTH) {
+  if (DEV_NO_AUTH || LOCAL) {
     if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
     // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
     // page served on this machine (security review: a cross-site POST could plant an attachment in a project).
     const origin = req.get('origin');
     if (origin !== undefined && !isLocalOrigin(origin)) throw fail(403, 'forbidden');
-    return { ...DEV_PERSON };
+    return { ...(LOCAL ? LOCAL_PERSON : DEV_PERSON) };
   }
   const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
@@ -147,7 +164,9 @@ const livePerson = person => ({ id: person.id, email: person.email, name: person
 
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
-async function cloudToken(person) {
+async function cloudToken(person, service = 'sa') {
+  // Local mode: the connector holds the person's grant per service (throws 401 connector_not_connected when there is none).
+  if (LOCAL) return connector.token(service);
   const held = cloudTokens.get(person.id);
   if (held && held.until > Date.now()) return held.token;
   const jwt = person.jwt, exp = jwtExp(jwt);
@@ -184,7 +203,7 @@ async function rpc(service, token, method, params, sessionId) {
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
-  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person);
+  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person, service);
   const key = person.id + ':' + service;
   let s = sessions.get(key);
   if (!s || s.token !== token) {
@@ -217,8 +236,22 @@ const route = handler => async (req, res) => {
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
 };
 
-app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
+app.get('/studio-api/health', (_req, res) => res.json(LOCAL
+  ? { ok: true, local: true, store: 'sqlite', chat: 'cli-route', tools: TOOLS.length, services: SERVICES }
+  : { ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
+
+// Local mode: the connector's routes (status, start, OAuth callback) answer this machine only; a foreign Origin is refused as in personFor.
+if (LOCAL) {
+  const localOnly = (req, res, next) => {
+    const origin = req.get('origin');
+    if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) return res.status(401).json({ error: 'unauthorized' });
+    if (origin !== undefined && !isLocalOrigin(origin)) return res.status(403).json({ error: 'forbidden' });
+    next();
+  };
+  app.use(['/studio-api/connector', '/oauth/callback'], localOnly);
+  local.registerConnectorRoutes(app, connector);
+}
 
 // The services' own tools, as the person sees them.
 app.get('/studio-api/tools', route(async (req, res) => {
@@ -314,6 +347,10 @@ const PREGRAPH_USERS = new Set([
   ...String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean),
 ]);
 if (DEV_NO_AUTH) PREGRAPH_USERS.add(DEV_PERSON.email);
+// Local mode: the allowlist gates every run (Path A included), and the one local person is not an email on it; admit them (local mode only).
+if (LOCAL) PREGRAPH_USERS.add(LOCAL_PERSON.email);
+// Local mode builds only through Story Atom's own build (Path A); no provider key is needed here, so the key check passes.
+const buildReady = () => LOCAL ? { ok: true } : providerReady();
 const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
 // Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
 const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
@@ -323,7 +360,16 @@ const samplesActive = new Set();
 // Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
 // second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
 const journal = studioDb ? createSupabaseRunJournal({ client: studioDb }) : createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
-const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
+// Local mode logs one line per run status change: {"api":"graph","run":<id>,"status":<status>}.
+const loggedStatus = new Map();
+const persistRun = state => {
+  if (LOCAL && loggedStatus.get(state.id) !== state.status) {
+    loggedStatus.set(state.id, state.status);
+    console.log(JSON.stringify({ api: 'graph', run: state.id, status: state.status }));
+  }
+  return savedRun(state);
+};
+const savedRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
 const eventSaves = new Map();
 function persistEventsSoon(state) {
   if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
@@ -354,7 +400,7 @@ app.get('/studio-api/samples', route(async (req, res) => {
 async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
   // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
   // Checked before anything is created (a new project is started in Story Atom below).
-  const ready = providerReady();
+  const ready = buildReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
@@ -461,7 +507,9 @@ function launchPregraph(person, state) {
   // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
   // the Studio's engine copy runs as before (deleted under B7 once it is).
   const build = async () => {
-    state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
+    state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(error => { if (LOCAL) throw error; return false; });
+    // Local mode: Path A only. Path B (the Studio's own engine, a direct provider call) never runs here.
+    if (LOCAL && !state.remote) throw new Error('story_atom_build_unavailable');
     if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
     const outcome = await preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal,
       report: e => e?.type === 'mvg' ? undefined : report(e), record, checkpoint: journal.checkpointFor(state) });
@@ -508,7 +556,7 @@ function holdForApproval(state, launch) {
 async function resumePregraph(person, id, { approved = true } = {}) {
   try {
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-    const ready = providerReady();
+    const ready = buildReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     const state = await runOf(id);
     const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
@@ -547,7 +595,8 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
 app.post('/studio-api/pregraph/sample', route(async (req, res) => {
   const person = await personFor(req);
   // Measurements spend provider budget too: the same allowlist as runs, one at a time per person.
-  const ready = providerReady();
+  if (LOCAL) throw fail(501, 'not_available_locally');
+  const ready = buildReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   if (samplesActive.has(person.id)) throw fail(409, 'sample_already_running');
@@ -573,7 +622,7 @@ async function resumeRun(person, project, { approved = true } = {}) {
   // reserved: this call holds the person's slot (released on a failure here; a launched run releases it when it ends).
   let reserved = false;
   try {
-    const ready = providerReady();
+    const ready = buildReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
     if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
@@ -618,7 +667,7 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   if (state.status === 'awaiting_approval' && typeof state.launch !== 'function' && state.project) {
     // The same gates a resume passes: allowlisted person, provider key ready, not lapsed (30 min, as the sweep), one build at a time.
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-    const ready = providerReady();
+    const ready = buildReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     if (Date.now() - Date.parse(state.requested) > 1800000) throw fail(409, 'not_awaiting_approval');
     if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id) || activeBuildOf(pregraphs, person.id)) throw fail(409, 'already_building');
@@ -644,7 +693,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady: LOCAL ? () => ({ ok: false, missing_key_name: 'a cloud-side build (not available locally)' }) : providerReady, callModel, config: CONFIG, db: studioDb });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -684,7 +733,7 @@ app.delete('/studio-api/add-source/:project', route(async (req, res) => {
 
 // The chat: Luna (gpt-6-luna) with the Studio's own tool registry (studio/tools.mjs). The conversation is kept per person and project
 // (studio/store.mjs), so every turn continues the stored one; the page streams it as server-sent events.
-const store = createStudioStore({ dir: path.dirname(COSTS), env });
+const store = createStudioStore({ dir: path.dirname(COSTS), env, ...(LOCAL ? { db: localDb } : {}) });
 const chatBusy = new Map();
 const gate = turnGate();
 const drain = createDrain({ turns: chatBusy, log: turnLog });
@@ -897,9 +946,9 @@ function createLateToolNotices(runtime) {
     run: (item, notice, admission) => runChatTurn({
       person: item.person, project: item.project, text: '', attachment: null, files: [], notice, store: runtime.store, ctx: chatCtx(item.person, item.project, runtime),
       send: () => undefined, signal: admission.stop.signal, model: CHAT_MODEL,
-      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt: Date.now(), takeFoldedNotices: () => runtime.gate.takeFoldedNotices(item.person.id + ':' + item.project),
-      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      callModel: modelCaller(CHAT_EFFORT),
       record: entry => recordCost({ user: item.person.id, ...entry }),
     }),
     onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
@@ -1005,7 +1054,7 @@ app.post('/studio-api/attachments',
     if (saved.kind === 'audio') {
       const AUDIO_EXT = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg' };
       const [words, stored] = await Promise.all([
-        env.OPENAI_API_KEY ? transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name }) : '',
+        !LOCAL && env.OPENAI_API_KEY ? transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name }) : '',
         AUDIO_EXT[type] ? uploadMedia(mediaTools(req.person, mcp), project, { bytes, mime_type: type === 'audio/x-wav' ? 'audio/wav' : type, filename: saved.id + AUDIO_EXT[type],
           idempotency_key: 'attachment-upload-' + saved.id }).catch(() => null) : null,
       ]);
@@ -1017,7 +1066,7 @@ app.post('/studio-api/attachments',
     if (saved.kind !== 'image') return res.json(saved);
     res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
       upload: file => uploadMedia(mediaTools(req.person, mcp), project, file),
-      describeImage: env.OPENAI_API_KEY ? ({ bytes: b, type: t }) => describeAttachmentImage({ call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), bytes: b, type: t }) : undefined }));
+      describeImage: !LOCAL && env.OPENAI_API_KEY ? ({ bytes: b, type: t }) => describeAttachmentImage({ call: modelCaller(CHAT_DISPATCH_EFFORT), bytes: b, type: t }) : undefined }));
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);
@@ -1031,7 +1080,7 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
 app.post('/studio-api/chat', route(async (req, res) => {
   if (drain.draining) throw fail(503, 'studio_draining');
   const person = await personFor(req);
-  if (!env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
+  if (!LOCAL && !env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
   const body = req.body || {};
   // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
   let text = body.text;
@@ -1120,9 +1169,9 @@ app.post('/studio-api/chat', route(async (req, res) => {
         },
       }),
       ctx: turnCtx, send, signal: stop.signal, model: CHAT_MODEL,
-      dispatch: { call: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT }), model: CHAT_MODEL },
+      dispatch: { call: modelCaller(CHAT_DISPATCH_EFFORT), model: CHAT_MODEL },
       arrivedAt, takeFoldedNotices: () => gate.takeFoldedNotices(key),
-      callModel: openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_EFFORT }),
+      callModel: modelCaller(CHAT_EFFORT),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
     send('done', {});
@@ -1247,7 +1296,7 @@ app.post('/studio-api/wallet/request', route(async (req, res) => {
 async function providersCall(person, method, pathname) {
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(20000),
-    headers: { Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: 'Bearer ' + await cloudToken(person, 'mw'), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
     ...(method === 'POST' ? { body: '{}' } : {}),
   });
   const data = await r.json().catch(() => ({}));
@@ -1262,7 +1311,7 @@ async function higgsfieldAccountCall(person, method, pathname, { body = null, id
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(60000),
     headers: {
-      Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE,
+      Authorization: 'Bearer ' + await cloudToken(person, 'mw'), Origin: HOMEPAGE,
       ...(body ? { 'Content-Type': 'application/json' } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -1453,10 +1502,11 @@ app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
 
 // With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
 // every interface); signed-in it listens as before.
-const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}) }));
-const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
+const LOOPBACK = DEV_NO_AUTH || LOCAL;
+const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(LOOPBACK ? { host: 'loopback' } : {}), ...(LOCAL ? { local: true } : {}) }));
+const server = LOOPBACK ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
 // The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
-const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;
+const server6 = LOOPBACK ? app.listen(PORT, '::1').on('error', () => undefined) : null;
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;
