@@ -4,7 +4,7 @@
 // pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          idempotencyKey(), graphNote, addSource }
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
@@ -216,9 +216,31 @@ export function mergeProjects(saList, storeMap = {}) {
     };
   });
 }
+/** Local mode, Morpheus connector not yet granted: the cloud call fails 401 connector_not_connected. */
+export const notConnected = e => e?.status === 401 && e?.message === 'connector_not_connected';
+const localRows = (rows, from = 0) => rows.map(([id, own], i) => ({
+  project_id: id, name: own.name || id, source_name: null, cover_media_id: own.cover_media_id ?? null, archived: Boolean(own.archived),
+  added_rank: from + i, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null, local_only: true,
+}));
 export async function listMerged(ctx) {
-  const list = await sa(ctx, 'story_atom_projects', { action: 'list' });
-  return mergeProjects(list.projects, await ctx.store.getProjects(ctx.person.id));
+  let list;
+  try { list = await sa(ctx, 'story_atom_projects', { action: 'list' }); }
+  catch (e) {
+    if (!(ctx.local && notConnected(e))) throw e;
+    const own = await ctx.store.getProjects(ctx.person.id);
+    return localRows(Object.entries(own).filter(([id, v]) => v?.name || id.startsWith('local-')));
+  }
+  const own = await ctx.store.getProjects(ctx.person.id);
+  const merged = mergeProjects(list.projects, own);
+  if (!ctx.local) return merged;
+  const seen = new Set(merged.map(p => p.project_id));
+  return merged.concat(localRows(Object.entries(own).filter(([id]) => id.startsWith('local-') && !seen.has(id)), merged.length));
+}
+/** Local mode, not connected: a project that lives only in the local store until the connector is granted. */
+export async function createLocalProject(ctx, name) {
+  const project_id = 'local-' + randomUUID();
+  await ctx.store.setProject(ctx.person.id, project_id, { name, created_at: new Date().toISOString() });
+  return { project_id, name, local_only: true };
 }
 
 /**
@@ -381,9 +403,11 @@ const BASE_TOOLS = [
       }
       if (a.action === 'create') {
         if (!a.name || !a.name.trim()) throw new Error('name_required');
-        return sa(ctx, 'story_atom_projects', { action: 'create', name: a.name.trim() });
+        try { return await sa(ctx, 'story_atom_projects', { action: 'create', name: a.name.trim() }); }
+        catch (e) { if (ctx.local && notConnected(e)) return createLocalProject(ctx, a.name.trim()); throw e; }
       }
       const project_id = needProject(ctx, a);
+      if (a.action === 'open' && ctx.local && project_id.startsWith('local-')) return { project_id, local_only: true };
       if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
       if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });

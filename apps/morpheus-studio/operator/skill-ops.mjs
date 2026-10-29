@@ -12,7 +12,7 @@ import { Investigator } from './skill/investigator.mjs';
 import { createSupabaseLogSink, createSupabaseStateStore } from './state-supabase.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const PROJECT_RE = /^project_[a-z0-9_]{1,160}$/;
+const PROJECT_RE = /^(?:project_[a-z0-9_]{1,160}|local-[0-9a-f-]{36})$/;
 export const projectParam = value => { if (typeof value !== 'string' || !PROJECT_RE.test(value)) throw fail(400, 'invalid_project'); return value; };
 
 /**

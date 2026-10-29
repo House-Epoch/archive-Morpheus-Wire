@@ -35,7 +35,7 @@ async function convertFile(file) {
 const newestFirst = (a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''));
 
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
-const PROJECT = /^project_[a-z0-9_]{1,160}$/;
+const PROJECT = /^(?:project_[a-z0-9_]{1,160}|local-[0-9a-f-]{36})$/;
 const CONVERSATION = /^conversation_[a-f0-9]{32}$/;
 export const LEGACY_CONVERSATION_ID = 'conversation_legacy';
 const LEGACY_CONVERSATION = LEGACY_CONVERSATION_ID;

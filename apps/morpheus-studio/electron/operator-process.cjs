@@ -85,7 +85,15 @@ async function startOperator({ root, node = process.execPath, env = {}, log = ()
   // Trust the child only once it answers the nonce check with our secret.
   void (async () => {
     for (let i = 0; i < 100 && child.exitCode === null; i += 1) {
-      if (await verifyOperator({ port, secret })) { launch.verified = true; return; }
+      if (await verifyOperator({ port, secret })) {
+        launch.verified = true;
+        log(JSON.stringify({ launch: 'hmac verified', port, pid: child.pid }));
+        try {
+          const h = await (await fetch(`http://${OPERATOR_HOST}:${port}/studio-api/health`, { signal: AbortSignal.timeout(1500) })).json();
+          log(JSON.stringify({ health: { ok: h.ok, local: h.local, store: h.store, chat: h.chat, tools: h.tools } }));
+        } catch (err) { log(`health read failed: ${err.message}`); }
+        return;
+      }
       await new Promise((r) => setTimeout(r, 300));
     }
     launch.error = 'The Studio operator did not pass the launch check';

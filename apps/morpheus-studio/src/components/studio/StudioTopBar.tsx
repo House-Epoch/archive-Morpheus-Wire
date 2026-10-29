@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Server, Settings, Terminal } from 'lucide-react';
 import { AnimatedLogo } from '../MorpheusLogo';
+import { ConnectMorpheusButton } from '../ConnectMorpheusButton';
 import { selectionLabel, useChatModel, type ChatEffort } from '../../store/chatModel';
 
 const EFFORTS: { id: ChatEffort; label: string }[] = [
@@ -155,6 +156,7 @@ export function StudioTopBar({
       </div>
 
       <div className="studio-topbar-right">
+        <ConnectMorpheusButton />
         <button type="button" className="studio-pill" onClick={() => onSettings('higgsfield')}
           title={higgsfield === 'connected' ? 'Higgsfield media generation is connected' : 'Connect Higgsfield to render images and video'}
           data-testid="topbar-higgsfield">

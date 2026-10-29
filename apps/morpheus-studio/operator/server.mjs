@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, listMerged, unwrap } from './tools.mjs';
+import { TOOLS, createLocalProject, listMerged, notConnected, unwrap } from './tools.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -973,7 +973,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
   const turnStore = runtime?.store ?? store;
   const media = mediaTools(person, mcp);
   const context = {
-    person, project, store: turnStore,
+    person, project, store: turnStore, local: LOCAL,
     ...(runtime && runtime.conversation.id !== LEGACY_CONVERSATION_ID ? { conversationId: runtime.conversation.id, workspaceId: runtime.conversation.workspace_id } : {}),
     operationReceipts: turnStore.operationReceipts,
     onLateToolResult: result => runtime?.lateToolNotices?.enqueue(person, project, result),
@@ -1235,7 +1235,11 @@ app.post('/studio-api/projects', route(async (req, res) => {
   const person = await personFor(req);
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
-  const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
+  const ctx = chatCtx(person, null);
+  let raw;
+  try { raw = await ctx.sa('story_atom_projects', { action: 'create', name }); }
+  catch (e) { if (LOCAL && notConnected(e)) { res.json(await createLocalProject(ctx, name)); return; } throw e; }
+  const made = unwrap(raw);
   if (!made?.project_id) throw fail(502, 'create_failed');
   await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
   res.json({ project_id: made.project_id, name: made.name ?? name });
