@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { imageGate } from './image-gate.mjs';
 
 const MODEL = 'gpt-image-2';
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
@@ -181,7 +182,7 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
       const full = PREFIX + String(prompt);
       const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
       const genOpts = { replicateToken: repToken, firstBase: Boolean(first_base) };
-      const made = await generate(key, fetchImpl, full, size, refs, genOpts);
+      const made = await imageGate.run(() => generate(key, fetchImpl, full, size, refs, genOpts));   // 6 at once, 10 s apart
       const { png, outputTokens } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = made.usd ?? (outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN);

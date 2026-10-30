@@ -1,3 +1,4 @@
+import './test-fast-image-gate.mjs';   // before any module that loads the image gate
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir } from 'node:fs/promises';

@@ -7,6 +7,7 @@
 // back unchanged. Nothing is stored: no rows, no money store, no files, no prompt, body or token in any log line.
 // Tokens are Story Atom access tokens checked at /internal/verify_token. They are never logged and never put in an error or a response.
 import { createHash } from 'node:crypto';
+import { imageGate } from './image-gate.mjs';
 import express from 'express';
 
 const BEARER = /^Bearer ([A-Za-z0-9._~+/-]{16,4096}=*)$/;
@@ -93,16 +94,16 @@ function buildRoutes(env) {
     openai: [
       { method: 'POST', re: /^v1\/responses$/, read: 'json', models: chatModels },
       { method: 'POST', re: /^v1\/chat\/completions$/, read: 'json', models: chatModels },
-      { method: 'POST', re: /^v1\/images\/generations$/, read: 'json', models: chatModels },
-      { method: 'POST', re: /^v1\/images\/edits$/, read: 'multipart', models: chatModels },
+      { method: 'POST', re: /^v1\/images\/generations$/, read: 'json', models: chatModels, image: true },
+      { method: 'POST', re: /^v1\/images\/edits$/, read: 'multipart', models: chatModels, image: true },
       { method: 'POST', re: /^v1\/audio\/transcriptions$/, read: 'multipart', models: transcribeModels },
     ],
     replicate: [
-      { method: 'POST', re: /^v1\/models\/([a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*)\/predictions$/, read: 'raw', models: replicateModels, modelFromPath: true },
+      { method: 'POST', re: /^v1\/models\/([a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*)\/predictions$/, read: 'raw', models: replicateModels, modelFromPath: true, image: true },
       { method: 'GET', re: /^v1\/predictions\/[a-z0-9]+$/, read: 'none', models: null },
     ],
     higgsfield: [
-      { method: 'POST', re: /^marketing-studio\/image\/flare$/, read: 'raw', models: null },
+      { method: 'POST', re: /^marketing-studio\/image\/flare$/, read: 'raw', models: null, image: true },
       { method: 'GET', re: /^requests\/[0-9a-f-]{36}\/status$/i, read: 'none', models: null },
     ],
   };
@@ -264,11 +265,13 @@ export function mountLocalServe(app, { verify, keys = {}, fetchImpl = fetch, log
 
     const headers = { authorization: spec.auth(key) };
     for (const name of FORWARD_HEADERS) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
-    const init = { method: req.method, headers, signal: AbortSignal.timeout(timeoutMs) };
+    const init = { method: req.method, headers };
     if (route.read !== 'none') init.body = body;
 
+    // Image submissions wait their turn at the image gate (6 at once, 10 s apart); the timeout starts when the request goes out.
+    const send = () => fetchImpl(spec.base + '/' + rest, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     let upstream;
-    try { upstream = await fetchImpl(spec.base + '/' + rest, init); }
+    try { upstream = await (route.image ? imageGate.run(send) : send()); }
     catch (error) {
       if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw apiError(504, 'upstream_timeout');
       throw apiError(502, 'upstream_unavailable');
