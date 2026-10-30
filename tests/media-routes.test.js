@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, NANO, GPT, SEEDREAM, providerArguments, routeOf } from '../src/core/execution/routes.js';
+import { ROUTES, NANO, GPT, providerArguments, routeOf } from '../src/core/execution/routes.js';
 import { priceSlot, waveItems, KINDS } from '../src/core/execution/waves.js';
 import { castSidebarLayout, BOARD } from '../src/core/compose/director-board.js';
 import { waveTools } from '../src/core/tools/waves.js';
@@ -10,14 +10,14 @@ const WS = 'workspace_0001';
 // Rectangles overlap when they share area (touching edges are fine).
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test('round 2: location step 1 is a Seedream 5 Flash draft (1 credit), text only or with the picked exploration picture as image 1; steps 2 and 3 stay Nano Banana edits', () => {
+test('round 2: location step 1 is a Nano Banana 2.1 draft (1.5 credits), text only or with the picked exploration picture as image 1; steps 2 and 3 stay Nano Banana edits', () => {
   const draft = ROUTES.location_draft;
-  assert.equal(draft.model, SEEDREAM);
+  assert.equal(draft.model, NANO);
   assert.equal(draft.fallback, null);
   assert.equal(draft.media_role, 'image_references', 'an optional image 1: the picked exploration picture');
   assert.equal(draft.tool, 'generate_image');
-  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: SEEDREAM, aspect_ratio: '16:9' });
-  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1);
+  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
+  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
 
   assert.equal(ROUTES.location_icon.model, NANO);
   assert.equal(ROUTES.location_icon.fallback, GPT);
@@ -49,7 +49,7 @@ test('time-point frame routes take the workspace aspect; storyboard keeps its 21
     assert.equal(r.fallback_args.aspect_ratio, undefined, name);
     assert.equal(r.wave, null, name);
     assert.equal(r.model, NANO, name);
-    assert.deepEqual(providerArguments(name).arguments.params, { model: NANO });
+    assert.deepEqual(providerArguments(name).arguments.params, { model: NANO, thinking_level: 'high', resolution: '1k' });
     assert.equal(priceSlot(WS, { node: 'time_point_0001', slot: name, time_point: 'time_point_0001' }).credits, 1.5, name);
   }
   assert.equal(ROUTES.storyboard.aspect, undefined);
@@ -153,7 +153,7 @@ test('the wave tools take kinds: optional, the five kinds only; default is all k
 test('prop_mode (one prop state at a time) is refused with prop_state_via_grid; the prop state grid still routes', () => {
   assert.throws(() => routeOf('prop_mode'), err => err.message === 'prop_state_via_grid' && err.status === 400 && err.details.route === 'prop_mode');
   assert.throws(() => providerArguments('prop_mode'), err => err.message === 'prop_state_via_grid');
-  assert.equal(routeOf('prop_grid').model, SEEDREAM);
+  assert.equal(routeOf('prop_grid').model, NANO);
   assert.equal(routeOf('prop_grid').aspect, 'grid');
   assert.equal(routeOf('cast_state').model, NANO, 'cast and location states stay Nano Banana');
   assert.equal(routeOf('location_state').model, NANO);

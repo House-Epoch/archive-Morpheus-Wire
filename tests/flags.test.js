@@ -44,7 +44,7 @@ test('rebase_choices: REBASE lists the stale rebuild in build order with its est
   const r = ok(await call('rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-00001',
     rebase: [{ node: 'character_julie', choice: 'rebase' }, { node: 'prop_locket', choice: 'keep_old' }, { node: 'location_kitchen', choice: 'edit_only' }] }));
   assert.deepEqual(r.rebuild.map(i => [i.key, i.route]), [['time_point_0001:storyboard:time_point_0001', 'storyboard']]);
-  assert.equal(r.estimate_credits, 3);
+  assert.equal(r.estimate_credits, 1.5);
   // The model's tool previews KEEP OLD and restores nothing: the edit stays current until the person presses.
   assert.deepEqual([r.restored, r.would_restore], [[], ['prop_locket']]);
   assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'prop_locket' })).links.map(l => l.media_id), [propEdit.media_id]);

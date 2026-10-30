@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { EXPLORATION_SLOT } from '../src/core/execution/exploration-import.js';
-import { ROUTES, SEEDREAM } from '../src/core/execution/routes.js';
+import { ROUTES, NANO } from '../src/core/execution/routes.js';
 import * as P from '../src/core/prompts/presets.js';
 import { orderPresetInputs, presetPrompt } from '../src/core/prompts/route-prompts.js';
 
@@ -111,7 +111,7 @@ test('a stale picture, or one linked under another slot, is not used: the draft 
 
 test('the route takes the picture as its image role, with the model and price unchanged', () => {
   assert.equal(ROUTES.location_draft.media_role, 'image_references');
-  assert.equal(ROUTES.location_draft.model, SEEDREAM);
+  assert.equal(ROUTES.location_draft.model, NANO);
   assert.equal(ROUTES.location_draft.fallback, null);
-  assert.deepEqual(ROUTES.location_draft.args, { aspect_ratio: '16:9' });
+  assert.deepEqual(ROUTES.location_draft.args, { aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
 });

@@ -285,7 +285,7 @@ export async function prepareProviderJob(ctx, p) {
       // The canvas is the shape of the cells (base + states): the dissect's square-cell check reads the same shape.
       const cells = fields.states.length + 1;
       if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
-      route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
+      route = { ...base, args: { ...base.args, aspect_ratio: propGridShape(cells).aspect_ratio } };
     }
     const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => {
       const cleanVrb = subtractDialogue(tp.verbatim, tp.dialogue);

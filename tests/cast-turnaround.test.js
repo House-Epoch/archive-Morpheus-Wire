@@ -32,9 +32,10 @@ test('the template is the shared 2048×1152 cast guide, pinned by size and sha25
   assert.ok((await castTemplateBytes()).equals(bytes), 'the loader returns the same bytes');
 });
 
-test('the cast route is a Seedream 5 Flash edit at 16:9 on the template size; identity variants and states stay Nano Banana edits', () => {
+test('the cast route is a Nano Banana 2.1 edit (high thinking) at 16:9 on the template size; identity variants and states stay Nano Banana edits', () => {
   const c = ROUTES.cast_turnaround;
-  assert.deepEqual([c.tool, c.model, c.args.aspect_ratio, c.size, c.fallback, c.media_role], ['generate_image', 'seedream_5_flash', '16:9', '2048x1152', null, 'image_references']);
+  assert.deepEqual([c.tool, c.model, c.args.aspect_ratio, c.size, c.fallback, c.media_role], ['generate_image', 'nano_banana_2_1', '16:9', '2048x1152', null, 'image_references']);
+  assert.equal(c.args.thinking_level, 'high');
   for (const r of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']) assert.equal(ROUTES[r].model, 'nano_banana_2_1', r);
   assert.equal(expectedRatio({ spec: { arguments: { params: c.args } } }), 16 / 9, 'the output check expects 16:9');
 });
@@ -90,7 +91,7 @@ test('prepare: image 1 is the service template, then the style reference, then t
   assert.equal(spec.medias_field, 'params.medias');
   assert.deepEqual(spec.arguments.params.medias, [{ role: 'image_references', value: TEMPLATE }, { role: 'image_references', value: STYLE }, { role: 'image_references', value: PHOTO }]);
   assert.equal(spec.arguments.params.prompt, castTurnaroundPrompt({ ...castFields, photo: true }).trim());
-  assert.deepEqual([spec.arguments.params.model, spec.arguments.params.aspect_ratio], ['seedream_5_flash', '16:9']);
+  assert.deepEqual([spec.arguments.params.model, spec.arguments.params.aspect_ratio], ['nano_banana_2_1', '16:9']);
 });
 
 test('prepare without a photo: two inputs (template, style) and no photo line', async () => {

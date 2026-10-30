@@ -69,7 +69,7 @@ test('item 1: cast_turnaround prompt is the code template of the graph fields; o
   await prepareProviderJob(h.ctx, prep('cast_turnaround', { graph, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] }));
   const params = h.spec().arguments.params;
   assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek' }).trim());
-  assert.deepEqual([params.model, params.aspect_ratio], ['seedream_5_flash', '16:9']);
+  assert.deepEqual([params.model, params.aspect_ratio], ['nano_banana_2_1', '16:9']);
   await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
   await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'invalid_request', 'an edit route still needs its caller prompt');
   // A state route needs its node and a confirmed state (6.5); its caller prompt stands and its one input is its own identity sheet.
@@ -228,7 +228,7 @@ test('item 6: an identity variant is priced as its own edit route, with its pare
   assert.equal(variant.parent, 'character_julie');
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1);
+  assert.equal(base.credits, 1.5);
   assert.equal(base.parent, undefined);
 });
 

@@ -89,7 +89,7 @@ test('fE: a required item with a route prices by that route (identity variant on
   assert.equal(variant.credits, 1.5);
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'reference' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1);
+  assert.equal(base.credits, 1.5);
   const required = [
     { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' },
     { node: 'prop_locket', slot: 'prop_base', route: 'prop_base', kind: 'reference' },

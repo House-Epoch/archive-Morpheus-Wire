@@ -170,7 +170,7 @@ test('storyboard wave through the platform path: one flare submission per board,
   const tps = [1, 2, 3].map(n => 'time_point_000' + n);
   sa.state.required.set(users[0] + ':' + PROJECT + ':' + WS, [{ node: tps[0], slot: 'storyboard', kind: 'board', time_point: tps[0], time_points: tps }]);
   const req = ok(await call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'dev-platform-wave-01' }));
-  assert.deepEqual(req.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), [[tps[0] + ':storyboard:' + tps[0], 'storyboard', 'nano_banana_2_1', 3, 3]]);
+  assert.deepEqual(req.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), [[tps[0] + ':storyboard:' + tps[0], 'storyboard', 'nano_banana_2_1', 3, 1.5]]);
   assert.equal(req.state, 'pending_approval');
   assert.equal(mock.calls.length, 0, 'freezing the wave reaches no provider');
 
@@ -202,7 +202,7 @@ test('storyboard wave through the platform path: one flare submission per board,
   const flare = mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT);
   assert.equal(flare.length, 1);
   assert.equal(flare[0].body.aspect_ratio, '21:9');
-  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['2k', 'high', 2]);
+  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['1k', 'high', 2], 'a 1k Nano storyboard stays 1k on the dev flare stand-in');
   assert.match(flare[0].body.prompt, /^Ink and watercolour, storm light\./);
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'response_received');
 
