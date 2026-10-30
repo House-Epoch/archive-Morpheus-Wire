@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dropFailure, dropTargetOf, nodeAt, pickPicture } from './node-drop.ts';
+
+test('dropTargetOf: characters, places and props take a picture; other nodes do not', () => {
+  assert.deepEqual(dropTargetOf({ id: 'character_mei', type: 'L4.CAST', label: 'Mei' }), { id: 'character_mei', name: 'Mei', kind: 'cast' });
+  assert.deepEqual(dropTargetOf({ id: 'location_bakery', type: 'L4.LOCATION', label: 'The Bakery' }), { id: 'location_bakery', name: 'The Bakery', kind: 'location' });
+  assert.deepEqual(dropTargetOf({ id: 'prop_locket', type: 'L4.PROP', label: 'Silver Locket' }), { id: 'prop_locket', name: 'Silver Locket', kind: 'prop' });
+  for (const type of ['TIME_POINT', 'L6.DIALOGUE', 'L6.WARDROBE', 'L6.MEDIA_STYLE', 'L5.BEAT']) assert.equal(dropTargetOf({ id: 'x', type, label: 'x' }), null, type);
+  assert.equal(dropTargetOf(null), null);
+});
+
+test('nodeAt: the navigator\'s own hit-test at the screen point', () => {
+  const mei = { id: 'character_mei', type: 'L4.CAST', label: 'Mei' };
+  const nav = { toWorld: (e: { clientX: number; clientY: number }) => ({ x: e.clientX - 10, y: e.clientY - 20 }), hit: (p: { x: number; y: number }) => (p.x === 90 && p.y === 80 ? mei : null) };
+  assert.equal(nodeAt(nav, 100, 100), mei);
+  assert.equal(nodeAt(nav, 0, 0), null);
+  // A navigator build without the hit-test drops nothing rather than throwing.
+  assert.equal(nodeAt({}, 100, 100), null);
+});
+
+test('pickPicture: the first PNG, JPEG or WebP; a GIF, a document or an oversized file is explained', () => {
+  const file = (name: string, type: string, size = 10) => ({ name, type, size }) as File;
+  const png = file('a.png', 'image/png');
+  assert.deepEqual(pickPicture([file('notes.pdf', 'application/pdf'), png]), { file: png });
+  assert.match((pickPicture([file('a.gif', 'image/gif')]) as { error: string }).error, /PNG, JPEG or WebP/);
+  assert.match((pickPicture([file('notes.pdf', 'application/pdf')]) as { error: string }).error, /Drop a picture/);
+  assert.match((pickPicture([file('big.jpg', 'image/jpeg', 26 * 1024 * 1024)]) as { error: string }).error, /too large/);
+});
+
+test('dropFailure: a refusal shows its own words; other codes read plainly', () => {
+  const refusal = Object.assign(new Error('picture_refused'), { detail: 'That picture cannot be Lily\'s reference: Lily is under eighteen.' });
+  assert.equal(dropFailure('Lily', refusal), refusal.detail);
+  assert.match(dropFailure('The Bakery', new Error('picture_link_failed')), /couldn’t be saved on The Bakery/);
+  assert.match(dropFailure('Scene 3', new Error('node_kind')), /character, place or prop/);
+});

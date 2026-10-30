@@ -23,6 +23,15 @@
 
 .st-room .st-graph-overlay { z-index: 2; background: #0b1020; }
 .st-room .st-graph .st-graph-status { top: 12px; left: 12px; bottom: auto; z-index: 3; }
+/* A picture dragged over the graph (node-drop.ts): a dashed frame that leaves the nodes visible, a banner naming where it lands, and
+   the save's outcome. None of it catches the pointer, so the navigator's own hit-test finds the node under the drop. */
+.st-room .st-node-drop { position: absolute; inset: 8px; z-index: 4; display: flex; justify-content: center; align-items: flex-start; border-radius: 16px; border: 2px dashed rgba(141, 240, 255, 0.45); pointer-events: none; }
+.st-room .st-node-drop span { margin-top: 14px; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 999px; background: rgba(6, 9, 16, 0.88); color: #c6cde0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-room .st-node-drop-on { border-color: #8df0ff; }
+.st-room .st-node-drop-on span { color: #f4f6fa; box-shadow: 0 0 0 1px #8df0ff; }
+.st-room .st-node-drop-status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(6, 9, 16, 0.92); color: #f4f6fa; font-size: 14px; pointer-events: none; }
+.st-room .st-node-drop-saved { box-shadow: 0 0 0 1px #6ee7a8; }
+.st-room .st-node-drop-failed { box-shadow: 0 0 0 1px #ff8a8a; color: #ffd6d6; }
 
 /* Panels stay mounted; inactive ones are hidden. */
 .st-room .st-pane { position: absolute; inset: 0; overflow: auto; }

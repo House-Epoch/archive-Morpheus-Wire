@@ -28,6 +28,7 @@ import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, 
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
+import { pictureOnNode } from './node-picture.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -1576,6 +1577,24 @@ app.post('/studio-api/cards/approve', route(async (req, res) => {
     res.json(out);
   } catch (error) {
     logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
+    throw error;
+  }
+}));
+// A picture the person dropped on a character, place or prop in the graph (studio/node-picture.mjs): uploaded first through
+// POST /studio-api/attachments, then made that node's identity picture here, with no chat turn.
+app.post('/studio-api/nodes/picture', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await pictureOnNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, files: store, user: person.id, project, body, runTool });
+    logLine({ kind: 'node_picture', project, node: out.node, node_kind: out.kind, media_id: out.media_id });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'node_picture_failed', project, error: error.message, detail: error.detail ?? null });
+    if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
     throw error;
   }
 }));

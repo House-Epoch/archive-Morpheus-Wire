@@ -12,6 +12,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
+import { dropFailure, dropTargetOf, nodeAt, pickPicture, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -59,8 +60,14 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
   return [...map.values()];
 }
 
-/** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
-function GraphPanel({ token, project }: { token: string; project: string }) {
+// A picture dragged over the graph: where it would land (null over empty space), then the save and how it went.
+type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'saving'; target: DropTarget } | { phase: 'saved'; target: DropTarget } | { phase: 'failed'; text: string };
+
+/**
+ * The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. A picture file dropped
+ * on a character, place or prop becomes its identity picture (onDropPicture: upload, then studio/node-picture.mjs).
+ */
+function GraphPanel({ token, project, onDropPicture }: { token: string; project: string; onDropPicture?: (file: File, target: DropTarget) => Promise<void> }) {
   const box = useRef<HTMLDivElement>(null);
   // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
@@ -73,6 +80,9 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const [, setRange] = useState<[number, number] | null>(null);
   const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
+  const [drop, setDrop] = useState<PictureDrop | null>(null);
+  const dropTimer = useRef(0);
+  useEffect(() => () => clearTimeout(dropTimer.current), []);
   useEffect(() => {
     setSlow(false);
     if (phase !== 'loading') return;
@@ -178,9 +188,60 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     void run();
     return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
+
+  // Drag a picture onto a node: the node under the pointer is ringed (the navigator's hover) and named; anywhere else drops nothing.
+  const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  // The node under the pointer, ringed as the navigator rings a hovered node, when it can take a picture; null elsewhere.
+  const targetAt = (e: DragEvent) => {
+    const nav = navRef.current;
+    const hit = nav ? nodeAt(nav, e.clientX, e.clientY) : null;
+    const target = dropTargetOf(hit);
+    if (nav) nav.hover = (target ? hit : null) as typeof nav.hover;
+    return target;
+  };
+  const unring = () => { if (navRef.current) navRef.current.hover = null; };
+  const busyDrop = drop?.phase === 'saving';
+  const onDragOver = (e: DragEvent) => {
+    if (!fileDrag(e) || !onDropPicture) return;
+    e.preventDefault();
+    const target = busyDrop ? null : targetAt(e);
+    e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+    if (busyDrop) return;
+    clearTimeout(dropTimer.current);
+    setDrop(d => d?.phase === 'over' && d.target?.id === target?.id ? d : { phase: 'over', target });
+  };
+  const onDragLeave = (e: DragEvent) => {
+    if (!fileDrag(e) || (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) return;
+    setDrop(d => (d?.phase === 'over' ? null : d));
+    unring();
+  };
+  const onDrop = (e: DragEvent) => {
+    if (!fileDrag(e) || !onDropPicture) return;
+    e.preventDefault();
+    const target = busyDrop ? null : targetAt(e);
+    unring();
+    if (busyDrop) return;
+    if (!target) { setDrop(null); return; }
+    const picked = pickPicture(Array.from(e.dataTransfer.files));
+    const settle = (next: PictureDrop) => { setDrop(next); clearTimeout(dropTimer.current); dropTimer.current = window.setTimeout(() => setDrop(null), next.phase === 'saved' ? 4000 : 8000); };
+    if ('error' in picked) { settle({ phase: 'failed', text: picked.error }); return; }
+    setDrop({ phase: 'saving', target });
+    onDropPicture(picked.file, target).then(() => settle({ phase: 'saved', target }), error => settle({ phase: 'failed', text: dropFailure(target.name, error) }));
+  };
   return (
-    <div className="st-graph">
+    <div className="st-graph" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div ref={box} className="st-graph-root" />
+      {drop?.phase === 'over' ? (
+        <div className={'st-node-drop' + (drop.target ? ' st-node-drop-on' : '')} data-testid="node-drop">
+          <span>{drop.target ? `Drop to set ${drop.target.name}’s picture` : 'Drop on a character, place or prop'}</span>
+        </div>
+      ) : null}
+      {drop && drop.phase !== 'over' ? (
+        <p className={'st-node-drop-status st-node-drop-' + drop.phase} role={drop.phase === 'failed' ? 'alert' : 'status'} data-testid="node-drop-status">
+          {drop.phase === 'saving' ? <><span className="st-spin" aria-hidden="true" />Saving on {drop.target.name}…</>
+            : drop.phase === 'saved' ? <>Saved on {drop.target.name}</> : drop.text}
+        </p>
+      ) : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
@@ -619,6 +680,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const ids = shown.map(x => x.id);
     await studio(token, '/cards/approve', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, explore_ids: ids }) });
     setStamps(s => ({ ...s, [ids.join(',')]: 'approve' }));
+    reconcileNow.current();
+  };
+  // A picture dropped on a character, place or prop in the graph: uploaded like any chat file, then made that node's identity picture
+  // through the Studio at once, with no chat turn (studio/node-picture.mjs). The conversation records it, so the chat shows it.
+  const dropPicture = async (file: File, target: DropTarget) => {
+    const a = await studio<ChatFile>(token, '/attachments?project=' + encodeURIComponent(project) + '&conversation_id=' + encodeURIComponent(conversationIdRef.current) + '&name=' + encodeURIComponent(file.name),
+      { method: 'POST', body: file, headers: { 'Content-Type': file.type } });
+    await studio(token, '/nodes/picture', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node: target.id, attachment_id: a.id }) });
     reconcileNow.current();
   };
   const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string) => {
@@ -1069,7 +1138,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />
