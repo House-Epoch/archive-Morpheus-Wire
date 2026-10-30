@@ -522,11 +522,14 @@ test('cast edit: frozen on cast_edit at 1:1 with its two pictures, paid on the p
   const payerOf = async (user, person, named = {}) => { asked.push(named); return { payer: named.payer ?? 'wallet', usable: true }; };
   const images = createImages({ dir, wallet, higgsfield: higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl }), mw: mw.mw, jobRoute: ROUTE, press: pressed.press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
   const pics = ['media_' + 'a'.repeat(32), 'media_' + 'b'.repeat(32)];
-  const v = await images.request('u1', { ...base, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids: pics, route: CAST_EDIT.route }, { person: 'P' });
+  // The style sheet is linked in a tag role, so it names its node; a fresh sketch upload names none.
+  const v = await images.request('u1', { ...base, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids: [pics[0], { media_id: pics[1], node: 'media_style_look' }], route: CAST_EDIT.route }, { person: 'P' });
   assert.deepEqual([v.payer, v.route, v.status], ['higgsfield', 'cast_edit', 'awaiting_approval']);
   const prep = mw.calls[0].args;
   assert.deepEqual([prep.route, prep.tool, prep.arguments.params.aspect_ratio], ['cast_edit', 'generate_image', '1:1']);
-  assert.deepEqual(prep.inputs.map(i => i.media_id), pics, 'image 1 the character, image 2 the style sheet');
+  assert.deepEqual(prep.inputs, [{ role: 'image_references', media_id: pics[0] }, { role: 'image_references', media_id: pics[1], node: 'media_style_look' }],
+    'image 1 the character, image 2 the style sheet under its node');
+  assert.equal((await codeOf(images.request('u1', { ...base, reference_media_ids: [{ media_id: pics[0], node: 'bad node!' }], route: CAST_EDIT.route }, { person: 'P' }))).code, 'invalid_references');
   await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
   await images.jobOf(v.image_id);
   assert.equal((await images.get('u1', v.image_id)).status, 'done');
