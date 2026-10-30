@@ -1,7 +1,6 @@
 import { Application as e, Container as t, Graphics as n, Sprite as r, Text as i, Texture as a } from "pixi.js";
 import { forceCollide as o, forceLink as s, forceManyBody as c, forceSimulation as l, forceY as u } from "d3-force";
 import { animate as d } from "motion";
-import { detailHtml as mwDetailHtml, panelAct as mwPanelAct } from "./mw-panel.js"; // MW patch (panel-lead, 2026-10-28, Nik): the single details panel
 //#region src/types.ts
 var f = [
 	"L6",
@@ -151,8 +150,11 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
           <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
-          <div data-win class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-focus/70"></div>
-          <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
+          <div data-win title="Drag to move the window; drag an edge to resize it" style="height:14px;background:rgba(92,200,255,.14);border:1px solid rgba(92,200,255,.55);touch-action:none" class="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full active:cursor-grabbing">
+            <div style="position:absolute;left:6px;right:6px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
+            <div data-win-edge="l" style="position:absolute;left:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
+            <div data-win-edge="r" style="position:absolute;right:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
+          </div>
         </div>
       </div>
       <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
@@ -175,7 +177,6 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			bar: r("bar"),
 			track: r("track"),
 			win: r("win"),
-			thumb: r("thumb"),
 			span: r("span"),
 			spanVal: r("spanval"),
 			hud: r("hud")
@@ -505,7 +506,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 	}
 	snapAppearance() {
 		let e = this.selected ?? this.hover, t = e ? this.scopedNeighbours(e) : null;
-		for (let n of this.sim.nodes()) n.r = n.type === S ? mwTpR(n, this) : mwR(n, this), n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
+		for (let n of this.sim.nodes()) n.r = n.type === S ? n.act ? 7 : 4 : n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6, n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
 	}
 	freezeLayout(e = new Set(this.sim.nodes().map((e) => e.id))) {
 		this.keepLayout = !0, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
@@ -668,7 +669,6 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		return t;
 	}
 	visible(e) {
-		if (/(^|\.)(note|notes|tp_?note|time_?point_?note|explore_note)$/i.test(e.type || "")) return !1; if (/^time_?point_?\d+\s+notes?$/i.test(String(e.label ?? e.name ?? "").trim())) return !1; // MW patch (navigator, 2026-10-28, Nik): time point notes are for the model only
 		return e.type === S ? !0 : this.solo.size ? this.solo.has(e.type) || this.solo.has(e.level) || this.solo.has(e.id) : !this.hiddenLevels.has(e.level) && !this.hiddenTypes.has(e.type) && !this.hiddenNodes.has(e.id);
 	}
 	releaseFrame(e) {
@@ -676,7 +676,6 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		t && (this.frameImages.delete(e), t.image.onload = t.image.onerror = null, t.container.destroy({ children: !0 }), t.texture?.destroy(!0));
 	}
 	frameSize(e) {
-		{ const q = mwFrame(e, this); if (q) return q; }
 		let t = this.W / Math.max(1, this.span), n = e.type === S ? Math.min(66, Math.max(22, t * .7)) : Math.max(34, e.r * 2);
 		if (E(e.type)) {
 			let t = Math.max(44, Math.min(76, e.r * 2.6));
@@ -747,7 +746,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		}
 		let a = this.selected ?? this.hover, o = a ? this.scopedNeighbours(a) : null;
 		for (let e of i) {
-			let t = mwR(e, this), n = mwTpR(e, this), r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
+			let t = e.act ? Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0)) : 2.6, n = e.act ? 7 : 4, r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
 			e.r += ((e.type === S ? n : t) - e.r) * .14, e.a += (r - e.a) * .14;
 		}
 		let s = this.edgeG.clear(), c = this.nodeG.clear(), l = new Set(i);
@@ -1060,7 +1059,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 				t.node.fx = e.x, t.node.fy = e.y, this.reheat(.15);
 			}
 		}), e.addEventListener("pointerup", (e) => {
-			t?.node && (t.node.fx = void 0, t.node.fy = void 0), this.nodeDragActive = !1, t?.node && t.moved && (this.userLayoutChange(), this.reheat(.15)), t && !t.moved && this.mwClick(e), t = null, this.opts.onViewChange?.();
+			t?.node && (t.node.fx = void 0, t.node.fy = void 0), this.nodeDragActive = !1, t?.node && t.moved && (this.userLayoutChange(), this.reheat(.15)), t && !t.moved && this.select(this.hit(this.toWorld(e))), t = null, this.opts.onViewChange?.();
 		}), e.addEventListener("pointercancel", () => {
 			t?.node && (t.node.fx = t.node.fy = void 0, this.userLayoutChange(), this.reheat(.15)), this.nodeDragActive = !1, t = null;
 		}), e.addEventListener("pointerleave", () => {
@@ -1079,8 +1078,31 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		});
 		let i = () => {
 			r = this.timelineDragActive = !1, this.keepLayout || (this.userLayoutChange(), this.reheat(.18));
+		}, a = null;
+		this.el.win.addEventListener("pointerdown", (e) => {
+			e.stopPropagation(), e.preventDefault();
+			let [t, r] = this.windowRange();
+			a = {
+				mode: e.target.dataset?.winEdge ?? "move",
+				pointer: n(e),
+				lo: t,
+				hi: r,
+				center: this.center
+			}, this.timelineDragActive = !0, this.el.win.setPointerCapture(e.pointerId);
+		}), this.el.win.addEventListener("pointermove", (e) => {
+			if (!a) return;
+			let t = Math.round(n(e) - a.pointer), r = Math.max(0, this.tps.length - 1);
+			if (a.mode === "move") {
+				this.setWindow(a.center + t);
+				return;
+			}
+			let i = a.mode === "l" ? Math.max(0, Math.min(a.hi, a.lo + t)) : a.lo, o = (a.mode === "r" ? Math.max(a.lo, Math.min(r, a.hi + t)) : a.hi) - i + 1;
+			this.setWindow(i + Math.floor((o - 1) / 2), o);
+		});
+		let o = () => {
+			a && (a = null, i());
 		};
-		this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
+		this.el.win.addEventListener("pointerup", o), this.el.win.addEventListener("pointercancel", o), this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
 			let t = e.target.tagName;
@@ -1097,8 +1119,6 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			let { act: r, key: i = "" } = n.dataset, a = (e) => e.has(i) ? e.delete(i) : e.add(i);
 			r === "level" && a(this.hiddenLevels), r === "type" && a(this.hiddenTypes), r === "node" && a(this.hiddenNodes), r === "solo" && a(this.solo), r === "fold" ? (a(this.open), this.renderVis(), this.opts.onViewChange?.()) : (r === "tps" && (this.anchored = !this.anchored), r === "reset" && (this.hiddenLevels.clear(), this.hiddenTypes.clear(), this.hiddenNodes.clear(), this.solo.clear(), this.anchored = !0), this.userLayoutChange(), this.commit(.5), this.opts.onViewChange?.());
 		}), this.el.detail.addEventListener("click", (e) => {
-			let a = e.target.closest("[data-mwp-act]"); // MW patch (panel-lead, 2026-10-28, Nik): panel close and show all
-			if (a) return mwPanelAct(this, a.dataset.mwpAct, a.dataset.key ?? "");
 			let t = e.target.closest("[data-node]");
 			if (!t) return;
 			let n = this.nodes.get(t.dataset.node);
@@ -1120,16 +1140,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			this.gRaf = requestAnimationFrame(e);
 		}
 	}
-	// MW patch (panel-lead, 2026-10-28, Nik): the second click of a double-click keeps the node the first one opened
-	// (opening the slide-out narrows the stage and moves the graph under the pointer).
-	mwClick(e) {
-		let t = this._mwLast;
-		if (t && e.timeStamp - t.t < 450 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) return void (this._mwLast = null);
-		let n = this.hit(this.toWorld(e));
-		this._mwLast = n ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null, this.select(n);
-	}
 	select(e) {
-		e && !this.panelOpen && this.setPanelOpen(!0); // MW patch (panel-lead, 2026-10-28, Nik): a click on a node opens the slide-out
 		e !== this.selected && this.clearDetailScrollRestore(), this.selected = e, this.renderDetail(), this.renderVis(), this.reheat(e ? .35 : .15), this.opts.onSelect?.(e ? {
 			id: e.id,
 			type: e.type,
@@ -1251,22 +1262,22 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		this.barMotion = [];
 		let t = this.tps.length;
 		if (!t) {
-			this.el.win.style.opacity = this.el.thumb.style.opacity = "0";
+			this.el.win.style.opacity = "0";
 			return;
 		}
 		let n = this.el.track.getBoundingClientRect(), r = this.el.bar.getBoundingClientRect(), i = (e) => n.left - r.left + e / Math.max(t - 1, 1) * n.width, [a, o] = this.windowRange();
-		this.el.win.style.opacity = this.el.thumb.style.opacity = "1";
+		this.el.win.style.opacity = "1";
 		let s = {
 			type: "spring",
 			stiffness: 420,
 			damping: 38
 		}, c = {
-			left: `${i(a)}px`,
-			width: `${Math.max(3, i(o) - i(a))}px`
-		}, l = { left: `${i(this.center)}px` };
-		e ? this.barMotion = [d(this.el.win, c, s), d(this.el.thumb, l, s)] : (Object.assign(this.el.win.style, c), Object.assign(this.el.thumb.style, l));
-		let u = this.stats();
-		this.el.hud.style.display = "none", `${u.nodes}${u.edges}${a + 1}${o + 1}${t}`;
+			left: `${i(a) - 6}px`,
+			width: `${Math.max(12, i(o) - i(a)) + 12}px`
+		};
+		e ? this.barMotion = [d(this.el.win, c, s)] : Object.assign(this.el.win.style, c);
+		let l = this.stats();
+		this.el.hud.style.display = "none", `${l.nodes}${l.edges}${a + 1}${o + 1}${t}`;
 	}
 	open = /* @__PURE__ */ new Set();
 	panelMarkup = /* @__PURE__ */ new WeakMap();
@@ -1382,8 +1393,35 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			this.replacePanel(this.el.detail, "", !1), this.detailNode = void 0;
 			return;
 		}
-		// MW patch (panel-lead, 2026-10-28, Nik): the panel markup lives in mw-panel.js.
-		let s = mwDetailHtml(this, e, { typeHue: v, looks: b }), c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
+		let t = [...this.scopedNeighbours(e)].map((e) => this.nodes.get(e)), n = {};
+		for (let e of t) (n[e.type] ??= []).push(e);
+		let r = (n[S] ?? []).sort((e, t) => e.timeIndex - t.timeIndex);
+		delete n[S];
+		let i = A(e), a = Object.entries(e.props ?? {}).filter(([e, t]) => t != null && !x(e, t)), o = (e) => Array.isArray(e) ? e.map(o).join(" · ") : typeof e == "object" ? JSON.stringify(e, null, 2) : String(e), s = `
+      ${e.thumbnail_url ? `<img data-preview src="${y(e.thumbnail_url)}" alt="${y(e.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ""}
+      ${e.media?.length ? `
+        <section class="mb-4" aria-label="Linked media">
+          <div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Media · ${e.media.length}</div>
+          <div data-scroll-key="media-gallery" data-media-gallery class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
+            ${e.media.map((e) => `<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
+              <img src="${y(e.thumbnail_url)}" alt="${y(e.label || e.role)}" loading="lazy" class="h-28 w-full rounded-md object-contain" data-media-id="${y(e.media_id)}">
+              <figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300" title="${y(e.label || e.role)}">${y(e.label || e.role)}</figcaption>
+              ${e.time_point ? `<button data-node="${y(e.time_point)}" class="px-1 text-[9px] text-focus hover:underline">Time point ${(this.nodes.get(e.time_point)?.timeIndex ?? 0) + 1}</button>` : ""}
+              ${e.section === "profile" ? "<span class=\"block px-1 text-[9px] text-ink-400\">Profile reference</span>" : ""}
+            </figure>`).join("")}
+          </div>
+        </section>` : ""}
+      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${i} 80% 72%)">${e.type === S ? "Time point " + (e.timeIndex + 1) : y(e.level + " · " + g(e.type))}</div>
+      <div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
+      <div class="mt-1 text-ink-300">${t.length} connections${e.type === S ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
+      ${a.length ? `<div class="mt-3 space-y-1">${a.map(([e, t]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${y(e)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${y(o(t))}</span></div>`).join("")}</div>` : ""}
+      ${b(e.props?.identities, e.media, (e) => {
+			let t = this.nodes.get(e)?.timeIndex;
+			return t == null ? null : t + 1;
+		})}
+      ${r.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${r.map((e) => `<button data-node="${e.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(e.timeIndex) ? "border-ink-100 bg-ink-100 text-ink-900" : "border-ink-700 text-ink-300 hover:border-ink-300"}">${e.timeIndex + 1}</button>`).join("")}</div>` : ""}
+      ${Object.entries(n).map(([e, t]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${v(e)} 80% 62%)"></span>${y(g(e))} · ${t.length}</div>
+        ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
 		if (this.detailNode = e.id, c) {
 			let e = this.el.detail.querySelector("[data-preview]");
 			e?.addEventListener("error", () => e.remove(), { once: !0 });
@@ -1392,56 +1430,3 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 };
 //#endregion
 export { M as GraphNavigator, f as LEVELS, m as LEVEL_HUE, p as LEVEL_NAMES, _ as TYPE_HUE, b as castLooksHtml, y as esc, x as hiddenProp, h as levelOf, v as typeHue, g as typeName };
-
-// MW patch (navigator, 2026-10-28, Nik): node size follows the free space around each node.
-// Characters up to a 512 px circle (r 256), locations up to 512 on the long side, time points with media up to 1K;
-// never below the old size; shrinks when neighbours compete (collision keeps comfortable spacing).
-const MW_MAX = { cast: 256, place: 160, tp: 512, other: 90 };
-const mwIsCast = (t) => /(^|\.)(cast|character)$/i.test(t || "");
-const mwIsPlace = (t) => /(^|\.)(location|place|setting)$/i.test(t || "");
-function mwGap(nav) {
-  const now = Math.floor(performance.now() / 250);
-  if (nav._mwGapT === now && nav._mwGap) return nav._mwGap;
-  nav._mwGapT = now; nav._mwGap = nav._mwGap || new Map();
-  try {
-    const all = nav.sim && typeof nav.sim.nodes === "function" ? nav.sim.nodes() : [];
-    const act = all.filter((q) => q.act && Number.isFinite(q.x) && (mwIsCast(q.type) || mwIsPlace(q.type) || q.type === "TIME_POINT"));
-    const pts = all.filter((q) => q.act && Number.isFinite(q.x)), gap = new Map();
-    if (pts.length > 4000) return nav._mwGap;
-    for (const a of act) {
-      let d = Infinity;
-      for (const o of pts) if (o !== a) { const h = Math.hypot(o.x - a.x, o.y - a.y) - (o._mwR ?? o.r ?? 4); if (h < d) d = h; }
-      gap.set(a.id, d);
-    }
-    nav._mwGap = gap;
-  } catch (err) { console.warn("mwGap", err); }
-  return nav._mwGap;
-}function mwFit(e, nav, min, max) {
-  // MW patch (navigator, 2026-10-28, Nik): cast wins the space; locations shrink to make room.
-  const share = mwIsCast(e.type) ? 0.6 : mwIsPlace(e.type) ? 0.22 : 0.45;
-  const g = mwGap(nav).get(e.id); const room = Number.isFinite(g) ? g * share : max;
-  const prev = e._mwR ?? min, want = Math.max(min, Math.min(max, room));
-  const r = prev + (want - prev) * 0.08; e._mwR = r; return r;
-}
-function mwR(e, nav) {
-  if (!e.act) return 2.6;
-  const base = Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0));
-  const w = Math.min(1, 0.35 + Math.sqrt(e.sdeg ?? 0) / 6);
-  if (!mwIsCast(e.type) && !mwIsPlace(e.type)) return base;
-  const max = mwIsCast(e.type) ? MW_MAX.cast : MW_MAX.place * w;
-  return mwFit(e, nav, base, Math.max(base, max));
-}
-function mwTpR(e, nav) {
-  if (!e.act) return 4;
-  const media = nav.frameImages && nav.frameImages.has && nav.frameImages.has(e.id);
-  return media ? mwFit(e, nav, 7, MW_MAX.tp) : 7;
-}// MW patch (navigator, 2026-10-28, Nik): frames. Cast = circle up to 512; locations = native aspect, long side up to 512;
-// time points with media = native aspect, long side up to 1024. Everything else keeps its old frame.
-function mwFrame(e, nav) {
-  const r0 = e.thumbnail_ratio, ratio = typeof r0 == "number" && Number.isFinite(r0) && r0 > 0 ? Math.max(.44, Math.min(2.5, r0)) : 16 / 9;
-  const side = (L) => ratio >= 1 ? { w: L, h: L / ratio } : { w: L * ratio, h: L };
-  if (mwIsCast(e.type)) { const d = Math.max(34, Math.min(512, (e.r || 17) * 2)); return { w: d, h: d }; }
-  if (mwIsPlace(e.type)) return side(Math.max(34, Math.min(512, (e.r || 17) * 2)));
-  if (e.type === S && (e._mwR ?? 0) > 12) return side(Math.max(54, Math.min(1024, e._mwR * 2)));
-  return null;
-}
