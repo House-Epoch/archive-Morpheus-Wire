@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { safeError } from '../src/core/app.js';
 import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
 import { fetchProviderOutput } from '../src/core/execution/provider-output.js';
-import { ROUTES, SEEDREAM, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
+import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { toolContractHash } from '../src/core/execution/provider-session.js';
 
 // Provider job guards (gaps 1, 3, 14): a fake provider session and a fake execution store, so the code paths run without
@@ -130,19 +130,19 @@ test('ambiguous image job cannot be manually resubmitted', async () => {
 test('route arguments: omitted values take the route table, a different model or ratio is refused as route_mismatch', () => {
   const cast = ROUTES.cast_turnaround;
   const applied = routeArguments('cast_turnaround', cast, { params: { prompt: PROMPT } }, 'params.prompt');
-  assert.deepEqual(applied.params, { prompt: PROMPT, model: SEEDREAM, aspect_ratio: '16:9' });
+  assert.deepEqual(applied.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high' });
 
   assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: GPT } }, 'params.prompt'), err => {
     assert.equal(err.message, 'route_mismatch'); assert.equal(err.status, 400);
     assert.deepEqual(err.details, { route: 'cast_turnaround', fields: ['model'] }); return true;
   });
 
-  assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: NANO, aspect_ratio: '9:16' } }, 'params.prompt'),
+  assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: GPT, aspect_ratio: '9:16' } }, 'params.prompt'),
     err => err.message === 'route_mismatch' && err.details.fields.join() === 'model,aspect_ratio');
   assert.throws(() => routeArguments('cast_turnaround', cast, { params: { aspect_ratio: '9:16' } }, 'params.prompt'),
     err => err.message === 'route_mismatch' && err.details.fields.join() === 'aspect_ratio');
   // The route's own values pass unchanged.
-  assert.equal(routeArguments('cast_turnaround', cast, { params: { model: SEEDREAM, aspect_ratio: '16:9' } }, 'params.prompt').params.aspect_ratio, '16:9');
+  assert.equal(routeArguments('cast_turnaround', cast, { params: { model: NANO, aspect_ratio: '16:9' } }, 'params.prompt').params.aspect_ratio, '16:9');
 });
 
 test('route arguments: a workspace route accepts the nine workspace ratios and refuses any other', () => {
@@ -174,7 +174,7 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
     prompt_field: 'params.prompt', prompt: PROMPT, arguments: { params: {} } };
   await prepareProviderJob(h.ctx, prep);
   const spec = called(h, 'prepare')[0].p.spec;
-  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9' });
+  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high' });
 
   h.calls.length = 0;
   await assert.rejects(prepareProviderJob(h.ctx, { ...prep, arguments: { params: { model: GPT } } }), err => err.message === 'route_mismatch' && err.details.fields.join() === 'model');

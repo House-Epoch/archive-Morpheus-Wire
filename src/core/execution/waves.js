@@ -93,9 +93,9 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
-    for (const required of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
-      // A person's base sheet is made cell by cell (cast_cells, EJ 2026-10-26); an age variant keeps its own route.
-      const r = required.slot === 'cast_turnaround' && !required.route ? { ...required, slot: 'cast_cells' } : required;
+    for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
+      // A person's base sheet was made cell by cell on OpenAI (cast_cells, EJ 2026-10-26). Nik 2026-10-29: every image but exploration
+      // is Nano Banana 2.1, so the base sheet is the cast_turnaround route again (one edit of the cast guide); an age variant keeps its own route.
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.

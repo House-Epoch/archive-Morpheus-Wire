@@ -46,7 +46,7 @@ test('a prop slice fills the prop base and the state grid fields, so they need n
 });
 
 test('the prop state grid is still the only route for prop states; the per-state route is refused', () => {
-  assert.equal(ROUTES.prop_grid.model, 'seedream_5_flash');
+  assert.equal(ROUTES.prop_grid.model, 'nano_banana_2_1');
   assert.throws(() => routeOf('prop_mode'), err => err.message === 'prop_state_via_grid');
   assert.throws(() => providerArguments('prop_mode', {}, {}), err => err.message === 'prop_state_via_grid');
   assert.equal(routeOf('cast_state').model, NANO);

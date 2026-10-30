@@ -1,10 +1,10 @@
 // The route table (docs/samo 04 + 12 MEDIA WIRING, DECIDED · MODEL ROUTES): which model makes which generation, at what
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
-//   Seedream 5 Flash      cast turnaround (EDIT of the template: image 1 template, image 2 style, optional image 3 photo; 1 credit) + prop grid (text-only, 1 credit)
-//                         + location step 1 draft (text only, or image 1 = the picked exploration picture of the place; 1 credit)
-//   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare high is its fallback
-//   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
+//   Nano Banana 2.1       EVERY image (Nik 2026-10-29 22:45 MST: everything except exploration), thinking_level high: cast turnaround
+//                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
+//                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
+//                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
 import { coded } from '../prompts/route-prompts.js';
@@ -18,9 +18,15 @@ export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECO
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 // ratio 'workspace' = the person's chosen shape for the workspace: no aspect_ratio is written here, prepare fills it in.
 const aspectArgs = ratio => (ratio === 'workspace' ? {} : { aspect_ratio: ratio });
-const text = (ratio, extra = {}) => ({ ...IMAGE, model: SEEDREAM, args: aspectArgs(ratio), fallback: null, ...extra });
+// Nik 2026-10-29 22:45 MST: Nano Banana 2.1, high thinking, medium quality. Higgsfield's nano_banana_2_1 takes thinking_level
+// (minimal | medium | high, default medium) and resolution (1k | 2k | 4k, default 1k); it has NO quality field and no `thinking`
+// field (Higgsfield models_explore, checked 2026-10-29), so only thinking_level is set here and resolution stays per route.
+export const NANO_ARGS = Object.freeze({ thinking_level: 'high' });
+const nanoArgs = (ratio, extra = {}) => ({ ...NANO_ARGS, ...aspectArgs(ratio), ...extra });
+// A text-only (or single-input) Nano Banana 2.1 image with no fallback: the routes that were Seedream 5 Flash until 2026-10-29.
+const text = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio), fallback: null, ...extra });
 // Nik 2026-10-18: Nano Banana 2.1 for every edit / multi-ingredient image, even at 1.5 vs GPT medium.
-const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: aspectArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'high', ...aspectArgs(ratio) },
+const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'high', ...aspectArgs(ratio) },
   ...(ratio === 'workspace' ? { aspect: 'workspace' } : {}), ...extra });
 // Source sizes (Figma 413:2401): cast/location views 16:9 2048×1152, icon and prop 1:1 2048×2048. Recorded as `size` on the
 // route; the provider tool takes aspect_ratio, not a pixel size, so `size` is not sent with the job.
@@ -32,27 +38,27 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 export const ROUTES = Object.freeze({
   // Round 2 (Nik): an EDIT call on the service template; the inputs are set in prepareProviderJob (orderPresetInputs).
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
-  // CAST SHEET BY CELLS (EJ 2026-10-26): the wave's cast sheet. Seven low-quality OpenAI pictures, one per cell of the cast guide, run
-  // by code (compose/cast-cells.js), not a provider job; priced per picture (cells x the table price, EJ: 0.1 credit each).
+  // CAST SHEET BY CELLS (EJ 2026-10-26): seven low-quality OpenAI pictures, one per cell of the cast guide, run by code
+  // (compose/cast-cells.js), not a provider job; priced per picture (cells x the table price, EJ: 0.1 credit each). Since Nik's
+  // 2026-10-29 Nano Banana rule a wave no longer picks it (waves.js): the cast sheet is cast_turnaround again. Kept for its history.
   cast_cells: { code: 'cast_cells', model: OPENAI_GPT, args: { quality: 'low' }, cells: 7, fallback: null, wave: 'references', size: '2048x1152', max_jobs: 2 },
-  // Prop base (round 2, Nik): text only, Seedream 5 Flash, 1:1. No template, no style image; the STYLE LINE is text.
-  prop_base: { ...IMAGE, model: SEEDREAM, args: aspectArgs('1:1'), fallback: null, wave: 'references', size: SQUARE, max_jobs: 2 },
-  // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input. Seedream 5 Flash, 1 credit.
+  // Prop base (round 2, Nik): text only, 1:1. No template, no style image; the STYLE LINE is text.
+  prop_base: text('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
+  // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input.
   // aspect 'grid': the canvas is the ratio of cols × rows for the cell count (propGridShape), set at prepare.
-  prop_grid: { ...IMAGE, model: SEEDREAM, args: {}, fallback: null, aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 },
+  prop_grid: text('workspace', { aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 }),
   identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
   cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
   person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),
   wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
   condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid, Seedream 5 Flash). A single per-state
+  // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid). A single per-state
   // job is refused by routeOf (prop_state_via_grid); the entry stays so the table names the refused route.
   prop_mode: { ...edit('1:1', { wave: null, size: SQUARE, max_jobs: 2 }), refused: 'prop_state_via_grid' },
-  // Step 1 of a location: dollhouse top-down draft, Seedream 5 Flash, 1 credit (round 2 locked routes; the earlier Nano Banana draft
-  // is superseded). Text only, unless the person picked an exploration picture of the place: then it is image 1 (the optional
-  // step exploration, jobs.js). Steps 2 and 3 are Nano Banana 2.1 edits.
-  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null, media_role: 'image_references',
-    wave: 'references', size: LANDSCAPE, max_jobs: 2 },
+  // Step 1 of a location: dollhouse top-down draft (Seedream 5 Flash in round 2; Nano Banana 2.1 since 2026-10-29). Text only,
+  // unless the person picked an exploration picture of the place: then it is image 1 (the optional step exploration, jobs.js).
+  // Steps 2 and 3 are Nano Banana 2.1 edits.
+  location_draft: text('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   location_state: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
@@ -63,12 +69,13 @@ export const ROUTES = Object.freeze({
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
-  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k', quality: 'high', thinking: 'high' }, fallback_args: { variant: 'flare', quality: 'high', aspect_ratio: '21:9' }, max_jobs: 2 }),
+  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: nanoArgs('21:9', { resolution: '4k' }), fallback_args: { variant: 'flare', quality: 'high', aspect_ratio: '21:9' }, max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 21:9 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
   frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
-  comic_page: { ...IMAGE, wave: 'output', model: GPT, args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' }, max_jobs: 2 },
+  // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
+  comic_page: edit('2:3', { wave: 'output', args: nanoArgs('2:3', { resolution: '2k' }), fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   clip: { tool: 'generate_video', media_role: 'image_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
