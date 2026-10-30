@@ -11,7 +11,7 @@ const KEY = 'id:secret-studio-key';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const JOB = 'job_' + 'b2'.repeat(16);
 const MEDIA = 'media_' + 'c3'.repeat(16);
-const ROUTE = { route: 'image_free', tool: 'generate_image' };
+const ROUTE = { route: 'studio_image', tool: 'generate_image' };
 const CARD_HASH = 'a7'.repeat(32);
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
@@ -74,8 +74,9 @@ async function imagesWith({ dir, stub, wallet, payer, usable = true, mwStub = st
   const state = { payer, usable, seen: [] };
   const payerOf = async (user, person) => { state.seen.push({ user, person }); return { payer: state.payer, usable: state.usable }; };
   const pressed = pressStub || stubPress({ mw: mwStub });
-  const images = createImages({ dir, wallet, higgsfield, mw: mwStub.mw, jobRoute, press: press === undefined ? pressed.press : press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
-  return { images, state, mw: mwStub, press: pressed };
+  const notes = [];
+  const images = createImages({ dir, wallet, higgsfield, mw: mwStub.mw, jobRoute, press: press === undefined ? pressed.press : press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl, record: async e => { notes.push(e); } });
+  return { images, state, mw: mwStub, press: pressed, notes };
 }
 
 /**
@@ -127,7 +128,7 @@ test('wallet picked: the image holds and settles the Morpheus Wallet, submitted 
 test('higgsfield picked: the card freezes a job at request; nothing executes until the person approves, then the result is stored as the image', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-h-'));
   const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
-  const { images, press } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
+  const { images, press, notes } = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(v.payer, 'higgsfield');
   assert.equal(v.status, 'awaiting_approval');
@@ -157,6 +158,9 @@ test('higgsfield picked: the card freezes a job at request; nothing executes unt
   assert.equal(done.media_id, MEDIA);
   assert.equal(done.has_file, true);
   assert.equal(done.credits_spent, null, 'the charge is the person\'s Higgsfield account, not a Studio credit');
+  // Not charged right now, but never modelled as free: the job's real price is recorded on the card and in the cost log.
+  assert.equal(done.cost_credits, 0.5);
+  assert.deepEqual(notes.filter(n => n.kind === 'provider_result').map(n => [n.credits, n.cost_credits]), [[0, 0.5]]);
   assert.ok(!JSON.stringify(done).includes(KEY), 'the key never appears in a view');
 });
 
@@ -306,12 +310,12 @@ test('higgsfieldAccount: a balance without a number is an error, never a guess',
 
 // ---- Higgsfield press: the card owner presses the card as shown; execute runs only after the press
 
-test('higgsfield card: frozen on the free image route, showing Morpheus Wire\'s estimate and the manifest hash the press must carry', async () => {
+test('higgsfield card: frozen on the paid Studio image route, showing Morpheus Wire\'s estimate and the manifest hash the press must carry', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-hc-'));
   const mw = stubMw();
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
-  assert.equal(mw.calls[0].args.route, 'image_free');
+  assert.equal(mw.calls[0].args.route, 'studio_image');
   // Nano Banana 2.1 at 1k, high thinking (Nik 2026-10-29/30); the card's quality is a GPT Flare setting and is not sent.
   assert.deepEqual(mw.calls[0].args.arguments, { params: { model: 'nano_banana_2_1', thinking_level: 'high', aspect_ratio: '1:1', resolution: '1k' } });
   assert.equal(v.estimate_credits, 0.5);
@@ -412,8 +416,17 @@ test('the press call: a refusal carries only a plain code; an answer that is not
   await assert.rejects(prepared({ owner: 'u1', project_id: 'p', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 }), { message: 'press_unconfirmed' });
 });
 
-test('the Higgsfield card route defaults to image_free; STUDIO_HF_IMAGE_ROUTE and STUDIO_HF_IMAGE_TOOL override it', () => {
-  assert.deepEqual(jobRouteFrom({}), { route: 'image_free', tool: 'generate_image' });
+test('higgsfield card: an auto ratio sends no aspect_ratio, so Morpheus Wire leaves the shape to the model', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-hauto-'));
+  const mw = stubMw();
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
+  await images.request('u1', { ...base, aspect_ratio: 'auto' }, { person: 'P' });
+  assert.deepEqual(mw.calls[0].args.arguments, { params: { model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k' } });
+});
+
+test('the Higgsfield card route defaults to studio_image (a real paid Morpheus Wire route); STUDIO_HF_IMAGE_ROUTE and STUDIO_HF_IMAGE_TOOL override it', () => {
+  assert.deepEqual(jobRouteFrom({}), { route: 'studio_image', tool: 'generate_image' });
+  assert.notEqual(jobRouteFrom({}).route, 'image_free', 'image_free never existed on Morpheus Wire');
   assert.deepEqual(jobRouteFrom({ STUDIO_HF_IMAGE_ROUTE: 'comic_page', STUDIO_HF_IMAGE_TOOL: 'edit_image' }), { route: 'comic_page', tool: 'edit_image' });
 });
 
