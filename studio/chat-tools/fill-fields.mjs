@@ -506,8 +506,10 @@ async function sketchReferences(ctx, project, node) {
   }
   const bytesOf = async id => { if (!id) return null; const b = await ctx.mediaBytes(id).catch(() => null); return b?.length ? { bytes: b, type: pictureType(b) } : null; };
   const [style, subject] = await Promise.all([bytesOf(styleId), bytesOf(subjectId)]);
-  // The ids too: a cast edit on Higgsfield takes Morpheus Wire media, not bytes (castEdit).
-  return { style, subject, styleId: style ? styleId : null, subjectId: subject ? subjectId : null };
+  // The ids too, each with the node it is linked to: a cast edit on Higgsfield takes Morpheus Wire media, and a picture linked in a
+  // tag role must name its node (Morpheus Wire input_node_required; live 2026-10-30 09:48 UTC).
+  return { style, subject, styleId: style ? styleId : null, styleNode: style ? (look.node ?? look.id) : null,
+    subjectId: subject ? subjectId : null, subjectNode: subject ? subjectNode : null };
 }
 
 // Nik 2026-10-30 (option A, "1.a."): every edit of a character's picture after the first runs on the person's own Higgsfield account
@@ -893,7 +895,8 @@ async function explore(ctx, project, a) {
       if (!approval) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_NEEDS_PRESS };
       // The sketch the person pressed Not this on (its explore_id) is what they want changed; else their saved picture, else the latest sketch.
       const fromSketch = priorPic?.id && (a.explore_id || !refs.subject);
-      castEdit = { change: approval.change, subjectId: fromSketch ? null : refs.subjectId, priorExploreId: fromSketch ? priorPic.id : null, styleId: refs.styleId };
+      castEdit = { change: approval.change, subjectId: fromSketch ? null : refs.subjectId, subjectNode: fromSketch ? null : refs.subjectNode,
+        priorExploreId: fromSketch ? priorPic.id : null, styleId: refs.styleId, styleNode: refs.styleNode };
     }
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
@@ -996,7 +999,10 @@ async function explore(ctx, project, a) {
         castEdit.change ? `Requested change: ${castEdit.change}.` : '',
         'Image 2 is the style reference only: match its medium, light, palette and texture; never copy its people, faces, clothes or places, and never draw the sheet, its band or its text.',
         first.prompt].filter(Boolean).join(' ');
-      images = await ctx.castEdit({ prompt, label: first.label, reference_media_ids: [subject, castEdit.styleId].filter(Boolean) });
+      // A saved picture and the style sheet are linked in tag roles, so each names its node; a fresh sketch upload is linked nowhere.
+      const inputs = [{ media_id: subject, ...(castEdit.subjectId && castEdit.subjectNode ? { node: castEdit.subjectNode } : {}) },
+        ...(castEdit.styleId ? [{ media_id: castEdit.styleId, ...(castEdit.styleNode ? { node: castEdit.styleNode } : {}) }] : [])];
+      images = await ctx.castEdit({ prompt, label: first.label, reference_media_ids: inputs });
     } else {
       const got = await ctx.explore(options);
       images = Array.isArray(got) ? got : got?.explore ?? [];
@@ -1006,7 +1012,9 @@ async function explore(ctx, project, a) {
       if (err?.code === 'payer_not_connected' || /payer_not_connected/.test(String(err?.message))) {
         return { ...about, tell: 'Not edited: edits run on the person’s own Higgsfield account, which is not connected. Nothing was charged. Ask them to connect Higgsfield.' };
       }
-      return { ...about, tell: `The edit did not come through: ${String(err?.message || 'unknown error').slice(0, 200)}` };
+      // Morpheus Wire's own reason rides along (images.mjs keeps it as .code), so a refusal can be traced from the chat record.
+      const reason = typeof err?.code === 'string' && err.code && err.code !== err?.message ? ` (${err.code.slice(0, 60)})` : '';
+      return { ...about, tell: `The edit did not come through: ${String(err?.message || 'unknown error').slice(0, 200)}${reason}` };
     }
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
     if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };

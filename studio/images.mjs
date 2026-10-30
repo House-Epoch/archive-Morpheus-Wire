@@ -32,6 +32,7 @@ export function sendImageFile(res, file) {
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const IMAGE_ID = /^img_[0-9a-f]{32}$/;
 const MEDIA_ID = /^media_[0-9a-f]{32}$/;
+const NODE = /^[A-Za-z0-9_.:-]{1,160}$/;
 const ASPECTS = ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'];
 const EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -389,11 +390,15 @@ export function createImages({
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
       if (resolution !== '1k' && resolution !== '2k') throw bad('invalid_resolution');
       if (quality !== 'medium' && quality !== 'high') throw bad('invalid_quality');
-      if (!Array.isArray(reference_media_ids) || reference_media_ids.length > 4 || !reference_media_ids.every(m => typeof m === 'string' && MEDIA_ID.test(m))) throw bad('invalid_references');
+      // A reference is a media id, or { media_id, node }: a picture already linked to a story node in a tag role (a character's
+      // picture, the style reference sheet) must name that node, or Morpheus Wire refuses the job (input_node_required) and tags the
+      // copy it sends (the name, or the STYLE REFERENCE ONLY band).
+      const refs = Array.isArray(reference_media_ids) ? reference_media_ids.map(m => (typeof m === 'string' ? { media_id: m } : m)) : null;
+      if (!refs || refs.length > 4 || !refs.every(r => r && MEDIA_ID.test(String(r.media_id)) && (r.node === undefined || NODE.test(String(r.node))))) throw bad('invalid_references');
       const id = 'img_' + randomUUID().replace(/-/g, '');
       const rec = {
         id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality, payer,
-        reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
+        reference_media_ids: refs.map(r => r.media_id), credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
       if (payer === 'higgsfield') {
@@ -411,7 +416,7 @@ export function createImages({
             project_id, provider: 'higgsfield', route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
             // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
             arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
-            inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
+            inputs: refs.map(r => ({ role: 'image_references', media_id: r.media_id, ...(r.node ? { node: r.node } : {}) })),
             idempotency_key: 'studio-' + id,
           });
         } catch (error) {

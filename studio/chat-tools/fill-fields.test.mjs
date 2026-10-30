@@ -981,7 +981,8 @@ test('cast edit: the card\'s paid press runs one Higgsfield edit (image 1 her pi
   assert.equal(calls.explore.length, 0, 'never the sketch models for an edit');
   assert.equal(calls.castEdit.length, 1);
   const [sent] = calls.castEdit;
-  assert.deepEqual(sent.reference_media_ids, [FACE, STYLE]);
+  // Both are linked in tag roles, so each names its node (Morpheus Wire input_node_required; live 2026-10-30 09:48 UTC).
+  assert.deepEqual(sent.reference_media_ids, [{ media_id: FACE, node: 'character_mei' }, { media_id: STYLE, node: 'media_style_look' }]);
   assert.match(sent.prompt, /^Edit image 1, Mei's current picture/);
   assert.match(sent.prompt, /Requested change: shorter hair\./);
   assert.ok(sent.prompt.endsWith(CAST_FRAMING.face), sent.prompt);
@@ -1028,5 +1029,14 @@ test('cast edit: the sketch the person pressed Not this on is the one edited, up
   ctx.exploreMedia = async id => { uploaded.push(id); return { media_id: SKETCH }; };
   await tool.handler(ctx, { action: 'explore', node: 'character_mei', explore_id: 'ex_000000000009' });
   assert.deepEqual(uploaded, ['ex_000000000009']);
-  assert.deepEqual(calls.castEdit[0].reference_media_ids, [SKETCH, STYLE]);
+  // The fresh sketch upload is linked nowhere, so it names no node; the style sheet does.
+  assert.deepEqual(calls.castEdit[0].reference_media_ids, [{ media_id: SKETCH }, { media_id: STYLE, node: 'media_style_look' }]);
+});
+
+test('cast edit: a refused job tells Morpheus Wire\'s reason, so the chat record shows why', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx } = castEditCtx({ said: paidPress, castEdit: async () => { throw Object.assign(new Error('higgsfield_job_unavailable'), { status: 502, code: 'input_node_required' }); } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(out.tell, 'The edit did not come through: higgsfield_job_unavailable (input_node_required)');
 });
