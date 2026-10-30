@@ -40,6 +40,31 @@ test('execution SQL: approval is separate, claims are single-use, receipts are n
   const replay=await rpc(db,'events',{project_id:PROJECT,after_seq:events.next_seq,limit:2}); assert.deepEqual(replay,next);
 });
 
+test('manual image retry SQL: only a confirmed failure gets one exact, approval-gated retry', async t => {
+  const db = await fixture(); t.after(() => db.close());
+  const original = await prepared(db, 'manual-image-original');
+  const approved = await approve(db, original);
+  const claimed = await rpc(db, 'claim', { project_id: PROJECT, job_id: original.job_id, expected_version: approved.version });
+  await rpc(db, 'response', { project_id: PROJECT, job_id: original.job_id, lease_id: claimed.lease_id, response: { isError: true } });
+  await rpc(db, 'ingest_fail', { project_id: PROJECT, job_id: original.job_id, error_code: 'provider_job_failed' });
+
+  const retry = await db.query('select public.mwcp_execution_manual_retry($1,$2::jsonb) result',
+    [users[0], JSON.stringify({ project_id: PROJECT, job_id: original.job_id })]);
+  const job = retry.rows[0].result;
+  assert.equal(job.state, 'prepared');
+  assert.equal(job.spec.manual_retry_of, original.job_id);
+  assert.deepEqual(job.spec.arguments, original.spec.arguments);
+  assert.equal(job.spec.provider, original.spec.provider);
+  assert.equal(job.spec.tool, original.spec.tool);
+  assert.equal((await db.query('select state from public.mwcp_execution_jobs where job_id=$1', [job.job_id])).rows[0].state, 'prepared');
+
+  const duplicate = (await db.query('select public.mwcp_execution_manual_retry($1,$2::jsonb) result',
+    [users[0], JSON.stringify({ project_id: PROJECT, job_id: original.job_id })])).rows[0].result;
+  assert.equal(duplicate.job_id, job.job_id, 'repeating the manual action is idempotent');
+  await assert.rejects(db.query('select public.mwcp_execution_manual_retry($1,$2::jsonb)',
+    [users[0], JSON.stringify({ project_id: PROJECT, job_id: job.job_id })]), /manual_retry_unavailable/);
+});
+
 test('execution SQL: owner isolation, expired consent and crash recovery', async t => {
   const db=await fixture(); t.after(()=>db.close()); let j=await prepared(db);
   await assert.rejects(rpc(db,'read',{project_id:PROJECT,job_id:j.job_id},users[1]),/not_found/);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
+import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, assertRouteReady, clipSeconds, routeOf } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
@@ -389,6 +389,9 @@ export const executionTools = [
       'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
       'Returns running with poll_after_seconds while the provider works.',
     input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
+  { ...write, name: 'retry_failed_image_job', title: 'Prepare a manual retry for a failed image',
+    description: 'Prepare one new job from the exact frozen specification of a confirmed provider_failed image job. This does not submit it; a fresh approval is required. Ambiguous, running, or already successful jobs cannot be retried.',
+    input: z.object(job).strict(), run: manualRetryImageJob },
   { ...write, name: 'link_stored_result', title: 'Link and cut a stored result',
     description: 'For an ingested job whose result was stored but never linked or cut: link it where its route says (its wave item\'s node) and cut a sheet or grid at its known lines. Code only; no provider call, no spend.',
     input: z.object({ ...job, idempotency_key: z.string().min(8).max(100) }).strict(), run: linkStoredResult },

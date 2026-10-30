@@ -13,7 +13,7 @@ const fail = (message, status, extra = {}) => Object.assign(Error(message), { st
 
 // Contract error codes. The SQL raises them with a JSON detail.
 export const DOMAIN_CODES = { REVISION_CONFLICT: 409, APPROVAL_REQUIRED: 403, PLAN_REFUSED: 409,
-  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409, REBUILD_WAITING: 409, CAST_SHEET_MISSING: 409 };
+  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409, REBUILD_WAITING: 409, CAST_SHEET_MISSING: 409, manual_retry_unavailable: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;
@@ -51,6 +51,7 @@ export function repository(db) {
   return {
     media: (owner, action, p) => rpc('mwcp_media_gateway', { p_owner: owner, p_action: action, p }),
     execution: (owner, action, p) => rpc('mwcp_execution', { p_owner: owner, p_action: action, p }),
+    executionManualRetry: (owner, p) => rpc('mwcp_execution_manual_retry', { p_owner: owner, p }),
     wave: (owner, action, p) => rpc('mwcp_waves_gateway', { p_owner: owner, p_action: action, p }),
     assembly: (owner, action, p) => rpc('mwcp_assembly_gateway', { p_owner: owner, p_action: action, p }),
     queueScan: limit => rpc('mwcp_queue_scan', { p_limit: limit }),

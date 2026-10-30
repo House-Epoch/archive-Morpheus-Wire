@@ -447,7 +447,7 @@ export function expectedRatio(job) {
 async function failedAtProvider(ctx, p, job, code) {
   const route = routeOf(job.spec.route);
   let waiting = null;
-  if (!job.retry_of && route?.fallback) {
+  if (expectedKind(job.spec.tool) !== 'image' && !job.retry_of && route?.fallback) {
     const args = fallbackArguments(job);
     const prices = fallbackPrices(job, args);
     const covered = isCovered(prices);
@@ -478,10 +478,12 @@ function fallbackWaitingMessage(job, code, { prices, covered }) {
 // output arrived, so the submit outcome is known); a retry that fails its checks too is flagged and stops.
 async function failedChecks(ctx, p, job, problems) {
   const found = problems.map(x => x?.code ?? x).join(', ');
-  try {
-    const { submitted } = await resubmit(ctx, p, job, 'auto_check', job.spec.arguments, true);
-    if (submitted) return submitted;
-  } catch { /* no retry left or it could not start: stop below */ }
+  if (expectedKind(job.spec.tool) !== 'image') {
+    try {
+      const { submitted } = await resubmit(ctx, p, job, 'auto_check', job.spec.arguments, true);
+      if (submitted) return submitted;
+    } catch { /* no retry left or it could not start: stop below */ }
+  }
   const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'auto_check_failed' });
   await flagKind(ctx, failed, 'auto_check_failed', 'The output of job ' + job.job_id + ' failed its checks (' + found + ') and was not stored.');
   return jobResult(failed);
@@ -609,6 +611,17 @@ export async function checkClipDialogue(ctx, job, file) {
 }
 
 export const readProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'read', p));
+
+// A manual image retry creates a fresh frozen job only after a confirmed failure. It never dispatches;
+// the normal wave approval and one-shot execution claim remain the only paid submission path.
+export async function manualRetryImageJob(ctx, p) {
+  const original = await execute(ctx, 'read', p);
+  if (original.state !== 'provider_failed' || expectedKind(original.spec?.tool) !== 'image'
+    || (original.outputs || []).some(o => o.status === 'ready')) throw fail('manual_retry_unavailable', 409);
+  const retry = await ctx.repo.executionManualRetry(ctx.owner, { project_id: p.project_id, job_id: p.job_id });
+  return { ...jobResult(retry, { manual_retry_of: original.job_id }),
+    summary: `Prepared one manual image retry ${retry.job_id} for confirmed failure ${original.job_id}. It requires fresh approval and has not been submitted.` };
+}
 export const cancelProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'cancel', p));
 export const recoverProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'recover', p));
 export const executionUpdates = async (ctx, p) => ({ data: await execute(ctx, 'events', p),
