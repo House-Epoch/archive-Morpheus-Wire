@@ -31,6 +31,12 @@ export interface NavigatorOptions {
         index?: number;
     } | null) => void;
     onViewChange?: () => void;
+    /** Rename a node from its details panel (a pencil beside the name); a rejection's message shows under the name. */
+    onRename?: (n: {
+        id: string;
+        type: string;
+        label: string;
+    }, name: string) => Promise<void>;
     /** MW patch (panel-lead, 2026-10-28, Nik): the details panel's identity group (every name, areas, disguises). */
     identityOf?: (id: string) => PanelIdentity | null;
     /** MW patch (panel-lead, 2026-10-28, Nik): the verbatim script text per time point id, for the details panel. */

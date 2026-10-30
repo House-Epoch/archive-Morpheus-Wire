@@ -12,7 +12,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
-import { dropFailure, dropTargetOf, nodeAt, pickPicture, type DropTarget } from './node-drop';
+import { dropFailure, dropTargetOf, nodeAt, pickPicture, renameFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -67,7 +67,10 @@ type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'savi
  * The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. A picture file dropped
  * on a character, place or prop becomes its identity picture (onDropPicture: upload, then studio/node-picture.mjs).
  */
-function GraphPanel({ token, project, onDropPicture }: { token: string; project: string; onDropPicture?: (file: File, target: DropTarget) => Promise<void> }) {
+function GraphPanel({ token, project, onDropPicture, onRename }: { token: string; project: string; onDropPicture?: (file: File, target: DropTarget) => Promise<void>; onRename?: (node: string, name: string) => Promise<void> }) {
+  // The navigator is built once per project; the pencil's save reads the current callback.
+  const renameRef = useRef(onRename);
+  renameRef.current = onRename;
   const box = useRef<HTMLDivElement>(null);
   // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
@@ -102,6 +105,11 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
     const nav = built = new GraphNavigator(box.current, {
       onWindow: readWindow,
       onViewChange: readWindow,
+      // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
+      onRename: async (n, name) => {
+        if (!renameRef.current) throw Error('Renaming isn’t available here.');
+        try { await renameRef.current(n.id, name); } catch (error) { throw Error(renameFailure(n.label, error)); }
+      },
       onSelect: sel => {
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
@@ -690,6 +698,12 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     await studio(token, '/nodes/picture', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node: target.id, attachment_id: a.id }) });
     reconcileNow.current();
   };
+  // The pencil beside a node's name in the graph's details panel: the new name is written at once, with no chat turn
+  // (studio/node-rename.mjs). The conversation records it, so the chat's next turn uses the new name.
+  const renameNode = async (node: string, name: string) => {
+    await studio(token, '/nodes/rename', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, name }) });
+    reconcileNow.current();
+  };
   // paid: a change to a character's picture ("Make this change", shown with its price) approves one Higgsfield edit.
   const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string, cast = false) => {
     const ids = shown.map(x => x.id);
@@ -1141,7 +1155,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />

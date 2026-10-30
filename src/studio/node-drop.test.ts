@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropFailure, dropTargetOf, nodeAt, pickPicture } from './node-drop.ts';
+import { dropFailure, dropTargetOf, nodeAt, pickPicture, renameFailure } from './node-drop.ts';
+
+test('renameFailure: plain words for each refusal the rename route gives', () => {
+  const err = (message: string, detail?: string) => Object.assign(Error(message), detail ? { detail } : {});
+  assert.equal(renameFailure('Mei', err('story_building')), 'The story is still being built. Rename it once the build finishes.');
+  assert.equal(renameFailure('Mei', err('rename_refused', 'The name did not change: the story changed while I was working.')), 'The name did not change: the story changed while I was working.');
+  assert.equal(renameFailure('Mei', err('invalid_name')), 'Give it a name of up to 120 characters.');
+  assert.equal(renameFailure('Mei', err('node_not_found')), 'Mei isn’t in the story any more.');
+  assert.equal(renameFailure('Mei', err('fetch failed')), 'Mei couldn’t be renamed. Try again in a moment.');
+});
 
 test('dropTargetOf: characters, places and props take a picture; other nodes do not', () => {
   assert.deepEqual(dropTargetOf({ id: 'character_mei', type: 'L4.CAST', label: 'Mei' }), { id: 'character_mei', name: 'Mei', kind: 'cast' });

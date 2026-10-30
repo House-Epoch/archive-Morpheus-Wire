@@ -29,6 +29,8 @@ import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorksp
 import { TOOLS, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { pictureOnNode } from './node-picture.mjs';
+import { renameNode } from './node-rename.mjs';
+import { graphEdit } from './skills/graph-edit/index.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -1637,6 +1639,25 @@ app.post('/studio-api/nodes/picture', route(async (req, res) => {
     res.json(out);
   } catch (error) {
     logLine({ kind: 'node_picture_failed', project, error: error.message, detail: error.detail ?? null });
+    if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+    throw error;
+  }
+}));
+// A node renamed with the pencil in the graph's details panel (studio/node-rename.mjs): the graph edit's rename, run here as the person
+// with no chat turn; the story context the chat reads is dropped so its next turn sees the new name.
+app.post('/studio-api/nodes/rename', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await renameNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
+    invalidateStoryCache(project);
+    logLine({ kind: 'node_rename', project, node: out.node });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'node_rename_failed', project, error: error.message, detail: error.detail ?? null });
     if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
     throw error;
   }

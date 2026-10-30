@@ -1114,7 +1114,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
 			let t = e.target.tagName;
-			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && this.select(null));
+			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && !this.renameBusy && this.select(null));
 		}), this.el.vis.addEventListener("click", (e) => {
 			let t = e.target.closest("[data-pick]");
 			if (t) {
@@ -1126,11 +1126,20 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			if (!n) return;
 			let { act: r, key: i = "" } = n.dataset, a = (e) => e.has(i) ? e.delete(i) : e.add(i);
 			r === "level" && a(this.hiddenLevels), r === "type" && a(this.hiddenTypes), r === "node" && a(this.hiddenNodes), r === "solo" && a(this.solo), r === "fold" ? (a(this.open), this.renderVis(), this.opts.onViewChange?.()) : (r === "tps" && (this.anchored = !this.anchored), r === "reset" && (this.hiddenLevels.clear(), this.hiddenTypes.clear(), this.hiddenNodes.clear(), this.solo.clear(), this.anchored = !0), this.userLayoutChange(), this.commit(.5), this.opts.onViewChange?.());
+		}), this.el.detail.addEventListener("submit", (e) => {
+			e.target.matches("[data-rename-form]") && (e.preventDefault(), this.saveRename());
+		}), this.el.detail.addEventListener("keydown", (e) => {
+			e.key === "Escape" && e.target.matches("[data-rename-input]") && (e.stopPropagation(), this.renameBusy || this.endRename());
 		}), this.el.detail.addEventListener("click", (e) => {
-			let t = e.target.closest("[data-node]");
-			if (!t) return;
-			let n = this.nodes.get(t.dataset.node);
-			n?.type === S && this.setWindow(n.timeIndex), this.select(n ?? null);
+			let t = e.target.closest("[data-rename-act]");
+			if (t) {
+				t.dataset.renameAct === "edit" && this.selected && !this.renameBusy && this.startRename(), t.dataset.renameAct === "cancel" && !this.renameBusy && this.endRename();
+				return;
+			}
+			let n = e.target.closest("[data-node]");
+			if (!n) return;
+			let r = this.nodes.get(n.dataset.node);
+			r?.type === S && this.setWindow(r.timeIndex), this.select(r ?? null);
 		});
 	}
 	gTarget = null;
@@ -1394,8 +1403,52 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		}).join("")}</div>`;
 		this.replacePanel(this.el.vis, o);
 	}
+	renaming = null;
+	renameBusy = !1;
+	renameError = "";
+	titleHtml(e) {
+		let t = `<div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>`;
+		if (!this.opts.onRename || e.type === S) return t;
+		if (this.renaming !== e.id) return `<div class="mt-1 flex items-start gap-1.5"><div class="min-w-0 flex-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
+        <button type="button" data-rename-act="edit" aria-label="Rename ${y(e.label)}" title="Rename" class="mt-0.5 shrink-0 rounded p-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
+		let n = this.renameBusy ? " disabled" : "";
+		return `<form data-rename-form class="mt-1" novalidate>
+        <input data-rename-input aria-label="New name" maxlength="120" value="${y(e.label)}"${this.renameBusy ? " readonly" : ""} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
+        <div class="mt-1.5 flex items-center gap-1.5">
+          <button type="submit" data-rename-act="save"${n} class="rounded bg-ink-100 px-2.5 py-0.5 text-[12px] font-semibold text-ink-900 disabled:opacity-60">${this.renameBusy ? "Saving…" : "Save"}</button>
+          <button type="button" data-rename-act="cancel"${n} class="rounded border border-ink-700 px-2.5 py-0.5 text-[12px] text-ink-300 hover:border-ink-300">Cancel</button>
+        </div>
+        ${this.renameError ? `<div role="alert" class="mt-1 text-[12px] text-red-300">${y(this.renameError)}</div>` : ""}
+      </form>`;
+	}
+	startRename() {
+		this.renaming = this.selected.id, this.renameError = "", this.renderDetail();
+		let e = this.el.detail.querySelector("[data-rename-input]");
+		e?.focus(), e?.select();
+	}
+	endRename() {
+		this.renaming = null, this.renameError = "", this.renderDetail();
+	}
+	async saveRename() {
+		let e = this.selected, t = this.el.detail.querySelector("[data-rename-input]");
+		if (!e || !t || this.renameBusy || !this.opts.onRename) return;
+		let n = t.value.replace(/\s+/g, " ").trim();
+		if (!n || n === e.label) return this.endRename();
+		this.renameBusy = !0, this.renameError = "", this.renderDetail();
+		try {
+			await this.opts.onRename({
+				id: e.id,
+				type: e.type,
+				label: e.label
+			}, n), e.label = n, this.renaming = null, this.renameBusy = !1, this.renderDetail(), this.renderVis(), this.opts.onViewChange?.();
+		} catch (e) {
+			this.renameBusy = !1, this.renameError = e?.message || "The name could not be saved.", this.renderDetail();
+			let t = this.el.detail.querySelector("[data-rename-input]");
+			t && (t.value = n, t.focus());
+		}
+	}
 	renderDetail() {
-		this.pendingDetailScroll?.node !== this.selected && this.clearDetailScrollRestore(), this.updatePanelMode();
+		this.pendingDetailScroll?.node !== this.selected && this.clearDetailScrollRestore(), this.renaming && this.renaming !== this.selected?.id && !this.renameBusy && (this.renaming = null, this.renameError = ""), this.updatePanelMode();
 		let e = this.selected;
 		if (!e) {
 			this.replacePanel(this.el.detail, "", !1), this.detailNode = void 0;
@@ -1420,7 +1473,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
           </div>
         </section>` : ""}
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${i} 80% 72%)">${e.type === S ? "Time point " + (e.timeIndex + 1) : y(e.level + " · " + g(e.type))}</div>
-      <div class="mt-1 text-[15px] font-semibold leading-snug">${y(e.label)}</div>
+      ${this.titleHtml(e)}
       <div class="mt-1 text-ink-300">${t.length} connections${e.type === S ? "" : ` · in ${r.length} time point${r.length === 1 ? "" : "s"}`}</div>
       ${a.length ? `<div class="mt-3 space-y-1">${a.map(([e, t]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${y(e)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${y(o(t))}</span></div>`).join("")}</div>` : ""}
       ${b(e.props?.identities, e.media, (e) => {
@@ -1429,8 +1482,15 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		})}
       ${r.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${r.map((e) => `<button data-node="${e.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(e.timeIndex) ? "border-ink-100 bg-ink-100 text-ink-900" : "border-ink-700 text-ink-300 hover:border-ink-300"}">${e.timeIndex + 1}</button>`).join("")}</div>` : ""}
       ${Object.entries(n).map(([e, t]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${v(e)} 80% 62%)"></span>${y(g(e))} · ${t.length}</div>
-        ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
-		if (this.detailNode = e.id, c) {
+        ${t.slice(0, 40).map((e) => `<button data-node="${e.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${y(e.label)}</button>`).join("")}${t.length > 40 ? `<div class="px-2 text-ink-500">+${t.length - 40} more</div>` : ""}`).join("")}`, c = this.renaming === e.id ? this.el.detail.querySelector("[data-rename-input]") : null, l = c && {
+			value: c.value,
+			focused: document.activeElement === c,
+			from: c.selectionStart,
+			to: c.selectionEnd
+		}, u = this.replacePanel(this.el.detail, s, this.detailNode === e.id);
+		this.detailNode = e.id;
+		let d = l && u ? this.el.detail.querySelector("[data-rename-input]") : null;
+		if (d && l && (d.value = l.value, l.focused && (d.focus(), d.setSelectionRange(l.from, l.to))), u) {
 			let e = this.el.detail.querySelector("[data-preview]");
 			e?.addEventListener("error", () => e.remove(), { once: !0 });
 		}
