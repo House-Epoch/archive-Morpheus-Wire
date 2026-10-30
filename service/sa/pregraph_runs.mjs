@@ -4,7 +4,7 @@
 // (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
 import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
-import { startBackgroundRun, listRuns, readRun, settled } from './runs.mjs';
+import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
 import { createHash } from 'node:crypto';
@@ -42,14 +42,21 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   if (!recoveryOnly && !provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
   // One graph writer per project: a second start returns the engine run already going (two would wait on each other
   // through story_atom_next and spend the model twice).
-  const running = (await listRuns(store, project_id)).find(r => ENGINE_KINDS.includes(r.kind) && r.status === 'running');
+  // A 'running' row this process is not running is a dead build (a restart cut it off): it is marked interrupted, never handed
+  // to the new start as the run going (2026-10-30: a retry polled a dead run forever).
+  const engineRuns = (await listRuns(store, project_id)).filter(r => ENGINE_KINDS.includes(r.kind));
+  for (const r of engineRuns) if (r.status === 'running' && !isLive(r.run) && await interruptRun(store, r)) Object.assign(r, { status: 'failed', error: 'RUN_INTERRUPTED' });
+  const running = engineRuns.find(r => r.status === 'running');
   if (running) return { run: running.run, kind: running.kind, status: 'running', done: false, already_running: true };
+  // Picking up an interrupted build: its provider calls cut off in flight lost their answers, so the new run may call each once
+  // more (still within the ledger's two attempts); every answered call is read from its receipt, never paid again.
+  const resumeOf = engineRuns[0]?.status === 'failed' && engineRuns[0].error === 'RUN_INTERRUPTED' ? engineRuns[0].run : null;
 
   const started = await startBackgroundRun(store, {
     project_id,
     kind,
     work: async ({ progress, run }) => {
-      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, recoveryOnly });
+      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, recoveryOnly, reclaimInFlight: Boolean(resumeOf) });
       const runConfig = { ...config, providerTaskLedger };
       const client = engineClient(store, user, project_id, run);
       let step = 0, stage = 'stage1';
@@ -77,7 +84,9 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
         result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
       }
       const provider_task_failures = await providerTaskLedger.failures();
-      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}),
+      const reclaimed = providerTaskLedger.reclaimed();
+      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}), ...(resumeOf ? { resumed_from: resumeOf } : {}),
+        ...(reclaimed ? { reclaimed_in_flight: reclaimed } : {}),
         ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, call_type, generation, attempts, total_attempts, state, error }) => ({ task_key, call_type, generation, attempts, total_attempts, state, error })) } : {}) };
 
       // The engine's workflow result can end at a repair cursor. Confirm the

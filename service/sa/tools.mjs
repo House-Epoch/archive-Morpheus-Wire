@@ -5,7 +5,7 @@
 import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
-import { startIngest, readRun, listRuns } from './runs.mjs';
+import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { setCover } from './cover.mjs';
@@ -268,7 +268,12 @@ async function callToolCore(ctx, user, name, a = {}) {
     }
     case 'story_atom_next': {
       await owned();
-      const runs = await listRuns(store, a.project_id);
+      let runs = await listRuns(store, a.project_id);
+      // A 'running' row this process is not running (a restart cut it off) never holds the loop: it is marked interrupted,
+      // so a build asking next gets the project's real state instead of "running" forever.
+      let swept = false;
+      for (const r of runs) if (r.status === 'running' && !isLive(r.run) && await interruptRun(store, r)) swept = true;
+      if (swept) runs = await listRuns(store, a.project_id);
       const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_'));   // graph notes run beside the loop
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
