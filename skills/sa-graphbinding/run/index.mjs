@@ -26,20 +26,27 @@ export function bindingStepStats(round1) {
 
 export async function startGraphBindingRun(store, user, project_id, { config = CONFIG } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: 'graphbinding_build', steps: BINDING_STEPS,
-    work: async ({ client, report }) => {
+    work: async ({ client, report, config: runConfig }) => {
       const { runBinding } = await import('../../../pregraph/skill/binding.mjs');
       // Incident 2026-10-29: Binding alone shares one build governor (in-flight cap, call budget, retry policy) like
       // runPregraph; a 401/403, an empty quota or a spent budget ends the run blocked, never as a finished graph.
-      const governor = config.governor ?? createGovernor({ maxInFlight: config.maxInFlight, budget: config.callBudget, models: allowedModels(config),
+      const governor = runConfig.governor ?? createGovernor({ maxInFlight: runConfig.maxInFlight, budget: runConfig.callBudget, models: allowedModels(runConfig),
+        ...(runConfig.providerTaskLedger ? { maxRetries: 0 } : {}),
         onRetry: e => report({ type: 'model_retry', ...e }) });
       report({ type: 'stage2_mode', mode: 'binding' });
       let out;
-      try { out = await runBinding({ client, project: project_id, ask: config.callModel ?? callModel, config: { ...config, governor }, report }); }
+      try { out = await runBinding({ client, project: project_id, ask: runConfig.callModel ?? callModel, config: { ...runConfig, governor }, report }); }
       catch (e) { if (!(e?.buildAbort && governor.aborted)) throw e; }
       if (governor.aborted) {
         const r = governor.reason, calls = governor.stats();
         report({ type: 'blocked', abort: r.code, reason: r.message, calls });
         return { done: false, blocked: true, abort: r.code, reason: r.message, calls, step_sequence: [...BINDING_STEPS] };
+      }
+      const provider_task_failures = await runConfig.providerTaskLedger?.failures?.() ?? [];
+      if (provider_task_failures.length) {
+        report({ type: 'binding_blocked', provider_task_failures });
+        return { done: false, binding_done: false, blocked: true, stage: 'binding_retry_required', provider_task_failures,
+          step_sequence: [...BINDING_STEPS], step_stats: bindingStepStats(out?.round1) };
       }
       report({ type: 'stage2_mode_done', mode: 'binding' });
       return { binding_done: true, step_sequence: [...BINDING_STEPS], step_stats: bindingStepStats(out?.round1), mvg_ms: out?.mvg_ms ?? null };
