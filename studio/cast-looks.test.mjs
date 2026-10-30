@@ -89,6 +89,8 @@ function detailHtml(node, extra = {}) {
     scopedNeighbours: () => new Set(),
     inWindow: () => false,
     replacePanel(el, html) { out = html; return false; },
+    opts: {},
+    titleHtml(n) { return GraphNavigator.prototype.titleHtml.call(this, n); },
     ...extra,
   };
   GraphNavigator.prototype.renderDetail.call(fake);
@@ -108,6 +110,26 @@ test('renderDetail shows Looks for a cast node and keeps identities JSON and boa
   assert.match(html, /Also known as/);
   assert.doesNotMatch(html, new RegExp(`"identities"|identity_evan|linked_media_id|${MEDIA_BOARD}`));
   assert.doesNotMatch(html, />identities</);
+});
+
+test('renderDetail: a pencil beside the name only when the host can rename; while renaming, the name field with Save and Cancel', () => {
+  const node = { id: 'character_mei', label: 'Mei "Lin"', type: 'CHARACTER', level: 'L4', props: {} };
+  assert.doesNotMatch(detailHtml(node), /data-rename-act/);
+  const onRename = async () => {};
+  const shown = detailHtml(node, { opts: { onRename } });
+  assert.match(shown, /data-rename-act="edit" aria-label="Rename Mei &quot;Lin&quot;"/);
+  assert.doesNotMatch(shown, /data-rename-input/);
+  const tp = { id: TP1, label: 'tp', type: 'TIME_POINT', level: 'L0', timeIndex: 0, props: {} };
+  assert.doesNotMatch(detailHtml(tp, { opts: { onRename } }), /data-rename-act/);
+  const el = { detail: { querySelector: () => null } };
+  const open = detailHtml(node, { opts: { onRename }, el, renaming: 'character_mei', renameError: 'The story is still being built.' });
+  assert.match(open, /data-rename-input aria-label="New name" maxlength="120" value="Mei &quot;Lin&quot;"/);
+  assert.match(open, /data-rename-act="save"/);
+  assert.match(open, /data-rename-act="cancel"/);
+  assert.match(open, /role="alert"[^>]*>The story is still being built\.</);
+  const busy = detailHtml(node, { opts: { onRename }, el, renaming: 'character_mei', renameBusy: true });
+  assert.match(busy, /Saving…/);
+  assert.match(busy, /data-rename-input[^>]* disabled/);
 });
 
 test('renderDetail prints no Looks section for a node without identities', () => {

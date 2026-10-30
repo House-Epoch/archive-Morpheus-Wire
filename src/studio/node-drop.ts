@@ -37,6 +37,17 @@ export function pickPicture(files: File[]): { file: File } | { error: string } {
 }
 
 /** What the person reads when a drop on a node did not save. */
+/** The words under a node's name when the details panel's rename did not save (studio/node-rename.mjs answers). */
+export function renameFailure(name: string, error: unknown): string {
+  const code = error instanceof Error ? error.message : '';
+  const detail = error instanceof Error ? String((error as Error & { detail?: unknown }).detail ?? '') : '';
+  if (code === 'story_building') return 'The story is still being built. Rename it once the build finishes.';
+  if (code === 'rename_refused' && detail) return detail;
+  if (code === 'invalid_name') return 'Give it a name of up to 120 characters.';
+  if (code === 'node_not_found') return `${name} isn’t in the story any more.`;
+  return `${name} couldn’t be renamed. Try again in a moment.`;
+}
+
 export function dropFailure(name: string, error: unknown): string {
   const code = error instanceof Error ? error.message : '';
   const detail = error instanceof Error ? String((error as Error & { detail?: unknown }).detail ?? '') : '';
