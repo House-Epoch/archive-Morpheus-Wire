@@ -55,6 +55,29 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build your story.');
 });
 
+test('build_graph retries exactly one reported model task for its project and waits for Approve', async () => {
+  const key = 'a'.repeat(64);
+  const ctx = fakeCtx({ project: 'project_open' });
+  const out = await tool('build_graph').handler(ctx, { project_id: 'project_open', retry_task_key: key });
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', retry_task_key: key }]);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.retry_task_key, key);
+  assert.match(out.tell, /Press Approve/);
+});
+
+test('build_graph_status exposes only failed task ids and counts for the retry flow', async () => {
+  const key = 'b'.repeat(64);
+  const ctx = fakeCtx({ views: { run_1: { run_id: 'run_1', project_id: 'project_open', status: 'blocked',
+    result: { provider_task_failures: [
+      { task_key: key, state: 'failed', attempts: 2, total_attempts: 2, error: 'private detail' },
+      { task_key: 'bad', state: 'failed', attempts: 1 },
+      { task_key: 'c'.repeat(64), state: 'succeeded', attempts: 1 },
+    ] } } } });
+  const out = await tool('build_graph_status').handler(ctx, { run_id: 'run_1' });
+  assert.deepEqual(out.failed_tasks, [{ task_key: key, state: 'failed', attempts: 2, total_attempts: 2 }]);
+  assert.equal(JSON.stringify(out).includes('private detail'), false);
+});
+
 test('open empty project + pasted script: the script goes into that project and it builds there, no new project', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { project_id: 'project_open', time_points: 0 } } });
   const out = await tool('build_graph').handler(ctx, { name: 'Mara and Tom', text: TREATMENT });

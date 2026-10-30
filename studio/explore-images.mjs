@@ -17,9 +17,8 @@ const ENDPOINT = 'https://api.openai.com/v1/images/generations';
 const PREFIX = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
 // Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
 const MAX_PER_CALL = 6;
-// Images made at once, and the wait before the one retry of a rate-limited or failed call.
+// Images made at once. Provider submissions are never retried automatically.
 const EXPLORE_PARALLEL = 3;
-const RETRY_MS = 2000;
 const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
 const DEFAULT_DIR = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '.data', 'explore');
@@ -131,11 +130,7 @@ async function generate(key, fetchImpl, prompt, size = '1024x1024', references =
   const replicateToken = options.replicateToken ?? null;
   if ((!references.length || options.firstBase) && replicateToken) {
     const ratio = (sized === '1024x1536' || sized === '9:16') ? '9:16' : ((sized === '1536x1024' || sized === '16:9') ? '16:9' : '1:1');
-    try {
-      return await generateWithReplicate(replicateToken, fetchImpl, prompt, ratio);
-    } catch (e) {
-      if (!key) throw e;
-    }
+    return await generateWithReplicate(replicateToken, fetchImpl, prompt, ratio);
   }
   const stdSize = sized.includes('x') ? sized : (sized === '9:16' ? '1024x1536' : (sized === '16:9' ? '1536x1024' : '1024x1024'));
   try {
@@ -178,8 +173,7 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
   const reserved = pending.get(hash) || 0;
   pending.set(hash, reserved + prompts.length);
   try {
-    // At most EXPLORE_PARALLEL images at once, a rate-limited or failed call retried once, and the images that came are kept (loop 8:
-    // six reference edits at once failed together, and the person got the choices in words only).
+    // Keep the existing concurrency cap. Each prompt gets one provider submission; successful sibling images are retained.
     const slots = Array.from({ length: Math.min(EXPLORE_PARALLEL, prompts.length) }, (_, i) => i);
     const results = new Array(prompts.length);
     let next = slots.length;
@@ -187,15 +181,7 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
       const full = PREFIX + String(prompt);
       const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
       const genOpts = { replicateToken: repToken, firstBase: Boolean(first_base) };
-      let made;
-      try { made = await generate(key, fetchImpl, full, size, refs, genOpts); }
-      catch (err) {
-        // A refusal by the image safety check is not the prompt's fault every time (loop 8: three of six identical edits were refused at
-        // random), so it is retried once too.
-        if (!(err.status === 429 || err.status >= 500 || err.reason === 'moderation_blocked')) throw err;
-        await new Promise(r => setTimeout(r, RETRY_MS));
-        made = await generate(key, fetchImpl, full, size, refs, genOpts);
-      }
+      const made = await generate(key, fetchImpl, full, size, refs, genOpts);
       const { png, outputTokens } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
       const usd = made.usd ?? (outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN);

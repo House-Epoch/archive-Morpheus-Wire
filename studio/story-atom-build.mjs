@@ -2,7 +2,7 @@
 // story_atom_pregraph_start {project_id} answers at once with { run }; story_atom_run {run} reports { status, job, done, result?,
 // error?, graph_status, graph_readback }. The Studio reports durable readback separately from workflow completion.
 
-/** True when Story Atom offers its build tool (the deployed tool's presence; the Studio's own engine copy runs otherwise). */
+/** True when Story Atom offers its cloud build tool. */
 export const offersBuild = tools => Array.isArray(tools) && tools.some(t => t?.name === 'story_atom_pregraph_start');
 
 const sleepFor = (ms, signal) => new Promise(resolve => {
@@ -15,10 +15,12 @@ const sleepFor = (ms, signal) => new Promise(resolve => {
  * report(e) receives { type: 'build_started', run }, { type: 'build_job', job } on each new job, and { type: 'mvg' } once
  * the graph is saved. Cursor completion alone is not a saved graph. Returns { result } in the shape the Studio's run state keeps.
  */
-export async function runStoryAtomBuild({ call, project, report = () => undefined, signal, pollMs = 5000, sleep = sleepFor }) {
-  const started = await call('story_atom_pregraph_start', { project_id: project });
+export async function runStoryAtomBuild({ call, project, retryTaskKey = null, report = () => undefined, signal, pollMs = 5000, sleep = sleepFor }) {
+  const startTool = retryTaskKey ? 'story_atom_pregraph_retry' : 'story_atom_pregraph_start';
+  const startArgs = retryTaskKey ? { project_id: project, task_key: retryTaskKey } : { project_id: project };
+  const started = await call(startTool, startArgs);
   const run = started?.run;
-  if (!run) throw new Error('story_atom_pregraph_start: no run');
+  if (!run) throw new Error(startTool + ': no run');
   report({ type: 'build_started', run });
   let job = null, stage = null;
   for (;;) {
