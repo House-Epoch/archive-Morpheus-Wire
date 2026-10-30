@@ -1008,16 +1008,23 @@ test('cast edit: the paid press decides the call; the model\'s fresh, malformed 
     assert.match(calls.castEdit[0].prompt, /Requested change: shorter hair\./);
     assert.equal(out.explore.length, 1);
   }
-  // Another character named in the same turn is not covered by Mei's press: its call runs as the model sent it.
-  const { ctx, calls } = castEditCtx({ said: paidPress });
-  await assert.rejects(tool.handler(ctx, { action: 'explore', node: 'Lin', options: [{ background: 'grey' }] }), /invalid_options/);
-  assert.equal(calls.castEdit.length + calls.explore.length, 0);
+  // Live 14:50 UTC: after Lin's press the chat named Min Ju twice. Another character named, or none, still runs the pressed card's edit.
+  for (const args of [{ node: 'Min Ju' }, { node: 'character_min_ju', options: [{ background: 'grey' }] }, {}]) {
+    const { ctx, calls } = castEditCtx({ said: paidPress });
+    const nodes = [];
+    const read = ctx.sa;
+    ctx.sa = async (name, a) => { if (name === 'story_atom_node') nodes.push(a.node); return read(name, a); };
+    await tool.handler(ctx, { action: 'explore', ...args });
+    assert.equal(calls.explore.length, 0, JSON.stringify(args));
+    assert.equal(calls.castEdit.length, 1, JSON.stringify(args));
+    assert.equal(nodes[0], 'Mei', JSON.stringify(args));
+  }
 });
 
-test('cast edit: no paid press (a typed change, another character, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
+test('cast edit: no paid press (a typed change, an unpaid Not this, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
   const { TOOLS: FILL } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
-  for (const setup of [{ said: { content: 'make her hair shorter' } }, { said: { ...paidPress, stamp: { ...paidPress.stamp, name: 'Lin' } } },
+  for (const setup of [{ said: { content: 'make her hair shorter' } },
     { said: { ...paidPress, stamp: { ...paidPress.stamp, paid: undefined } } }, { said: paidPress, noticeTurn: true }]) {
     const { ctx, calls } = castEditCtx(setup);
     const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
