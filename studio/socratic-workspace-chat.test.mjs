@@ -51,8 +51,8 @@ test('buildExplorePromptsFromContext synthesizes low-quality concept prompts and
   });
   assert.equal(charExplore.mode, 'character');
   assert.equal(charExplore.subject, 'Julie');
-  assert.equal(charExplore.options.length, 3);
-  assert.deepEqual(charExplore.options.map(o => o.label), ['Full figure', 'Portrait', 'In the story']);
+  assert.equal(charExplore.options.length, 2);
+  assert.deepEqual(charExplore.options.map(o => o.label), ['Close-up face', 'Front full body']);
   assert.match(charExplore.options[0].prompt, /Julie, a character/);
   assert.match(charExplore.options[0].prompt, /Anime/);
   assert.match(charExplore.question, /Julie/);
@@ -129,7 +129,7 @@ test('auditWorkspaceAndGraphGaps computes Horizon 1 (workspace pillars) and Hori
   assert.equal(missingLooks.horizon2.reuseCount, 3);
   assert.ok(missingLooks.visualExplore);
   assert.equal(missingLooks.visualExplore.subject, 'Julie');
-  assert.equal(missingLooks.visualExplore.options.length, 3);
+  assert.equal(missingLooks.visualExplore.options.length, 2);
   assert.match(missingLooks.question, /Julie/);
   assert.match(missingLooks.question, /concept sketch/i);
 });

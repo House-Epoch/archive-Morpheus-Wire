@@ -563,10 +563,19 @@ async function check(ctx, project, a) {
   return out;
 }
 
+// Character profile pictures (Nik 2026-10-30): a close-up facial portrait or a front-facing full-body shot, on a plain, non-distracting
+// background; never an in-scene or environment shot. Fixed on every character picture, the first one and every edit.
+export const CAST_FRAMING = Object.freeze({
+  face: 'Character profile picture: close-up facial portrait, head and shoulders, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+  full: 'Character profile picture: front-facing full-body shot, head to toe, standing, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+});
+/** The full-body framing when the option asks for the whole figure; the close-up facial portrait otherwise. */
+export const castFraming = text => (/\b(full[- ]?(body|figure|length)|head[- ]to[- ](toe|foot)|whole figure|standing)\b/i.test(String(text ?? '')) ? CAST_FRAMING.full : CAST_FRAMING.face);
+
 // Sketch framings per type: each shows only what the story says, framed a different way (Nik 2026-10-25: demonstrate from context).
 const FRAMES = {
   cast: [
-    ['Portrait', 'single standalone character portrait of one person only, natural light, plain or story background ? one single frame, never a multi-panel grid, split-screen, collage, or character sheet', '1:1'],
+    ['Portrait', 'single standalone close-up facial portrait of one person only, plain neutral background ? one single frame, never a multi-panel grid, split-screen, collage, or character sheet', '1:1'],
   ],
   location: [
     ['Perspective view', 'single standalone eye-level perspective view inside the space, architectural depth ? one single frame, never a multi-panel grid or collage', '1:1'],
@@ -946,6 +955,8 @@ async function explore(ctx, project, a) {
   // aesthetic prompt (the locked look line, or the candidate look during the style trial), never a medium the person did not pick.
   const stylePrefix = txt(type === 'style' ? candidateStyle : sanitizedLook);
   if (firstBase) options = options.map(o => ({ ...o, first_base: true, ...(stylePrefix && !/^Fluid candidate style:/i.test(stylePrefix) && !o.prompt.startsWith(stylePrefix) ? { prompt: `${stylePrefix}. ${o.prompt}` } : {}) }));
+  // The character profile framing goes last, so nothing before it (the chat's own words, the story's setting) can turn it into a scene.
+  if (type === 'cast') options = options.map(o => ({ ...o, prompt: `${o.prompt} ${castFraming(`${o.label} ${o.prompt}`)}` }));
   const labels = options.map(o => o.label);
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;

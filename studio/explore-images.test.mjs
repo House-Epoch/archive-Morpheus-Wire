@@ -119,8 +119,11 @@ test('buildContextualExplorePrompts synthesizes low-quality concept prompts for 
     lighting: 'neon rain',
     mode: 'character',
   });
-  assert.equal(charPrompts.length, 3);
-  assert.deepEqual(charPrompts.map(p => p.label), ['Full figure', 'Portrait', 'In the story']);
+  // Nik 2026-10-30: a character is shown as a close-up face or a front full body on a plain background, never in a scene.
+  assert.equal(charPrompts.length, 2);
+  assert.deepEqual(charPrompts.map(p => p.label), ['Close-up face', 'Front full body']);
+  for (const p of charPrompts) assert.match(p.prompt, /plain non-distracting background/);
+  assert.doesNotMatch(charPrompts.map(p => p.prompt).join(' '), /in their setting|moment from the story/);
   assert.match(charPrompts[0].prompt, /Julie, a character/);
   assert.match(charPrompts[0].prompt, /leather jacket/);
   assert.match(charPrompts[0].prompt, /90s gritty anime/);

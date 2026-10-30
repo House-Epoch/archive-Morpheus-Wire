@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, addClothing, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
+import { CAST_FRAMING, TOOLS, addClothing, castFraming, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 
 const P = 'project_julie_opening';
@@ -932,4 +932,20 @@ test('MEDIA_STYLE_PREFIX (D-20261028-022): a text-only Z-Image sketch starts wit
     assert.ok(o.prompt.startsWith('2D cel-shaded anime, crisp ink linework'), o.prompt.slice(0, 80));
   }
   forgetWorld('project_prefix');
+});
+
+test('character profile preset (Nik 2026-10-30): every cast picture is a close-up face or a front full body on a plain background, never a scene', async () => {
+  // A name alone: the first picture is the close-up facial portrait, with the preset last so nothing after it turns it into a scene.
+  const first = fakeCtx({ n: lena() });
+  await tool.handler(first, { action: 'explore', node: 'Lena Voss' });
+  const [one] = first.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(one.prompt.endsWith(CAST_FRAMING.face), one.prompt);
+  // The chat's own option asking for the whole figure gets the front full-body framing, even if it asked for a scene.
+  const full = fakeCtx({ n: lena() });
+  await tool.handler(full, { action: 'explore', node: 'Lena Voss', options: [{ label: 'Full body', prompt: 'Lena standing on the pier at dusk' }] });
+  const [two] = full.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(two.prompt.endsWith(CAST_FRAMING.full), two.prompt);
+  assert.match(two.prompt, /Never an in-scene, environment or story-moment shot\./);
+  assert.equal(castFraming('Portrait, head and shoulders'), CAST_FRAMING.face);
+  assert.equal(castFraming('head-to-toe outfit check'), CAST_FRAMING.full);
 });
