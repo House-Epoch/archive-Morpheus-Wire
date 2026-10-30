@@ -26,7 +26,7 @@ const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
 //   POST /internal/job_approve     {project_id, job_id, manifest_hash, expected_version}                               CARD press
 // It approves only a prepared job on a card route (STUDIO_PRESS_ROUTES), outside any workspace or wave, at the hash and
 // version the card showed; a repeat of the same press answers the same approval (mwcp_execution_approve). Never a model tool.
-export const STUDIO_PRESS_ROUTES = Object.freeze(new Set(['studio_image']));
+export const STUDIO_PRESS_ROUTES = Object.freeze(new Set(['studio_image', 'cast_edit']));
 const cardPress = z.object({ project_id: projectId, job_id: jobId, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive() });
 
 export function internalRoutes(app, deps) {

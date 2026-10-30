@@ -73,6 +73,10 @@ export const ROUTES = Object.freeze({
   // Approve press on the card (POST /internal/job_approve). Never in a wave. No fallback, so the Nano Banana price the card shows
   // is the price; any workspace ratio, or the model's own when the card sends none.
   studio_image: text('workspace', { aspect: 'workspace', wave: null, max_jobs: 1 }),
+  // A cast picture edit from the Studio's character card (Nik 2026-10-30, option A: "1.a."): one Nano Banana 2.1 edit at 1:1, 1k, high
+  // thinking on the person's own Higgsfield account, image 1 the character's current picture and image 2 the style reference sheet.
+  // The card's "Make this change" press is its approval (POST /internal/job_approve). Never in a wave; no fallback, so 1.5 credits is the price.
+  cast_edit: text('1:1', { wave: null, size: SQUARE, max_jobs: 1 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
   storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the

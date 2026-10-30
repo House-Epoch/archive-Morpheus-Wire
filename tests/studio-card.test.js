@@ -5,11 +5,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import express from 'express';
-import { users, PROJECT } from './helpers.js';
+import { users, PROJECT, readyMedia } from './helpers.js';
 import { stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { sealer } from '../src/core/providers.js';
 import { ROUTES, ROUTES_NOT_READY, tablePrice } from '../src/core/execution/routes.js';
+import { STUDIO_PRESS_ROUTES } from '../src/core/internal.js';
 
 // The Studio's image card on the person's own Higgsfield account, a normal paid route (Nik 2026-10-30): the studio_image
 // route, prepared by the Studio, approved only by the card's press (POST /internal/job_approve), then executed once.
@@ -97,4 +98,38 @@ test('the card press approves only a Studio card: never another route or a works
     assert.equal((await press({ project_id: PROJECT, job_id: j.job_id, manifest_hash: j.manifest_hash, expected_version: j.version })).status, 400, j.spec.route);
     assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: j.job_id })).state, 'prepared');
   }
+});
+
+// Nik 2026-10-30 (option A, "1.a."): a cast picture edit from the Studio's character card is its own paid Nano Banana 2.1 job at 1:1,
+// 1k, high thinking, approved only by the card's "Make this change" press.
+test('cast_edit: a paid Nano Banana 2.1 edit at 1:1, 1k, high thinking, no fallback, never in a wave, pressed only from the card', () => {
+  const r = ROUTES.cast_edit;
+  assert.deepEqual([r.tool, r.model, r.args, r.fallback, r.wave, r.media_role], ['generate_image', 'nano_banana_2_1', { thinking_level: 'high', resolution: '1k', aspect_ratio: '1:1' }, null, null, 'image_references']);
+  assert.equal(tablePrice({ model: r.model, ...r.args }), 1.5, 'an edit costs the Nano Banana 1k price');
+  assert.equal(ROUTES_NOT_READY.has('cast_edit'), false);
+  assert.equal(STUDIO_PRESS_ROUTES.has('cast_edit'), true);
+});
+
+// Executing a job with image inputs (media_import_url, bound inputs) is covered by the media dispatch tests; here: the job the Studio
+// prepares and the card's press on it.
+test('the card press approves a cast edit with its two pictures, at 1:1, 1k, high thinking', async t => {
+  const { remote, s, press } = await wired(t);
+  const picture = await readyMedia(s.db, { key: 'cast-edit-pic' }), sheet = await readyMedia(s.db, { key: 'cast-edit-sheet' });
+  const job = jobFrom(await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'cast_edit', tool: 'generate_image',
+    prompt: 'Mei with shorter hair. Keep her face and look.', arguments: { params: { model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k', aspect_ratio: '1:1' } },
+    inputs: [{ role: 'image_references', media_id: picture.media_id }, { role: 'image_references', media_id: sheet.media_id }], idempotency_key: 'studio-edit_0001' }));
+  assert.equal(job.state, 'prepared');
+  // Image 1 the character's picture, image 2 the style reference sheet, in the order the Studio sent them.
+  const { medias, ...params } = job.spec.arguments.params;
+  assert.deepEqual(params, { model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k', aspect_ratio: '1:1', prompt: 'Mei with shorter hair. Keep her face and look.' });
+  assert.deepEqual(medias.map(m => m.role), ['image_references', 'image_references']);
+  assert.deepEqual(job.spec.inputs.map(i => i.media_id), medias.map(m => m.value));
+  // Any other shape is refused: the edit is square.
+  assert.equal((await s.call('prepare_provider_job', { project_id: PROJECT, provider: 'higgsfield', route: 'cast_edit', tool: 'generate_image', prompt: 'x',
+    arguments: { params: { aspect_ratio: '16:9' } }, idempotency_key: 'studio-edit_0002' })).structuredContent.code, 'route_mismatch');
+  assert.equal(remote.state.calls.length, 0, 'nothing reaches Higgsfield before the press');
+  const good = await press({ project_id: PROJECT, job_id: job.job_id, manifest_hash: job.manifest_hash, expected_version: job.version });
+  assert.equal(good.status, 200);
+  const approved = (await good.json()).data;
+  assert.deepEqual([approved.state, approved.route, approved.manifest_hash], ['approved', 'cast_edit', job.manifest_hash]);
 });
