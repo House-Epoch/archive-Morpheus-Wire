@@ -111,3 +111,18 @@ test('Nik 2026-10-30: one cast_turnaround per base identity (an age variant gets
   await store.insert('sa_workspaces', { project_id: P, id: 'workspace_later', name: 'Later', output: 'film', time_points: [tp(3)], media: {} });
   assert.deepEqual(await own('workspace_later'), ['character_ivo cast_turnaround']);
 });
+
+test('Nik 2026-10-30: one sheet per person; Chou born_from Madame Chou gives one cast_turnaround, for Madame Chou', async () => {
+  const sheet = { link_id: 'l_chou_front', media_id: 'media_' + 'c'.repeat(32), role: 'reference', slot: 'cast_turnaround_front' };
+  const store = await seed([
+    { id: 'character_madame_chou', kind: 'characters', name: 'Madame Chou', fields: {} },
+    { id: 'character_chou', kind: 'characters', name: 'Chou', fields: {}, time_points: [tp(1)], media: [sheet] },
+  ]);
+  await store.insert('sa_edges', { project_id: P, child_id: 'character_chou', parent_id: 'character_madame_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
+  const cast = async () => (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
+  assert.deepEqual(await cast(), ['character_ivo', 'character_madame_chou'],
+    'the alias on the workspace brings its root; the alias asks for nothing, and its own sheet does not fill the root');
+  // a cycle folds into its earliest-listed member (nodes are listed by id)
+  await store.insert('sa_edges', { project_id: P, child_id: 'character_madame_chou', parent_id: 'character_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
+  assert.deepEqual(await cast(), ['character_ivo'], 'character_chou is listed first and already has its sheet');
+});
