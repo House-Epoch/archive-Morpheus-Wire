@@ -61,6 +61,7 @@ MCP catalog ids.
 | `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
+| `studio_image` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
@@ -82,6 +83,8 @@ Notes that change what you tell the person:
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
+- `studio_image` is the Studio's image card on the person's own Higgsfield account: only the person's Approve press on the card
+  approves it (never a chat yes, never a wave). Do not prepare it from chat.
 - A storyboard is one 21:9 generation of six frames (3024×1296 recorded as its source size; generated at 1k), dissected by code;
   comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
 - A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
