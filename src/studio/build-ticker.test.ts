@@ -440,6 +440,7 @@ test('Try again picks the call: a resumable run continues under its own id; no r
   const project = 'project_resume_ticker_check_0042';
   assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'interrupted' }), { url: '/studio-api/pregraph/pg_1/resume' });
   assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'failed' }), { url: '/studio-api/pregraph/pg_1/resume' });
+  assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'graph_missing' }), { url: '/studio-api/pregraph/pg_1/resume' });
   assert.deepEqual(resumeCall({ run: '', project, status: 'interrupted' }), { url: '/studio-api/pregraph/resume', body: { project } });
   assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'needs_repair' }), { url: '/studio-api/pregraph/resume', body: { project } });
   assert.deepEqual(resumeCall({ run: 'pg_1', project, status: 'expired' }), { url: '/studio-api/pregraph/resume', body: { project } });

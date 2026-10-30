@@ -514,9 +514,15 @@ function holdForApproval(state, launch) {
 async function resumePregraph(person, id, { approved = true } = {}) {
   try {
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const state = await runOf(id);
+    if (!state || state.user !== person.id) throw fail(404, 'not_found');
+    if (state.status === 'graph_missing' || state.status === 'graph_recovering') {
+      if (state.status === 'graph_missing') await startGraphRecovery(person, state);
+      else await pollGraphRecovery(person, state);
+      return runView(state);
+    }
     const ready = providerReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-    const state = await runOf(id);
     const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
     if (blocked === 'not_found') throw fail(404, 'not_found');
     if (blocked) throw fail(409, blocked);
@@ -536,6 +542,80 @@ async function resumePregraph(person, id, { approved = true } = {}) {
     throw error;
   }
 }
+
+function savedGraph(readback) {
+  const counts = readback?.counts ?? {};
+  return readback?.status === 'saved' && Number(counts.nodes) > 0 && Number(counts.edges) > 0
+    && Number(counts.sources) > 0 && Number(counts.time_points) > 0;
+}
+
+async function completedGraph(client, project) {
+  const [readbackResult, nextResult] = await Promise.all([
+    client.call('story_atom_graph_readback', { project_id: project }),
+    client.call('story_atom_next', { project_id: project }),
+  ]);
+  const readback = readbackResult?.structuredContent ?? {};
+  const next = nextResult?.structuredContent ?? {};
+  return savedGraph(readback) && (next.done === true || next.graph_done === true) ? readback : null;
+}
+
+async function finishGraphRecovery(state, readback) {
+  state.status = 'done';
+  state.finished = new Date().toISOString();
+  state.recovery_status = 'done';
+  state.result = { ...(state.result ?? {}), done: true, workflow_done: true, graph_status: 'satisfied',
+    graph_readback: readback, recovery: { status: 'recovered', run_id: state.recovery_run_id } };
+  recordEvent(state, { type: 'mvg' });
+  await persistRun(state);
+}
+
+async function failGraphRecovery(state, status, reason) {
+  state.status = 'graph_missing';
+  state.recovery_status = 'failed';
+  state.result = { ...(state.result ?? {}), graph_status: status,
+    recovery: { status: 'failed', run_id: state.recovery_run_id ?? null, reason } };
+  await persistRun(state);
+}
+
+async function pollGraphRecovery(person, state) {
+  if (state.recovery_status !== 'running' || !state.recovery_run_id) return;
+  const client = await mcp(person, 'sa');
+  const run = client.call('story_atom_run', { run: state.recovery_run_id }).then(x => x?.structuredContent ?? {});
+  const current = await run;
+  if (!current.done && current.status !== 'failed') return;
+  if (current.status === 'done' && current.graph_status === 'satisfied') {
+    const readback = await completedGraph(client, state.project);
+    if (readback) return finishGraphRecovery(state, readback);
+  }
+  await failGraphRecovery(state, current.graph_status ?? 'recovery_failed', current.error ?? 'saved graph readback was not confirmed');
+}
+
+async function startGraphRecovery(person, state) {
+  if (state.recovery_status === 'failed') throw fail(409, 'graph_recovery_not_available');
+  if (state.recovery_status === 'running') return pollGraphRecovery(person, state);
+  const client = await mcp(person, 'sa');
+  const readback = (await client.call('story_atom_graph_readback', { project_id: state.project }))?.structuredContent ?? {};
+  if (savedGraph(readback)) {
+    const verified = await completedGraph(client, state.project);
+    if (verified) return finishGraphRecovery(state, verified);
+  }
+  if (readback.status !== 'empty') throw fail(409, 'graph_recovery_readback_unavailable');
+  const source = await store.getSource(person.id, state.project);
+  if (!source || typeof source.text !== 'string' || !source.text.trim()) throw fail(409, 'graph_recovery_source_unavailable');
+  checkSource(source.text);
+  const started = (await client.call('story_atom_pregraph_recover', {
+    project_id: state.project, source_run_id: state.id, source_text: source.text,
+    ...(typeof source.name === 'string' && source.name ? { source_name: source.name } : {}),
+  }))?.structuredContent ?? {};
+  if (started.recovered === true && savedGraph(started.graph_readback)) return finishGraphRecovery(state, started.graph_readback);
+  if (typeof started.run !== 'string') throw fail(409, 'graph_recovery_not_available');
+  state.recovery_run_id = started.run;
+  state.recovery_status = 'running';
+  state.status = 'graph_recovering';
+  state.recovery_started = new Date().toISOString();
+  recordEvent(state, { type: 'graph_recovery_started', recovery_run_id: started.run });
+  await persistRun(state);
+}
 /**
  * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
  * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
@@ -543,6 +623,7 @@ async function resumePregraph(person, id, { approved = true } = {}) {
 async function pregraphView(person, id) {
   const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status === 'graph_recovering') await pollGraphRecovery(person, state);
   // Only an unconfirmed readback (lag) may be confirmed from the project's story. graph_missing means the readback was empty;
   // facts from an earlier build must not turn it into done (run pg_5cf584cf, 2026-10-29).
   if (state.status === 'graph_unverified') {

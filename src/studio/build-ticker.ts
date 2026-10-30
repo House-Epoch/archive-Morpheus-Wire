@@ -142,6 +142,7 @@ export type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial
 export function buildPhaseOf(status: string, events: readonly unknown[]): BuildPhase | null {
   if (status === 'done') return 'done';
   if (status === 'stage1_done') return 'partial';
+  if (status === 'graph_recovering') return 'building';
   if (FAILED_STATUSES.includes(status)) return 'failed';
   if (status === 'declined') return 'declined';
   // A held build waits for the person's press, whatever events an earlier attempt left on it.
@@ -151,12 +152,13 @@ export function buildPhaseOf(status: string, events: readonly unknown[]): BuildP
 
 // The statuses the server resumes under the same run id (studio/run-journal.mjs RESUMABLE). Other failed statuses (needs_repair,
 // expired) have no run to continue, so their Try again starts from the project as before.
-const RESUMABLE_STATUSES = ['interrupted', 'failed', 'stopped', 'blocked'];
+const RESUMABLE_STATUSES = ['interrupted', 'failed', 'stopped', 'blocked', 'graph_missing'];
 /**
  * Which resume call the card's Try again makes. A run that can resume goes to its own route, so the same run id, journal and
  * steps continue; otherwise (no run id, or a status with no run to continue) the project route starts a resume from the project.
  */
 export function resumeCall({ run, project, status }: { run: string; project: string; status: string }): { url: string; body?: { project: string } } {
+  // graph_missing is handled by the same-run, provider-free recovery route; it never starts a project build.
   if (run && RESUMABLE_STATUSES.includes(status)) return { url: '/studio-api/pregraph/' + encodeURIComponent(run) + '/resume' };
   return { url: '/studio-api/pregraph/resume', body: { project } };
 }
