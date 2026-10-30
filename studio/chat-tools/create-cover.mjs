@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
-import { needPersonApproval, needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
+import { foldCharacters, needPersonApproval, needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
@@ -59,9 +59,21 @@ async function fillableOf(ctx, project) {
   return out.filter(n => TYPE_OF_KIND[n.kind]);
 }
 
+/** The graph's parents map (child id -> parent ids) from story_atom_graph; null when that read fails (the cast then stays unfolded). */
+async function parentsOf(ctx, project) {
+  const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
+  return graph && typeof graph.parents === 'object' && graph.parents !== null ? graph.parents : null;
+}
+
+/** The characters, one per identity: aliases folded into their canonical character (foldCharacters). */
+async function castOf(ctx, project) {
+  const [list, parents] = await Promise.all([nodesOf(ctx, project, 'characters'), parentsOf(ctx, project)]);
+  return parents ? foldCharacters(list, parents) : list;
+}
+
 /** The main characters: the most time points (top 3) when the search carries a count, else the first three. */
 async function mainCast(ctx, project) {
-  const cast = await nodesOf(ctx, project, 'characters');
+  const cast = await castOf(ctx, project);
   const counted = cast.filter(n => Number.isFinite(n.count));
   const pool = counted.length ? [...counted].sort((a, b) => b.count - a.count) : cast;
   return pool.slice(0, MAIN);
@@ -147,7 +159,7 @@ async function plan(ctx, project) {
     ? await ctx.store.getProjects(ctx.person.id).catch(() => ({}))
     : {};
   const title = txt(storedProjects?.[project]?.name) || txt(ov.name) || txt(ov.title) || 'Untitled';
-  const allCastList = await nodesOf(ctx, project, 'characters').catch(() => []);
+  const allCastList = await castOf(ctx, project).catch(() => []);
   const mainList = await mainCast(ctx, project);
   const mainIds = new Set(mainList.map(c => c.id));
   const main_cast = [];
@@ -241,7 +253,7 @@ async function plan(ctx, project) {
  */
 export async function allIdentitiesNeeds(ctx, project) {
   const [castList, locList] = await Promise.all([
-    nodesOf(ctx, project, 'characters').catch(() => []),
+    castOf(ctx, project).catch(() => []),
     nodesOf(ctx, project, 'locations').catch(() => []),
   ]);
   const [castFulls, locFulls] = await Promise.all([

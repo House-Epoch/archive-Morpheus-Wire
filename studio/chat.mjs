@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAKING, buildStopped, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, toolsFor, unwrap } from './tools.mjs';
+import { foldCharacters } from './tool-helpers.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
 import { turnLog } from './turn-log.mjs';
@@ -2105,8 +2106,21 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
           return clip(typeof r.data === 'string' ? r.data : JSON.stringify(r.data), 2500);
         } catch { return ''; }
       };
+      // The cast: one entry per identity (aliases folded into their canonical character, parents from the same graph read). When the
+      // graph read is unavailable the plain character search stands, unfolded.
+      const saRead = (name, args) => Promise.resolve().then(() => ctx.sa(name, args)).then(unwrap).catch(() => null);
+      const castRead = async () => {
+        const [found, graph] = await Promise.all([
+          saRead('story_atom_find', { project_id: project, kind: 'characters' }),
+          saRead('story_atom_graph', { project_id: project }),
+        ]);
+        const nodes = Array.isArray(found?.nodes) ? found.nodes : [];
+        const folded = graph?.parents ? foldCharacters(nodes, graph.parents) : nodes;
+        return folded.length ? clip(JSON.stringify({ nodes: folded }), 2500) : '';
+      };
+      const castFacts = () => within(castRead(), 6000).then(r => (r === STILL ? '' : r), () => '');
       graphRead = (dispatch && project
-        ? Promise.all([read('graph_find', { kind: 'characters' }), read('graph_find', { kind: 'locations' }), read('graph_window', { from: 0, to: 5 })])
+        ? Promise.all([castFacts(), read('graph_find', { kind: 'locations' }), read('graph_window', { from: 0, to: 5 })])
         : Promise.resolve(['', '', '']))
         .then(([cast, places, opening]) => [
           cast ? 'Characters in the story (from the built story):\n' + cast : '',
