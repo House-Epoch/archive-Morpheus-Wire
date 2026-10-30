@@ -29,6 +29,20 @@ test('runStoryAtomBuild: starts the build by project, polls story_atom_run, repo
   assert.deepEqual(result, { done: true, time_points: 168, flagged: 0, workflow_done: true, graph_status: 'satisfied', graph_readback: { status: 'saved', counts: { nodes: 12, edges: 20, time_points: 168 } }, run: 'run_1' });
 });
 
+test('runStoryAtomBuild: task retry uses the exact retry tool and polls its run', async () => {
+  const key = 'c'.repeat(64), calls = [];
+  const call = async (name, args) => {
+    calls.push([name, args]);
+    return name === 'story_atom_pregraph_retry' ? { run: 'run_retry', status: 'running' }
+      : { run: 'run_retry', status: 'done', done: true, workflow_graph_status: 'blocked', graph_status: 'blocked',
+        result: { blocked: true, provider_task_failures: [{ task_key: key, state: 'failed', attempts: 2, total_attempts: 3 }] } };
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, retryTaskKey: key, sleep: async () => undefined });
+  assert.deepEqual(calls[0], ['story_atom_pregraph_retry', { project_id: P, task_key: key }]);
+  assert.deepEqual(calls[1], ['story_atom_run', { run: 'run_retry' }]);
+  assert.equal(result.blocked, true);
+});
+
 test('a completed cursor with no canonical rows is reported as missing, not MVG', async () => {
   const events = [];
   const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_empty' } : {

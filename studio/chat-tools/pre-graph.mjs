@@ -130,9 +130,18 @@ function tellOf(status, name) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve. from_message: true for a script pasted in this message.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
+    description: 'Builds graph; run_id resumes. retry_task_key retries a failed task from build_graph_status. Waits for Approve; you cannot approve. from_message: true for a script pasted in this message.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID,
+      retry_task_key: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Exact failed task key from build_graph_status; requires project_id.' } }),
     async handler(ctx, input) {
+      if (input.retry_task_key !== undefined) {
+        if (!input.project_id || input.run_id !== undefined || input.text !== undefined || input.name !== undefined || input.attached !== undefined || input.attachment_id !== undefined || input.from_message !== undefined) throw new Error('retry_task_requires_project_only');
+        const active = ctx.activeBuild?.() ?? null;
+        if (active) return alreadyBuilding(ctx, input, active);
+        const r = await ctx.startPregraph({ project_id: input.project_id, retry_task_key: input.retry_task_key });
+        return { run_id: r.run_id, project_id: r.project_id, status: 'awaiting_approval', retry_task_key: input.retry_task_key,
+          tell: 'That failed model task is ready for a manual retry. Press Approve to try it once.' };
+      }
       // A run_id offers to resume that run under the same id (no new project). Nothing launches here: the card's press does.
       if (input.run_id !== undefined) {
         const active = ctx.activeBuild?.() ?? null;
@@ -189,11 +198,15 @@ export const TOOLS = [
       const counts = countsOf(v);
       const project_id = v.project_id ?? v.project;
       const abort = status === 'failed' && ABORT_TELL[v.result?.abort] ? v.result.abort : null;
+      const failedTasks = Array.isArray(v.result?.provider_task_failures) ? v.result.provider_task_failures
+        .filter(task => /^[0-9a-f]{64}$/.test(task?.task_key ?? '') && ['failed', 'in_flight'].includes(task.state))
+        .map(({ task_key, state, attempts, total_attempts }) => ({ task_key, state, attempts, total_attempts })) : [];
       return {
         run_id: v.run_id ?? v.id,
         project_id,
         status,
         counts,
+        ...(failedTasks.length ? { failed_tasks: failedTasks } : {}),
         ...(abort ? { reason: abort } : {}),
         tell: abort ? ABORT_TELL[abort]()
           : status === 'expired' ? await expiredTell(ctx, project_id)
