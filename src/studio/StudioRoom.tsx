@@ -7,7 +7,7 @@ import '../vendor/graph-navigator/mw-panel.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
-import { WorkspaceHeader } from './WorkspaceHeader';
+import { WorkspaceHeader, type StyleReference } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
@@ -22,7 +22,7 @@ import { beginConversationScope, conversationBody, conversationUrl, isCurrentCon
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
 type Pending = ChatFile & { key: string };
-type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
+type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null; style_ref?: string | null; style_line?: string | null };
 const CONVERSATION_OUTPUTS = [
   { value: 'film', label: 'Film' }, { value: 'trailer', label: 'Trailer' }, { value: 'social', label: 'Social' },
   { value: 'comic', label: 'Comic' }, { value: 'music_video', label: 'Music video' },
@@ -903,7 +903,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             land. No Clear: a new conversation starts fresh instead. */}
         <WorkspaceHeader projectName={name ?? ''} conversations={conversations} activeId={conversationId}
           switchable={conversationsAvailable && !legacyFallback && conversations.length > 0}
-          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask} />
+          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask}
+          loadStyleReference={() => studio<StyleReference>(token, '/projects/' + encodeURIComponent(project) + '/style-reference'
+            + (conversationIdRef.current.startsWith('conversation_') ? '?conversation_id=' + encodeURIComponent(conversationIdRef.current) : ''))} />
         {createOpen ? (
           <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>

@@ -1,29 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { workspaceSettings, workspaceSummary, type HeaderConversation } from './workspace-settings';
 
-export type HeaderConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
-
-const OUTPUT_LABELS: Record<string, string> = { film: 'Film', trailer: 'Trailer', social: 'Social', comic: 'Comic', music_video: 'Music video' };
-// A look id (media_style_ink_wash) in plain words (Ink wash).
-const lookLabel = (value?: string | null) => {
-  const words = value ? value.replace(/^media_style_/, '').replace(/[_-]+/g, ' ').trim() : '';
-  return words ? words[0].toUpperCase() + words.slice(1) : null;
-};
+export type { HeaderConversation } from './workspace-settings';
 /** A conversation's name: its workspace title once one is set, else its own title (the first chat of a project is "First conversation"). */
 export const conversationName = (c: HeaderConversation) => (c.title === 'Legacy conversation' ? 'First conversation' : c.title);
 
-type Setting = { key: string; label: string; value: string | null; set: string; change: string };
-/** The workspace settings, each set or not, with what the composer offers to send for each (the person's own words, editable). */
-export function workspaceSettings(c: HeaderConversation | null): Setting[] {
-  const output = c?.output ? OUTPUT_LABELS[c.output] ?? c.output : null;
-  return [
-    { key: 'scope', label: 'Scope', value: c?.scope_label || null, set: "Let's set the scope.", change: 'Change the scope.' },
-    { key: 'aspect', label: 'Aspect ratio', value: c?.aspect_ratio ?? null, set: "Let's set the aspect ratio.", change: 'Change the aspect ratio.' },
-    { key: 'style', label: 'Style', value: lookLabel(c?.media_style) ?? c?.style_label ?? null, set: "Let's set the style.", change: 'Change the style.' },
-    { key: 'output', label: 'Output', value: output, set: "Let's choose the output: a film, a trailer or a comic.", change: 'Change the output.' },
-  ];
-}
-// A menu row's second line: what that conversation's workspace holds, in plain words.
-const summary = (c: HeaderConversation) => workspaceSettings(c).filter(s => s.value).map(s => s.value).join(', ') || 'No settings yet';
+/** The style reference sheet as the Studio delivers it (GET /studio-api/projects/:id/style-reference): a short-lived link and the look in words. */
+export type StyleReference = { url: string | null; style_line: string | null };
+type Sheet = { state: 'loading' } | { state: 'ready'; ref: StyleReference } | { state: 'failed' };
 
 type Props = {
   projectName: string;
@@ -34,20 +18,30 @@ type Props = {
   onSelect: (id: string) => void;
   onNew: () => void;
   onAsk: (text: string) => void;
+  loadStyleReference: () => Promise<StyleReference>;
 };
 
 /**
  * The chat's header (EJ 2026-10-25): the project, then the conversation as a menu (each conversation is one workspace on the same
  * story and graph), and under it the workspace slate: scope, aspect ratio, style and output. A setting that lands lights the tab
- * underline and glows once, so the person sees it set; any cell puts a request for that setting in the composer.
+ * underline and glows once, so the person sees it set; any cell puts a request for that setting in the composer. Once a style
+ * reference sheet is set, the Style cell opens it (the 16:9 sheet and the look in words) with Change the style under it (Nik 2026-10-30).
  */
-export function WorkspaceHeader({ projectName, conversations, activeId, switchable, disabled, onSelect, onNew, onAsk }: Props) {
+export function WorkspaceHeader({ projectName, conversations, activeId, switchable, disabled, onSelect, onNew, onAsk, loadStyleReference }: Props) {
   const active = conversations.find(c => c.id === activeId) ?? null;
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const settings = workspaceSettings(active);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const slate = useRef<HTMLDivElement>(null);
+  const styleCell = useRef<HTMLButtonElement>(null);
+  const closeSheet = () => { setSheet(null); styleCell.current?.focus(); };
+  const openSheet = () => {
+    setSheet({ state: 'loading' });
+    loadStyleReference().then(ref => setSheet(s => s && { state: 'ready', ref }), () => setSheet(s => s && { state: 'failed' }));
+  };
 
   // A setting that goes from open to set in the same conversation glows once (motion that answers what changed).
   const seen = useRef<{ id: string; values: Record<string, string | null> }>({ id: '', values: {} });
@@ -73,6 +67,17 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down); };
   }, [open]);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  useEffect(() => {
+    if (!sheet) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') closeSheet(); };
+    const down = (e: MouseEvent) => { if (slate.current && !slate.current.contains(e.target as Node)) setSheet(null); };
+    document.addEventListener('keydown', key);
+    document.addEventListener('mousedown', down);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down); };
+  }, [Boolean(sheet)]);
+  // Another conversation, or a look that is no longer a sheet, closes it.
+  const hasSheet = settings.some(s => s.sheet);
+  useEffect(() => { setSheet(null); }, [activeId, hasSheet]);
 
   const pick = (id: string) => { setOpen(false); button.current?.focus(); if (id !== activeId) onSelect(id); };
   const title = active ? conversationName(active) : 'Chat';
@@ -103,7 +108,7 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
             {conversations.map(c => (
               <button key={c.id} type="button" role="menuitemradio" aria-checked={c.id === activeId} className={'st-ws-item' + (c.id === activeId ? ' is-chosen' : '')}
                 onClick={() => pick(c.id)}>
-                <span className="st-ws-item-text"><b>{conversationName(c)}</b><small>{summary(c)}</small></span>
+                <span className="st-ws-item-text"><b>{conversationName(c)}</b><small>{workspaceSummary(c)}</small></span>
                 {c.id === activeId ? <svg className="st-ws-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg> : null}
               </button>
             ))}
@@ -113,18 +118,33 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
           </div>
         ) : null}
       </div>
-      <ul className="st-ws-slate" aria-label="Workspace settings" data-testid="studio-workspace-settings">
-        {settings.map(s => (
-          <li key={s.key}>
-            <button type="button" className={'st-ws-cell' + (s.value ? ' is-set' : '') + (fresh.includes(s.key) ? ' is-fresh' : '')} disabled={disabled}
-              aria-label={s.value ? `${s.label}: ${s.value}. Ask to change it` : `${s.label}: not set. Ask to set it`}
-              onClick={() => onAsk(s.value ? s.change : s.set)}>
-              <span className="st-ws-label">{s.label}</span>
-              <span className="st-ws-value">{s.value ?? 'Not set'}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="st-ws-slate-wrap" ref={slate}>
+        <ul className="st-ws-slate" aria-label="Workspace settings" data-testid="studio-workspace-settings">
+          {settings.map(s => (
+            <li key={s.key}>
+              <button type="button" ref={s.sheet ? styleCell : undefined} className={'st-ws-cell' + (s.value ? ' is-set' : '') + (fresh.includes(s.key) ? ' is-fresh' : '')} disabled={disabled}
+                aria-label={s.sheet ? `${s.label}: ${s.value}. Show the style reference` : s.value ? `${s.label}: ${s.value}. Ask to change it` : `${s.label}: not set. Ask to set it`}
+                {...(s.sheet ? { 'aria-haspopup': 'dialog' as const, 'aria-expanded': Boolean(sheet) } : {})}
+                onClick={() => s.sheet ? (sheet ? closeSheet() : openSheet()) : onAsk(s.value ? s.change : s.set)}>
+                <span className="st-ws-label">{s.label}</span>
+                <span className="st-ws-value">{s.value ?? 'Not set'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {sheet ? (
+          <div className="st-popover st-ws-sheet" role="dialog" aria-label="Style reference" data-testid="studio-style-reference">
+            {sheet.state === 'loading' ? <div className="st-ws-sheet-frame is-loading" role="status"><span className="st-sr-only">Loading the style reference</span></div>
+              : sheet.state === 'failed' ? <p className="st-ws-sheet-note">The style reference could not be loaded. Try again in a moment.</p>
+              : <>
+                {sheet.ref.url ? <div className="st-ws-sheet-frame"><img src={sheet.ref.url} alt="Style reference sheet" /></div>
+                  : <p className="st-ws-sheet-note">The style reference sheet is not ready yet.</p>}
+                {sheet.ref.style_line ? <p className="st-ws-sheet-line">{sheet.ref.style_line}</p> : null}
+              </>}
+            <button type="button" className="st-ws-new" onClick={() => { setSheet(null); onAsk(settings.find(s => s.sheet)?.change ?? 'Change the style.'); }}>Change the style</button>
+          </div>
+        ) : null}
+      </div>
     </header>
   );
 }

@@ -9,6 +9,7 @@ import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
+import { workspaceIdOf } from './conversation-runtime.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
@@ -191,7 +192,14 @@ export async function conversationWorkspace(ctx, args) {
       media_style = (Array.isArray(found?.nodes) ? found.nodes : []).find(n => (n.kind ?? n.type) === 'media_style')?.node ?? undefined;
     }
     const out = await sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, ...(media_style ? { media_style } : {}), project_id })));
-    return args.action === 'read' ? plainLook(ctx, project_id, out) : out;
+    if (args.action === 'read') return plainLook(ctx, project_id, out);
+    // Without a conversation the chat works on the project's current workspace (reads, look, header), and Story Atom makes a new one
+    // current only when the project had none: the one the person just stated becomes current.
+    const made = args.action === 'create' ? workspaceIdOf(out) : null;
+    if (made) await sa(ctx, 'story_atom_workspace', { action: 'select', project_id, workspace_id: made });
+    // The first conversation's header shows the project's current workspace: it reads it again now, not on its next poll.
+    if (args.action !== 'list') await ctx.workspaceChanged?.();
+    return out;
   }
   if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
   if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
