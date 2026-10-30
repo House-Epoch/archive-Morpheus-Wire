@@ -244,7 +244,9 @@ export async function requiredMedia(store, project_id, workspace_id) {
     }
     else if (n.kind === 'props') propItems(n);
     // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
-    else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
+    else if (n.kind === 'locations' && n.fields?.parent) {
+      // Nik 2026-10-30: places are the top-level 3 steps only; rooms reuse their parent's pictures. A sub-location gets no item
+    }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down
       for (const slot of LOCATION_SLOTS) needSlot(n, slot);
