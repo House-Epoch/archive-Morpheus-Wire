@@ -312,7 +312,7 @@ test('higgsfield card: frozen on the free image route, showing Morpheus Wire\'s 
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(mw.calls[0].args.route, 'image_free');
-  // Nano Banana 2.1 at high thinking (Nik 2026-10-29); the card's quality is a GPT Flare setting and is not sent.
+  // Nano Banana 2.1 at 1k, high thinking (Nik 2026-10-29/30); the card's quality is a GPT Flare setting and is not sent.
   assert.deepEqual(mw.calls[0].args.arguments, { params: { model: 'nano_banana_2_1', thinking_level: 'high', aspect_ratio: '1:1', resolution: '1k' } });
   assert.equal(v.estimate_credits, 0.5);
   assert.equal(v.manifest_hash, CARD_HASH);
@@ -374,7 +374,7 @@ test('higgsfield with no press configured: refused with higgsfield_press_unset b
   assert.equal(stub.calls.length, 0);
 });
 
-test('higgsfield: quality high at 1k and 2k and medium at 1k are offered and prepared cleanly', async () => {
+test('higgsfield: quality high at 1k and 2k and medium at 1k are offered and prepared cleanly, every one as a 1k Nano job', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-hi-'));
   const stub = stubFetch(), mw = stubMw();
   const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
@@ -382,6 +382,7 @@ test('higgsfield: quality high at 1k and 2k and medium at 1k are offered and pre
   assert.equal((await images.request('u1', { ...base, quality: 'high', resolution: '2k' }, { person: 'P' })).status, 'awaiting_approval');
   assert.equal((await images.request('u1', { ...base, quality: 'medium', resolution: '1k' }, { person: 'P' })).status, 'awaiting_approval');
   assert.equal(mw.count('prepare_provider_job'), 3);
+  assert.deepEqual(mw.calls.filter(c => c.name === 'prepare_provider_job').map(c => c.args.arguments.params.resolution), ['1k', '1k', '1k']);
 });
 
 test('the press call: POST to Morpheus Wire\'s /internal/job_approve with the service token and the owner, no Studio key; returns the approved version', async () => {

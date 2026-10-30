@@ -124,11 +124,11 @@ const deliveryUrl = result => {
 };
 
 /**
- * The Higgsfield payer's model (Nik 2026-10-29 22:45 MST: every image except exploration on Nano Banana 2.1, high thinking).
- * Higgsfield's nano_banana_2_1 takes thinking_level and resolution; it has no quality field (models_explore, checked 2026-10-29),
- * so the card's quality is not sent on this path.
+ * The Higgsfield payer's model (Nik 2026-10-29 22:45 MST: every image except exploration on Nano Banana 2.1, high thinking;
+ * 2026-10-30: "1k high thinking"). Higgsfield's nano_banana_2_1 takes thinking_level and resolution; it has no quality field
+ * (models_explore, checked 2026-10-29), so the card's quality is not sent on this path and its resolution is always 1k.
  */
-export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinking_level: 'high' });
+export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k' });
 
 /** The free-form image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default image_free). */
 export function jobRouteFrom(env = {}) {
@@ -378,15 +378,16 @@ export function createImages({
       if (payer === 'higgsfield') {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
-        // Nano Banana 2.1 is priced 1.5 (1k) / 2 (2k) credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
+        // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
         if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
         if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');
+        rec.resolution = HF_IMAGE_PARAMS.resolution;
         let job;
         try {
           job = await mwCall(person, 'prepare_provider_job', {
             project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
-            arguments: { params: { ...HF_IMAGE_PARAMS, aspect_ratio, resolution } },
+            arguments: { params: { ...HF_IMAGE_PARAMS, aspect_ratio } },
             inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
             idempotency_key: 'studio-' + id,
           });
