@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FLARE_ENDPOINT, payerRoute } from './higgsfield.mjs';
+import { imageGate } from './image-gate.mjs';
 
 export function sendImageFile(res, file) {
   res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
@@ -436,7 +437,7 @@ export function createImages({
         throw error;
       }
       await persist(rec);
-      const job = run(rec).catch(async () => {
+      const job = imageGate.run(() => run(rec)).catch(async () => {
         try { await finish(rec, 'unconfirmed', MSG.unconfirmed); } catch { /* nothing more to do */ }
       }).finally(() => { people.delete(id); });
       jobs.set(id, job);

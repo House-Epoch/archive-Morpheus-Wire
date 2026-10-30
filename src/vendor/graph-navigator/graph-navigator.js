@@ -1073,16 +1073,20 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		}, r = !1;
 		this.el.bar.addEventListener("pointerdown", (e) => {
 			r = this.timelineDragActive = !0, this.el.bar.setPointerCapture(e.pointerId), this.setWindow(n(e));
-		}), this.el.bar.addEventListener("pointermove", (e) => {
-			r && this.setWindow(n(e));
 		});
-		let i = () => {
+		let i = (e) => e.pointerType === "mouse" && !(e.buttons & 1);
+		this.el.bar.addEventListener("pointermove", (e) => {
+			r && (i(e) ? a() : this.setWindow(n(e)));
+		});
+		let a = () => {
 			r = this.timelineDragActive = !1, this.keepLayout || (this.userLayoutChange(), this.reheat(.18));
-		}, a = null;
+		}, o = () => {
+			r && a();
+		}, s = null;
 		this.el.win.addEventListener("pointerdown", (e) => {
 			e.stopPropagation(), e.preventDefault();
 			let [t, r] = this.windowRange();
-			a = {
+			s = {
 				mode: e.target.dataset?.winEdge ?? "move",
 				pointer: n(e),
 				lo: t,
@@ -1090,19 +1094,23 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 				center: this.center
 			}, this.timelineDragActive = !0, this.el.win.setPointerCapture(e.pointerId);
 		}), this.el.win.addEventListener("pointermove", (e) => {
-			if (!a) return;
-			let t = Math.round(n(e) - a.pointer), r = Math.max(0, this.tps.length - 1);
-			if (a.mode === "move") {
-				this.setWindow(a.center + t);
+			if (!s) return;
+			if (i(e)) {
+				c();
 				return;
 			}
-			let i = a.mode === "l" ? Math.max(0, Math.min(a.hi, a.lo + t)) : a.lo, o = (a.mode === "r" ? Math.max(a.lo, Math.min(r, a.hi + t)) : a.hi) - i + 1;
-			this.setWindow(i + Math.floor((o - 1) / 2), o);
+			let t = Math.round(n(e) - s.pointer), r = Math.max(0, this.tps.length - 1);
+			if (s.mode === "move") {
+				this.setWindow(s.center + t);
+				return;
+			}
+			let a = s.mode === "l" ? Math.max(0, Math.min(s.hi, s.lo + t)) : s.lo, o = (s.mode === "r" ? Math.max(s.lo, Math.min(r, s.hi + t)) : s.hi) - a + 1;
+			this.setWindow(a + Math.floor((o - 1) / 2), o);
 		});
-		let o = () => {
-			a && (a = null, i());
+		let c = () => {
+			s && (s = null, a());
 		};
-		this.el.win.addEventListener("pointerup", o), this.el.win.addEventListener("pointercancel", o), this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
+		this.el.win.addEventListener("pointerup", c), this.el.win.addEventListener("pointercancel", c), this.el.win.addEventListener("lostpointercapture", c), this.el.bar.addEventListener("pointerup", a), this.el.bar.addEventListener("pointercancel", a), this.el.bar.addEventListener("lostpointercapture", o), this.el.bar.addEventListener("wheel", (e) => {
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
 			let t = e.target.tagName;

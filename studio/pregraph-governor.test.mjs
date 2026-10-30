@@ -32,18 +32,46 @@ test('FIX 1: concurrency is capped: 40 calls of one build never have more than 5
   assert.equal(gov.stats().peak_in_flight, 5);
 });
 
-test('FIX 1: the default build cap is 4-6 in flight and a 0 parallel no longer means "all at once"', () => {
-  assert.ok(GOVERNOR_DEFAULTS.maxInFlight >= 4 && GOVERNOR_DEFAULTS.maxInFlight <= 6, String(GOVERNOR_DEFAULTS.maxInFlight));
+test('defaults (Nik 2026-10-29): 1000 in flight, one retry, a 5000-call runaway budget, warm-up on', () => {
+  assert.equal(GOVERNOR_DEFAULTS.maxInFlight, 1000);
+  assert.equal(GOVERNOR_DEFAULTS.maxRetries, 1);
+  assert.equal(GOVERNOR_DEFAULTS.budget, 5000);
+  assert.equal(GOVERNOR_DEFAULTS.warmup, true);
   assert.equal(CONFIG.maxInFlight, GOVERNOR_DEFAULTS.maxInFlight);
 });
 
-test('FIX 2: a 500 is retried at most 3 times (4 requests), then the call fails', async () => {
+test('warm-up: one call in flight until the first ok answer, then the full cap', async () => {
+  const p = provider(OK, 10);
+  const gov = createGovernor({ maxInFlight: 50, budget: 500, models: ['gpt-6-luna'] });
+  await Promise.all(Array.from({ length: 200 }, () => ask(cfg(p, gov))));
+  assert.equal(p.calls, 200);
+  assert.equal(gov.stats().peak_in_flight, 50);
+  assert.equal(gov.stats().warm, true);
+});
+
+test('warm-up: a bad key costs ONE request even with 1000 allowed in flight', async () => {
+  const p = provider(() => json(401, { error: { message: 'unauthorized' } }), 10);
+  const gov = createGovernor({ maxInFlight: 1000, budget: 5000, models: ['gpt-6-luna'] });
+  const all = await Promise.allSettled(Array.from({ length: 300 }, () => ask(cfg(p, gov))));
+  assert.equal(p.calls, 1);
+  assert.ok(all.every(r => r.status === 'rejected'));
+  assert.equal(gov.reason.code, 'auth_failed');
+  assert.equal(gov.stats().warm, false);
+});
+
+test('FIX 2: a 500 is retried once by default (2 requests); maxRetries 3 still backs off exponentially', async () => {
   const p = provider(() => json(500, { error: { message: 'boom' } }), 1);
   const waits = [];
   const gov = createGovernor({ budget: 100, sleep: ms => { waits.push(ms); return Promise.resolve(); }, random: () => 0 });
   await assert.rejects(ask(cfg(p, gov)), /http 500/);
-  assert.equal(p.calls, 4);
-  assert.deepEqual(waits, [1000, 2000, 4000], 'exponential backoff');
+  assert.equal(p.calls, 2);
+  assert.deepEqual(waits, [1000]);
+  const p3 = provider(() => json(500, { error: { message: 'boom' } }), 1);
+  const waits3 = [];
+  const gov3 = createGovernor({ budget: 100, maxRetries: 3, sleep: ms => { waits3.push(ms); return Promise.resolve(); }, random: () => 0 });
+  await assert.rejects(ask(cfg(p3, gov3)), /http 500/);
+  assert.equal(p3.calls, 4);
+  assert.deepEqual(waits3, [1000, 2000, 4000], 'exponential backoff');
 });
 
 test('FIX 2: backoff has jitter and honors Retry-After on 429; a Retry-After over the ceiling is not waited out', async () => {
@@ -142,8 +170,8 @@ test('REPRO: a whole pregraph build on 401 makes at most maxInFlight requests, n
   assert.equal(out.blocked, true);
   assert.equal(out.done, false, 'a stopped build is never done (2026-10-29: it read "graph ready")');
   assert.equal(out.abort, 'auth_failed');
-  assert.ok(p.calls <= GOVERNOR_DEFAULTS.maxInFlight, `requests ${p.calls} (was 454 on 2026-10-29)`);
-  assert.ok(p.peak <= GOVERNOR_DEFAULTS.maxInFlight);
+  assert.equal(p.calls, 1, `requests ${p.calls} (was 454 on 2026-10-29; warm-up holds a bad key to one)`);
+  assert.equal(p.peak, 1);
   assert.ok(!events.some(e => e.type === 'stage2_mode'), 'Binding never starts after an auth failure');
   assert.ok(!client.calls.includes('story_atom_submit'), 'no empty answers are submitted');
 });

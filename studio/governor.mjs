@@ -1,6 +1,7 @@
 // CALL GOVERNOR (incident 2026-10-29: one local pregraph build fired 454 provider calls in bursts and kept firing on 401s).
 // One governor per build; every provider HTTP attempt of that build goes through send(). It enforces:
-//   - at most maxInFlight attempts in flight (a queue, never a wave);
+//   - at most maxInFlight attempts in flight (a queue, never a wave); until the build's first ok answer only ONE is in flight
+//     (warm-up), so a bad key or an empty quota costs one request, not a wave of maxInFlight;
 //   - a call budget per build: the attempt past `budget` aborts the whole build ('budget_exhausted');
 //   - retries only for 429, 5xx and network errors, at most maxRetries per call, exponential backoff + jitter, Retry-After honored;
 //   - no retry on 400/404/other 4xx (the Response goes back to the caller); 401/403 abort the whole build ('auth_failed');
@@ -14,10 +15,12 @@
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 
+// Nik 2026-10-29: 1000 text calls at a time, one retry; the budget is the runaway guardrail (a 6334-word script needs ~600 calls).
 export const GOVERNOR_DEFAULTS = Object.freeze({
-  maxInFlight: Math.max(1, num(env.PREGRAPH_MAX_IN_FLIGHT, 5)),
-  budget: Math.max(1, num(env.PREGRAPH_CALL_BUDGET, 500)),
-  maxRetries: Math.max(0, Math.min(3, num(env.PREGRAPH_MAX_RETRIES, 3))),
+  maxInFlight: Math.max(1, num(env.PREGRAPH_MAX_IN_FLIGHT, 1000)),
+  budget: Math.max(1, num(env.PREGRAPH_CALL_BUDGET, 5000)),
+  maxRetries: Math.max(0, Math.min(3, num(env.PREGRAPH_MAX_RETRIES, 1))),
+  warmup: true,
   baseMs: 1000,
   maxWaitMs: 30000,
   // A Retry-After longer than this is not waited out: the call gives up instead of holding a slot for minutes.
@@ -51,7 +54,8 @@ export function createGovernor(opts = {}) {
   const sleep = o.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
   const random = o.random ?? Math.random;
   const ctl = new AbortController();
-  let reason = null, inFlight = 0, peak = 0, calls = 0, retries = 0;
+  let reason = null, inFlight = 0, peak = 0, calls = 0, retries = 0, warm = !o.warmup;
+  const cap = () => (warm ? o.maxInFlight : 1);
   const queue = [];
   const statuses = {};
 
@@ -68,10 +72,11 @@ export function createGovernor(opts = {}) {
 
   const acquire = () => {
     if (reason) return Promise.reject(reason);
-    if (inFlight < o.maxInFlight) { inFlight++; peak = Math.max(peak, inFlight); return Promise.resolve(); }
+    if (inFlight < cap()) { inFlight++; peak = Math.max(peak, inFlight); return Promise.resolve(); }
     return new Promise((resolve, reject) => queue.push({ resolve: () => { inFlight++; peak = Math.max(peak, inFlight); resolve(); }, reject }));
   };
-  const release = () => { inFlight--; if (queue.length && !reason) queue.shift().resolve(); };
+  // Starts as many queued calls as the cap allows (after warm-up opens it, that is up to maxInFlight at once).
+  const release = () => { inFlight--; while (queue.length && !reason && inFlight < cap()) queue.shift().resolve(); };
   // A backoff wait that ends early when the build aborts.
   const wait = ms => new Promise((resolve, reject) => {
     if (reason) return reject(reason);
@@ -94,7 +99,7 @@ export function createGovernor(opts = {}) {
         try { res = await attempt(ctl.signal); } catch (e) { if (reason) throw reason; netError = e; }
         if (res) {
           statuses[res.status] = (statuses[res.status] ?? 0) + 1;
-          if (res.ok) return res;
+          if (res.ok) { warm = true; return res; }
           // A final answer aborts the build BEFORE the slot is released, so no queued call starts after it.
           if (isAuthStatus(res.status) || res.status === 429) {
             code = await Promise.resolve().then(() => (res.clone ? res.clone() : res).json()).then(b => b?.error?.code ?? b?.error ?? null, () => null);
@@ -102,7 +107,8 @@ export function createGovernor(opts = {}) {
             if (code === 'insufficient_quota') throw abort('quota_exhausted', 'provider quota is empty; build stopped');
             if (isAuthStatus(res.status)) throw abort('auth_failed', `provider answered ${res.status}; build stopped (sign in to Connect and start again)`);
           }
-          if (!isRetryableStatus(res.status)) return res;
+          // Any other final answer (a 400 included) proves the key and quota work: warm-up is over.
+          if (!isRetryableStatus(res.status)) { warm = true; return res; }
         }
       } finally { release(); }
       const ms = n < o.maxRetries ? backoffMs(n, res?.headers, o, random) : null;
@@ -119,6 +125,6 @@ export function createGovernor(opts = {}) {
     send, abort, signal: ctl.signal,
     get aborted() { return !!reason; },
     get reason() { return reason; },
-    stats: () => ({ calls, retries, peak_in_flight: peak, in_flight: inFlight, budget: o.budget, max_in_flight: o.maxInFlight, statuses: { ...statuses }, ...(reason ? { aborted: reason.code } : {}) }),
+    stats: () => ({ calls, retries, peak_in_flight: peak, in_flight: inFlight, budget: o.budget, max_in_flight: o.maxInFlight, warm, statuses: { ...statuses }, ...(reason ? { aborted: reason.code } : {}) }),
   };
 }
