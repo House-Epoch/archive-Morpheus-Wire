@@ -14,13 +14,14 @@ export const isJsonAnswer = (r: Response) => (r.headers.get('content-type') || '
 
 /**
  * Reads a Studio API answer. Anything that is not JSON (the site's HTML shell, a proxy page) or a 503 saying the Studio
- * is unavailable throws StudioUnavailable, never data; any other failed answer throws its JSON error message.
+ * is unavailable throws StudioUnavailable, never data; any other failed answer throws its JSON error message (and its detail, when
+ * the answer has one: the words a refusal tells the person).
  */
 export async function studioAnswer<T>(r: Response, fallback: string): Promise<T> {
   if (!isJsonAnswer(r)) throw new StudioUnavailable();
-  const body = await r.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+  const body = await r.json().catch(() => ({})) as { error?: string; detail?: unknown } & Record<string, unknown>;
   if (body.error === 'studio_unavailable') throw new StudioUnavailable();
-  if (!r.ok) throw Error(body.error || fallback);
+  if (!r.ok) throw Object.assign(Error(body.error || fallback), typeof body.detail === 'string' ? { detail: body.detail } : {});
   return body as T;
 }
 
