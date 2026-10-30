@@ -21,6 +21,13 @@ const approval = z.object({ project_id: projectId, workspace_id: workspaceId, wa
   .refine(v => Boolean(v.wave_id) !== Boolean(v.job_id), 'wave_id or job_id'); // display fields (estimate) are ignored
 const framePress = frameDecisions.extend({ press_id: z.string().max(100).optional() });
 const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
+// Studio → MW (cloud-studio images.mjs makeJobPress): the person's Approve press on their own image card, handed over by the
+// Studio with the shared SERVICE_TOKEN and the card owner's user id after it checked the session person owns the card.
+//   POST /internal/job_approve     {project_id, job_id, manifest_hash, expected_version}                               CARD press
+// It approves only a prepared job on a card route (STUDIO_PRESS_ROUTES), outside any workspace or wave, at the hash and
+// version the card showed; a repeat of the same press answers the same approval (mwcp_execution_approve). Never a model tool.
+export const STUDIO_PRESS_ROUTES = Object.freeze(new Set(['studio_image']));
+const cardPress = z.object({ project_id: projectId, job_id: jobId, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive() });
 
 export function internalRoutes(app, deps) {
   const { repo, config } = deps;
@@ -71,5 +78,11 @@ export function internalRoutes(app, deps) {
       if (job.workspace_id !== p.workspace_id) throw mismatch();
       return jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] });
     });
+  }));
+  app.post('/internal/job_approve', serviceAuth(config), run(async (req, res) => {
+    const p = cardPress.parse(req.body), owner = res.locals.owner;
+    const job = await repo.execution(owner, 'read', { project_id: p.project_id, job_id: p.job_id });
+    if (!STUDIO_PRESS_ROUTES.has(job.spec?.route) || job.workspace_id || job.wave_id) throw mismatch();
+    return { data: jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] }) };
   }));
 }
