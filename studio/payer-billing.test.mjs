@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createImages, jobRouteFrom, makeJobPress } from './images.mjs';
+import { CAST_EDIT, createImages, jobRouteFrom, makeJobPress } from './images.mjs';
 import { higgsfieldAccount, higgsfieldClient, payerRoute } from './higgsfield.mjs';
 import { createWaveApprovals } from './waves.mjs';
 
@@ -510,4 +510,29 @@ test('waves: a payer changed between preview and approve is refused with payer_c
   await assert.rejects(t.waves.approve(A, body), { message: 'payer_changed', status: 409 });
   assert.equal(t.count('story_atom_press'), 0);
   t.waves.close();
+});
+
+// Nik 2026-10-30 (option A, "1.a."): a cast picture edit is a card on Morpheus Wire's cast_edit route, always paid on the person's own
+// Higgsfield account (even when their saved payer is the wallet), always 1:1, with the character's picture and the style sheet as inputs.
+test('cast edit: frozen on cast_edit at 1:1 with its two pictures, paid on the person\'s Higgsfield whatever the saved payer', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-ce-'));
+  const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw(), pressed = stubPress({ mw });
+  const asked = [];
+  // The saved payer is the wallet; a cast edit names its payer (server.mjs imagePayer).
+  const payerOf = async (user, person, named = {}) => { asked.push(named); return { payer: named.payer ?? 'wallet', usable: true }; };
+  const images = createImages({ dir, wallet, higgsfield: higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl }), mw: mw.mw, jobRoute: ROUTE, press: pressed.press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
+  const pics = ['media_' + 'a'.repeat(32), 'media_' + 'b'.repeat(32)];
+  const v = await images.request('u1', { ...base, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids: pics, route: CAST_EDIT.route }, { person: 'P' });
+  assert.deepEqual([v.payer, v.route, v.status], ['higgsfield', 'cast_edit', 'awaiting_approval']);
+  const prep = mw.calls[0].args;
+  assert.deepEqual([prep.route, prep.tool, prep.arguments.params.aspect_ratio], ['cast_edit', 'generate_image', '1:1']);
+  assert.deepEqual(prep.inputs.map(i => i.media_id), pics, 'image 1 the character, image 2 the style sheet');
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
+  await images.jobOf(v.image_id);
+  assert.equal((await images.get('u1', v.image_id)).status, 'done');
+  assert.ok(asked.every(n => n.payer === 'higgsfield'), 'request and press both read the Higgsfield account');
+  assert.equal(wallet.calls.hold.length, 0, 'never the wallet');
+  // Only the cast edit route may be named, and it is square.
+  assert.equal((await codeOf(images.request('u1', { ...base, route: 'storyboard' }, { person: 'P' }))).code, 'invalid_route');
+  assert.equal((await codeOf(images.request('u1', { ...base, aspect_ratio: '16:9', route: CAST_EDIT.route }, { person: 'P' }))).code, 'invalid_aspect_ratio');
 });

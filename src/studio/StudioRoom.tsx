@@ -544,7 +544,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
   // The person's next message, held while a reply runs; sent once when it ends. The ref is taken before sending, so it goes once.
   // reject: a Not this answer on a picture card (its sketches), sent with the message so the card is stamped with it.
-  type Held = { text: string; source: Attached | null; files: ChatFile[]; reject?: { explore_ids: string[] } | null };
+  type Held = { text: string; source: Attached | null; files: ChatFile[]; reject?: { explore_ids: string[]; paid?: boolean } | null };
   const [queued, setQueuedState] = useState<Held | null>(null);
   const queuedNow = useRef<Held | null>(null);
   const setQueued = (q: Held | null) => { queuedNow.current = q; setQueuedState(q); };
@@ -690,12 +690,13 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     await studio(token, '/nodes/picture', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node: target.id, attachment_id: a.id }) });
     reconcileNow.current();
   };
-  const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string) => {
+  // paid: a change to a character's picture ("Make this change", shown with its price) approves one Higgsfield edit.
+  const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string, cast = false) => {
     const ids = shown.map(x => x.id);
     const text = change ? `Not this for ${subject}. Change: ${change}` : `Not this for ${subject}. Make a brand-new one instead.`;
     const action = sendAction(gate, true);
     if (action === 'none') throw Error('not_now');
-    const held = { text, source: null, files: [], reject: { explore_ids: ids } };
+    const held = { text, source: null, files: [], reject: { explore_ids: ids, ...(cast && change ? { paid: true } : {}) } };
     if (action === 'queue') setQueued(held); else submit(held.text, null, messages, [], null, held.reject);
     setStamps(s => ({ ...s, [ids.join(',')]: 'reject' }));
   };
@@ -1040,7 +1041,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                       conversationId={conversationId}
                       decided={decisions[(exploreType === 'style' ? (images as ExploreImage[]).slice(0, 6) : (images as ExploreImage[]).slice(0, 1)).map(x => x.id).join(',')] ?? null}
                       onApprove={approveCard}
-                      onReject={(shown, change) => rejectCard(shown, change, exploreType === 'style' || shown.length > 1 ? 'the style reference' : (nodeName || shown[0]?.label || 'this picture'))}
+                      onReject={(shown, change) => rejectCard(shown, change, exploreType === 'style' || shown.length > 1 ? 'the style reference' : (nodeName || shown[0]?.label || 'this picture'), exploreType === 'cast')}
                     />
                   : null;
               })}

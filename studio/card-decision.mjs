@@ -4,7 +4,8 @@
 //     style reference sheet; media link, role icon, for a cast member, place or prop picture). The card is stamped approved and the
 //     write is recorded in the conversation, so the chat's next turn reads it.
 //   rejectStamp(entries, raw) -> the stamp a person's chat message carries when they answer Not this with what to change (chat.mjs
-//     stores it on their message; the chat then makes the change).
+//     stores it on their message; the chat then makes the change). On a character's card, "Make this change" is paid: true, the
+//     approval of one Higgsfield edit (fill-fields castEditApproval).
 // The card is found in this conversation's own chat by its explore ids: a press can only decide a card this person was shown.
 import { randomUUID } from 'node:crypto';
 import { wrapOutput } from './chat.mjs';
@@ -25,7 +26,7 @@ export function findCard(entries, ids) {
     const onCard = (kind === 'style' ? shown.slice(0, 6) : shown.slice(0, 1)).map(x => x?.id);
     if (onCard.join(',') !== want) continue;
     const name = kind === 'style' ? STORY_LOOK : String(e.structured.node_name ?? '').trim();
-    return name ? { kind, name, ids: onCard } : null;
+    return name ? { kind, name, ids: onCard, ...(e.structured.type === 'cast' ? { cast: true } : {}) } : null;
   }
   return null;
 }
@@ -77,5 +78,7 @@ export function rejectStamp(entries, raw) {
   const card = findCard(entries, idsOf(raw));
   if (!card) throw bad(404, 'card_not_found');
   if (decisionOf(entries, card)) throw bad(409, 'card_decided');
-  return stampOf(card, 'reject');
+  // paid: the person pressed "Make this change" on a character's card, the approval of one 1.5-credit edit on their own Higgsfield
+  // account (fill-fields castEditApproval). Only a cast card can carry it.
+  return { ...stampOf(card, 'reject'), ...(raw.paid === true && card.cast ? { paid: true } : {}) };
 }

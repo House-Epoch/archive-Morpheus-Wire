@@ -258,3 +258,21 @@ test('explore: first-base generation uses Replicate prunaai/p-image when replica
   assert.equal(editOut.length, 1);
   assert.ok(seen.some(s => String(s.url).includes('/v1/images/edits')), 'established subject reference uses OpenAI edits');
 });
+
+test('keepExploreImage: a picture made elsewhere (a Higgsfield cast edit) is kept as this person\'s exploration image, as PNG', async () => {
+  const { keepExploreImage, createFileExploreStore, exploreFile } = await import('./explore-images.mjs');
+  const { mkdtemp, readFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { default: sharp } = await import('sharp');
+  const dir = await mkdtemp(path.join(tmpdir(), 'keep-'));
+  const store = createFileExploreStore(dir);
+  const jpg = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+  const kept = await keepExploreImage({ person: 'u1', project: 'p', label: 'Portrait', prompt: 'Edit image 1', bytes: jpg, store });
+  assert.match(kept.id, /^ex_[0-9a-f]{12}$/);
+  assert.equal(kept.url, '/studio-api/explore/' + kept.id);
+  const file = await exploreFile({ person: 'u1', id: kept.id, store });
+  const bytes = await readFile(file.path);
+  assert.equal(bytes.subarray(1, 4).toString('latin1'), 'PNG');
+  assert.equal(await exploreFile({ person: 'u2', id: kept.id, store }), null, 'another person never reads it');
+  await assert.rejects(keepExploreImage({ person: 'u1', project: 'p', label: 'x', prompt: 'x', bytes: Buffer.alloc(0), store }), e => e.code === 'explore_failed');
+});

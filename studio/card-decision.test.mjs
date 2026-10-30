@@ -24,7 +24,7 @@ const okTool = calls => async (ctx, name, json) => { calls.push({ ctx, name, arg
 test('findCard: the card whose shown sketches match the press, in order; none otherwise', () => {
   const entries = chatWithCards();
   assert.deepEqual(findCard(entries, STYLE), { kind: 'style', name: 'the story look', ids: STYLE });
-  assert.deepEqual(findCard(entries, [MEI]), { kind: 'single', name: 'Mei', ids: [MEI] });
+  assert.deepEqual(findCard(entries, [MEI]), { kind: 'single', name: 'Mei', ids: [MEI], cast: true });
   assert.equal(findCard(entries, [...STYLE].reverse()), null);
   assert.equal(findCard(entries, ['ex_00000000000f']), null);
 });
@@ -96,4 +96,11 @@ test('approve: the arguments sent pass the real tool schemas (live 2026-10-30: c
     const tool = TOOLS.find(t => t.name === calls[0].name);
     assert.deepEqual(validateArgs(tool.params, calls[0].args), { ok: true, errors: [] }, calls[0].name);
   }
+});
+
+test('rejectStamp: "Make this change" on a character card is paid (one Higgsfield edit); never on the look, never without the press', () => {
+  const entries = chatWithCards();
+  assert.equal(rejectStamp(entries, { explore_ids: [MEI], paid: true }).paid, true);
+  assert.equal(rejectStamp(entries, { explore_ids: [MEI] }).paid, undefined);
+  assert.equal(rejectStamp(entries, { explore_ids: STYLE, paid: true }).paid, undefined, 'the look is not a cast edit');
 });

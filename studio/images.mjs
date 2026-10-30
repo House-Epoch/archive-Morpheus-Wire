@@ -138,6 +138,12 @@ export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinkin
  * Morpheus Wire route, so no card could be prepared. The Studio charges the person nothing for it today (credits 0, no wallet
  * hold); the route's real price is recorded beside it as cost_credits, so charging can be switched on without a new route.
  */
+/**
+ * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking,
+ * always paid on the person's own Higgsfield account whatever their saved payer, and approved by the card's "Make this change" press.
+ */
+export const CAST_EDIT = Object.freeze({ route: 'cast_edit', tool: 'generate_image', aspect_ratio: '1:1' });
+
 export function jobRouteFrom(env = {}) {
   return { route: env.STUDIO_HF_IMAGE_ROUTE || 'studio_image', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
 }
@@ -197,7 +203,7 @@ export function createImages({
 
   const view = r => ({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
-    aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
+    aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality, route: r.route || null,
     // The Higgsfield card shows Morpheus Wire's estimate for its frozen job, and the manifest hash the person's press must carry.
     estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
     manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
@@ -371,8 +377,12 @@ export function createImages({
   return {
     async request(user, opts = {}, { person } = {}) {
       okUser(user);
-      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [] } = opts;
-      const { payer, usable } = await payerOf(user, person);
+      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [], route: cardRoute = null } = opts;
+      if (cardRoute !== null && cardRoute !== CAST_EDIT.route) throw bad('invalid_route');
+      // A cast edit is paid on the person's own Higgsfield account, never the wallet (CAST_EDIT).
+      const castEdit = cardRoute === CAST_EDIT.route;
+      if (castEdit && aspect_ratio !== CAST_EDIT.aspect_ratio) throw bad('invalid_aspect_ratio');
+      const { payer, usable } = await payerOf(user, person, castEdit ? { payer: 'higgsfield' } : {});
       payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
@@ -383,21 +393,22 @@ export function createImages({
       const id = 'img_' + randomUUID().replace(/-/g, '');
       const rec = {
         id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality, payer,
-        reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null,
+        reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
       if (payer === 'higgsfield') {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
         // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
-        if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
+        const frozenOn = castEdit ? CAST_EDIT : jobRoute;
+        if (!frozenOn?.route) throw fail(503, 'higgsfield_job_route_unset');
         if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');
         rec.resolution = HF_IMAGE_PARAMS.resolution;
         let job;
         try {
           job = await mwCall(person, 'prepare_provider_job', {
-            project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
+            project_id, provider: 'higgsfield', route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
             // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
             arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
             inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
@@ -437,7 +448,7 @@ export function createImages({
       // Only the card's owner presses it: the session person must be the person the card belongs to.
       if (person && typeof person === 'object' && person.id !== rec.user) throw fail(404, 'not_found');
       // The payer is read before the status check below, which then runs synchronously with the status change.
-      const { payer, usable } = await payerOf(user, person);
+      const { payer, usable } = await payerOf(user, person, rec.route === CAST_EDIT.route ? { payer: 'higgsfield' } : {});
       const route = payerRoute(payer, { usable });
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
       // The card the person approved named one payer; a changed choice needs a new card, not this approval.

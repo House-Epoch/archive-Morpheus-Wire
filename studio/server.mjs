@@ -41,8 +41,8 @@ import { registerEditor } from './editor/routes.mjs';
 import { createMoney } from './money.mjs';
 import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
-import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
-import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { CAST_EDIT, createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
+import { exploreFile, keepExploreImage, makeExploreImages } from './explore-images.mjs';
 import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
@@ -1046,6 +1046,20 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
       return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
     },
+    // A cast picture edit on the person's own Higgsfield account (images.mjs CAST_EDIT, Morpheus Wire's cast_edit route). The card is
+    // frozen and pressed at once because the person's "Make this change" press on the picture card is the paid approval
+    // (fill-fields castEditApproval); the result is kept as an exploration image so it shows and is approved like any sketch.
+    castEdit: async ({ prompt, label, reference_media_ids }) => {
+      const who = livePerson(person);
+      const card = await images.request(person.id, { project_id: project, prompt, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids, route: CAST_EDIT.route }, { person: who });
+      await images.approve(person.id, card.image_id, { person: who, manifest_hash: card.manifest_hash });
+      await images.jobOf(card.image_id);
+      const done = await images.get(person.id, card.image_id);
+      if (done.status !== 'done' || !done.has_file) throw Object.assign(new Error(done.error || 'The edit could not be made.'), { code: 'explore_failed' });
+      const file = await images.filePath(person.id, card.image_id);
+      const bytes = file.bytes ? Buffer.from(file.bytes) : await readFile(file.path);
+      return [await keepExploreImage({ person: person.id, project, label, prompt, bytes, store: money.explore })];
+    },
     // The style reference sheet (create-cover styleRef, composed by Morpheus Wire): a picked sketch's bytes.
     exploreBytes: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });
@@ -1526,8 +1540,9 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 }));
 // The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
 // connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
-const imagePayer = async (user, person) => {
-  const { payer } = await prefs.get(user);
+// A cast edit names its payer (images.mjs CAST_EDIT: always the person's own Higgsfield account); every other card reads the saved choice.
+const imagePayer = async (user, person, { payer: named } = {}) => {
+  const payer = named ?? (await prefs.get(user)).payer;
   if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
   return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
 };
