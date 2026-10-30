@@ -133,3 +133,19 @@ test('the card press approves a cast edit with its two pictures, at 1:1, 1k, hig
   const approved = (await good.json()).data;
   assert.deepEqual([approved.state, approved.route, approved.manifest_hash], ['approved', 'cast_edit', job.manifest_hash]);
 });
+
+// Live 2026-10-30 10:10 UTC: every Studio press was refused (400) because the Studio knows a person only by its own uuid, and
+// X-User-Id takes a Story Atom user_<name>. The press now names its owner with the person's own session token, verified with
+// Story Atom as on /mcp.
+test('the card press takes its owner from the person\'s own session token; a bad token is refused, a uuid user id is not an owner', async t => {
+  const { s, sa } = await wired(t);
+  const job = jobFrom(await s.call('prepare_provider_job', card({ idempotency_key: 'studio-img_0100' })));
+  const body = JSON.stringify({ project_id: PROJECT, job_id: job.job_id, manifest_hash: job.manifest_hash, expected_version: job.version });
+  const press = headers => fetch(s.url + '/internal/job_approve', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, ...headers }, body });
+  assert.equal((await press({ 'x-user-id': '7770ae8d-51bc-448a-87ed-336849cb4643' })).status, 400, 'a Studio uuid is not a Morpheus Wire owner');
+  assert.equal((await press({ 'x-person-authorization': 'Bearer not-a-session' })).status, 401);
+  assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'prepared');
+  const good = await press({ 'x-person-authorization': 'Bearer ' + s.token });
+  assert.equal(good.status, 200);
+  assert.equal((await good.json()).data.state, 'approved');
+});
