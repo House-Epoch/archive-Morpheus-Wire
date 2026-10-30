@@ -124,6 +124,8 @@ test('buildContextualExplorePrompts synthesizes low-quality concept prompts for 
   assert.equal(charPrompts.length, 2);
   assert.deepEqual(charPrompts.map(p => p.label), ['Close-up face', 'Front full body']);
   for (const p of charPrompts) assert.match(p.prompt, /plain non-distracting background/);
+  // Nik 2026-10-30: "it should be a single person in the shot": the solo subject is said first.
+  for (const p of charPrompts) assert.ok(p.prompt.startsWith('Solo subject: only this one person in the frame, no other people. '), p.prompt);
   assert.doesNotMatch(charPrompts.map(p => p.prompt).join(' '), /in their setting|moment from the story/);
   assert.match(charPrompts[0].prompt, /Julie, a character/);
   assert.match(charPrompts[0].prompt, /leather jacket/);
