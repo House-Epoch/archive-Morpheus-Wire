@@ -895,7 +895,8 @@ export class GraphNavigator {
       if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
       if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
       if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
-      if (ev.key === 'Escape') this.select(null);
+      // Escape while a rename is saving never closes the panel: its outcome (or refusal) shows there.
+      if (ev.key === 'Escape' && !this.renameBusy) this.select(null);
     });
     this.el.vis.addEventListener('click', ev => {
       const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
@@ -917,7 +918,7 @@ export class GraphNavigator {
     });
     this.el.detail.addEventListener('keydown', ev => {
       if (ev.key !== 'Escape' || !(ev.target as HTMLElement).matches('[data-rename-input]')) return;
-      ev.stopPropagation(); this.endRename();
+      ev.stopPropagation(); if (!this.renameBusy) this.endRename();
     });
     this.el.detail.addEventListener('click', ev => {
       const r = (ev.target as HTMLElement).closest('[data-rename-act]') as HTMLElement | null;
@@ -1154,7 +1155,7 @@ export class GraphNavigator {
     }
     const off = this.renameBusy ? ' disabled' : '';
     return `<form data-rename-form class="mt-1" novalidate>
-        <input data-rename-input aria-label="New name" maxlength="120" value="${esc(n.label)}"${off} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
+        <input data-rename-input aria-label="New name" maxlength="120" value="${esc(n.label)}"${this.renameBusy ? ' readonly' : ''} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
         <div class="mt-1.5 flex items-center gap-1.5">
           <button type="submit" data-rename-act="save"${off} class="rounded bg-ink-100 px-2.5 py-0.5 text-[12px] font-semibold text-ink-900 disabled:opacity-60">${this.renameBusy ? 'Saving…' : 'Save'}</button>
           <button type="button" data-rename-act="cancel"${off} class="rounded border border-ink-700 px-2.5 py-0.5 text-[12px] text-ink-300 hover:border-ink-300">Cancel</button>
