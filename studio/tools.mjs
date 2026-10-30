@@ -643,6 +643,7 @@ const PHASE_ONLY = {
   // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
   STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
+  STOPPED: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   GRAPH_WAIT: GRAPH_TOOLS,
   GRAPH_BUILD: GRAPH_TOOLS,
 };

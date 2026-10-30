@@ -36,6 +36,17 @@ export function graphFinished(overview) {
   return Number(overview?.time_points) > 0 && overview?.living_stage_complete === true;
 }
 
+// A run that ended without a graph and with nothing left running: the chat says it stopped and offers Try again (never "being made").
+const STOPPED = new Set(['failed', 'stopped', 'blocked', 'needs_repair', 'interrupted', 'graph_missing']);
+/**
+ * A stopped build for a project: its newest run ended in a stopped status, or the project holds a source but no time points
+ * (its story never got in, and the run that tried may already be swept from memory). False for an unknown time point count.
+ */
+export function buildStopped(builds, { timePoints, hasSource = false } = {}) {
+  if (STOPPED.has(builds?.[0]?.status)) return true;
+  return timePoints === 0 && hasSource === true;
+}
+
 /** What the person makes from the finished story: the choice kept per project (projects, action making). */
 export const MAKING = ['comic', 'storyboard', 'video'];
 

@@ -45,3 +45,13 @@ test('activeBuildOf: a held run with its launch is live; one restored without it
   const running = { ...restored, id: 'pg_b', status: 'running' };
   assert.equal(activeBuildOf(new Map([[restored.id, restored], [running.id, running]]), 'u1')?.run_id, 'pg_b');
 });
+
+test('buildStopped: the newest run stopped, or a source with no time points; a live or finished run is not stopped', async () => {
+  const { buildStopped } = await import('./build-facts.mjs');
+  for (const status of ['failed', 'stopped', 'blocked', 'needs_repair', 'interrupted', 'graph_missing']) assert.equal(buildStopped([{ status }], { timePoints: 0 }), true, status);
+  for (const status of ['running', 'awaiting_approval', 'done', 'expired', 'declined', 'stage1_done']) assert.equal(buildStopped([{ status }], { timePoints: 3 }), false, status);
+  assert.equal(buildStopped([{ status: 'done' }, { status: 'failed' }], { timePoints: 3 }), false, 'only the newest run counts');
+  assert.equal(buildStopped([], { timePoints: 0, hasSource: true }), true, 'the story never got in');
+  assert.equal(buildStopped([], { timePoints: 0, hasSource: false }), false, 'an empty project waits for a story');
+  assert.equal(buildStopped([], { timePoints: undefined, hasSource: true }), false, 'an unknown count is not stopped');
+});
