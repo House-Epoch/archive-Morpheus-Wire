@@ -108,11 +108,25 @@ try{
  const span=page.locator('[data-span]');
  await span.evaluate(el=>{el.value='3';el.dispatchEvent(new Event('input',{bubbles:true}));});
  assert.equal(await page.locator('[data-spanval]').textContent(),'3','the vertical in-view control still responds while collapsed');
- const thumb=page.locator('[data-thumb]'),beforeTimeline=await thumb.getAttribute('style');
- const barBox=await page.locator('[data-bar]').boundingBox();
- await page.locator('[data-bar]').click({position:{x:barBox.width*.88,y:barBox.height/2}});
- await page.waitForTimeout(350);
- assert.notEqual(await thumb.getAttribute('style'),beforeTimeline,'the horizontal time control still responds while collapsed');
+ await page.waitForFunction(()=>window.savedState?.navigator_view?.span===3);
+ const timeWindow=page.locator('[data-win]');
+ const beforeTimeline=await page.evaluate(()=>structuredClone(window.savedState.navigator_view));
+ const windowBox=await timeWindow.boundingBox();
+ await page.mouse.move(windowBox.x+windowBox.width/2,windowBox.y+windowBox.height/2);
+ await page.mouse.down();
+ await page.mouse.move(windowBox.x+windowBox.width/2+70,windowBox.y+windowBox.height/2,{steps:6});
+ await page.mouse.up();
+ await page.waitForFunction(before=>window.savedState?.navigator_view?.center!==before.center, beforeTimeline);
+ const movedTimeline=await page.evaluate(()=>structuredClone(window.savedState.navigator_view));
+ assert.notEqual(movedTimeline.center,beforeTimeline.center,'the horizontal time window still moves while collapsed');
+ const spanBeforeResize=movedTimeline.span;
+ const rightGrip=page.locator('[data-win-edge="r"]'),gripBox=await rightGrip.boundingBox();
+ await page.mouse.move(gripBox.x+gripBox.width/2,gripBox.y+gripBox.height/2);
+ await page.mouse.down();
+ await page.mouse.move(gripBox.x+gripBox.width/2+55,gripBox.y+gripBox.height/2,{steps:6});
+ await page.mouse.up();
+ await page.waitForFunction(before=>window.savedState?.navigator_view?.span!==before, spanBeforeResize);
+ assert.notEqual(await page.evaluate(()=>window.savedState.navigator_view.span),spanBeforeResize,'the horizontal time window still resizes while collapsed');
 
  // At a 360px viewport the open panel yields space to a usable canvas and never overlays either graph control.
  await sidebarToggle.click();await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='true');
