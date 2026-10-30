@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { approveOnCard, findCard, rejectStamp } from './card-decision.mjs';
 import { needPersonApproval } from './tool-helpers.mjs';
+import { TOOLS, validateArgs } from './tools.mjs';
 import { transcript } from './chat.mjs';
 
 const STYLE = ['ex_000000000001', 'ex_000000000002', 'ex_000000000003', 'ex_000000000004', 'ex_000000000005', 'ex_000000000006'];
@@ -34,7 +35,7 @@ test('approve: the style card is saved as the look (cover style_ref with all six
   assert.equal(out.decision, 'approve');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].name, 'cover');
-  assert.deepEqual(calls[0].args, { action: 'style_ref', explore_id: STYLE[0], explore_ids: STYLE, project_id: 'p' });
+  assert.deepEqual(calls[0].args, { action: 'style_ref', explore_id: STYLE[0], explore_ids: STYLE });
   assert.equal(calls[0].ctx.personApproved, true);
   const [said, reply, row] = store.entries.slice(-3);
   assert.equal(said.role, 'user');
@@ -86,4 +87,13 @@ test('transcript: a press shows as the person\'s message with its stamp, so the 
   const said = transcript(store.entries).filter(m => m.role === 'user').at(-1);
   assert.equal(said.content, 'Yes to the style reference.');
   assert.deepEqual(said.decision, { card: STYLE.join(','), decision: 'approve' });
+});
+
+test('approve: the arguments sent pass the real tool schemas (live 2026-10-30: cover refused project_id)', async () => {
+  for (const ids of [STYLE, [MEI]]) {
+    const calls = [];
+    await approveOnCard({ ctx: {}, store: fakeStore(), user: 'u', project: 'p', body: { explore_ids: ids }, runTool: okTool(calls) });
+    const tool = TOOLS.find(t => t.name === calls[0].name);
+    assert.deepEqual(validateArgs(tool.params, calls[0].args), { ok: true, errors: [] }, calls[0].name);
+  }
 });

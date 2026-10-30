@@ -53,7 +53,8 @@ export async function approveOnCard({ ctx, store, user, project, body, runTool }
 
   // The same write the chat makes, run here with the person's own tools; personApproved lets it past needPersonApproval.
   const [name, args] = card.kind === 'style'
-    ? ['cover', { action: 'style_ref', explore_id: card.ids[0], explore_ids: card.ids, project_id: project }]
+    // cover takes no project_id (its schema refuses one): the project is the context's own (chatCtx).
+    ? ['cover', { action: 'style_ref', explore_id: card.ids[0], explore_ids: card.ids }]
     : ['media', { action: 'link', name: card.name, explore_id: card.ids[0], role: 'icon', project_id: project }];
   const out = await runTool({ ...ctx, personApproved: true }, name, JSON.stringify(args));
   if (!out.ok) throw Object.assign(bad(502, 'approve_failed'), { detail: String(out.data?.error ?? '').slice(0, 200) });
