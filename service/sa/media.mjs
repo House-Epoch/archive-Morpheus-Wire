@@ -204,6 +204,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
   const present = new Set();
   for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant on the workspace brings its base identity, whose one sheet covers it
+  for (const id of [...present]) { const base = byId.get(id)?.fields?.identity_of; if (byId.get(id)?.kind === 'characters' && byId.get(base)?.kind === 'characters') present.add(base); }
 
   const items = [];
   const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
@@ -230,18 +232,18 @@ export async function requiredMedia(store, project_id, workspace_id) {
   };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') {
-      // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
-      const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
+      // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant (identity_of another character) gets no item of its own
+      if (byId.get(n.fields?.identity_of)?.kind === 'characters') continue;
       // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
       // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
       // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
       // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
       const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
         && (!l.workspace_id || l.workspace_id === workspace_id));
-      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
     }
     else if (n.kind === 'props') propItems(n);
-    else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
+    // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
     else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down

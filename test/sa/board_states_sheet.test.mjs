@@ -92,3 +92,23 @@ test('identity = image: a cast member with a linked reference portrait resolves 
   assert.equal(id.age, 'as shown in the reference portrait');
   assert.equal(id.wardrobe, 'as shown in the reference portrait');
 });
+
+test('Nik 2026-10-30: one cast_turnaround per base identity (an age variant gets none), no wardrobe item; locations and props unchanged', async () => {
+  const store = await seed([
+    { id: 'character_ivo_older', kind: 'characters', name: 'Ivo older', fields: { identity_of: 'character_ivo' }, time_points: [tp(2)] },
+    { id: 'location_yard_shed', kind: 'locations', name: 'the shed', fields: { parent: 'location_yard' }, time_points: [tp(1)] },
+    { id: 'wardrobe_scarf', kind: 'wardrobe', name: 'scarf', fields: { worn_by: ['character_ivo'] }, time_points: [tp(1)] },
+  ]);
+  const own = async ws => (await requiredMedia(store, P, ws)).filter(i => i.kind === 'reference' && !i.node.startsWith('state_')).map(i => `${i.node} ${i.slot}`).sort();
+  assert.deepEqual(await own(W), [
+    'character_ivo cast_turnaround',
+    'location_yard location_draft', 'location_yard location_final', 'location_yard location_icon',
+    'location_yard_shed sublocation',
+    'prop_cart prop_base', 'prop_cart prop_grid',
+  ], 'the age variant and both wardrobe nodes get no item; the sub-location, three location slots and prop grid stay');
+  assert.ok(!(await requiredMedia(store, P, W)).some(i => i.route === 'identity_variant'));
+  // a workspace where only the age variant appears still asks for the identity's one sheet, on the base
+  await store.insert('sa_time_points', { project_id: P, id: tp(3), order: 3, text: 'Years later.', location: null, cast: ['character_ivo_older'], props: [], media: [], dialogue: [] });
+  await store.insert('sa_workspaces', { project_id: P, id: 'workspace_later', name: 'Later', output: 'film', time_points: [tp(3)], media: {} });
+  assert.deepEqual(await own('workspace_later'), ['character_ivo cast_turnaround']);
+});
