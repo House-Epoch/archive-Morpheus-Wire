@@ -3,15 +3,20 @@ const retryable = error => !error?.buildAbort && (error?.transport === true || e
 
 // A project-scoped durable task ledger. CAS updates persist the claim before any provider request,
 // and a claim left in flight by a restart is never automatically replayed.
-export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, recoveryOnly = false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const keyOf = task_key => ({ project_id, task_key });
   let manualGeneration = null;
   const usedKeys = new Set();
+  const recoveryMisses = new Map();
 
-  async function claim(task_key, request_hash) {
+  async function claim(task_key, request_hash, callType) {
     for (;;) {
       let row = await store.get('sa_provider_tasks', keyOf(task_key));
       if (!row) {
+        if (recoveryOnly) {
+          recoveryMisses.set(task_key, { project_id, task_key, call_type: callType, state: 'missing', error: 'TASK_RECOVERY_CACHE_MISS' });
+          throw Object.assign(new Error(`TASK_RECOVERY_CACHE_MISS:${task_key}`), { taskKey: task_key, buildAbort: true });
+        }
         try {
           row = await store.insert('sa_provider_tasks', { project_id, task_key, request_hash, generation: 0,
             attempts: 1, total_attempts: 1, state: 'in_flight', result: null, error: null });
@@ -20,6 +25,10 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
       }
       if (row.request_hash !== request_hash) throw Object.assign(new Error(`TASK_IDENTITY_CONFLICT:${task_key}`), { taskKey: task_key });
       if (row.state === 'succeeded') return { row, cached: true };
+      if (recoveryOnly) {
+        recoveryMisses.set(task_key, { ...row, call_type: callType, state: 'unavailable', error: 'TASK_RECOVERY_CACHE_MISS' });
+        throw Object.assign(new Error(`TASK_RECOVERY_CACHE_MISS:${task_key}`), { taskKey: task_key, buildAbort: true });
+      }
       const manual = retryTaskKey === task_key;
       if (row.state === 'in_flight' && !manual) throw Object.assign(new Error(`TASK_AMBIGUOUS:${task_key}`), { taskKey: task_key });
       if (row.state !== 'failed' && row.state !== 'in_flight') throw Object.assign(new Error(`TASK_NOT_RETRYABLE:${task_key}`), { taskKey: task_key });
@@ -42,11 +51,11 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
   }
 
   return {
-    async runTask(task_key, request_hash, invoke) {
+    async runTask(task_key, request_hash, invoke, { callType = null } = {}) {
       usedKeys.add(task_key);
       let current;
       for (;;) {
-        const claimed = await claim(task_key, request_hash);
+        const claimed = await claim(task_key, request_hash, callType);
         if (claimed.cached) return clone(claimed.row.result);
         current = claimed.row;
         try {
@@ -62,7 +71,7 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
     },
     async failures() {
       const rows = await store.list('sa_provider_tasks', { project_id }, { order: 'updated_at.asc' });
-      return rows.filter(row => usedKeys.has(row.task_key) && ['failed', 'in_flight'].includes(row.state));
+      return [...rows.filter(row => usedKeys.has(row.task_key) && ['failed', 'in_flight'].includes(row.state)), ...recoveryMisses.values()];
     },
   };
 }

@@ -126,6 +126,55 @@ test('one transaction stores one graph_commit row; a throwing transaction change
   assert.equal((await base.list('sa_nodes', { project_id: P })).length, 1);
 });
 
+test('async work that outlives its transaction starts a fresh durable transaction', async () => {
+  const base = strictMemory();
+  const store = createCommitStore({ base });
+  await store.insert('sa_projects', { id: P, name: 'Async context', owner_id: 'user_async' });
+
+  let releaseChild;
+  let finishChild;
+  const childGate = new Promise(resolve => { releaseChild = resolve; });
+  const childDone = new Promise(resolve => { finishChild = resolve; });
+  let signalConcurrentTransaction;
+  let releaseConcurrentTransaction;
+  const concurrentStarted = new Promise(resolve => { signalConcurrentTransaction = resolve; });
+  const concurrentGate = new Promise(resolve => { releaseConcurrentTransaction = resolve; });
+  await store.transaction(P, async () => {
+    setImmediate(async () => {
+      try {
+        await childGate;
+        await store.transaction(P, async () => {
+          await store.insert('sa_nodes', {
+            project_id: P, id: 'node_async', kind: 'props', name: 'durable child write', version: 1,
+          });
+        });
+        finishChild();
+      } catch (error) {
+        finishChild(error);
+      }
+    });
+  });
+
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 0, 'child has not run yet');
+  const concurrentTransaction = store.transaction(P, async () => {
+    signalConcurrentTransaction();
+    await concurrentGate;
+  });
+  await concurrentStarted;
+  releaseChild();
+  await sleep(10);
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 0, 'stale child waits for the concurrent transaction lock');
+  releaseConcurrentTransaction();
+  await concurrentTransaction;
+  const childError = await childDone;
+  if (childError) throw childError;
+
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 1, 'child row reached canonical base');
+  assert.equal((await graphRuns(base)).length, 2, 'project creation and child write each have durable commits');
+  const reloaded = createCommitStore({ base });
+  assert.equal((await reloaded.get('sa_nodes', { project_id: P, id: 'node_async' })).name, 'durable child write');
+});
+
 test('after flush the base tables equal the memory copy and every graph_commit record is job 1', async () => {
   const base = strictMemory();
   const store = createCommitStore({ base });

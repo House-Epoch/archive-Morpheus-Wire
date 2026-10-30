@@ -55,6 +55,86 @@ test('a satisfied workflow with no durable story nodes reports an empty graph', 
   assert.equal(final.graph_readback.counts.time_points, 1);
 });
 
+test('graph recovery rebuilds the same project from succeeded task receipts with zero provider calls', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(0);
+  const source_text = 'A person waits by the door.';
+  const { addSource, segmentSource } = await import('../../service/sa/sources.mjs');
+  const source = await addSource(store, { project_id, text: source_text, created_by: user.id });
+  await segmentSource(store, project_id, source.id);
+  let providerCalls = 0;
+  const config = { provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => { providerCalls++; return { text: '{"action":"A person waits by the door."}', input: 1, output: 1 }; } };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  assert.ok(TOOLS.some(tool => tool.name === 'story_atom_pregraph_recover'));
+  const initial = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  await settled(initial.run);
+  const original = await callTool(ctx, user.id, 'story_atom_run', { run: initial.run });
+  assert.equal(original.graph_status, 'satisfied');
+  assert.ok(providerCalls > 0);
+  const savedCalls = providerCalls;
+
+  const nodes = await store.list('sa_nodes', { project_id });
+  await store.bulkRemove('sa_edges', await store.list('sa_edges', { project_id }));
+  await store.bulkRemove('sa_node_versions', await store.list('sa_node_versions', { project_id }));
+  await store.bulkRemove('sa_nodes', nodes);
+  await store.bulkRemove('sa_time_points', await store.list('sa_time_points', { project_id }));
+  await store.bulkRemove('sa_sources', await store.list('sa_sources', { project_id }));
+  assert.equal((await callTool(ctx, user.id, 'story_atom_graph_readback', { project_id })).status, 'empty');
+
+  const recovery = await callTool(ctx, user.id, 'story_atom_pregraph_recover', { project_id, source_run_id: 'pg_1234abcd', source_text, source_name: 'story.txt' });
+  assert.equal(recovery.kind, 'pregraph_recovery');
+  await settled(recovery.run);
+  const recovered = await callTool(ctx, user.id, 'story_atom_run', { run: recovery.run });
+  assert.equal(recovered.status, 'done', JSON.stringify(recovered.error ?? null));
+  assert.equal(recovered.graph_status, 'satisfied', JSON.stringify(recovered));
+  assert.equal(recovered.result.recovery_of, 'pg_1234abcd');
+  assert.ok(recovered.graph_readback.counts.nodes > 0);
+  assert.equal((await store.list('sa_sources', { project_id })).length, 1);
+  assert.equal((await store.list('sa_time_points', { project_id })).length, 1);
+  assert.equal(providerCalls, savedCalls, 'all model results came from the durable task ledger');
+  await assert.rejects(callTool(ctx, 'user_other', 'story_atom_pregraph_recover', { project_id, source_run_id: 'pg_1234abcd' }), /NO_SUCH_PROJECT/);
+});
+
+test('graph recovery fails its shadow preflight on a missing saved task before touching the project', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(0);
+  const { addSource, segmentSource } = await import('../../service/sa/sources.mjs');
+  const source = await addSource(store, { project_id, text: 'A person waits by the door.', created_by: user.id });
+  await segmentSource(store, project_id, source.id);
+  let providerCalls = 0;
+  const config = { provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
+    callModel: async () => { providerCalls++; return { text: '{"action":"A person waits by the door."}', input: 1, output: 1 }; } };
+  const ctx = { store, deps: { pregraphConfig: config } };
+  const initial = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  await settled(initial.run);
+  const savedCalls = providerCalls;
+  const task = (await store.list('sa_provider_tasks', { project_id }))[0];
+  assert.ok(task?.task_key);
+  await store.remove('sa_provider_tasks', { project_id, task_key: task.task_key });
+  await store.bulkRemove('sa_edges', await store.list('sa_edges', { project_id }));
+  await store.bulkRemove('sa_node_versions', await store.list('sa_node_versions', { project_id }));
+  await store.bulkRemove('sa_nodes', await store.list('sa_nodes', { project_id }));
+
+  await assert.rejects(callTool(ctx, user.id, 'story_atom_pregraph_recover', { project_id, source_run_id: 'pg_9876abcd' }), /GRAPH_RECOVERY_CACHE_INCOMPLETE/);
+  assert.equal((await store.list('sa_nodes', { project_id })).length, 0);
+  assert.equal((await store.list('sa_edges', { project_id })).length, 0);
+  assert.equal((await store.list('sa_time_points', { project_id })).length, 1);
+  assert.equal(providerCalls, savedCalls, 'recovery never submits a missing task to a provider');
+});
+
+test('recovery refuses incomplete receipts before changing the owned project', async () => {
+  const { store, user, project_id } = await projectWithTimePoints(0);
+  let providerCalls = 0;
+  const ctx = { store, deps: { pregraphConfig: { provider: 'openai', openaiKey: '',
+    callModel: async () => { providerCalls++; throw new Error('provider must not be called'); } } } };
+  const source_text = 'A person waits by the door. The rain stops.';
+  const args = { project_id, source_run_id: 'pg_01234567', source_text, source_name: 'story.txt' };
+  await assert.rejects(callTool(ctx, user.id, 'story_atom_pregraph_recover', args), /GRAPH_RECOVERY_CACHE_INCOMPLETE/);
+  const rows = await store.list('sa_sources', { project_id });
+  assert.equal(rows.length, 0);
+  assert.equal((await store.list('sa_time_points', { project_id })).length, 0);
+  assert.equal(providerCalls, 0);
+});
+
 test('a fresh project builds end to end from one Story Atom tool call, with no Studio code', async () => {
   const { createMemoryStore } = await import('../../service/sa/store/memory.mjs');
   const { createUser } = await import('../../service/sa/projects.mjs');

@@ -7,7 +7,7 @@ import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploa
 import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
-import { startPregraphRun } from './pregraph_runs.mjs';
+import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { setCover } from './cover.mjs';
 import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
 import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
@@ -111,6 +111,9 @@ export const TOOLS = [
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_pregraph_recover', annotations: WRITE,
+    description: 'Recover a graph_missing run in the same owned project using only succeeded durable provider-task results. Optional source_text imports the exact owner-held Studio source when Story Atom has no source rows. It never calls a provider and refuses if receipts or empty-graph preconditions are missing. Poll story_atom_run {run}.',
+    inputSchema: obj({ project_id: project, source_run_id: s('The existing Studio graph_missing run id being recovered.'), source_text: s('Exact source text already stored for this same owner and project; used only when canonical Story Atom source rows are missing.'), source_name: s('Original source filename, when available.') }, ['project_id', 'source_run_id']) },
   { name: 'story_atom_pregraph_retry', annotations: WRITE,
     description: 'Manually retry one failed model task from an owned project graph build. Supply the exact task_key shown in the failed run. Only that failed task receives a new attempt generation; completed model tasks are reused from the durable ledger.',
     inputSchema: obj({ project_id: project, task_key: s('Exact 64-character task key shown in provider_task_failures.') }, ['project_id', 'task_key']) },
@@ -230,6 +233,10 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_pregraph_start': {
       await owned();
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    }
+    case 'story_atom_pregraph_recover': {
+      await owned();
+      return startPregraphRecoveryRun(store, user, a.project_id, { config: deps.pregraphConfig, source_run_id: a.source_run_id, source_text: a.source_text, source_name: a.source_name });
     }
     case 'story_atom_pregraph_retry': {
       await owned();
