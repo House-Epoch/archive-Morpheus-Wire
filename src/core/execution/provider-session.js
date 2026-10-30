@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { createHash } from 'node:crypto';
 
@@ -36,7 +37,11 @@ export async function withProviderSession({ url, token, version, fetchImpl = fet
         }
         throw fail('provider_catalog_too_large');
       },
-      call: (name, args) => client.callTool({ name, arguments: args }, undefined,
+      // tools/call as a plain request: the result is still checked as a tool result, but NOT against the provider's own declared
+      // output schema, which client.callTool enforces. Live 2026-10-30 10:30 UTC: Higgsfield's answer carried a property its own
+      // output schema does not list, the SDK threw "Structured content does not match the tool's output schema", and the job was
+      // dropped. On a submission that would lose a paid job's receipt; Morpheus Wire reads the fields it needs itself.
+      call: (name, args) => client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema,
         { timeout: 20000, maxTotalTimeout: 20000, resetTimeoutOnProgress: false }),
     });
   } finally {
