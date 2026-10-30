@@ -11,6 +11,7 @@ export function makeRepo(db, { auth, storage } = {}) {
   const specs = {
     mwcp_media_gateway: a => ['select public.mwcp_media_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
+    mwcp_execution_manual_retry: a => ['select public.mwcp_execution_manual_retry($1,$2::jsonb) result', [a.p_owner, JSON.stringify(a.p)]],
     mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_assembly_gateway: a => ['select public.mwcp_assembly_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_queue_scan: a => ['select public.mwcp_queue_scan($1) result', [a.p_limit]],

@@ -73,7 +73,8 @@ export function queueRunner(deps) {
             continue;
           }
           log({ event: 'queue_dispatch_failed', job_id: q.job_id, code: error.message });
-          // A timed-out submit is retried on the next ticks, at most ten times; then it is cancelled and flagged like any refusal (blind audit).
+          // Failures before the durable claim are retried on later ticks. Once claimed, executeProviderJob records ambiguity and returns;
+          // queue scans no longer include that job, so an unknown provider outcome is never blindly resubmitted.
           const timedOut = !TRANSIENT.has(error.message) && transientDispatch(error.message);
           if (timedOut) timeouts.set(q.job_id, (timeouts.get(q.job_id) ?? 0) + 1);
           if (transientDispatch(error.message) && !(timedOut && timeouts.get(q.job_id) > 10)) continue;

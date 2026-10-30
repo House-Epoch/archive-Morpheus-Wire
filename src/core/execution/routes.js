@@ -27,8 +27,8 @@ const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: aspectArgs(r
 const LANDSCAPE = '2048x1152', SQUARE = '2048x2048';
 const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true };
 
-// wave: which generation wave counts the slot. max_jobs: jobs one approved item may run (the image's one automatic retry
-// after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
+// wave: which generation wave counts the slot. max_jobs leaves room for one image retry prepared manually after confirmed failure;
+// the clip's one automatic dialogue extension remains (03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
   // Round 2 (Nik): an EDIT call on the service template; the inputs are set in prepareProviderJob (orderPresetInputs).
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),

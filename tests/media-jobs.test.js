@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import sharp from 'sharp';
 import { safeError } from '../src/core/app.js';
-import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
+import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
 import { fetchProviderOutput } from '../src/core/execution/provider-output.js';
 import { ROUTES, SEEDREAM, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { toolContractHash } from '../src/core/execution/provider-session.js';
@@ -77,7 +77,14 @@ function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs,
   };
   h.ctx = {
     owner: OWNER, config: { executionEnabled: true }, clock: () => h.now,
-    repo: { execution: h.execution },
+    repo: { execution: h.execution, executionManualRetry: async (owner, p) => {
+      h.calls.push({ action: 'manual_retry', p });
+      const original = store.get(p.job_id);
+      if (!original || original.state !== 'provider_failed' || original.spec.manual_retry_of) throw Object.assign(new Error('manual_retry_unavailable'), { status: 409 });
+      const retry = { ...jobFor(original.spec.route, { state: 'prepared', arguments: original.spec.arguments }),
+        retry_of: original.job_id, spec: { ...original.spec, manual_retry_of: original.job_id } };
+      store.set(retry.job_id, retry); return view(retry);
+    } },
     providers: { session: async (provider, owner, fn) => fn(session) },
     storyAtom: { isDown: () => false, raiseFlag: async (owner, payload) => { h.flags.push(payload); return { ok: true }; } },
     outputs: outputs ?? (async () => ({ bytes: Buffer.alloc(8), mime: 'image/png', size: 8, sha256: 'a'.repeat(64), source_host: 'cdn.higgsfield.ai' })),
@@ -89,6 +96,35 @@ const failedAtProvider = { status: 'failed' };
 const called = (h, action) => h.calls.filter(c => c.action === action);
 const collect = (h, job, extra = {}) => collectProviderJob(h.ctx, { project_id: PROJECT, job_id: job.job_id, ...extra });
 const checked = { problems: ['aspect_ratio_mismatch'], mime: 'image/png', size: 8, sha256: 'a'.repeat(64), bytes: Buffer.alloc(8), source_host: 'cdn.higgsfield.ai' };
+
+test('confirmed image provider failure does not auto-fallback or resubmit', async () => {
+  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000099' });
+  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
+  const out = await collect(h, job);
+  assert.equal(out.data.state, 'provider_failed');
+  assert.equal(called(h, 'prepare_retry').length, 0);
+  assert.equal(called(h, 'manual_retry').length, 0);
+  assert.equal(h.submitted.length, 0);
+});
+
+test('manual image retry prepares the exact frozen request and still waits for approval', async () => {
+  const job = jobFor('identity_variant', { state: 'provider_failed' });
+  const h = harness({ jobs: [job] });
+  const out = await manualRetryImageJob(h.ctx, { project_id: PROJECT, job_id: job.job_id });
+  assert.equal(out.data.state, 'prepared');
+  assert.equal(out.data.manual_retry_of, job.job_id);
+  assert.equal(called(h, 'manual_retry').length, 1);
+  assert.equal(called(h, 'claim').length, 0);
+  assert.equal(h.submitted.length, 0);
+});
+
+test('ambiguous image job cannot be manually resubmitted', async () => {
+  const job = jobFor('identity_variant', { state: 'needs_reconciliation' });
+  const h = harness({ jobs: [job] });
+  await assert.rejects(manualRetryImageJob(h.ctx, { project_id: PROJECT, job_id: job.job_id }), { message: 'manual_retry_unavailable' });
+  assert.equal(called(h, 'manual_retry').length, 0);
+  assert.equal(h.submitted.length, 0);
+});
 
 // --------------------------------------------------------------- gap 1: the route decides model and aspect ratio
 test('route arguments: omitted values take the route table, a different model or ratio is refused as route_mismatch', () => {
@@ -174,42 +210,16 @@ test('needs_check: a job still running at 14 minutes keeps polling; at 15 minute
 });
 
 // --------------------------------------------------------------- gap 14 / spec: an output that fails its checks
-test('auto check: an output with problems is never stored and the same frozen spec is re-submitted once', async () => {
+test('image output check failure is flagged and never auto-resubmitted', async () => {
   const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000002' });
   const h = harness({ jobs: [job], statusOf: () => done, outputs: async () => checked });
   const out = await collect(h, job);
-  const retry = called(h, 'prepare_retry')[0].p;
-  assert.equal(retry.reason, 'auto_check');
-  assert.equal(retry.retry_of, job.job_id);
-  assert.deepEqual(retry.spec.arguments, job.spec.arguments, 'same frozen arguments');
-  assert.equal(retry.spec.schema_hash, job.spec.schema_hash);
-  assert.equal(out.data.retry_of, job.job_id);
-  assert.equal(called(h, 'claim').length, 1);
-  assert.equal(called(h, 'claim')[0].p.job_id !== job.job_id, true, 'the submission is the retry job');
-  assert.equal(h.flags.length, 0, 'no flag while the retry runs');
-  assert.equal(h.store.get(job.job_id).state, 'provider_failed', 'the original is closed as superseded by its retry');
-  assert.equal(h.store.get(job.job_id).error_code, 'superseded_by_retry');
-});
-
-test('auto check: a retry whose output fails its checks too is flagged auto_check_failed and stops', async () => {
-  const job = jobFor('identity_variant', { retry_of: 'job_earlier', providerId: 'a0000000-0000-4000-8000-000000000003' });
-  const h = harness({ jobs: [job], statusOf: () => done, outputs: async () => checked });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry').length, 0, 'a retry never retries again');
+  assert.equal(called(h, 'prepare_retry').length, 0);
   assert.equal(called(h, 'ingest_fail')[0].p.error_code, 'auto_check_failed');
   assert.equal(out.data.state, 'provider_failed');
   assert.equal(h.flags.length, 1);
   assert.equal(h.flags[0].kind, 'auto_check_failed');
   assert.match(h.flags[0].message, /aspect_ratio_mismatch/);
-});
-
-test('auto check: when the retry cannot start the job is flagged and stops', async () => {
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000004' });
-  const h = harness({ jobs: [job], statusOf: () => done, outputs: async () => checked, retryState: 'prepared' });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'claim').length, 0, 'nothing is submitted without approval');
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(h.flags[0].kind, 'auto_check_failed');
 });
 
 test('auto check: an uncertain submit is never retried (the job is not a receipt)', async () => {
@@ -228,64 +238,6 @@ test('auto check: a file without a problems field goes on to storage (no retry, 
   assert.equal(called(h, 'ingest_reserve').length, 1);
   assert.equal(called(h, 'prepare_retry').length, 0);
   assert.equal(h.flags.length, 0);
-});
-
-// --------------------------------------------------------------- gap 3: a definite provider failure uses the fallback once
-test('fallback: a definite provider failure re-submits once on the route fallback, with the same inputs', async () => {
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000006' });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  const out = await collect(h, job);
-  const retry = called(h, 'prepare_retry')[0].p;
-  assert.equal(retry.reason, 'fallback');
-  const expected = providerArguments('identity_variant', {}, { fallback: true }).arguments.params;
-  assert.equal(retry.spec.arguments.params.model, GPT);
-  assert.equal(retry.spec.arguments.params.model, expected.model);
-  assert.equal(retry.spec.arguments.params.variant, 'flare');
-  assert.equal(retry.spec.arguments.params.prompt, PROMPT, 'same prompt');
-  assert.equal(out.data.retry_of, job.job_id);
-  assert.equal(h.flags.length, 0);
-});
-
-test('fallback: the fallback job that fails too is flagged provider_failure and not re-submitted again', async () => {
-  const first = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000007' });
-  const h = harness({ jobs: [first], statusOf: () => failedAtProvider });
-  await collect(h, first);
-  const fallback = [...h.store.values()].find(j => j.retry_of === first.job_id);
-  assert.ok(fallback, 'the fallback job exists');
-  h.calls.length = 0;
-  const out = await collect(h, fallback);
-  assert.equal(called(h, 'prepare_retry').length, 0, 'no second fallback');
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(called(h, 'ingest_fail')[0].p.error_code, 'provider_job_failed');
-  assert.equal(h.flags.length, 1);
-  assert.equal(h.flags[0].kind, 'provider_failure');
-});
-
-test('fallback: a provider-reported error with no receipt id takes the same fallback path', async () => {
-  const job = jobFor('identity_variant', { response: { isError: true, content: [{ type: 'text', text: 'quota exceeded' }] } });
-  const h = harness({ jobs: [job], statusOf: () => done });
-  await collect(h, job);
-  assert.equal(called(h, 'prepare_retry')[0].p.reason, 'fallback');
-  assert.equal(called(h, 'prepare_retry')[0].p.spec.arguments.params.model, GPT);
-});
-
-test('fallback: a route without a fallback fails and is flagged at once', async () => {
-  const job = jobFor('cast_turnaround', { providerId: 'a0000000-0000-4000-8000-000000000009' });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry').length, 0);
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(called(h, 'ingest_fail')[0].p.error_code, 'provider_job_failed');
-  assert.equal(h.flags[0].kind, 'provider_failure');
-});
-
-test('fallback: when the fallback cannot start, the original fails and is flagged', async () => {
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000a' });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider, retryState: 'prepared' });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'claim').length, 0, 'nothing submitted without approval');
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(h.flags[0].kind, 'provider_failure');
 });
 
 // --------------------------------------------------------------- integration: the ratio reaches the output check (provider-output)
@@ -308,13 +260,13 @@ test('ratio: the job aspect (W:H) becomes W/H, and null when absent or auto', ()
   assert.equal(expectedRatio(jobFor('identity_variant', { arguments: { params: { model: NANO, prompt: PROMPT } } })), null);
 });
 
-test('ratio: a 16:9 job whose provider image is 1:1 fails the ratio check, is never stored, and gets its one automatic retry', async () => {
+test('ratio: a 16:9 job whose provider image is 1:1 fails checks, is never stored, and is not auto-retried', async () => {
   const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000b' });
   const h = harness({ jobs: [job], statusOf: () => done, outputs: providerOutputs(await noisyPng(64, 64)) });
   const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry')[0].p.reason, 'auto_check');
-  assert.equal(called(h, 'claim').length, 1, 'the retry is submitted');
-  assert.equal(out.data.retry_of, job.job_id);
+  assert.equal(called(h, 'prepare_retry').length, 0);
+  assert.equal(called(h, 'claim').length, 0, 'image failures are not automatically submitted again');
+  assert.equal(out.data.state, 'provider_failed');
   assert.equal(called(h, 'ingest_reserve').length, 0, 'the 1:1 image is never stored');
 });
 
@@ -324,73 +276,6 @@ test('ratio: a 16:9 job whose provider image is 16:9 is stored, with no retry', 
   await assert.rejects(collect(h, job), /unknown_action/); // the fake store stops at ingest_reserve: the image got that far
   assert.equal(called(h, 'ingest_reserve').length, 1);
   assert.equal(called(h, 'prepare_retry').length, 0);
-});
-
-// --------------------------------------------------------------- fallback price rule (Lead decision)
-test('fallback price: a fallback priced at or below the approved item runs once, covered by the original approval', async () => {
-  // identity_variant: Nano Banana at 1.5 credits; its GPT medium fallback is 0.5.
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000d' });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry')[0].p.covered, true);
-  assert.equal(called(h, 'claim').length, 1, 'the covered fallback is submitted');
-  assert.equal(out.data.retry_reason, 'fallback');
-  assert.equal(h.flags.length, 0);
-});
-
-// A medium-quality GPT comic page (0.5 credits) whose Nano Banana fallback costs 1.5: the fallback costs more.
-const costlierFallback = (providerId) => jobFor('comic_page', { providerId,
-  arguments: { params: { model: GPT, variant: 'flare', quality: 'medium', aspect_ratio: '2:3', prompt: PROMPT } } });
-
-test('fallback price: after a covered fallback is submitted, collecting the original again neither re-runs it nor flags it', async () => {
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-000000000011' });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  await collect(h, job);
-  const again = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry').length, 1, 'no second retry');
-  assert.equal(called(h, 'claim').length, 1, 'the fallback was submitted once');
-  assert.equal(again.data.state, 'provider_failed');
-  assert.equal(h.flags.length, 0);
-});
-
-test('fallback price: a fallback priced above the approved item is prepared, not submitted, and flagged for a fresh APPROVE', async () => {
-  const job = costlierFallback('a0000000-0000-4000-8000-00000000000e');
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry')[0].p.covered, false);
-  assert.equal(called(h, 'claim').length, 0, 'nothing is submitted');
-  assert.equal(h.submitted.length, 0, 'no provider submission');
-  const fallback = h.store.get(out.data.fallback_job_id);
-  assert.equal(fallback.state, 'prepared');
-  assert.equal(fallback.spec.arguments.params.model, NANO);
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(h.store.get(job.job_id).state, 'provider_failed');
-  assert.equal(h.flags.length, 1);
-  assert.equal(h.flags[0].kind, 'provider_failure');
-  assert.match(h.flags[0].message, /costs 1\.5 credits, above the approved item at 0\.5/);
-  assert.match(h.flags[0].message, /fresh APPROVE/);
-});
-
-test('fallback price: a fallback whose price the table cannot give is not covered, so it waits for APPROVE', async () => {
-  const job = jobFor('identity_variant', { providerId: 'a0000000-0000-4000-8000-00000000000f',
-    arguments: { params: { model: 'unknown_model', aspect_ratio: '16:9', prompt: PROMPT } } });
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'prepare_retry')[0].p.covered, false);
-  assert.equal(called(h, 'claim').length, 0);
-  assert.equal(h.store.get(out.data.fallback_job_id).state, 'prepared');
-  assert.match(h.flags[0].message, /cannot be checked against the approved item/);
-});
-
-test('fallback price: a store that approves an uncovered fallback is cancelled and never submitted', async () => {
-  const job = costlierFallback('a0000000-0000-4000-8000-000000000010');
-  const h = harness({ jobs: [job], statusOf: () => failedAtProvider, ignoreCovered: true });
-  const out = await collect(h, job);
-  assert.equal(called(h, 'claim').length, 0, 'the higher-priced fallback never reaches the provider');
-  assert.equal(called(h, 'cancel').length, 1);
-  assert.equal([...h.store.values()].find(j => j.retry_of === job.job_id).state, 'cancelled');
-  assert.equal(out.data.state, 'provider_failed');
-  assert.equal(h.flags[0].kind, 'provider_failure');
 });
 
 // --------------------------------------------------------------- coded messages reach the person (app.js PUBLIC_ERRORS)
