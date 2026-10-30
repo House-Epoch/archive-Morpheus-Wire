@@ -15,6 +15,7 @@ const LOAD_TABLES = APPLY_ORDER.filter(t => t !== 'sa_projects');
 const PROJECT_TABLES = new Set([...APPLY_ORDER, REVISION]);
 const ALL = Symbol('all');
 const als = new AsyncLocalStorage();
+const isCurrentTransaction = (ctx, projectId) => ctx?.project_id === projectId && ctx.entry?.active === ctx.tx;
 
 const idCol = t => (t === 'sa_projects' ? 'id' : 'project_id');
 const keyString = (t, row) => JSON.stringify(keyCols(t).map(c => row[c]));
@@ -315,7 +316,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       let ops;
       entry.active = tx;
       try {
-        result = await als.run({ project_id: p, entry }, fn);
+        result = await als.run({ project_id: p, entry, tx }, fn);
         ops = await delta(entry, tx);
       } catch (error) {
         undo(entry, tx);
@@ -344,13 +345,13 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
   async function writeProject(p, op) {
     const ctx = als.getStore();
-    if (ctx?.project_id === p) return op(ctx.entry);
+    if (isCurrentTransaction(ctx, p)) return op(ctx.entry);
     return runTx(p, () => op(als.getStore().entry));
   }
 
   async function readProject(p, fn) {
     const ctx = als.getStore();
-    if (ctx?.project_id === p) return fn(ctx.entry);
+    if (isCurrentTransaction(ctx, p)) return fn(ctx.entry);
     const release = await acquire(p);
     try { return await fn(await ensureLoaded(p)); }
     finally { release(); }
@@ -439,7 +440,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
     async transaction(p, fn) {
       if (!isOn(p)) return fn();
-      if (als.getStore()?.project_id === p) return fn();
+      if (isCurrentTransaction(als.getStore(), p)) return fn();
       return runTx(p, fn);
     },
 

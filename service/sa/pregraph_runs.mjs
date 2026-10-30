@@ -4,13 +4,18 @@
 // (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
 import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
-import { startBackgroundRun, listRuns } from './runs.mjs';
+import { startBackgroundRun, listRuns, readRun, settled } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
+import { createHash } from 'node:crypto';
+import { addSource, segmentSource } from './sources.mjs';
+import { createMemoryStore } from './store/memory.mjs';
+import { createUser, createProject } from './projects.mjs';
+import { readGraph } from './reads.mjs';
 
 const unwrap = result => result?.structuredContent ?? {};
 // Every graph-engine run kind: one of them at a time per project.
-export const ENGINE_KINDS = ['pregraph_build', 'timegraph_build', 'graphbinding_build', 'addsource_build'];
+export const ENGINE_KINDS = ['pregraph_build', 'pregraph_recovery', 'timegraph_build', 'graphbinding_build', 'addsource_build'];
 
 /** The in-process client the engine calls Story Atom through: Story Atom's own tool handler, as the requesting user. */
 export function engineClient(store, user, project_id, run) {
@@ -31,10 +36,10 @@ export function engineClient(store, user, project_id, run) {
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
  * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
  */
-export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null }) {
+export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, recoveryOnly = false, recoveryOf = null }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
-  if (!provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
+  if (!recoveryOnly && !provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
   // One graph writer per project: a second start returns the engine run already going (two would wait on each other
   // through story_atom_next and spend the model twice).
   const running = (await listRuns(store, project_id)).find(r => ENGINE_KINDS.includes(r.kind) && r.status === 'running');
@@ -44,7 +49,7 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
     project_id,
     kind,
     work: async ({ progress, run }) => {
-      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey });
+      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, recoveryOnly });
       const runConfig = { ...config, providerTaskLedger };
       const client = engineClient(store, user, project_id, run);
       let step = 0, stage = 'stage1';
@@ -63,10 +68,17 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
           progress(++step, stage).catch(() => {});
         }
       };
-      const result = await work({ client, report, run, config: runConfig, providerTaskLedger });
+      let result;
+      try {
+        result = await work({ client, report, run, config: runConfig, providerTaskLedger });
+      } catch (error) {
+        const misses = await providerTaskLedger.failures();
+        if (!recoveryOnly || !misses.length) throw error;
+        result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
+      }
       const provider_task_failures = await providerTaskLedger.failures();
-      const withTaskFailures = { ...result,
-        ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, generation, attempts, total_attempts, state, error }) => ({ task_key, generation, attempts, total_attempts, state, error })) } : {}) };
+      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}),
+        ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, call_type, generation, attempts, total_attempts, state, error }) => ({ task_key, call_type, generation, attempts, total_attempts, state, error })) } : {}) };
 
       // The engine's workflow result can end at a repair cursor. Confirm the
       // canonical graph status from Story Atom before reporting graph success.
@@ -86,8 +98,8 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   return { ...started, kind, steps };
 }
 
-export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null } = {}) {
-  return startEngineRun(store, user, project_id, { config, kind: 'pregraph_build', steps: PREGRAPH_STEPS,
+export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, recoveryOnly = false, recoveryOf = null } = {}) {
+  return startEngineRun(store, user, project_id, { config, kind: recoveryOnly ? 'pregraph_recovery' : 'pregraph_build', steps: PREGRAPH_STEPS, recoveryOnly, recoveryOf,
     retryTaskKey,
     work: async ({ client, report, config: runConfig }) => {
       // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
@@ -96,4 +108,95 @@ export async function startPregraphRun(store, user, project_id, { config = CONFI
       return { ...result, step_sequence: [...PREGRAPH_STEPS],
         step_stats: { time_graph: { time_points: result.time_points ?? null, stage1: result.stage1 ?? null }, ...bindingStepStats(binding_round1) } };
     } });
+}
+
+/** Replay in an isolated memory store first, so missing receipts cannot leave partial graph writes in the owned project. */
+async function preflightPregraphRecovery(store, project_id, { config, source_run_id, source_text, source_name }) {
+  const shadow = createMemoryStore();
+  const shadowUser = await createUser(shadow, { name: 'Recovery preflight' });
+  const shadowProject = await createProject(shadow, { owner_id: shadowUser.id, name: 'Recovery preflight' });
+  const [sources, timePoints, tasks] = await Promise.all([
+    store.list('sa_sources', { project_id }), store.list('sa_time_points', { project_id }), store.list('sa_provider_tasks', { project_id }),
+  ]);
+  for (const row of sources) await shadow.insert('sa_sources', { ...row, project_id: shadowProject.id });
+  for (const row of timePoints) await shadow.insert('sa_time_points', { ...row, project_id: shadowProject.id });
+  for (const row of tasks) await shadow.insert('sa_provider_tasks', { ...row, project_id: shadowProject.id });
+  if (source_text !== undefined) {
+    const digest = createHash('sha256').update(source_text.replace(/\r\n?/g, '\n').trim()).digest('hex');
+    const matching = sources.find(row => row.sha256 === digest);
+    if (sources.length && (!matching || sources.length !== 1)) throw new Error('GRAPH_RECOVERY_SOURCE_CONFLICT');
+    if (!sources.length) {
+      const source = await addSource(shadow, { project_id: shadowProject.id, text: source_text, file_name: source_name, created_by: shadowUser.id });
+      await segmentSource(shadow, shadowProject.id, source.id);
+    } else if (!timePoints.length) await segmentSource(shadow, shadowProject.id, matching.id);
+  }
+  if (!(await shadow.list('sa_sources', { project_id: shadowProject.id })).length
+    || !(await shadow.list('sa_time_points', { project_id: shadowProject.id })).length) throw new Error('GRAPH_RECOVERY_SOURCE_MISSING');
+
+  const started = await startPregraphRun(shadow, shadowUser.id, shadowProject.id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+  await settled(started.run);
+  const run = await readRun(shadow, started.run);
+  if (run.status !== 'done' || run.graph_status !== 'satisfied' || run.graph_readback?.status !== 'saved') {
+    const missingByCallType = (run.result?.provider_task_failures ?? []).reduce((counts, item) => {
+      const key = item.call_type || 'unknown'; counts[key] = (counts[key] || 0) + 1; return counts;
+    }, {});
+    throw Object.assign(new Error('GRAPH_RECOVERY_CACHE_INCOMPLETE'), { recoveryDetails: {
+      stage: run.result?.stage ?? null, missingTaskCount: run.result?.provider_task_failures?.length ?? 0, missingByCallType,
+    } });
+  }
+  const graph = await readGraph(shadow, shadowProject.id);
+  const nodeIds = new Set(graph.nodes.map(row => row.id));
+  const timePointIds = new Set(graph.time_points.map(row => row.id));
+  const invalidTimePoints = graph.nodes.some(node => (node.time_points ?? []).some(id => !timePointIds.has(id)));
+  const invalidParents = Object.values(graph.parents).some(ids => ids.some(id => !nodeIds.has(id)));
+  const invalidSemanticTargets = graph.semantic.some(item => !nodeIds.has(item.target) && !timePointIds.has(item.target));
+  if (invalidTimePoints || invalidParents || invalidSemanticTargets) throw new Error('GRAPH_RECOVERY_REFERENCE_CHECK_FAILED');
+  return { graph_counts: run.graph_readback.counts, provider_task_count: tasks.length };
+}
+
+/** Rebuild only from this project's durable source and succeeded provider-task receipts. */
+export async function startPregraphRecoveryRun(store, user, project_id, { config = CONFIG, source_run_id, source_text, source_name = null } = {}) {
+  const project = await ownedProject(store, user, project_id);
+  if (typeof source_run_id !== 'string' || !/^pg_[0-9a-f-]+$/.test(source_run_id)) throw new Error('INVALID_RECOVERY_SOURCE_RUN');
+  let readback = await graphReadback(store, user, project_id, { waitMs: 0 });
+  let counts = readback.counts ?? {};
+  if (readback.status !== 'empty' || Number(counts.edges) > 0
+    || Number(await store.list('sa_workspaces', { project_id }).then(rows => rows.length)) > 0) {
+    throw new Error('GRAPH_RECOVERY_STATE_NOT_EMPTY_OR_SOURCE_MISSING');
+  }
+  if (source_text !== undefined) {
+    if (typeof source_text !== 'string' || !source_text.trim() || source_text.length > 600000) throw new Error('INVALID_RECOVERY_SOURCE');
+    const digest = createHash('sha256').update(source_text.replace(/\r\n?/g, '\n').trim()).digest('hex');
+    const sources = await store.list('sa_sources', { project_id });
+    const source = sources.find(row => row.sha256 === digest);
+    if (sources.length && (!source || sources.length !== 1)) throw new Error('GRAPH_RECOVERY_SOURCE_CONFLICT');
+  }
+  await preflightPregraphRecovery(store, project_id, { config, source_run_id, source_text, source_name });
+  if (source_text !== undefined) {
+    const sources = await store.list('sa_sources', { project_id });
+    let source = sources[0];
+    if (!source) source = await addSource(store, { project_id, text: source_text, file_name: source_name, created_by: user });
+    await segmentSource(store, project_id, source.id);
+    readback = await graphReadback(store, user, project_id, { waitMs: 0 });
+    counts = readback.counts ?? {};
+  }
+  if (readback.status !== 'empty' || Number(counts.sources) < 1 || Number(counts.time_points) < 1) {
+    throw new Error('GRAPH_RECOVERY_STATE_NOT_EMPTY_OR_SOURCE_MISSING');
+  }
+  const active = (await listRuns(store, project_id)).find(row => ENGINE_KINDS.includes(row.kind) && row.status === 'running');
+  if (active) throw new Error('GRAPH_RECOVERY_ALREADY_RUNNING');
+  const prior = { graph_pass: project.graph_pass ?? null, living_stage_completed_at: project.living_stage_completed_at ?? null };
+  const reset = { graph_pass: { extract_through: 0, cleanup_through: 0, l5_through: 0, rehydrate: false }, living_stage_completed_at: null };
+  const updateProject = patch => store.transaction
+    ? store.transaction(project_id, () => store.update('sa_projects', { id: project_id }, patch))
+    : store.update('sa_projects', { id: project_id }, patch);
+  await updateProject(reset);
+  try {
+    const started = await startPregraphRun(store, user, project_id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+    if (started.already_running || started.kind !== 'pregraph_recovery') throw new Error('GRAPH_RECOVERY_ALREADY_RUNNING');
+    return { project_id, recovery_of: source_run_id, ...started };
+  } catch (error) {
+    await updateProject(prior);
+    throw error;
+  }
 }

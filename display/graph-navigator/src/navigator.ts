@@ -74,7 +74,7 @@ export class GraphNavigator {
   hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
   selected: N | null = null; hover: N | null = null;
 
-  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
   private panelOpen = false;
   private ready: Promise<void>;
   private keepLayout = false;
@@ -102,8 +102,11 @@ export class GraphNavigator {
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
           <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
-          <div data-win class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-focus/70"></div>
-          <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
+          <div data-win title="Drag to move the window; drag an edge to resize it" style="height:14px;background:rgba(92,200,255,.14);border:1px solid rgba(92,200,255,.55);touch-action:none" class="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full active:cursor-grabbing">
+            <div style="position:absolute;left:6px;right:6px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
+            <div data-win-edge="l" style="position:absolute;left:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
+            <div data-win-edge="r" style="position:absolute;right:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
+          </div>
         </div>
       </div>
       <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
@@ -117,7 +120,7 @@ export class GraphNavigator {
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
     this.setPanelOpen(false);
     this.ready = this.init();
   }
@@ -841,12 +844,32 @@ export class GraphNavigator {
     // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
     cv.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
 
-    // bottom bar: one solid line + a round thumb; click or drag anywhere on it
+    // The blue window moves the visible range and its edge grips resize it; bare track still jumps to a time point.
     const barIndex = (ev: PointerEvent) => { const r = this.el.track.getBoundingClientRect(); return ((ev.clientX - r.left) / r.width) * Math.max(this.tps.length - 1, 1); };
     let barDrag = false;
     this.el.bar.addEventListener('pointerdown', ev => { barDrag = this.timelineDragActive = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
     this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
     const endBarDrag=()=>{barDrag=this.timelineDragActive=false;if(!this.keepLayout){this.userLayoutChange();this.reheat(0.18);}};
+    let windowDrag: null | { mode: string; pointer: number; lo: number; hi: number; center: number } = null;
+    this.el.win.addEventListener('pointerdown', ev => {
+      ev.stopPropagation(); ev.preventDefault();
+      const [lo, hi] = this.windowRange();
+      windowDrag = { mode: (ev.target as HTMLElement).dataset?.winEdge ?? 'move', pointer: barIndex(ev), lo, hi, center: this.center };
+      this.timelineDragActive = true;
+      this.el.win.setPointerCapture(ev.pointerId);
+    });
+    this.el.win.addEventListener('pointermove', ev => {
+      if (!windowDrag) return;
+      const delta = Math.round(barIndex(ev) - windowDrag.pointer), last = Math.max(0, this.tps.length - 1);
+      if (windowDrag.mode === 'move') { this.setWindow(windowDrag.center + delta); return; }
+      const lo = windowDrag.mode === 'l' ? Math.max(0, Math.min(windowDrag.hi, windowDrag.lo + delta)) : windowDrag.lo;
+      const hi = windowDrag.mode === 'r' ? Math.max(windowDrag.lo, Math.min(last, windowDrag.hi + delta)) : windowDrag.hi;
+      const span = hi - lo + 1;
+      this.setWindow(lo + Math.floor((span - 1) / 2), span);
+    });
+    const endWindowDrag = () => { if (windowDrag) { windowDrag = null; endBarDrag(); } };
+    this.el.win.addEventListener('pointerup', endWindowDrag);
+    this.el.win.addEventListener('pointercancel', endWindowDrag);
     this.el.bar.addEventListener('pointerup',endBarDrag);
     this.el.bar.addEventListener('pointercancel',endBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
@@ -977,15 +1000,15 @@ export class GraphNavigator {
   private barMotion:{stop:()=>void}[]=[];
   private renderBar(animated = true) {
     for(const motion of this.barMotion)motion.stop();this.barMotion=[];
-    const n = this.tps.length; if (!n) { this.el.win.style.opacity = this.el.thumb.style.opacity = '0'; return; }
+    const n = this.tps.length; if (!n) { this.el.win.style.opacity = '0'; return; }
     const tr = this.el.track.getBoundingClientRect(), br = this.el.bar.getBoundingClientRect();
     const x = (i: number) => tr.left - br.left + (i / Math.max(n - 1, 1)) * tr.width;
     const [lo, hi] = this.windowRange();
-    this.el.win.style.opacity = this.el.thumb.style.opacity = '1';
+    this.el.win.style.opacity = '1';
     const spring = { type: 'spring' as const, stiffness: 420, damping: 38 };
-    const windowStyle={left:`${x(lo)}px`,width:`${Math.max(3,x(hi)-x(lo))}px`},thumbStyle={left:`${x(this.center)}px`};
-    if(animated)this.barMotion=[animate(this.el.win,windowStyle,spring),animate(this.el.thumb,thumbStyle,spring)];
-    else{Object.assign(this.el.win.style,windowStyle);Object.assign(this.el.thumb.style,thumbStyle);}
+    const windowStyle={left:`${x(lo)-6}px`,width:`${Math.max(12,x(hi)-x(lo))+12}px`};
+    if(animated)this.barMotion=[animate(this.el.win,windowStyle,spring)];
+    else Object.assign(this.el.win.style,windowStyle);
     const s = this.stats();
     this.el.hud.style.display = 'none'; void `<span class="font-semibold text-ink-100">${s.nodes}</span> nodes · <span class="font-semibold text-ink-100">${s.edges}</span> edges · time points <span class="font-semibold text-focus">${lo + 1}–${hi + 1}</span> of ${n}`;
   }

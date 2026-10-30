@@ -55,6 +55,19 @@ test('a persisted in-flight call is ambiguous after restart and is never automat
   assert.equal((await restarted.failures())[0].state, 'in_flight');
 });
 
+test('recovery-only ledger reuses succeeded receipts and refuses every cache miss without invoking the provider', async () => {
+  const store = createMemoryStore();
+  const initial = createProviderTaskLedger({ store, project_id });
+  await initial.runTask(key(6), key(16), async () => ({ text: 'saved result' }));
+  let calls = 0;
+  const recovery = createProviderTaskLedger({ store, project_id, recoveryOnly: true });
+  assert.deepEqual(await recovery.runTask(key(6), key(16), async () => { calls++; return { text: 'unexpected' }; }), { text: 'saved result' });
+  await assert.rejects(recovery.runTask(key(7), key(17), async () => { calls++; return { text: 'unexpected' }; }), /TASK_RECOVERY_CACHE_MISS/);
+  assert.equal(calls, 0);
+  assert.equal(await store.get('sa_provider_tasks', { project_id, task_key: key(7) }), null, 'a miss creates no provider-task claim');
+  assert.deepEqual((await recovery.failures()).map(row => [row.task_key, row.state, row.error]), [[key(7), 'missing', 'TASK_RECOVERY_CACHE_MISS']]);
+});
+
 test('concurrent ledger instances can claim one provider task only once', async () => {
   const store = createMemoryStore();
   const a = createProviderTaskLedger({ store, project_id });

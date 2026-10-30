@@ -303,12 +303,13 @@ async function callModelRaw({ callType, model, system, prompt, messages, tools, 
 
 export async function callModel(args) {
   const config = args.config ?? CONFIG;
-  if (!config.providerTaskLedger) return callModelRaw(args);
+  const invoke = () => typeof config.callModel === 'function' ? config.callModel(args) : callModelRaw(args);
+  if (!config.providerTaskLedger) return invoke();
   const identity = JSON.stringify({ callType: args.callType, model: args.model, system: args.system, prompt: args.prompt,
     messages: args.messages, tools: args.tools, responseFormat: args.responseFormat, cacheKey: args.cacheKey,
     effort: args.effort, maxTokens: args.maxTokens, verbosity: args.verbosity, provider: config.provider, base: config.openaiBase });
   const key = createHash('sha256').update(identity).digest('hex');
-  return config.providerTaskLedger.runTask(key, key, () => callModelRaw(args));
+  return config.providerTaskLedger.runTask(key, key, invoke, { callType: args.callType });
 }
 
 /** Runs `work` over `items`, at most `limit` at a time. */
@@ -495,7 +496,7 @@ export function answerFor(answer, tp, n) {
  * Returns {time_points, tokens, ms, started, ended, rate_limited, limits, error?, rows: [{time_point, text, answer}]}.
  */
 export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {}, defs, context = null }) {
-  const ask = config.callModel ?? callModel;
+  const ask = callModel;
   const n = tps.length;
   const prompt = contextBlock(context) + tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
   const d = await defsFor(config, defs);
@@ -659,7 +660,7 @@ export async function runPregraph(args) {
 }
 
 async function pregraphBody({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, config, context = null, checkpoint }) {
-  const ask = config.callModel ?? callModel;
+  const ask = callModel;
   const tally = { time_points: 0, flagged: 0, jobs: 0 };
   const result = (extra, summary) => ({ ...extra, stage1: summary ?? null, ...tally });
   const aborted = () => signal?.aborted;
