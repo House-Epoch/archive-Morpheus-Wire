@@ -848,8 +848,12 @@ export class GraphNavigator {
     const barIndex = (ev: PointerEvent) => { const r = this.el.track.getBoundingClientRect(); return ((ev.clientX - r.left) / r.width) * Math.max(this.tps.length - 1, 1); };
     let barDrag = false;
     this.el.bar.addEventListener('pointerdown', ev => { barDrag = this.timelineDragActive = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
-    this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
+    // A drag ends on pointerup, pointercancel, lost capture, or a move with no button held: a release outside the pane or
+    // window never reaches pointerup, and without these the window followed the bare cursor (Nik 2026-10-29: "flies off").
+    const released = (ev: PointerEvent) => ev.pointerType === 'mouse' && (ev.buttons & 1) === 0;
+    this.el.bar.addEventListener('pointermove', ev => { if (!barDrag) return; if (released(ev)) { endBarDrag(); return; } this.setWindow(barIndex(ev)); });
     const endBarDrag=()=>{barDrag=this.timelineDragActive=false;if(!this.keepLayout){this.userLayoutChange();this.reheat(0.18);}};
+    const endOwnBarDrag=()=>{if(barDrag)endBarDrag();};   // lost capture also follows a normal pointerup: end once
     let windowDrag: null | { mode: string; pointer: number; lo: number; hi: number; center: number } = null;
     this.el.win.addEventListener('pointerdown', ev => {
       ev.stopPropagation(); ev.preventDefault();
@@ -860,6 +864,7 @@ export class GraphNavigator {
     });
     this.el.win.addEventListener('pointermove', ev => {
       if (!windowDrag) return;
+      if (released(ev)) { endWindowDrag(); return; }
       const delta = Math.round(barIndex(ev) - windowDrag.pointer), last = Math.max(0, this.tps.length - 1);
       if (windowDrag.mode === 'move') { this.setWindow(windowDrag.center + delta); return; }
       const lo = windowDrag.mode === 'l' ? Math.max(0, Math.min(windowDrag.hi, windowDrag.lo + delta)) : windowDrag.lo;
@@ -870,8 +875,10 @@ export class GraphNavigator {
     const endWindowDrag = () => { if (windowDrag) { windowDrag = null; endBarDrag(); } };
     this.el.win.addEventListener('pointerup', endWindowDrag);
     this.el.win.addEventListener('pointercancel', endWindowDrag);
+    this.el.win.addEventListener('lostpointercapture', endWindowDrag);
     this.el.bar.addEventListener('pointerup',endBarDrag);
     this.el.bar.addEventListener('pointercancel',endBarDrag);
+    this.el.bar.addEventListener('lostpointercapture',endOwnBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
     this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
