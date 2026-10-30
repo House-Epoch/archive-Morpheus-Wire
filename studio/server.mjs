@@ -35,7 +35,7 @@ import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia, transcribeAudio } from './attachments.mjs';
 import { describeAttachmentImage } from './chat.mjs';
-import { mediaTools, uploadMedia } from './media.mjs';
+import { deliveryLink, mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createMoney } from './money.mjs';
@@ -1025,6 +1025,12 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
     saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
+    // The project's workspace or its look changed (a chat turn, or a card's Approve press): the first conversation's header reads it
+    // again, and a turn the page is streaming shows it at once (conversation_updated, as a bound conversation's change does).
+    workspaceChanged: async () => {
+      conversations.forgetWorkspace(person, project);
+      if (sendEvent && !context.conversationId) sendEvent('conversation_updated', { conversation: await conversations.firstConversation(person, project) });
+    },
     startPregraph: async args => {
       const input = args.retry_task_key !== undefined ? { project_id: args.project_id, retry_task_key: args.retry_task_key }
         : args.project_id === undefined ? { name: args.name, text: args.text }
@@ -1353,6 +1359,15 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
     if (url) coverCache.set(key, { url, until: Date.now() + 240000 });
     res.json({ url: url || null });
   } catch { if (!res.headersSent) res.json({ url: null }); }
+}));
+// The style reference sheet behind the header's Style pillar (conversations.styleReference), as a short-lived link delivered as the person.
+app.get('/studio-api/projects/:id/style-reference', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, req.params.id);
+  const { media_id, style_line } = await conversations.styleReference(person, project, req.query.conversation_id ? String(req.query.conversation_id) : undefined);
+  if (!media_id) return res.json({ url: null, style_line });
+  const { url } = await deliveryLink(mediaTools(person, mcp), project, media_id);
+  res.json({ url, style_line });
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });

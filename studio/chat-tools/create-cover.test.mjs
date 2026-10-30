@@ -542,8 +542,12 @@ test('style_ref: a given picture on a built story with no look node files the lo
     return sa(name, args);
   };
   const MEDIA = 'media_' + 'c'.repeat(32);
+  // The header's Style pillar reads the project's workspace (no conversation here): the sheet set tells it to read again.
+  let changed = 0;
+  ctx.workspaceChanged = async () => { changed++; };
   const r = await run(ctx, { action: 'style_ref', media_id: MEDIA, fields: { style_line: 'warm sunlit film photograph, grain, deep indigo and red' } });
   assert.equal(r.linked, true);
+  assert.equal(changed, 1);
   const change = ctx.calls.find(([, name]) => name === 'story_atom_change');
   assert.deepEqual(change[2].forms.media_style[0], { name: 'The story look', style_line: 'warm sunlit film photograph, grain, deep indigo and red', description: 'warm sunlit film photograph, grain, deep indigo and red' });
   // The picture goes through Morpheus's link (its ownership check), never written raw into Story Atom. (The stub's sheet has no media

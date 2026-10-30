@@ -867,7 +867,11 @@ async function linkStyleRef(ctx, project, node, media_id) {
   if (!workspace_id) return null;
   // The workspace's look goes the way the workspace tool sends it: a conversation's through its own configure path and scope checks.
   if (ctx.conversationId && typeof ctx.configureWorkspace === 'function') await ctx.configureWorkspace({ action: 'style', media_style: node });
-  else await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+  else {
+    await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+    // The first conversation's header reads the project's workspace: its Style pillar now shows this sheet.
+    await ctx.workspaceChanged?.();
+  }
   return workspace_id;
 }
 
