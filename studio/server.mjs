@@ -1575,7 +1575,8 @@ const images = createImages({
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
   jobRoute: jobRouteFrom(env),
   // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
-  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  // tokenOf: the person's cloud token (the one their Morpheus Wire calls carry), from which Morpheus Wire reads the press owner.
+  press: env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN, tokenOf: cloudToken }) : null,
   payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {

@@ -539,3 +539,26 @@ test('cast edit: frozen on cast_edit at 1:1 with its two pictures, paid on the p
   assert.equal((await codeOf(images.request('u1', { ...base, route: 'storyboard' }, { person: 'P' }))).code, 'invalid_route');
   assert.equal((await codeOf(images.request('u1', { ...base, aspect_ratio: '16:9', route: CAST_EDIT.route }, { person: 'P' }))).code, 'invalid_aspect_ratio');
 });
+
+// Live 2026-10-30 10:10 UTC: Morpheus Wire refused every press, since X-User-Id carried the Studio's uuid for the person. The press
+// now also carries the person's own cloud token (tokenOf), from which Morpheus Wire reads the owner.
+test('the press call carries the person\'s session token as X-Person-Authorization, and the card run hands it the person', async () => {
+  const calls = [], seen = [];
+  const fetchImpl = async (url, init) => { calls.push(init); return json({ data: { state: 'approved', version: 5 } }); };
+  const press = makeJobPress({ origin: 'https://mw.example', serviceToken: 'svc-token-value', fetchImpl, tokenOf: async person => { seen.push(person); return 'cloud-token-of-P'; } });
+  await press({ owner: 'u1', person: 'P', project_id: 'project_one', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 });
+  assert.deepEqual(seen, ['P']);
+  assert.equal(calls[0].headers['X-Person-Authorization'], 'Bearer cloud-token-of-P');
+  assert.equal(calls[0].headers.Authorization, 'Bearer svc-token-value');
+  // No person (or no tokenOf): the press is as before, owner only.
+  await press({ owner: 'u1', project_id: 'project_one', job_id: JOB, manifest_hash: CARD_HASH, expected_version: 4 });
+  assert.equal(calls[1].headers['X-Person-Authorization'], undefined);
+  // The card run passes the approving person to the press.
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pt-'));
+  const stub = stubFetch(), mw = stubMw(), pressed = stubPress({ mw });
+  const { images } = await imagesWith({ dir, stub, wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw, pressStub: pressed });
+  const v = await images.request('u1', base, { person: 'P' });
+  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
+  await images.jobOf(v.image_id);
+  assert.equal(pressed.calls[0].person, 'P');
+});
