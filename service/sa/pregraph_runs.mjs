@@ -6,6 +6,7 @@ import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregra
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
+import { createProviderTaskLedger } from './provider_task_ledger.mjs';
 
 const unwrap = result => result?.structuredContent ?? {};
 // Every graph-engine run kind: one of them at a time per project.
@@ -30,7 +31,7 @@ export function engineClient(store, user, project_id, run) {
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
  * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
  */
-export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work }) {
+export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
@@ -43,6 +44,8 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
     project_id,
     kind,
     work: async ({ progress, run }) => {
+      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey });
+      const runConfig = { ...config, providerTaskLedger };
       const client = engineClient(store, user, project_id, run);
       let step = 0, stage = 'stage1';
       const report = event => {
@@ -60,32 +63,36 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
           progress(++step, stage).catch(() => {});
         }
       };
-      const result = await work({ client, report, run });
+      const result = await work({ client, report, run, config: runConfig, providerTaskLedger });
+      const provider_task_failures = await providerTaskLedger.failures();
+      const withTaskFailures = { ...result,
+        ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, generation, attempts, total_attempts, state, error }) => ({ task_key, generation, attempts, total_attempts, state, error })) } : {}) };
 
       // The engine's workflow result can end at a repair cursor. Confirm the
       // canonical graph status from Story Atom before reporting graph success.
       const canonical = unwrap(await client.call('story_atom_next', { project_id }));
-      const workflow_graph_status = result.blocked ? 'blocked'
-        : result.stopped ? 'stopped'
+      const workflow_graph_status = withTaskFailures.blocked || withTaskFailures.provider_task_failures?.length ? 'blocked'
+        : withTaskFailures.stopped ? 'stopped'
           : canonical.done === true || canonical.graph_done === true ? 'satisfied'
-            : result.story_atom_stage === 'repair' ? 'repair'
+            : withTaskFailures.story_atom_stage === 'repair' ? 'repair'
               : 'unfinished';
       const readback = await graphReadback(store, user, project_id);
       const graph_status = workflow_graph_status !== 'satisfied' ? workflow_graph_status
         : readback.status === 'saved' ? 'satisfied'
           : readback.status === 'empty' ? 'empty' : 'persistence_pending';
-      return { ...result, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback };
+      return { ...withTaskFailures, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback };
     },
   });
   return { ...started, kind, steps };
 }
 
-export async function startPregraphRun(store, user, project_id, { config = CONFIG } = {}) {
+export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: 'pregraph_build', steps: PREGRAPH_STEPS,
-    work: async ({ client, report }) => {
+    retryTaskKey,
+    work: async ({ client, report, config: runConfig }) => {
       // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
       const { bindingStepStats } = await import('../../skills/sa-graphbinding/run/index.mjs');
-      const { binding_round1, ...result } = await runPregraph({ client, project: project_id, config, report });
+      const { binding_round1, ...result } = await runPregraph({ client, project: project_id, config: runConfig, report });
       return { ...result, step_sequence: [...PREGRAPH_STEPS],
         step_stats: { time_graph: { time_points: result.time_points ?? null, stage1: result.stage1 ?? null }, ...bindingStepStats(binding_round1) } };
     } });

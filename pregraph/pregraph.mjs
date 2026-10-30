@@ -9,6 +9,7 @@
 // No validator gating and no repair rounds: a failed call or a refused write is logged, a refused submit blocks the run,
 // and Story Atom's validator report at the end is information only (Nik 21:01). Every model call is recorded with its
 // measured tokens.
+import { createHash } from 'node:crypto';
 import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
@@ -39,7 +40,7 @@ export const CONFIG = {
   twoWaveCharacters: env.PREGRAPH_TWO_WAVE_CHARACTERS !== '0',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave. 0 by default: callModel already
   // retries 429/5xx/network (governor.mjs, max 3); a second retry layer multiplied the calls (incident 2026-10-29).
-  stage1Retries: Math.min(1, num(env.PREGRAPH_STAGE1_RETRIES, 0)),
+  stage1Retries: 0,
   // Time Graph batch save: the most time points one Story Atom write carries.
   stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 32),
   // Calls in flight per build (incident 2026-10-29: 0 used to mean every Stage 1 call at once). The build's governor caps
@@ -124,12 +125,13 @@ async function defsFor(config, given) {
   try { return await loadDefs(); } catch (e) { console.warn('time graph: Story Atom definitions unavailable, using the legacy prompt: ' + e.message); return null; }
 }
 
-class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
+class TransportError extends Error { constructor(m, retryWait = 0) { super(m); this.transport = true; this.retryWaitMs = retryWait; } }
 /** The models a build may call: one per role (stage1Model, repairModel), nothing else. */
 /** A config without its own role models (a partial test or caller config) falls back to CONFIG's, never to "none allowed". */
 export const allowedModels = config => [...new Set([config.stage1Model ?? CONFIG.stage1Model, config.repairModel ?? CONFIG.repairModel].filter(Boolean).map(m => String(m).replace(/^openai\//, '')))];
 /** A build's governor (config.governor); a call outside a build gets its own, so the retry policy holds there too. */
-const governorOf = config => config.governor ?? createGovernor({ budget: GOVERNOR_DEFAULTS.maxRetries + 1, models: allowedModels(config), jitterMs: config.retryJitterMs });
+const governorOf = config => config.governor ?? createGovernor({ budget: GOVERNOR_DEFAULTS.maxRetries + 1, models: allowedModels(config), jitterMs: config.retryJitterMs,
+  ...(config.providerTaskLedger ? { maxRetries: 0 } : {}) });
 /**
  * One provider attempt through the governor. Returns the Response (ok or not); a build abort or a network failure throws.
  * `rate` counts this call's 429 waits (rate_limited, rate_wait_ms) and tells config.onRateLimit about each, as before the governor.
@@ -144,7 +146,7 @@ async function governed(config, model, signal, request, rate) {
   catch (e) {
     if (e instanceof GovernorGaveUp) return e.response;
     if (e?.buildAbort || signal?.aborted) throw e;
-    throw new TransportError('network: ' + e.message);
+    throw new TransportError('network: ' + e.message, retryWaitMs(undefined, 0, config));
   }
 }
 /** A non-retryable provider answer: the governor already retried what may be retried, so nothing above it tries again. */
@@ -233,7 +235,7 @@ export async function responsesCall({ callType, model, system, prompt, messages,
     const { limited, waited } = rate;
     const data = await res.json().catch(() => ({}));
     const limits = limitsOf(res.headers);
-    if (!res.ok) throw httpFailure(res.status, data.error?.message || data.error, { limited, waited });
+    if (!res.ok) throw httpFailure(res.status, data.error?.message || data.error, { limited, waited, retryWaitMs: retryWaitMs(res.headers, 0, config) });
     const out = Array.isArray(data.output) ? data.output : [];
     const text = out.filter(i => i.type === 'message').flatMap(i => i.content ?? []).filter(c => c.type === 'output_text').map(c => c.text).join('');
     const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
@@ -245,7 +247,7 @@ export async function responsesCall({ callType, model, system, prompt, messages,
   }
 }
 
-export async function callModel({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+async function callModelRaw({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
   if (config.provider === 'openai' && tools?.length) return responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config });
   if (config.provider === 'openai') {
     const state = config.formatState ?? FORMAT_STATE;
@@ -273,7 +275,7 @@ export async function callModel({ callType, model, system, prompt, messages, too
         continue;
       }
       if (cacheKey && state.cacheKey && cacheKeyRefused(res.status, body)) { state.cacheKey = false; config.onFormatFallback?.({ dropped: 'prompt_cache_key', reason: String(body.error?.message ?? '').slice(0, 300) }); continue; }
-      if (!res.ok) throw httpFailure(res.status, body.error?.message || body.error, { limited, waited });
+      if (!res.ok) throw httpFailure(res.status, body.error?.message || body.error, { limited, waited, retryWaitMs: retryWaitMs(res.headers, 0, config) });
       const u = body.usage || {};
       const cached = nz(u.prompt_tokens_details?.cached_tokens);
       return answerLogged(config, callType, model, { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
@@ -297,6 +299,16 @@ export async function callModel({ callType, model, system, prompt, messages, too
   const text = Array.isArray(p.output) ? p.output.join('') : typeof p.output === 'string' ? p.output : '';
   const { input, output } = usageFromMetrics(p.metrics);
   return { text, input, output, id: p.id, metrics: p.metrics || {} };
+}
+
+export async function callModel(args) {
+  const config = args.config ?? CONFIG;
+  if (!config.providerTaskLedger) return callModelRaw(args);
+  const identity = JSON.stringify({ callType: args.callType, model: args.model, system: args.system, prompt: args.prompt,
+    messages: args.messages, tools: args.tools, responseFormat: args.responseFormat, cacheKey: args.cacheKey,
+    effort: args.effort, maxTokens: args.maxTokens, verbosity: args.verbosity, provider: config.provider, base: config.openaiBase });
+  const key = createHash('sha256').update(identity).digest('hex');
+  return config.providerTaskLedger.runTask(key, key, () => callModelRaw(args));
 }
 
 /** Runs `work` over `items`, at most `limit` at a time. */
@@ -627,6 +639,7 @@ export async function runPregraph(args) {
   const ctl = new AbortController();
   if (args.signal) { if (args.signal.aborted) ctl.abort(); else args.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   const governor = base.governor ?? createGovernor({ maxInFlight: base.maxInFlight, budget: base.callBudget, models: allowedModels(base), signal: args.signal,
+    ...(base.providerTaskLedger ? { maxRetries: 0 } : {}),
     onRetry: e => args.report?.({ type: 'model_retry', ...e }) });
   governor.signal.addEventListener('abort', () => ctl.abort(), { once: true });
   const config = { ...base, governor };
@@ -679,9 +692,7 @@ async function pregraphBody({ client, project, report = () => {}, record = async
       report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200) });
     }
     if (!lost && reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
-    // Story Atom now runs one submit per project at a time and answers a replay from its receipt (a batch replay writes
-    // nothing), so the build never sits idle: a batch goes again at once; any other job gets a short cursor watch (was up
-    // to 15 minutes) and then the one resubmit. An already_applied answer to that resubmit means the first write landed.
+    // Story Atom answers an idempotent replay from its receipt. After one lost receipt, further ambiguity blocks the run.
     const waitMs = extra.batch_time_points ? -1 : lost ? config.recoverLostWaitMs ?? 10000 : config.recoverWaitMs ?? 10000, pollMs = config.recoverPollMs ?? 2000, t0 = Date.now();
     for (; waitMs >= 0;) {
       const moved = await next();
@@ -693,18 +704,26 @@ async function pregraphBody({ client, project, report = () => {}, record = async
       await sleep(pollMs);
     }
     if (extra.batch_time_points) {
-      // A batch replay is safe (Story Atom runs one submit per project at a time and writes no time point twice), so a
-      // resubmit whose answer is lost too goes again, up to batchResubmits times, instead of ending the run.
+      // A batch replay is safe and bounded to one resubmit; further ambiguity blocks the run.
       for (let n = 1; ; n++) {
         try { return { reply: await client.call('story_atom_submit', args) }; }
         catch (error) {
-          if (aborted() || n >= (config.batchResubmits ?? 10) || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+          if (aborted() || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+          if (n >= 1) {
+            report({ type: 'submit_outcome_ambiguous', job: job.job, reason: String(error.message).slice(0, 200) });
+            return { reply: { isError: true, content: [{ text: 'submit outcome is still ambiguous after one safe replay' }] } };
+          }
           report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200), resubmit: n });
           await sleep(Math.min(30000, (config.resubmitBaseMs ?? 1000) * 2 ** n));
         }
       }
     }
-    reply = await client.call('story_atom_submit', args);
+    try { reply = await client.call('story_atom_submit', args); }
+    catch (error) {
+      if (aborted() || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+      report({ type: 'submit_outcome_ambiguous', job: job.job, reason: String(error.message).slice(0, 200) });
+      return { reply: { isError: true, content: [{ text: 'submit outcome is still ambiguous after one safe replay' }] } };
+    }
     if (reply?.structuredContent?.already_applied && reply.structuredContent.accepted === false) {
       report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0, replay: true });
       return { reply: { structuredContent: { accepted: true, last_submit: reply.structuredContent.last_submit } }, recovered: true, moved: await next() };
@@ -762,17 +781,15 @@ async function pregraphBody({ client, project, report = () => {}, record = async
     report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
     // ready: answered rows not saved yet (batch save); wake: the batch saver waiting for the next answers
     const ready = [];
+    let settledBatches = 0;
     let wake = null;
     const fan = pool(batches, limit, async b => {
       let call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
-      // only a failed call goes again, alone (stage1Retries); the rest of the wave never waits on it
-      for (let n = 1; call.error && call.error !== 'aborted' && !call.abort && n <= (config.stage1Retries ?? 0) && !ctl.signal.aborted; n++) {
-        report({ type: 'stage1_retry', time_points: b.map(t => t.time_point), attempt: n });
-        call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
-      }
+      // The provider-task ledger owns the only automatic retry and shares its two-attempt cap across layers.
       rows.push(call);
       for (const row of call.rows) waiting.get(row.time_point).resolve(row);
-      ready.push(...call.rows);
+      ready.push(...(call.error ? [] : call.rows));
+      settledBatches++;
       if (wake) { const w = wake; wake = null; w(); }
       if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
     });
@@ -815,9 +832,12 @@ async function pregraphBody({ client, project, report = () => {}, record = async
     if (!scope && job.windows && config.stage1Batching !== false) {
       const order = new Map(texts.map((t, i) => [t.time_point, i])), total = texts.length;
       let saved = 0;
-      while (saved < total) {
+      while (saved < total && (settledBatches < batches.length || ready.length > 0)) {
         if (aborted()) return bail({ stopped: true });
-        if (!ready.length) await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        if (!ready.length) {
+          if (settledBatches >= batches.length) break;
+          await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        }
         if (aborted()) return bail({ stopped: true });
         if (!ready.length) continue;
         // at most stage1SaveMax time points per write (story order): every saved batch lands whole well inside Story Atom's
@@ -839,17 +859,24 @@ async function pregraphBody({ client, project, report = () => {}, record = async
         if (n?.job && n.forms) job = n;   // fresh known_nodes for the next batch, or the job after Stage 1
         else if (saved >= total) job = await next();
       }
-      if (job.stage === 'extract') job = await next();
+      if (job.stage === 'extract' && !rows.some(call => call.error)) job = await next();
     }
 
     // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
     // after every submit, so a name Story Atom already holds is referenced, never created again.
-    while (!done(job) && job.stage === 'extract') {
+    while (!done(job) && job.stage === 'extract' && !rows.some(call => call.error)) {
       if (aborted()) return bail({ stopped: true });
       const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
       if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
       const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
       if (!answered || aborted()) return bail({ stopped: true });
+      const failedAnswers = answered.filter(row => row.error);
+      if (failedAnswers.length) {
+        await fan;
+        const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+        report({ type: 'stage1_blocked', failed_time_points: failedAnswers.map(row => row.time_point), provider_task_failures });
+        return bail({ blocked: true, stage: 'stage1_retry_required', failed_time_points: failedAnswers.map(row => row.time_point), provider_task_failures });
+      }
       const forms = formsOf(job, answered);
       const s0 = Date.now();
       const { reply, recovered, moved } = await submit(job, forms);
@@ -865,6 +892,11 @@ async function pregraphBody({ client, project, report = () => {}, record = async
     summary = summarise(rows, config, started, { submits: tally.jobs, submit_ms: submitMs });
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
+    if (summary.failed) {
+      const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+      report({ type: 'stage1_blocked', failed_time_points: rows.filter(call => call.error).flatMap(call => call.time_points), provider_task_failures });
+      return result({ blocked: true, stage: 'stage1_retry_required', failed: summary.failed, provider_task_failures }, summary);
+    }
   }
   try { await writePresence({ client, project, presence: presenceSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
@@ -880,6 +912,11 @@ async function pregraphBody({ client, project, report = () => {}, record = async
     report({ type: 'stage2_mode', mode: 'binding' });
     binding = await runBinding({ client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
     await record({ kind: 'stage2_mode_done', mode: 'binding', project, ms: Date.now() - t2 });
+    const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+    if (provider_task_failures.length) {
+      report({ type: 'binding_blocked', provider_task_failures });
+      return result({ blocked: true, stage: 'binding_retry_required', provider_task_failures }, summary);
+    }
     // Close-out: Binding writes through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
     while (!done(job) && job.stage !== 'repair') {

@@ -111,6 +111,9 @@ export const TOOLS = [
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_pregraph_retry', annotations: WRITE,
+    description: 'Manually retry one failed model task from an owned project graph build. Supply the exact task_key shown in the failed run. Only that failed task receives a new attempt generation; completed model tasks are reused from the durable ledger.',
+    inputSchema: obj({ project_id: project, task_key: s('Exact 64-character task key shown in provider_task_failures.') }, ['project_id', 'task_key']) },
   { name: 'story_atom_timegraph_start', annotations: WRITE,
     description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
@@ -227,6 +230,13 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_pregraph_start': {
       await owned();
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
+    }
+    case 'story_atom_pregraph_retry': {
+      await owned();
+      if (!/^[0-9a-f]{64}$/.test(a.task_key || '')) fail('TASK_NOT_RETRYABLE');
+      const task = await store.get('sa_provider_tasks', { project_id: a.project_id, task_key: a.task_key });
+      if (!task || !['failed', 'in_flight'].includes(task.state)) fail('TASK_NOT_RETRYABLE');
+      return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig, retryTaskKey: a.task_key })) };
     }
     case 'story_atom_timegraph_start': await owned(); return { project_id: a.project_id, ...(await startTimeGraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     case 'story_atom_graphbinding_start': await owned(); return { project_id: a.project_id, ...(await startGraphBindingRun(store, user, a.project_id, { config: deps.pregraphConfig })) };

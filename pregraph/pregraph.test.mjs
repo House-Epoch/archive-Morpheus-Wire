@@ -171,6 +171,26 @@ test('runPregraph: a refused close-out submit is recorded as given, never re-sub
   assert.match(row.refusal, /FORMS_MUST_BE_AN_OBJECT/);
 });
 
+test('runPregraph: a failed Binding task blocks before cursor close-out', async () => {
+  const job = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: {} };
+  const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(job);
+    if (name === 'story_atom_graph') return sc({ nodes: [], edges: [] });
+    if (name === 'story_atom_change') return sc({ written: 0 });
+    if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true }); }
+    throw new Error('unexpected ' + name);
+  } };
+  const failure = { task_key: 'a'.repeat(64), generation: 0, attempts: 2, total_attempts: 2, state: 'failed', error: 'provider unavailable' };
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', callModel: async () => ({ text: '{}', input: 1, output: 1 }),
+    providerTaskLedger: { failures: async () => [failure] } };
+  const r = await runPregraph({ client, project: 'p', config });
+  assert.equal(r.blocked, true);
+  assert.equal(r.stage, 'binding_retry_required');
+  assert.deepEqual(r.provider_task_failures, [failure]);
+  assert.equal(submits.length, 0, 'no close-out work after a failed binding task');
+});
+
 // INTERNAL_ERROR on submit = transport recovery: cursor moved -> write landed; unmoved -> same forms once; twice -> blocked.
 const internalError = () => ({ isError: true, structuredContent: { accepted: false, code: 'INTERNAL_ERROR' }, content: [{ text: 'The document could not be processed...' }] });
 const recoveryRun = async (nexts, submitReplies) => {
@@ -272,22 +292,26 @@ const batchHarness = async ({ failOnce = [], loseFirst = false, loseCount = lose
   return { r, submits, saved, tries, events, rows, log, names, tps };
 };
 
-test('Time Graph batch save: whatever is ready goes as one batch while the next calls are still out; every point once', async () => {
+test('Time Graph batch save: successful points persist while a failed point blocks downstream work', async () => {
   const h = await batchHarness({ failOnce: [2] });
   const sent = h.submits.flatMap(x => x.batch_time_points);
-  assert.equal(sent.length, 6, 'every time point saved exactly once');
-  assert.deepEqual([...new Set(sent)].sort(), h.tps.map(t => t.time_point));
+  assert.equal(sent.length, 5, 'failed point is never submitted with empty forms');
+  assert.equal(new Set(sent).size, 5, 'successful points are each saved once');
+  assert.ok(!sent.includes('time_point_0002'));
+  assert.equal(h.r.blocked, true);
+  assert.ok(h.events.some(e => e.type === 'stage1_blocked'));
+  assert.ok(!h.events.some(e => e.type === 'stage2_mode'), 'binding waits for the incomplete Stage 1 task');
   assert.ok(h.submits.length < 6, 'answers that arrive during a save ride in the next batch: ' + h.submits.length + ' submits');
   assert.ok(h.submits.some(x => x.batch_time_points.length > 1));
   assert.ok(h.log.indexOf('submit:time_point_0001') >= 0 && h.log.indexOf('submit:time_point_0001') < h.log.indexOf('model6'), 'the first batch is saved before the last call is back');
   assert.ok(h.submits.every(x => !x.all_windows && x.job === 'extract_time_point_0001'));
-  assert.deepEqual(h.tries, { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1 }, 'only the failed call goes again');
+  assert.deepEqual(h.tries, { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 }, 'a non-transient failure does not retry');
   for (const x of h.submits) assert.deepEqual(x.forms.time_point.map(t => t.time_point), x.batch_time_points, 'each batch in story order, its own points only');
   const patches = h.events.filter(e => e.type === 'stage1_batch_saved');
   assert.equal(patches.length, h.submits.length, 'one patch event per saved batch');
-  assert.equal(patches.at(-1).saved, 6);
-  assert.deepEqual(patches.flatMap(e => e.time_points).sort(), h.tps.map(t => t.time_point), 'each patch names its own time points');
-  assert.ok(h.events.some(e => e.type === 'stage1_retry'));
+  assert.equal(patches.reduce((n, event) => n + event.time_points.length, 0), 5);
+  assert.deepEqual(patches.flatMap(e => e.time_points).sort(), h.tps.filter(t => t.time_point !== 'time_point_0002').map(t => t.time_point), 'each patch names only successful points');
+  assert.ok(!h.events.some(e => e.type === 'stage1_retry'));
   assert.ok(h.rows.filter(x => x.kind === 'stage1_submit').every(x => x.batch >= 1));
 });
 
@@ -326,11 +350,11 @@ test('Time Graph batch save: a write carries at most stage1SaveMax time points, 
   assert.deepEqual(flat.slice(1), [...flat.slice(1)].sort(), 'after the first save, batches go in story order');
 });
 
-test('Time Graph batch save: the resubmit answer lost too -> resubmitted again, the run does not end', async () => {
-  const h = await batchHarness({ loseCount: 3 });
-  assert.equal(h.r.blocked, undefined);
-  assert.equal(h.saved.size, 6);
-  assert.ok(h.events.filter(e => e.type === 'submit_answer_lost').length >= 3);
+test('Time Graph batch save: one lost-receipt replay is allowed; repeated ambiguity blocks the run', async () => {
+  const h = await batchHarness({ loseCount: 2 });
+  assert.equal(h.r.blocked, true);
+  assert.ok(h.events.some(e => e.type === 'submit_outcome_ambiguous'));
+  assert.ok(h.events.filter(e => e.type === 'submit_answer_lost').length <= 2);
 });
 
 test('Time Graph prompt: a character name is a proper name or short role, never a description or a generic person (live: "an adult business owner")', async () => {

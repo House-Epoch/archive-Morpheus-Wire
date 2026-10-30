@@ -1,0 +1,68 @@
+const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
+const retryable = error => !error?.buildAbort && (error?.transport === true || error?.status === 429 || error?.status >= 500);
+
+// A project-scoped durable task ledger. CAS updates persist the claim before any provider request,
+// and a claim left in flight by a restart is never automatically replayed.
+export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  const keyOf = task_key => ({ project_id, task_key });
+  let manualGeneration = null;
+  const usedKeys = new Set();
+
+  async function claim(task_key, request_hash) {
+    for (;;) {
+      let row = await store.get('sa_provider_tasks', keyOf(task_key));
+      if (!row) {
+        try {
+          row = await store.insert('sa_provider_tasks', { project_id, task_key, request_hash, generation: 0,
+            attempts: 1, total_attempts: 1, state: 'in_flight', result: null, error: null });
+          return { row, cached: false };
+        } catch (error) { if (error.message !== 'CONFLICT') throw error; continue; }
+      }
+      if (row.request_hash !== request_hash) throw Object.assign(new Error(`TASK_IDENTITY_CONFLICT:${task_key}`), { taskKey: task_key });
+      if (row.state === 'succeeded') return { row, cached: true };
+      const manual = retryTaskKey === task_key;
+      if (row.state === 'in_flight' && !manual) throw Object.assign(new Error(`TASK_AMBIGUOUS:${task_key}`), { taskKey: task_key });
+      if (row.state !== 'failed' && row.state !== 'in_flight') throw Object.assign(new Error(`TASK_NOT_RETRYABLE:${task_key}`), { taskKey: task_key });
+      if (row.attempts >= 2 && !manual) throw Object.assign(new Error(`TASK_RETRY_REQUIRED:${task_key}`), { taskKey: task_key });
+      const newManualGeneration = manual && (manualGeneration !== row.generation || row.state === 'in_flight');
+      const patch = newManualGeneration
+        ? { generation: row.generation + 1, attempts: 1, total_attempts: row.total_attempts + 1, state: 'in_flight', result: null, error: null }
+        : { attempts: row.attempts + 1, total_attempts: row.total_attempts + 1, state: 'in_flight', error: null };
+      const claimed = await store.update('sa_provider_tasks', keyOf(task_key), patch,
+        { state: row.state, generation: row.generation, attempts: row.attempts, request_hash });
+      if (claimed) { if (newManualGeneration) manualGeneration = claimed.generation; return { row: claimed, cached: false }; }
+    }
+  }
+
+  async function finish(task_key, row, patch) {
+    const saved = await store.update('sa_provider_tasks', keyOf(task_key), { ...patch, updated_at: new Date().toISOString() },
+      { state: 'in_flight', generation: row.generation, attempts: row.attempts, request_hash: row.request_hash });
+    if (!saved) throw Object.assign(new Error(`TASK_RECEIPT_CONFLICT:${task_key}`), { taskKey: task_key });
+    return saved;
+  }
+
+  return {
+    async runTask(task_key, request_hash, invoke) {
+      usedKeys.add(task_key);
+      let current;
+      for (;;) {
+        const claimed = await claim(task_key, request_hash);
+        if (claimed.cached) return clone(claimed.row.result);
+        current = claimed.row;
+        try {
+          const result = await invoke();
+          await finish(task_key, current, { state: 'succeeded', result: clone(result), error: null });
+          return result;
+        } catch (error) {
+          await finish(task_key, current, { state: 'failed', result: null, error: String(error?.message ?? error).slice(0, 500) });
+          if (!retryable(error) || current.attempts >= 2) throw Object.assign(error, { taskKey: task_key });
+          if (error.retryWaitMs > 0) await sleep(error.retryWaitMs);
+        }
+      }
+    },
+    async failures() {
+      const rows = await store.list('sa_provider_tasks', { project_id }, { order: 'updated_at.asc' });
+      return rows.filter(row => usedKeys.has(row.task_key) && ['failed', 'in_flight'].includes(row.state));
+    },
+  };
+}
