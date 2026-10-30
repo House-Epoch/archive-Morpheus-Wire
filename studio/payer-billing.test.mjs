@@ -312,7 +312,8 @@ test('higgsfield card: frozen on the free image route, showing Morpheus Wire\'s 
   const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', mwStub: mw });
   const v = await images.request('u1', base, { person: 'P' });
   assert.equal(mw.calls[0].args.route, 'image_free');
-  assert.deepEqual(mw.calls[0].args.arguments, { params: { aspect_ratio: '1:1', resolution: '1k', quality: 'high' } });
+  // Nano Banana 2.1 at high thinking (Nik 2026-10-29); the card's quality is a GPT Flare setting and is not sent.
+  assert.deepEqual(mw.calls[0].args.arguments, { params: { model: 'nano_banana_2_1', thinking_level: 'high', aspect_ratio: '1:1', resolution: '1k' } });
   assert.equal(v.estimate_credits, 0.5);
   assert.equal(v.manifest_hash, CARD_HASH);
   assert.equal((await images.get('u1', v.image_id)).manifest_hash, CARD_HASH);

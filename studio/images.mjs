@@ -1,6 +1,7 @@
-// Studio image generation (GPT Image 2.5 Flare). Billed by the person's saved payer: the dev wallet, on the Studio's business
-// key (held, then settled), or the person's own Higgsfield account through Morpheus Wire's provider JOB path (no wallet debit,
-// no business key). See payerRoute in higgsfield.mjs.
+// Studio image generation. Billed by the person's saved payer: the dev wallet, on the Studio's business key (held, then settled;
+// GPT Image 2.5 Flare, the only image endpoint the business key's platform API documents), or the person's own Higgsfield account
+// through Morpheus Wire's provider JOB path (no wallet debit, no business key; Nano Banana 2.1 at high thinking, HF_IMAGE_PARAMS).
+// See payerRoute in higgsfield.mjs.
 // Higgsfield job path (lead ruling): request freezes the job with prepare_provider_job (no spend); the person's Approve press
 // runs execute_provider_job; then the job is polled with collect/read_provider_job until ingested; the stored media is
 // downloaded from get_media_delivery and kept as the image. Decline cancels the frozen job (cancel_provider_job).
@@ -121,6 +122,13 @@ const deliveryUrl = result => {
   const direct = result?._meta?.delivery_url || result?.structuredContent?.delivery_url || result?.structuredContent?.url;
   return typeof direct === 'string' && direct.startsWith('https://') ? direct : null;
 };
+
+/**
+ * The Higgsfield payer's model (Nik 2026-10-29 22:45 MST: every image except exploration on Nano Banana 2.1, high thinking).
+ * Higgsfield's nano_banana_2_1 takes thinking_level and resolution; it has no quality field (models_explore, checked 2026-10-29),
+ * so the card's quality is not sent on this path.
+ */
+export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinking_level: 'high' });
 
 /** The free-form image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default image_free). */
 export function jobRouteFrom(env = {}) {
@@ -370,7 +378,7 @@ export function createImages({
       if (payer === 'higgsfield') {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
-        // Quality high at 1k and 2k are priced at 2.75 credits on Morpheus Wire's PRICE_TABLE.
+        // Nano Banana 2.1 is priced 1.5 (1k) / 2 (2k) credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
         if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
         if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');
@@ -378,7 +386,7 @@ export function createImages({
         try {
           job = await mwCall(person, 'prepare_provider_job', {
             project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
-            arguments: { params: { aspect_ratio, resolution, quality } },
+            arguments: { params: { ...HF_IMAGE_PARAMS, aspect_ratio, resolution } },
             inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
             idempotency_key: 'studio-' + id,
           });
