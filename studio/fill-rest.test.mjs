@@ -50,7 +50,9 @@ test('fillRest draws every missing parent cast member and place, then asks for t
   assert.deepEqual(out.wave, { ok: true });
   // Auto-approved: each picture is linked on its node (role icon), then the list is posted and the references card asked for.
   assert.deepEqual(f.calls.filter(c => c[0] === 'media').map(c => [c[1].name, c[1].role, c[1].explore_id]), [['Madame Chou', 'icon', 'ex_' + '0'.repeat(12)], ['LU XIAN PAVILION', 'icon', 'ex_' + '0'.repeat(12)], ['QUAY', 'icon', 'ex_' + '0'.repeat(12)]]);
-  assert.deepEqual(f.chat.filter(e => e.role === 'tool').map(e => e.name), ['media', 'media', 'media', 'wave']);
+  // Pictures go to the graph, not the chat: the chat gets one list and the references card only.
+  assert.deepEqual(f.chat.filter(e => e.role === 'tool').map(e => e.name), ['wave']);
+  assert.equal(f.chat.filter(e => e.role === 'assistant').length, 2);
   assert.ok(f.chat.some(e => e.role === 'assistant' && /Saved 3 pictures to the story: Madame Chou, LU XIAN PAVILION, QUAY\./.test(e.content)));
 });
 
@@ -58,5 +60,5 @@ test('fillRest says which picture could not be made and still finishes the rest'
   const f = fakes(['location_quay']);
   const out = await fillRest({ ctx, store: f.store, user: 'u1', project: P, runTool: f.runTool });
   assert.deepEqual(out.made.map(m => m.ok), [true, true, false]);
-  assert.ok(f.chat.some(e => e.role === 'assistant' && /QUAY's picture could not be made/.test(e.content)));
+  assert.ok(f.chat.some(e => e.role === 'assistant' && /Not made: QUAY\./.test(e.content)));
 });

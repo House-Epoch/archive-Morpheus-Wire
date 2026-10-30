@@ -3,11 +3,12 @@
 // picture (allIdentitiesNeeds: aliases folded into their character, rooms inside another place left out), then asks for the
 // references wave. The press approves the free pictures it makes (Nik 2026-10-30: "It should just be auto-approved. Auto-approve
 // and go populate the graph"): each first picture (fill_fields explore, no paid press) is linked on its node at once, the way an
-// Approve press links it, and the chat gets the list of what was made. Paid work still waits: the references wave's card shows its
+// Approve press links it. Pictures go to the graph, not the chat (Nik: "the media should write directly to the graph and not in
+// chat"): the chat gets one closing list of what was saved. Paid work still waits: the references wave's card shows its
 // price for the person to approve.
 // Every remaining item in one press (Nik 2026-10-30: "for the auto gen it should do all remaining items").
 //   fillRest({ ctx, store, user, project, runTool }) -> { made: [{ name, ok }], remaining, wave: { ok } | null }
-// Each step is recorded in the conversation the way a card press is (card-decision.mjs), so the cards show and the chat reads them.
+// The references request is recorded in the conversation the way a card press is (card-decision.mjs), so its card shows.
 import { randomUUID } from 'node:crypto';
 import { wrapOutput } from './chat.mjs';
 import { allIdentitiesNeeds } from './chat-tools/create-cover.mjs';
@@ -40,9 +41,6 @@ export async function fillRest({ ctx, store, user, project, runTool }) {
       const link = { action: 'link', name: n.name, explore_id: pick, role: 'icon', project_id: project };
       const linked = await runTool({ ...ctx, personApproved: true }, 'media', JSON.stringify(link));
       saved = Boolean(linked?.ok);
-      await record(store, user, project, 'media', link, linked, saved ? `${n.name}'s picture is saved on their card.` : `${n.name}'s picture was made but could not be saved.`);
-    } else {
-      await record(store, user, project, 'fill_fields', args, out, `${n.name}'s picture could not be made this time.`);
     }
     made.push({ name: n.name, ok: saved });
   }
