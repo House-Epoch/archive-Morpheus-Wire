@@ -282,8 +282,14 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
   const byId = new Map(fillable.map(n => [n.id, n]));
   let chosen = nodeIds.map(id => byId.get(id)).filter(Boolean);
   if (!nodeIds.length) {
-    const places = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 1);
-    chosen = [...await mainCast(ctx, project), ...places];
+    // The most used place the graph shows on its own: a room inside another place is never the main place (live 2026-10-30: the
+    // references wave waited on "how Lu Xian Pavilion - Grand Hall looks", a room of the pavilion).
+    const ranked = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0));
+    let place = null;
+    for (const n of ranked) {
+      if (!String((await readFull(ctx, project, n.id))?.fields?.parent ?? '').trim()) { place = n; break; }
+    }
+    chosen = [...await mainCast(ctx, project), ...(place ? [place] : [])];
   }
   const needs = [];
   for (const n of chosen) {

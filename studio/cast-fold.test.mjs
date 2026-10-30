@@ -122,3 +122,12 @@ test('the identity gate asks for pictures of the parent places only, never the r
   const done = await allIdentitiesNeeds(fakeCtx({ nodes: [...CAST, ...PLACES], pictured: [...CANON_IDS, 'location_lu_xian_pavilion', 'location_lin_s_flower_shop', 'location_quay'] }), P);
   assert.equal(done.ready, true);
 });
+
+test('the references check asks about the most used top-level place, never a room inside it', async () => {
+  const { referencesNeeds } = await import('./chat-tools/create-cover.mjs');
+  // The Grand Hall is used most but sits inside the pavilion; the pavilion has no words and no picture.
+  const places = PLACES.map(p => ({ ...p, time_points: p.id === 'location_grand_hall' ? 40 : p.id === 'location_lu_xian_pavilion' ? 20 : 1 }));
+  const needs = await referencesNeeds(fakeCtx({ nodes: [...CAST, ...places], pictured: CANON_IDS }), P);
+  assert.ok(!needs.some(n => /Grand Hall/.test(n)), needs.join(' | '));
+  assert.ok(needs.some(n => /LU XIAN PAVILION/.test(n)), needs.join(' | '));
+});
