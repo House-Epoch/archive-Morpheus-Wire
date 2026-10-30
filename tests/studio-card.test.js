@@ -11,7 +11,7 @@ import { fakeStoryAtom } from './fake-story-atom.js';
 import { sealer } from '../src/core/providers.js';
 import { ROUTES, ROUTES_NOT_READY, tablePrice } from '../src/core/execution/routes.js';
 
-// The Studio's image card on the person's own Higgsfield account (Nik 2026-10-30: "the image isnt free"): the studio_image
+// The Studio's image card on the person's own Higgsfield account, a normal paid route (Nik 2026-10-30): the studio_image
 // route, prepared by the Studio, approved only by the card's press (POST /internal/job_approve), then executed once.
 async function higgsfield() {
   const app = express(); app.use(express.json());

@@ -68,9 +68,10 @@ export const ROUTES = Object.freeze({
   sublocation: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  // The Studio's image card (Nik 2026-10-30: "the image isnt free"): one free-form picture paid on the person's own Higgsfield
-  // account, approved only by their Approve press on the card (POST /internal/job_approve). Never in a wave. No fallback, so the
-  // Nano Banana price the card shows is the price; any workspace ratio, or the model's own when the card sends none.
+  // The Studio's image card (Nik 2026-10-30: "the image isnt free"; "we dont peg it as free we just arent charging right now"):
+  // one open-prompt picture, a normal paid job on the person's own Higgsfield account at its table price, approved only by their
+  // Approve press on the card (POST /internal/job_approve). Never in a wave. No fallback, so the Nano Banana price the card shows
+  // is the price; any workspace ratio, or the model's own when the card sends none.
   studio_image: text('workspace', { aspect: 'workspace', wave: null, max_jobs: 1 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
   storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', max_jobs: 2 }),
