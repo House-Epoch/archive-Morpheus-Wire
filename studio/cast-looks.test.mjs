@@ -129,7 +129,8 @@ test('renderDetail: a pencil beside the name only when the host can rename; whil
   assert.match(open, /role="alert"[^>]*>The story is still being built\.</);
   const busy = detailHtml(node, { opts: { onRename }, el, renaming: 'character_mei', renameBusy: true });
   assert.match(busy, /Saving…/);
-  assert.match(busy, /data-rename-input[^>]* disabled/);
+  // The field stays focusable while saving (read-only, not disabled), so Escape lands on it and never closes the panel.
+  assert.match(busy, /data-rename-input[^>]* readonly/);
 });
 
 test('renderDetail prints no Looks section for a node without identities', () => {

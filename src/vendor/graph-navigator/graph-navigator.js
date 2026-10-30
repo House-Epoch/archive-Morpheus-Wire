@@ -1114,7 +1114,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
 			let t = e.target.tagName;
-			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && this.select(null));
+			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && !this.renameBusy && this.select(null));
 		}), this.el.vis.addEventListener("click", (e) => {
 			let t = e.target.closest("[data-pick]");
 			if (t) {
@@ -1129,7 +1129,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
 		}), this.el.detail.addEventListener("submit", (e) => {
 			e.target.matches("[data-rename-form]") && (e.preventDefault(), this.saveRename());
 		}), this.el.detail.addEventListener("keydown", (e) => {
-			e.key === "Escape" && e.target.matches("[data-rename-input]") && (e.stopPropagation(), this.endRename());
+			e.key === "Escape" && e.target.matches("[data-rename-input]") && (e.stopPropagation(), this.renameBusy || this.endRename());
 		}), this.el.detail.addEventListener("click", (e) => {
 			let t = e.target.closest("[data-rename-act]");
 			if (t) {
@@ -1413,7 +1413,7 @@ var S = "TIME_POINT", C = (e) => /(^|\.)BEAT$/.test(e), w = (e) => /(^|\.)dialog
         <button type="button" data-rename-act="edit" aria-label="Rename ${y(e.label)}" title="Rename" class="mt-0.5 shrink-0 rounded p-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
 		let n = this.renameBusy ? " disabled" : "";
 		return `<form data-rename-form class="mt-1" novalidate>
-        <input data-rename-input aria-label="New name" maxlength="120" value="${y(e.label)}"${n} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
+        <input data-rename-input aria-label="New name" maxlength="120" value="${y(e.label)}"${this.renameBusy ? " readonly" : ""} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
         <div class="mt-1.5 flex items-center gap-1.5">
           <button type="submit" data-rename-act="save"${n} class="rounded bg-ink-100 px-2.5 py-0.5 text-[12px] font-semibold text-ink-900 disabled:opacity-60">${this.renameBusy ? "Saving…" : "Save"}</button>
           <button type="button" data-rename-act="cancel"${n} class="rounded border border-ink-700 px-2.5 py-0.5 text-[12px] text-ink-300 hover:border-ink-300">Cancel</button>
