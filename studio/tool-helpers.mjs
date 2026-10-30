@@ -13,6 +13,16 @@ export const needProject = (ctx, args) => {
   return id;
 };
 export const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
+/**
+ * Only the person approves a picture (Nik 2026-10-29): a turn the Studio started on its own (a build notice or a late tool result,
+ * ctx.noticeTurn) never locks the style reference or a card's picture. The person's own message, or their Approve press on the card
+ * (card-decision.mjs, ctx.personApproved), does.
+ */
+export function needPersonApproval(ctx) {
+  if (ctx?.noticeTurn === true && ctx?.personApproved !== true) {
+    throw new Error('needs_person_approval: only the person approves a picture. Ask them to press Yes on the card, or wait for their answer.');
+  }
+}
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 // No id pattern for the model: Story Atom checks its own ids, and the schema stays within the chat cap.

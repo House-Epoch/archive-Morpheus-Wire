@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { StateBadge } from './ChatMessage';
 import { acknowledgeExplorePresentation, activatePresentationLifetime, recordSuccessfulExploreLoad, matchesSuccessfulExploreLoad } from './explore-presentation.mjs';
 
 /** The chat sends only the id and the label; the image address is built here, never written into the chat. */
@@ -128,7 +129,14 @@ function ExploreTile({ token, image, project, nodeId, conversationId, showCaptio
   );
 }
 
-/** Style reference (6 images -> 16:9 sheet on Yes) or single suggested identity image (1 image named for the character/place/prop). */
+/** The press on a card, and what it became: the stamp is read back from the chat after a reload (card-decision.mjs). */
+export type CardDecision = 'approve' | 'reject';
+type Step = 'idle' | 'saving' | 'approved' | 'asking' | 'sending' | 'rejected';
+
+/**
+ * Style reference (6 images; Approve saves them as the 16:9 style reference sheet) or one suggested picture named for the character,
+ * place or prop (Approve saves it on their card). Approve writes to the story at once, with no chat turn; Not this asks what to change.
+ */
 export function ExploreCard({
   token,
   images,
@@ -137,8 +145,9 @@ export function ExploreCard({
   nodeName,
   exploreType,
   conversationId,
-  busy = false,
-  onDecision,
+  decided = null,
+  onApprove,
+  onReject,
 }: {
   token: string;
   images: ExploreImage[];
@@ -147,18 +156,43 @@ export function ExploreCard({
   nodeName?: string;
   exploreType?: string;
   conversationId?: string;
-  busy?: boolean;
-  onDecision?: (decision: 'yes' | 'no', shown: ExploreImage[]) => void;
+  decided?: CardDecision | null;
+  onApprove?: (shown: ExploreImage[]) => Promise<void>;
+  onReject?: (shown: ExploreImage[], change: string | null) => Promise<void>;
 }) {
-  const [decided, setDecided] = useState<'yes' | 'no' | null>(null);
+  const [step, setStep] = useState<Step>('idle');
+  const [change, setChange] = useState('');
+  const [error, setError] = useState('');
   const cleanName = typeof nodeName === 'string' && nodeName.trim() && nodeName.trim().toLowerCase() !== 'the story look' ? nodeName.trim() : '';
   const isStyle = exploreType === 'style' || (!cleanName && images.length >= 6);
   const shown = isStyle ? images.slice(0, 6) : images.slice(0, 1);
   const headerTitle = isStyle ? 'Style reference' : (cleanName || shown[0]?.label || 'Suggested look');
   const gridCols = isStyle ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)';
+  // The stamp the chat holds wins over this page's own step (a press made on another device, or before a reload).
+  const shownStep: Step = decided === 'approve' ? 'approved' : decided === 'reject' && step !== 'sending' ? 'rejected' : step;
+  const what = isStyle ? 'these six as the look of your story' : `this as ${cleanName || 'the'}${cleanName ? '’s' : ''} picture`;
+  const badge = shownStep === 'approved' ? <StateBadge tone="mint" label="Approved" />
+    : shownStep === 'rejected' ? <StateBadge tone="muted" label="Change asked" />
+    : onApprove ? <StateBadge tone="amber" label="Needs your OK" /> : null;
+
+  const approve = async () => {
+    if (!onApprove) return;
+    setError(''); setStep('saving');
+    try { await onApprove(shown); setStep('approved'); }
+    catch { setStep('idle'); setError('Couldn’t save. Nothing changed; try again.'); }
+  };
+  const reject = async (fresh: boolean) => {
+    if (!onReject) return;
+    const words = fresh ? null : change.trim();
+    if (!fresh && !words) return;
+    setError(''); setStep('sending');
+    try { await onReject(shown, words); setStep('rejected'); }
+    catch { setStep('asking'); setError('Couldn’t send. Try again.'); }
+  };
+
   return (
-    <div className="st-approve st-image-card" data-testid="explore-card">
-      <div className="st-card-head"><strong>{headerTitle}</strong></div>
+    <div className="st-approve st-image-card" data-testid="explore-card" data-decision={shownStep}>
+      <div className="st-card-head"><strong>{headerTitle}</strong>{badge}</div>
       <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 10, marginTop: 8 }}>
         {shown.map(img => (
           <ExploreTile
@@ -172,33 +206,28 @@ export function ExploreCard({
           />
         ))}
       </div>
-      {onDecision ? (
-        <div className="st-approve-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="cc-btn-accent"
-            data-testid="explore-yes"
-            disabled={busy || decided !== null}
-            onClick={() => { setDecided('yes'); onDecision('yes', shown); }}
-          >
-            {decided === 'yes' ? (isStyle ? 'Approved ? Stitching 16:9 sheet?' : 'Approved') : 'Yes'}
-          </button>
-          <button
-            type="button"
-            className="cc-btn-quiet"
-            data-testid="explore-no"
-            disabled={busy || decided !== null}
-            onClick={() => { setDecided('no'); onDecision('no', shown); }}
-          >
-            {decided === 'no' ? 'Declined' : 'No'}
-          </button>
-          <small className="st-image-caption" style={{ marginLeft: 'auto' }}>
-            {isStyle ? 'Yes stitches all 6 into the 16:9 Style Reference Sheet' : 'Single preview ? 4-panel sheet builds after approval'}
-          </small>
-        </div>
-      ) : (
-        <small className="st-image-caption">Example only</small>
-      )}
+      {!onApprove ? <small className="st-image-caption">Example only</small>
+        : shownStep === 'approved' ? <p className="st-card-done" role="status" data-testid="explore-approved">✓ Saved to your story{isStyle ? ' as the style reference sheet.' : '.'}</p>
+        : shownStep === 'rejected' ? <p className="st-card-done is-neutral" role="status" data-testid="explore-rejected">Not used. Your change went to Morpheus.</p>
+        : shownStep === 'asking' || shownStep === 'sending' ? (
+          <form className="st-card-ask" onSubmit={e => { e.preventDefault(); void reject(false); }}>
+            <label htmlFor={'chg-' + shown[0]?.id}>What should change?</label>
+            <textarea id={'chg-' + shown[0]?.id} data-testid="explore-change" rows={2} maxLength={500} value={change} autoFocus
+              placeholder={isStyle ? 'e.g. warmer light, less grain' : 'e.g. shorter hair, a green coat'} onChange={e => setChange(e.target.value)} disabled={shownStep === 'sending'} />
+            <div className="st-card-row">
+              <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : 'Make this change'}</button>
+              <button type="button" className="cc-btn-quiet" data-testid="explore-fresh" disabled={shownStep === 'sending'} onClick={() => void reject(true)}>New image instead</button>
+              <button type="button" className="cc-btn-quiet" disabled={shownStep === 'sending'} onClick={() => { setStep('idle'); setError(''); }}>Back</button>
+            </div>
+          </form>
+        ) : (
+          <div className="st-card-row">
+            <button type="button" className="splash-button" data-testid="explore-yes" disabled={shownStep === 'saving'} onClick={() => void approve()}>{shownStep === 'saving' ? 'Saving…' : '✓ Approve'}</button>
+            <button type="button" className="cc-btn-quiet" data-testid="explore-no" disabled={shownStep === 'saving'} onClick={() => { setStep('asking'); setError(''); }}>✕ Not this</button>
+            <small className="st-image-caption">Approve saves {what}.</small>
+          </div>
+        )}
+      {error ? <p role="alert" className="st-card-error">{error}</p> : null}
     </div>
   );
 }

@@ -936,6 +936,8 @@ async function explore(ctx, project, a) {
     const singleRule = type && type !== 'style' ? ' Single standalone frame of one subject only ? never a multi-panel grid, split-screen, collage, or character sheet.' : '';
     options = options.map(o => ({ ...o, prompt: `${o.prompt}${said ? ` (${node.name} in the story: ${said})` : ''}${place}${candSuffix} ${sketchContext(context)}${singleRule}` }));
   }
+  // One picture per call (Nik 2026-10-29): a character, place or prop card shows one image, so only one is made, one by one.
+  if (type !== 'style') options = options.slice(0, 1);
   if (references.length) {
     const stylePrefix = type === 'style' ? 'Create a new image, copy style from image 1. ' : '';
     options = options.map(o => ({ ...o, prompt: `${stylePrefix}${o.prompt}${refNote}`, references }));
@@ -968,8 +970,8 @@ async function explore(ctx, project, a) {
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     tell: (type === 'style'
-      ? 'Here are 6 style reference previews. The images show on a Style reference card with Yes and No buttons; never write links, image addresses or ids. Ask if this style works (they can click Yes or No on the card, or say yes/no); on yes, call cover with action "style_ref" to stitch all 6 into the 16:9 Style Reference Sheet.'
-      : 'Here are quick examples. The images show on a card by themselves; never write links, image addresses or ids. The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon.')
+      ? 'Here are 6 style reference previews. The images show on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card saves the 16:9 Style Reference Sheet by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
+      : 'Here is one picture. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if it works. Approve on the card saves it on its story card by itself; never link it for them. Only if they say yes in words: media link, explore_id, role icon.')
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
       // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
       + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),

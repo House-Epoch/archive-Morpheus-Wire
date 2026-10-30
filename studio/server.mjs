@@ -26,7 +26,8 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, findMergedProject, listMerged, unwrap } from './tools.mjs';
+import { TOOLS, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
+import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -1149,6 +1150,9 @@ app.post('/studio-api/chat', route(async (req, res) => {
   const conversation = await conversations.resolve(person, project, body.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   const key = runtime.key;
+  // Not this on a card: the person's words go to the chat as usual, carrying the card's stamp (checked against this chat first).
+  if (body.card_reject !== undefined && (notice || !text.trim())) throw fail(400, 'invalid_request');
+  const cardDecision = body.card_reject === undefined ? null : rejectStamp(await runtime.store.readChat(person.id, project), body.card_reject);
   // Admission is synchronous after ownership resolution, so concurrent requests see its claim (N31). A build step that
   // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
   // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
@@ -1210,7 +1214,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
       } catch { /* non-blocking pillar routing */ }
     }
     await runChatTurn({
-      person, project, text, attachment, files, notice,
+      person, project, text, attachment, files, notice, cardDecision,
       store: new Proxy(runtime.store, {
         get(target, prop) {
           const currentStore = runtime.store ?? target;
@@ -1556,6 +1560,24 @@ app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
   const file = await exploreFile({ person: person.id, id: req.params.id, store: money.explore });
   if (!file) throw fail(404, 'not_found');
   res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
+}));
+// The person's Approve press on a reviewable card (studio/card-decision.mjs): written to the story here, with no chat turn.
+// It runs beside a reply that is still going; the chat's next turn reads the decision from the conversation. (Not this is the
+// person's own chat message with the card's stamp: card_reject on POST /studio-api/chat.)
+app.post('/studio-api/cards/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await approveOnCard({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, runTool });
+    logLine({ kind: 'card_decision', project, decision: out.decision, card: out.card, already: Boolean(out.already) });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
+    throw error;
+  }
 }));
 
 // With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
