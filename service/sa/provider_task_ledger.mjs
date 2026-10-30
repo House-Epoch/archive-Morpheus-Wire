@@ -2,12 +2,15 @@ const clone = value => value == null ? value : JSON.parse(JSON.stringify(value))
 const retryable = error => !error?.buildAbort && (error?.transport === true || error?.status === 429 || error?.status >= 500);
 
 // A project-scoped durable task ledger. CAS updates persist the claim before any provider request,
-// and a claim left in flight by a restart is never automatically replayed.
-export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, recoveryOnly = false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+// and a claim left in flight by a restart is never automatically replayed, except by the run that picks up that
+// interrupted build (reclaimInFlight): there the lost call counts as an attempt and is made once more within the cap.
+export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, recoveryOnly = false, reclaimInFlight = false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const keyOf = task_key => ({ project_id, task_key });
   let manualGeneration = null;
   const usedKeys = new Set();
   const recoveryMisses = new Map();
+  const ownClaims = new Set();   // keys this ledger has in flight: never reclaimed from itself
+  let reclaimed = 0;
 
   async function claim(task_key, request_hash, callType) {
     for (;;) {
@@ -20,6 +23,7 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
         try {
           row = await store.insert('sa_provider_tasks', { project_id, task_key, request_hash, generation: 0,
             attempts: 1, total_attempts: 1, state: 'in_flight', result: null, error: null });
+          ownClaims.add(task_key);
           return { row, cached: false };
         } catch (error) { if (error.message !== 'CONFLICT') throw error; continue; }
       }
@@ -30,7 +34,8 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
         throw Object.assign(new Error(`TASK_RECOVERY_CACHE_MISS:${task_key}`), { taskKey: task_key, buildAbort: true });
       }
       const manual = retryTaskKey === task_key;
-      if (row.state === 'in_flight' && !manual) throw Object.assign(new Error(`TASK_AMBIGUOUS:${task_key}`), { taskKey: task_key });
+      const reclaim = reclaimInFlight && row.state === 'in_flight' && !ownClaims.has(task_key);
+      if (row.state === 'in_flight' && !manual && !reclaim) throw Object.assign(new Error(`TASK_AMBIGUOUS:${task_key}`), { taskKey: task_key });
       if (row.state !== 'failed' && row.state !== 'in_flight') throw Object.assign(new Error(`TASK_NOT_RETRYABLE:${task_key}`), { taskKey: task_key });
       if (row.attempts >= 2 && !manual) throw Object.assign(new Error(`TASK_RETRY_REQUIRED:${task_key}`), { taskKey: task_key });
       const newManualGeneration = manual && (manualGeneration !== row.generation || row.state === 'in_flight');
@@ -39,7 +44,7 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
         : { attempts: row.attempts + 1, total_attempts: row.total_attempts + 1, state: 'in_flight', error: null };
       const claimed = await store.update('sa_provider_tasks', keyOf(task_key), patch,
         { state: row.state, generation: row.generation, attempts: row.attempts, request_hash });
-      if (claimed) { if (newManualGeneration) manualGeneration = claimed.generation; return { row: claimed, cached: false }; }
+      if (claimed) { if (newManualGeneration) manualGeneration = claimed.generation; if (reclaim) reclaimed++; ownClaims.add(task_key); return { row: claimed, cached: false }; }
     }
   }
 
@@ -69,6 +74,8 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
         }
       }
     },
+    /** How many in-flight claims of an interrupted run this ledger took over (each one call made again). */
+    reclaimed: () => reclaimed,
     async failures() {
       const rows = await store.list('sa_provider_tasks', { project_id }, { order: 'updated_at.asc' });
       return [...rows.filter(row => usedKeys.has(row.task_key) && ['failed', 'in_flight'].includes(row.state)), ...recoveryMisses.values()];

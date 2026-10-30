@@ -665,10 +665,26 @@ async function pregraphBody({ client, project, report = () => {}, record = async
   const result = (extra, summary) => ({ ...extra, stage1: summary ?? null, ...tally });
   const aborted = () => signal?.aborted;
 
+  // A build that can never start does not wait forever (2026-10-30: a retry polled a project with 0 time points for hours).
+  // Only a running ingest is waited on, up to waitMaxMs. No source, a failed ingest or no actionable job stops the build with
+  // that reason once it has held for waitBlockedMs (an ingest that just started may answer once before its run is listed).
+  const STOP = { waiting_for_source: ['PREGRAPH_NO_SOURCE', 'the project has no source text to build from'],
+    ingest_failed: ['PREGRAPH_INGEST_FAILED', 'the source could not be read into time points'] };
   const next = async () => {
+    const t0 = Date.now();
+    let heldSince = null;
     for (;;) {
       const job = jobOf(await client.call('story_atom_next', { project_id: project }));
       if (job.done || job.graph_done || job.stage === 'repair' || (job.job && job.forms)) return job;
+      const ingesting = job.status === 'running';
+      const held = STOP[job.stage] ?? (!ingesting && job.blocked === true ? ['PREGRAPH_NO_JOB', 'Story Atom offered no job to work on'] : null);
+      heldSince = held ? heldSince ?? Date.now() : null;
+      const [code, why] = held && Date.now() - heldSince >= (config.waitBlockedMs ?? 5000) ? held
+        : Date.now() - t0 >= (config.waitMaxMs ?? 600000) ? ['PREGRAPH_WAIT_TIMEOUT', 'the source was still being read after ' + Math.round((Date.now() - t0) / 1000) + ' s'] : [];
+      if (code) {
+        report({ type: 'blocked', stage: job.stage ?? (ingesting ? 'ingest' : null), abort: code, reason: 'The build cannot start: ' + why + '.' });
+        throw new Error(code);
+      }
       // While the source is still being cut, next answers with the run's status.
       report({ type: 'waiting', status: job.loop_status ?? null });
       await sleep(config.waitPollMs ?? 500);   // was 3 s: the cut of a script now lands in a few seconds

@@ -96,17 +96,27 @@ export async function readRun(store, id) {
 // extract_window rows are the extract stage's per-window staging (pass.mjs), not runs a caller started
 export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).filter(r => r.kind !== 'extract_window').map(view);
 
+// True while this process runs the run's work. A row still 'running' in sa_runs that is not live here was cut off by a
+// restart (or its final write failed): nothing will ever finish it.
+export const isLive = id => inflight.has(id);
+
+/** Marks one run that is not live here failed with RUN_INTERRUPTED and flags it; false when it already moved on. */
+export async function interruptRun(store, row) {
+  const r = await store.update('sa_runs', { id: row.id ?? row.run }, { status: 'failed', error: 'RUN_INTERRUPTED', finished_at: new Date().toISOString() }, { status: 'running' });
+  if (!r) return false;
+  if (r.project_id) await raiseFlag(store, { project_id: r.project_id, kind: 'run_interrupted', node: r.id,
+    message: `${r.kind} run ${r.id} was interrupted (the service restarted or lost its store) and did not finish; start it again.` });
+  runEvents.emit('update', { type: 'run-finished', ...view(r) });
+  return true;
+}
+
 // STARTUP SWEEP: a run still 'running' that this process is not running was cut off by a restart (or its final write
 // failed). Mark it failed with RUN_INTERRUPTED and flag it, so nothing waits on it forever. Returns the swept run ids.
 export async function sweepInterruptedRuns(store) {
   const swept = [];
   for (const row of await store.list('sa_runs', { status: 'running' })) {
-    if (inflight.has(row.id)) continue;
-    const r = await store.update('sa_runs', { id: row.id }, { status: 'failed', error: 'RUN_INTERRUPTED', finished_at: new Date().toISOString() }, { status: 'running' });
-    if (!r) continue;
-    if (row.project_id) await raiseFlag(store, { project_id: row.project_id, kind: 'run_interrupted', node: row.id,
-      message: `${row.kind} run ${row.id} was interrupted (the service restarted or lost its store) and did not finish; start it again.` });
-    swept.push(row.id);
+    if (isLive(row.id)) continue;
+    if (await interruptRun(store, row)) swept.push(row.id);
   }
   return swept;
 }
