@@ -7,7 +7,6 @@ import { settled } from '../../service/sa/runs.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser } from '../../service/sa/projects.mjs';
 import { CONFIG } from '../../pregraph/pregraph.mjs';
-import { GOVERNOR_DEFAULTS } from '../../pregraph/governor.mjs';
 
 const refusing = () => {
   const p = { calls: 0 };
@@ -31,7 +30,7 @@ test('pregraph build on 401: at most maxInFlight requests, run reads blocked wit
   const p = refusing();
   const { ctx, user, project_id } = await freshProject(configWith(p.fetch));
   const run = await runOf(ctx, user, await callTool(ctx, user, 'story_atom_pregraph_start', { project_id }));
-  assert.ok(p.calls >= 1 && p.calls <= GOVERNOR_DEFAULTS.maxInFlight, `requests ${p.calls}`);
+  assert.equal(p.calls, 1, `requests ${p.calls}`);   // warm-up: a refusing provider gets one request
   assert.equal(run.result.done, false);
   assert.equal(run.result.blocked, true);
   assert.equal(run.result.abort, 'auth_failed');
@@ -48,7 +47,7 @@ test('graphbinding build on 401 goes through one build governor: blocked with au
   const p = refusing();
   ctx.deps.pregraphConfig = configWith(p.fetch);
   const run = await runOf(ctx, user, await callTool(ctx, user, 'story_atom_graphbinding_start', { project_id }));
-  assert.ok(p.calls >= 1 && p.calls <= GOVERNOR_DEFAULTS.maxInFlight, `requests ${p.calls}`);
+  assert.equal(p.calls, 1, `requests ${p.calls}`);   // warm-up: a refusing provider gets one request
   assert.equal(run.result.blocked, true);
   assert.equal(run.result.done, false);
   assert.equal(run.result.abort, 'auth_failed');
