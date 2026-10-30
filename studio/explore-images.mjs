@@ -271,9 +271,10 @@ export function buildContextualExplorePrompts({
     ];
   }
   return [
-    // Character profile pictures are a close-up face or a front full body on a plain background, never a scene (Nik 2026-10-30).
-    { label: 'Close-up face', prompt: `${name}, a character. close-up facial portrait, head and shoulders, facing the camera, plain non-distracting background. ${facts}${iterClause}${tail}` },
-    { label: 'Front full body', prompt: `${name}, a character. front-facing full-body shot, head to toe, standing, plain non-distracting background. ${facts}${iterClause}${tail}` },
+    // Character profile pictures are a close-up face or a front full body on a plain background, never a scene, and always a solo
+    // subject (Nik 2026-10-30).
+    { label: 'Close-up face', prompt: `Solo subject: only this one person in the frame, no other people. ${name}, a character. close-up facial portrait, head and shoulders, facing the camera, plain non-distracting background. ${facts}${iterClause}${tail}` },
+    { label: 'Front full body', prompt: `Solo subject: only this one person in the frame, no other people. ${name}, a character. front-facing full-body shot, head to toe, standing, plain non-distracting background. ${facts}${iterClause}${tail}` },
   ];
 }
 

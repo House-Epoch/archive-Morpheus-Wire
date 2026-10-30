@@ -946,6 +946,9 @@ test('character profile preset (Nik 2026-10-30): every cast picture is a close-u
   const [two] = full.calls.find(c => c[0] === 'explore')[1];
   assert.ok(two.prompt.endsWith(CAST_FRAMING.full), two.prompt);
   assert.match(two.prompt, /Never an in-scene, environment or story-moment shot\./);
+  // Nik 2026-10-30: "it should be a single person in the shot, so add that to the prefix, solo subject": first in both framings.
+  for (const framing of [CAST_FRAMING.face, CAST_FRAMING.full]) assert.ok(framing.startsWith('Solo subject: only this one person in the frame, no other people. '), framing);
+  assert.match(one.prompt, /Solo subject: only this one person in the frame, no other people\. Character profile picture: close-up facial portrait/);
   assert.equal(castFraming('Portrait, head and shoulders'), CAST_FRAMING.face);
   assert.equal(castFraming('head-to-toe outfit check'), CAST_FRAMING.full);
 });

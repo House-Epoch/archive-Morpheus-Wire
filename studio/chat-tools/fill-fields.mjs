@@ -582,10 +582,11 @@ async function check(ctx, project, a) {
 }
 
 // Character profile pictures (Nik 2026-10-30): a close-up facial portrait or a front-facing full-body shot, on a plain, non-distracting
-// background; never an in-scene or environment shot. Fixed on every character picture, the first one and every edit.
+// background; never an in-scene or environment shot. Fixed on every character picture, the first one and every edit. Always a solo
+// subject, said first so the model reads it early (Nik 2026-10-30: "it should be a single person in the shot, so add that to the prefix, solo subject").
 export const CAST_FRAMING = Object.freeze({
-  face: 'Character profile picture: close-up facial portrait, head and shoulders, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
-  full: 'Character profile picture: front-facing full-body shot, head to toe, standing, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+  face: 'Solo subject: only this one person in the frame, no other people. Character profile picture: close-up facial portrait, head and shoulders, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+  full: 'Solo subject: only this one person in the frame, no other people. Character profile picture: front-facing full-body shot, head to toe, standing, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
 });
 /** The full-body framing when the option asks for the whole figure; the close-up facial portrait otherwise. */
 export const castFraming = text => (/\b(full[- ]?(body|figure|length)|head[- ]to[- ](toe|foot)|whole figure|standing)\b/i.test(String(text ?? '')) ? CAST_FRAMING.full : CAST_FRAMING.face);
