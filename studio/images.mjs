@@ -157,14 +157,18 @@ const pressCode = body => {
 
 /**
  * The person's one-job Approve press on Morpheus Wire: POST {origin}/internal/job_approve with the Studio's service token
- * (server env, never logged or returned) and the card owner as X-User-Id. Resolves { version }, the version execute uses.
- * Morpheus Wire approves only the card's frozen job at the hash shown; a repeat of the same press answers the same result.
+ * (server env, never logged or returned) and the person's own session token as X-Person-Authorization (tokenOf: the cloud token
+ * the Studio uses for their Morpheus Wire calls), from which Morpheus Wire reads the owner (live 2026-10-30: X-User-Id alone
+ * carried the Studio's uuid, which Morpheus Wire does not know, and every press was refused). Resolves { version }, the version
+ * execute uses. Morpheus Wire approves only the card's frozen job at the hash shown; a repeat of the same press answers the same.
  */
-export function makeJobPress({ origin, serviceToken, fetchImpl = fetch }) {
-  return async ({ owner, project_id, job_id, manifest_hash, expected_version }) => {
+export function makeJobPress({ origin, serviceToken, tokenOf = null, fetchImpl = fetch }) {
+  return async ({ owner, person, project_id, job_id, manifest_hash, expected_version }) => {
+    const personToken = typeof tokenOf === 'function' && person ? await tokenOf(person) : null;
     const r = await fetchImpl(String(origin).replace(/\/+$/, '') + '/internal/job_approve', {
       method: 'POST', signal: AbortSignal.timeout(30000),
-      headers: { Authorization: 'Bearer ' + serviceToken, 'X-User-Id': owner, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + serviceToken, 'X-User-Id': owner, 'Content-Type': 'application/json',
+        ...(personToken ? { 'X-Person-Authorization': 'Bearer ' + personToken } : {}) },
       body: JSON.stringify({ project_id, job_id, manifest_hash, expected_version }),
     });
     const body = await r.json().catch(() => null);
@@ -279,7 +283,7 @@ export function createImages({
   async function runJob(rec) {
     const person = people.get(rec.id);
     let pressed;
-    try { pressed = await press({ owner: rec.user, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
+    try { pressed = await press({ owner: rec.user, person, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
     catch (error) { return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
     const ref = { project_id: rec.project_id, job_id: rec.job_id };
     let job;
