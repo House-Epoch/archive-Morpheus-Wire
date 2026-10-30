@@ -1207,13 +1207,13 @@ export const TOOLS = [
       }
       // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4 (up to 6 for style trial).
       // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
-      // The person's paid "Make this change" press on this character's card decides the call: the edit of the card they pressed, with
-      // the change they wrote. The model's own options, fresh or other card never turn it into a free new picture (live 2026-10-30
-      // 11:44 UTC: after Lin's press the chat sent malformed options, then fresh: true, and no edit ran).
-      const press = typeof a.node === 'string' ? await paidCastPress(ctx, project) : null;
-      if (press && pressName(press.card_decision.name) === pressName(a.node)) {
+      // The person's paid "Make this change" press decides the call: the edit of the card they pressed, for the character on that card,
+      // with the change they wrote. The model's node, options, fresh or other card never turn it into another picture (live 2026-10-30
+      // 11:44 UTC: after Lin's press the chat sent malformed options, then fresh: true; 14:50 UTC: it named Min Ju twice; no edit ran).
+      const press = await paidCastPress(ctx, project);
+      if (press && pressName(press.card_decision.name)) {
         const card = String(press.card_decision.card || '').split(',')[0];
-        a = { action: a.action, node: a.node, ...(/^ex_[0-9a-f]{12}$/.test(card) ? { explore_id: card } : {}) };
+        a = { action: a.action, node: press.card_decision.name, ...(/^ex_[0-9a-f]{12}$/.test(card) ? { explore_id: card } : {}) };
       }
       const isStyleExplore = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
       const maxOpts = isStyleExplore ? 6 : OPTIONS_MAX;
