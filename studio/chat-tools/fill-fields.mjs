@@ -518,13 +518,20 @@ async function sketchReferences(ctx, project, node) {
 // (card-decision.mjs rejectStamp, paid: true) for this character; a turn the Studio started on its own never spends, and one press
 // pays for one edit. Returns { change } (what the person asked to change) or null.
 export async function castEditApproval(ctx, project, node) {
+  const said = await paidCastPress(ctx, project);
+  if (!said || normName(said.card_decision.name || '') !== normName(node?.name || '')) return null;
+  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
+}
+/** The person's message in this turn when it carries a paid "Make this change" press (and it is unspent), else null. */
+async function paidCastPress(ctx, project) {
   if (ctx?.noticeTurn === true || ctx?.castEditSpent === true || typeof ctx?.store?.readChat !== 'function' || !ctx?.person?.id) return null;
   const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
   const stamp = said?.card_decision;
-  if (!stamp || stamp.decision !== 'reject' || stamp.paid !== true || normName(stamp.name || '') !== normName(node?.name || '')) return null;
-  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
+  return stamp && stamp.decision === 'reject' && stamp.paid === true ? said : null;
 }
+// The node name an explore call gives, as a person's name: "character_lin" and "Lin" are both Lin.
+const pressName = node => normName(String(node ?? '').trim().replace(/^character_/i, '').replace(/_/g, ' '));
 const CAST_EDIT_NEEDS_PRESS = 'Not edited: a change to a character picture costs 1.5 credits on the person’s own Higgsfield account, so it runs only from the picture card. Ask them to press Not this on the card, write the change and press Make this change. Never edit it without that press.';
 // A picture's type from its first bytes (png, jpeg or webp).
 const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
@@ -1200,6 +1207,14 @@ export const TOOLS = [
       }
       // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4 (up to 6 for style trial).
       // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
+      // The person's paid "Make this change" press on this character's card decides the call: the edit of the card they pressed, with
+      // the change they wrote. The model's own options, fresh or other card never turn it into a free new picture (live 2026-10-30
+      // 11:44 UTC: after Lin's press the chat sent malformed options, then fresh: true, and no edit ran).
+      const press = typeof a.node === 'string' ? await paidCastPress(ctx, project) : null;
+      if (press && pressName(press.card_decision.name) === pressName(a.node)) {
+        const card = String(press.card_decision.card || '').split(',')[0];
+        a = { action: a.action, node: a.node, ...(/^ex_[0-9a-f]{12}$/.test(card) ? { explore_id: card } : {}) };
+      }
       const isStyleExplore = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
       const maxOpts = isStyleExplore ? 6 : OPTIONS_MAX;
       const options = (Array.isArray(a.options) ? a.options : []).map(o => (o && typeof o === 'object'

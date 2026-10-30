@@ -996,6 +996,24 @@ test('cast edit: the card\'s paid press runs one Higgsfield edit (image 1 her pi
   assert.equal(calls.castEdit.length, 1);
 });
 
+test('cast edit: the paid press decides the call; the model\'s fresh, malformed options or other card never make it a free new picture', async () => {
+  // Live 2026-10-30 11:44 UTC: after Lin's press the chat sent options { background, preserve } (invalid_options), then fresh: true.
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  for (const args of [{ fresh: true }, { options: [{ background: 'plain grey', preserve: 'keep her face' }] }, { fresh: true, explore_id: 'ex_00000000000f' }]) {
+    const { ctx, calls } = castEditCtx({ said: paidPress });
+    const out = await tool.handler(ctx, { action: 'explore', node: 'Mei', ...args });
+    assert.equal(calls.explore.length, 0, JSON.stringify(args));
+    assert.equal(calls.castEdit.length, 1, JSON.stringify(args));
+    assert.match(calls.castEdit[0].prompt, /Requested change: shorter hair\./);
+    assert.equal(out.explore.length, 1);
+  }
+  // Another character named in the same turn is not covered by Mei's press: its call runs as the model sent it.
+  const { ctx, calls } = castEditCtx({ said: paidPress });
+  await assert.rejects(tool.handler(ctx, { action: 'explore', node: 'Lin', options: [{ background: 'grey' }] }), /invalid_options/);
+  assert.equal(calls.castEdit.length + calls.explore.length, 0);
+});
+
 test('cast edit: no paid press (a typed change, another character, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
   const { TOOLS: FILL } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
