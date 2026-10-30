@@ -27,10 +27,10 @@ test('the provider skill route table is exactly the code routes', () => {
 });
 
 test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high thinking, GPT flare high the edit fallback, Seedance 480p clips', () => {
-  // Every provider image route: Higgsfield nano_banana_2_1 with thinking_level high, and no quality/thinking keys (not Nano fields).
+  // Every provider image route: Higgsfield nano_banana_2_1 at 1k with thinking_level high, and no quality/thinking keys (not Nano fields).
   for (const [name, r] of Object.entries(ROUTES).filter(([, r]) => r.tool === 'generate_image')) {
     assert.equal(r.model, 'nano_banana_2_1', name);
-    assert.equal(r.args.thinking_level, 'high', name);
+    assert.deepEqual([r.args.thinking_level, r.args.resolution], ['high', '1k'], name);
     assert.deepEqual([r.args.quality, r.args.thinking], [undefined, undefined], name);
   }
   for (const name of ['cast_turnaround', 'prop_base', 'prop_grid', 'location_draft']) assert.equal(ROUTES[name].fallback, null, name);
@@ -38,8 +38,8 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
     'place_landmark', 'sublocation', 'tour', 'style_transfer', 'storyboard', 'frame_edit', 'frame_regenerate', 'comic_page']) {
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'high'], name);
   }
-  assert.deepEqual([ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution], ['21:9', '4k']);
-  assert.deepEqual([ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.args.resolution, ROUTES.comic_page.fallback_args.resolution], ['2:3', '2k', '2k']);
+  assert.deepEqual([ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution], ['21:9', '1k']);
+  assert.deepEqual([ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.args.resolution, ROUTES.comic_page.fallback_args.resolution], ['2:3', '1k', '2k']);
   for (const name of ['clip', 'clip_extend']) {
     assert.equal(ROUTES[name].model, 'seedance_2_5');
     assert.equal(ROUTES[name].args.resolution, VIDEO_RESOLUTION);

@@ -113,5 +113,5 @@ test('the route takes the picture as its image role, with the model and price un
   assert.equal(ROUTES.location_draft.media_role, 'image_references');
   assert.equal(ROUTES.location_draft.model, NANO);
   assert.equal(ROUTES.location_draft.fallback, null);
-  assert.deepEqual(ROUTES.location_draft.args, { aspect_ratio: '16:9', thinking_level: 'high' });
+  assert.deepEqual(ROUTES.location_draft.args, { aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
 });

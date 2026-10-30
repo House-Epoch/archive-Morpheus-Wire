@@ -130,7 +130,7 @@ test('ambiguous image job cannot be manually resubmitted', async () => {
 test('route arguments: omitted values take the route table, a different model or ratio is refused as route_mismatch', () => {
   const cast = ROUTES.cast_turnaround;
   const applied = routeArguments('cast_turnaround', cast, { params: { prompt: PROMPT } }, 'params.prompt');
-  assert.deepEqual(applied.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high' });
+  assert.deepEqual(applied.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
 
   assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: GPT } }, 'params.prompt'), err => {
     assert.equal(err.message, 'route_mismatch'); assert.equal(err.status, 400);
@@ -174,7 +174,7 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
     prompt_field: 'params.prompt', prompt: PROMPT, arguments: { params: {} } };
   await prepareProviderJob(h.ctx, prep);
   const spec = called(h, 'prepare')[0].p.spec;
-  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high' });
+  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
 
   h.calls.length = 0;
   await assert.rejects(prepareProviderJob(h.ctx, { ...prep, arguments: { params: { model: GPT } } }), err => err.message === 'route_mismatch' && err.details.fields.join() === 'model');

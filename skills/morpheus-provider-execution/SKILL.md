@@ -38,29 +38,29 @@ MCP catalog ids.
 
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
-| `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | — | — |
-| `prop_base` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=1:1 | — | — |
-| `prop_grid` | `generate_image` | `nano_banana_2_1` | thinking_level=high | — | — |
+| `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | — | — |
+| `prop_base` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
+| `prop_grid` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 
 `prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
-| `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `cast_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `person_age` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `wardrobe` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `condition` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `prop_mode` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
-| `location_draft` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | — | — |
-| `location_icon` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
-| `location_final` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `location_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `place_landmark` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
-| `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
-| `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
-| `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high | `gpt_image_2_5` | variant=flare, quality=high |
-| `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high | `gpt_image_2_5` | variant=flare, quality=high |
-| `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, aspect_ratio=2:3, resolution=2k | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
+| `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `cast_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `condition` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `prop_mode` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `location_draft` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | — | — |
+| `location_icon` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `location_final` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `location_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `place_landmark` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
+| `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
+| `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
@@ -71,8 +71,8 @@ Notes that change what you tell the person:
   one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
   can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
-- Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration).
-  Higgsfield's `nano_banana_2_1` has no `quality` field; its output size is `resolution` (1k default, 2k, 4k).
+- Every image route is Nano Banana 2.1 at `resolution=1k` with `thinking_level=high` (owner rule, 2026-10-29: every image except
+  exploration; 2026-10-30: "1k high thinking"). Higgsfield's `nano_banana_2_1` has no `quality` field.
 - A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
   reference as image 2 and the person's approved portrait as image 3 when there is one. The `cast_cells` code route (seven OpenAI
   pictures) stays in the code for its history; a wave no longer picks it.
@@ -82,15 +82,16 @@ Notes that change what you tell the person:
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
-- A storyboard is one 21:9 generation of six frames (3024×1296), dissected by code; comic pages are GPT Image 2.5 flare
-  high at 2:3, fewer panels allowed.
+- A storyboard is one 21:9 generation of six frames (3024×1296 recorded as its source size; generated at 1k), dissected by code;
+  comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
 - A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
   automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
 
-What each route costs (Higgsfield credits, the route table): Seedream 5 Flash 1, Nano Banana 2.1 1.5 (2 at 2K, 3 at 4K;
-a storyboard is 3), GPT Image 2.5 flare medium 0.5, a comic page (high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
+What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
+and comic pages included (the table still prices 2K at 2 and 4K at 3), GPT Image 2.5 flare medium 0.5, a comic page fallback
+(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
 clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace

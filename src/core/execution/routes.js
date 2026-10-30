@@ -18,10 +18,10 @@ export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECO
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 // ratio 'workspace' = the person's chosen shape for the workspace: no aspect_ratio is written here, prepare fills it in.
 const aspectArgs = ratio => (ratio === 'workspace' ? {} : { aspect_ratio: ratio });
-// Nik 2026-10-29 22:45 MST: Nano Banana 2.1, high thinking, medium quality. Higgsfield's nano_banana_2_1 takes thinking_level
-// (minimal | medium | high, default medium) and resolution (1k | 2k | 4k, default 1k); it has NO quality field and no `thinking`
-// field (Higgsfield models_explore, checked 2026-10-29), so only thinking_level is set here and resolution stays per route.
-export const NANO_ARGS = Object.freeze({ thinking_level: 'high' });
+// Nik 2026-10-29 22:45 MST: Nano Banana 2.1, high thinking, medium quality; 2026-10-30: "1k high thinking". Higgsfield's
+// nano_banana_2_1 takes thinking_level (minimal | medium | high, default medium) and resolution (1k | 2k | 4k, default 1k); it has
+// NO quality field and no `thinking` field (Higgsfield models_explore, checked 2026-10-29). Every Nano route is 1k, high.
+export const NANO_ARGS = Object.freeze({ thinking_level: 'high', resolution: '1k' });
 const nanoArgs = (ratio, extra = {}) => ({ ...NANO_ARGS, ...aspectArgs(ratio), ...extra });
 // A text-only (or single-input) Nano Banana 2.1 image with no fallback: the routes that were Seedream 5 Flash until 2026-10-29.
 const text = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio), fallback: null, ...extra });
@@ -69,13 +69,13 @@ export const ROUTES = Object.freeze({
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
   // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
-  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: nanoArgs('21:9', { resolution: '4k' }), fallback_args: { variant: 'flare', quality: 'high', aspect_ratio: '21:9' }, max_jobs: 2 }),
+  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 21:9 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
   frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
-  comic_page: edit('2:3', { wave: 'output', args: nanoArgs('2:3', { resolution: '2k' }), fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
+  comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   clip: { tool: 'generate_video', media_role: 'image_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,

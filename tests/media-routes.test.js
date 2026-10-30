@@ -16,7 +16,7 @@ test('round 2: location step 1 is a Nano Banana 2.1 draft (1.5 credits), text on
   assert.equal(draft.fallback, null);
   assert.equal(draft.media_role, 'image_references', 'an optional image 1: the picked exploration picture');
   assert.equal(draft.tool, 'generate_image');
-  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9', thinking_level: 'high' });
+  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
   assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
 
   assert.equal(ROUTES.location_icon.model, NANO);
@@ -49,7 +49,7 @@ test('time-point frame routes take the workspace aspect; storyboard keeps its 21
     assert.equal(r.fallback_args.aspect_ratio, undefined, name);
     assert.equal(r.wave, null, name);
     assert.equal(r.model, NANO, name);
-    assert.deepEqual(providerArguments(name).arguments.params, { model: NANO, thinking_level: 'high' });
+    assert.deepEqual(providerArguments(name).arguments.params, { model: NANO, thinking_level: 'high', resolution: '1k' });
     assert.equal(priceSlot(WS, { node: 'time_point_0001', slot: name, time_point: 'time_point_0001' }).credits, 1.5, name);
   }
   assert.equal(ROUTES.storyboard.aspect, undefined);
