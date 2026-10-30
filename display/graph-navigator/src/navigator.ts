@@ -14,11 +14,12 @@ import { animate } from 'motion';
 import './graph-navigator.css';
 import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 import { castLooksHtml, hiddenProp } from './looks';
+import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
+export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
-const isCast = (t: string) => /(^|\.)(cast|character)$/i.test(t);
 // Cast and prop pictures sit in circles like their dots; places and time points keep the picture's own shape.
 const isRoundFrame = (t: string) => isCast(t) || /(^|\.)props?$/i.test(t);
 const BUB_CH = 28;
@@ -43,6 +44,16 @@ export interface NavigatorOptions {
    * rejection's message is shown under the name and the field stays open. Without this option no pencil is shown.
    */
   onRename?: (n: { id: string; type: string; label: string }, name: string) => Promise<void>;
+  /**
+   * Merge two characters into one person: drag character `a` onto character `into`, then confirm in the details panel. The host
+   * writes the merge and resolves once it is saved; a rejection's message is shown in the confirm. Without this option a drop does
+   * nothing new.
+   */
+  onMerge?: (a: { id: string; type: string; label: string }, into: { id: string; type: string; label: string }) => Promise<void>;
+  /** Unlink one name from the identity it was merged into (the Unlink beside it under Identities); a rejection's message shows there. */
+  onUnmerge?: (member: { id: string; label: string }) => Promise<void>;
+  /** A node's identity group (its own name first, then every other name it goes by); the details panel lists the other names. */
+  identityOf?: (id: string) => PanelIdentity | null;
 }
 
 const hsl = (h: number, s: number, l: number) => {
@@ -395,7 +406,8 @@ export class GraphNavigator {
     if (n === this.hover || n === this.selected) return { ...full, dot: false, fs: 10, lh: 13 };   // a dot opens while you point at it
     return { L: full.L, w: 10, h: 10, dot: true, fs: 9, lh: 12 };
   }
-  private collideR(d: N) { if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
+  // A character dragged toward a merge passes over the others (no collision), so the one it is dropped on stays put.
+  private collideR(d: N) { if (d === this.mergeDrag) return 0; if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
   private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
   private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
   private snapAppearance() {
@@ -708,6 +720,12 @@ export class GraphNavigator {
       }
       if (n === this.selected || n === this.hover) g.circle(x, y, n.r + 2.5).stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
     }
+    // The character a dragged character would merge into: a focus-blue ring outside its dot or picture, above the dragged node.
+    const into = this.mergeTarget;
+    if (into && vis.has(into)) {
+      const r = this.frameImages.get(into.id)?.container.visible ? this.frameSize(into).w / 2 : into.r;
+      this.topG.circle(into.x!, into.y!, r + 7).fill({ color: 0x5cc8ff, alpha: .12 }).stroke({ width: 3, color: 0x5cc8ff, alpha: .95 });
+    }
     this.drawLabels(nodes, focus, near);
   }
 
@@ -804,10 +822,10 @@ export class GraphNavigator {
     const r = this.app.canvas.getBoundingClientRect();
     return { x: (ev.clientX - r.left - this.world.x) / this.world.scale.x, y: (ev.clientY - r.top - this.world.y) / this.world.scale.y };
   }
-  private hit(p: { x: number; y: number }) {
+  private hit(p: { x: number; y: number }, skip?: N) {
     let best: N | null = null, bd = Infinity;
     for (const n of this.sim.nodes()) {
-      if (n.type === TP && !this.anchored) continue;
+      if (n === skip || (n.type === TP && !this.anchored)) continue;
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
       if (this.frameImages.get(n.id)?.container.visible) {
         const { w, h } = this.frameSize(n);
@@ -830,20 +848,24 @@ export class GraphNavigator {
     cv.addEventListener('pointermove', ev => {
       if (!drag) { (this as any)._mouse = this.toWorld(ev); this.reheat(0.03); const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'default'; } return; }
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (drag.node && drag.moved) { this.userLayoutChange();const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
+      if (drag.node && drag.moved) { this.userLayoutChange();const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.startMergeDrag(drag.node); this.mergeTarget = this.mergeTargetAt(drag.node, p); this.reheat(0.15); }
 
     });
     cv.addEventListener('pointerup', ev => {
       if (drag?.node) { drag.node.fx = undefined; drag.node.fy = undefined; }
       this.nodeDragActive=false;
+      // A character dropped on another character asks, in the details panel, whether they are one person.
+      const into = drag?.node && drag.moved ? this.mergeTargetAt(drag.node, this.toWorld(ev)) : null;
+      this.endMergeDrag();
       if(drag?.node&&drag.moved){this.userLayoutChange();this.reheat(0.15);}
       if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
+      if (drag?.node && into) this.askMerge(drag.node, into);
       drag = null;
       this.opts.onViewChange?.();
     });
     cv.addEventListener('pointercancel',()=>{
       if(drag?.node){drag.node.fx=drag.node.fy=undefined;this.userLayoutChange();this.reheat(0.15);}
-      this.nodeDragActive=false;drag=null;
+      this.nodeDragActive=false;drag=null;this.endMergeDrag();
     });
     cv.addEventListener('pointerleave', () => { this.hover = null; (this as any)._mouse = null; });
     // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
@@ -895,8 +917,9 @@ export class GraphNavigator {
       if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
       if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
       if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
-      // Escape while a rename is saving never closes the panel: its outcome (or refusal) shows there.
-      if (ev.key === 'Escape' && !this.renameBusy) this.select(null);
+      // Escape while a rename, merge or unlink is saving never closes the panel: its outcome (or refusal) shows there.
+      // An open merge confirm is cancelled first; the panel stays.
+      if (ev.key === 'Escape' && !this.renameBusy && !this.mergeBusy && !this.unlinkBusy) { if (this.mergeAsk) this.endMerge(); else this.select(null); }
     });
     this.el.vis.addEventListener('click', ev => {
       const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
@@ -917,8 +940,10 @@ export class GraphNavigator {
       ev.preventDefault(); void this.saveRename();
     });
     this.el.detail.addEventListener('keydown', ev => {
-      if (ev.key !== 'Escape' || !(ev.target as HTMLElement).matches('[data-rename-input]')) return;
-      ev.stopPropagation(); if (!this.renameBusy) this.endRename();
+      if (ev.key !== 'Escape') return;
+      const t = ev.target as HTMLElement;
+      if (t.matches('[data-rename-input]')) { ev.stopPropagation(); if (!this.renameBusy) this.endRename(); return; }
+      if (t.closest('[data-merge-confirm]')) { ev.stopPropagation(); if (!this.mergeBusy) this.endMerge(); }
     });
     this.el.detail.addEventListener('click', ev => {
       const r = (ev.target as HTMLElement).closest('[data-rename-act]') as HTMLElement | null;
@@ -927,6 +952,14 @@ export class GraphNavigator {
         if (r.dataset.renameAct === 'cancel' && !this.renameBusy) this.endRename();
         return;
       }
+      const m = (ev.target as HTMLElement).closest('[data-merge-act]') as HTMLElement | null;
+      if (m) {
+        if (m.dataset.mergeAct === 'confirm') void this.confirmMerge();
+        if (m.dataset.mergeAct === 'cancel' && !this.mergeBusy) this.endMerge();
+        return;
+      }
+      const u = (ev.target as HTMLElement).closest('[data-unmerge-act]') as HTMLElement | null;
+      if (u) { void this.unlink(u.dataset.unmergeAct!); return; }
       const b = (ev.target as HTMLElement).closest('[data-node]') as HTMLElement | null; if (!b) return;
       const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.timeIndex!); this.select(n ?? null);
     });
@@ -1183,10 +1216,71 @@ export class GraphNavigator {
       const again = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'); if (again) { again.value = name; again.focus(); }
     }
   }
+  // Merge by drag (opts.onMerge): the character under a dragged character, the pair awaiting confirmation, a merge in flight and
+  // its last refusal. Unlink (opts.onUnmerge): the member being unlinked and the last refusal, on the node it was shown under.
+  private mergeTarget: N | null = null;
+  private mergeDrag: N | null = null;
+  private mergeAsk: { a: N; into: N } | null = null;
+  private mergeBusy = false;
+  private mergeError = '';
+  private unlinkBusy: string | null = null;
+  private unlinkError: { node: string; message: string } | null = null;
+  private mergeTargetAt(dragged: N, p: { x: number; y: number }) {
+    if (!this.opts.onMerge || !isCast(dragged.type)) return null;
+    const under = this.hit(p, dragged);
+    return under && canMerge(dragged, under) ? under : null;
+  }
+  private startMergeDrag(n: N) {
+    if (this.mergeDrag || !this.opts.onMerge || !isCast(n.type)) return;
+    this.mergeDrag = n; this.refreshCollide();
+  }
+  private endMergeDrag() {
+    this.mergeTarget = null;
+    if (this.mergeDrag) { this.mergeDrag = null; this.refreshCollide(); }
+  }
+  private askMerge(a: N, into: N) {
+    if (this.mergeBusy) return;
+    this.mergeAsk = { a, into }; this.mergeError = '';
+    if (!this.panelOpen) this.setPanelOpen(true);
+    this.select(into);
+    const confirm = this.el.detail.querySelector<HTMLElement>('[data-merge-confirm]');
+    confirm?.scrollIntoView({ block: 'nearest' }); confirm?.querySelector<HTMLButtonElement>('[data-merge-act="confirm"]')?.focus({ preventScroll: true });
+  }
+  private endMerge() { this.mergeAsk = null; this.mergeError = ''; this.renderDetail(); }
+  private async confirmMerge() {
+    const ask = this.mergeAsk;
+    if (!ask || this.mergeBusy || !this.opts.onMerge) return;
+    this.mergeBusy = true; this.mergeError = ''; this.renderDetail();
+    try {
+      await this.opts.onMerge({ id: ask.a.id, type: ask.a.type, label: ask.a.label }, { id: ask.into.id, type: ask.into.type, label: ask.into.label });
+      // The live feed carries the merged graph; the panel and tracks re-render now so the confirm closes at once.
+      this.mergeAsk = null; this.mergeBusy = false; this.renderDetail(); this.renderVis(); this.opts.onViewChange?.();
+    } catch (error) {
+      this.mergeBusy = false; this.mergeError = (error as Error)?.message || 'The two could not be merged.'; this.renderDetail();
+      this.el.detail.querySelector<HTMLButtonElement>('[data-merge-act="confirm"]')?.focus();
+    }
+  }
+  private async unlink(memberId: string) {
+    const n = this.selected;
+    if (!n || this.unlinkBusy || !this.opts.onUnmerge) return;
+    const member = otherNames(this.opts.identityOf?.(n.id), n.id).find(m => m.id === memberId);
+    if (!member) return;
+    this.unlinkBusy = member.id; this.unlinkError = null; this.renderDetail();
+    try {
+      await this.opts.onUnmerge({ id: member.id, label: member.label });
+      this.unlinkBusy = null; this.renderDetail(); this.renderVis(); this.opts.onViewChange?.();
+    } catch (error) {
+      this.unlinkBusy = null; this.unlinkError = { node: n.id, message: (error as Error)?.message || `${member.label} could not be unlinked.` }; this.renderDetail();
+      this.el.detail.querySelector<HTMLButtonElement>(`[data-unmerge-act="${CSS.escape(member.id)}"]`)?.focus();
+    }
+  }
   private renderDetail() {
     if(this.pendingDetailScroll?.node!==this.selected)this.clearDetailScrollRestore();
     // Another node opened: a rename in progress on the old one is dropped (never applied to the new one).
     if (this.renaming && this.renaming !== this.selected?.id && !this.renameBusy) { this.renaming = null; this.renameError = ''; }
+    // Likewise a merge awaiting confirmation (or one whose dragged character has left the graph), and an old unlink refusal.
+    if (this.mergeAsk && !this.mergeBusy && (this.mergeAsk.into.id !== this.selected?.id || !this.nodes.has(this.mergeAsk.a.id))) { this.mergeAsk = null; this.mergeError = ''; }
+    if (this.unlinkError && this.unlinkError.node !== this.selected?.id) this.unlinkError = null;
     this.updatePanelMode();
     const n = this.selected;
     if (!n) { this.replacePanel(this.el.detail,'',false);this.detailNode=undefined; return; }
@@ -1195,7 +1289,10 @@ export class GraphNavigator {
     const tpl = (groups[TP] ?? []).sort((a, b) => a.timeIndex! - b.timeIndex!); delete groups[TP];
     const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([k, v]) => v !== undefined && v !== null && !hiddenProp(k, v));
     const detailValue=(v:unknown):string=>Array.isArray(v)?v.map(detailValue).join(' · '):typeof v==='object'?JSON.stringify(v,null,2):String(v);
+    const ask = this.mergeAsk?.into.id === n.id ? this.mergeAsk : null;
+    const others = isCast(n.type) && this.opts.identityOf ? otherNames(this.opts.identityOf(n.id), n.id) : [];
     const html = `
+      ${ask ? mergeConfirmHtml(ask.a, ask.into, this.mergeBusy, this.mergeError) : ''}
       ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
       ${n.media?.length ? `
         <section class="mb-4" aria-label="Linked media">
@@ -1212,6 +1309,7 @@ export class GraphNavigator {
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
       ${this.titleHtml(n)}
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
+      ${identitiesHtml(others, !!this.opts.onUnmerge, this.unlinkBusy, this.unlinkError?.node === n.id ? this.unlinkError.message : '')}
       ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${esc(detailValue(v))}</span></div>`).join('')}</div>` : ''}
       ${castLooksHtml(n.props?.identities, n.media, id => { const t = this.nodes.get(id)?.timeIndex; return t == null ? null : t + 1; })}
       ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.timeIndex!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.timeIndex! + 1}</button>`).join('')}</div>` : ''}

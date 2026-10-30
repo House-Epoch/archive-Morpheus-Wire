@@ -5,5 +5,5 @@
 //   await nav.load(graph);              // { timepoints, nodes, edges }
 //   nav.setWindow(centre, span);        // drive it from outside
 //   nav.addTimepoint / addNode / addEdge  // stream a graph in live
-export { GraphNavigator, type NavigatorOptions } from './navigator';
+export { GraphNavigator, type NavigatorOptions, type PanelIdentity, type PanelName } from './navigator';
 export * from './types';
