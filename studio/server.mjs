@@ -183,7 +183,7 @@ async function rpc(service, token, method, params, sessionId) {
   const json = (r.headers.get('content-type') || '').includes('text/event-stream')
     ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
     : JSON.parse(text);
-  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message });
+  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message, rpcError: true });
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
@@ -383,6 +383,11 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       // An existing project is held to the same cap, counted from Story Atom's overview (about 25 words per time point).
       const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id }))?.structuredContent ?? {};
       if (!overview.project_id) throw fail(404, 'not_found');
+      // Try again on a project whose story never got in (no time points): the script it was started with goes in again.
+      if (text === undefined && retry_task_key === undefined && Number(overview.time_points) === 0) {
+        const held = await store.getSource(person.id, project_id).catch(() => null);
+        if (typeof held?.text === 'string' && held.text.trim()) { text = held.text; name ??= held.name ?? undefined; }
+      }
       if (text === undefined) {
         words = (Number(overview.time_points) || 0) * 25;
         if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
@@ -466,7 +471,8 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
   const report = e => {
-    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') {
+    // A Story Atom build reports its stage on build_job (stage1 -> binding_1 -> binding_2 -> complete): leaving stage1 is the same.
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode' || (e?.type === 'build_job' && e.stage && e.stage !== 'stage1')) {
       state.stage1_done = true;
       invalidateStoryCache(state.project);
     }

@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { MAKING, graphFinished, graphUnfinished } from './build-facts.mjs';
+import { MAKING, buildStopped, graphFinished, graphUnfinished } from './build-facts.mjs';
 import { SKILLS, modelTools, runTool, toolsFor, unwrap } from './tools.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { attachmentRef, TEXT_KINDS, turnContent } from './attachments.mjs';
@@ -607,6 +607,7 @@ const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person to press Approve)',
   GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
+  STOPPED: 'the last build stopped before the story got in; nothing is building now. Tell the person it stopped (never that it is being made) and offer Try again; on yes call build_graph with no arguments',
   FINISHED: 'the story is finished; first the workspace (what we make, scope, shape), then the first phase not done',
   STORY: 'STORY',
   COVER: 'COVER or later (graph built; held answers: cover match first, then the cover unless done)',
@@ -616,12 +617,14 @@ const PHASE_LINE = {
 const PHASE_BASE = { GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build)', FINISHED: 'the story is finished', COVER: 'COVER or later' };
 export const CHECKPOINT_LINE = Object.fromEntries(Object.entries(PHASE_BASE).map(([k, base]) => [k, base + '; no style reference yet: phase 3 now (checkpoint 1)']));
 export const WORKSPACE_LINE = Object.fromEntries(Object.entries(PHASE_BASE).map(([k, base]) => [k, base + '; no workspace yet: phase 2 now (what we make, scope, shape)']));
-export function phaseKey({ project = null, timePoints, build = null, unfinished = false, finished = false, making = null } = {}) {
+export function phaseKey({ project = null, timePoints, build = null, unfinished = false, finished = false, stopped = false, making = null } = {}) {
   if (project && build && build.project === project) {
     if (build.status === 'awaiting_approval') return 'GRAPH_WAIT';
     if (build.status === 'running') return 'GRAPH_BUILD';
   }
   if (project && unfinished) return 'UNFINISHED';
+  // A build that stopped with no story in (2026-10-30: an interrupted Stage 1 read as STORY and the chat said it was being made).
+  if (project && stopped && !finished) return 'STOPPED';
   if (project && finished && !MAKING.includes(making)) return 'FINISHED';
   if (!project || timePoints === 0) return 'STORY';
   if (Number.isInteger(timePoints) && timePoints > 0) return 'COVER';
@@ -730,7 +733,7 @@ const dataObject = data => (data && typeof data === 'object' ? data : null);
  * a build running or waiting, time points past zero). Any error is an unknown fact.
  */
 async function nowState(ctx, project, store, user) {
-  let build = null, timePoints, nodes, workspace, unfinished = false, finished = false, making = null;
+  let build = null, timePoints, nodes, workspace, unfinished = false, finished = false, stopped = false, making = null;
   try { build = (await ctx.activeBuild?.()) ?? null; } catch { build = null; }
   if (project) {
     try {
@@ -742,12 +745,18 @@ async function nowState(ctx, project, store, user) {
       finished = graphFinished(overview);
     } catch { timePoints = undefined; }
   }
+  if (project && !finished && !unfinished) {
+    try {
+      const hasSource = timePoints === 0 ? Boolean((await store.getSource?.(user, project))?.text) : false;
+      stopped = buildStopped((await ctx.builds?.(project)) ?? [], { timePoints, hasSource });
+    } catch { stopped = false; }
+  }
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.
   if (finished) { try { making = (await store.getProjects(user))[project]?.making ?? null; } catch { making = null; } }
   const building = Boolean(project && build && build.project === project && (build.status === 'awaiting_approval' || build.status === 'running'));
   // Checkpoint 1 (EJ): whether the story has its style reference, while it builds or once built; undefined when unknown (read failed).
   const styleRef = project && (building || Number(timePoints) > 0) ? await styleRefSet(ctx, store, user, project).catch(() => undefined) : undefined;
-  const facts = { project, timePoints, nodes, workspace, build, unfinished, finished, styleRef };
+  const facts = { project, timePoints, nodes, workspace, build, unfinished, finished, stopped, styleRef };
   return { ...nowOf(facts, making), facts, finished, making, building, cover: Number.isInteger(timePoints) && timePoints > 0 };
 }
 /** The phase key (which tools the model gets, N30) and the NOW line for facts and the making choice. */

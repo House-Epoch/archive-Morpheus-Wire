@@ -42,6 +42,24 @@ test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build sta
   }
   assert.ok(names('UNFINISHED').includes('build_graph'), 'a cut-off graph resumes with build_graph');
   assert.ok(!names('GRAPH_BUILD').includes('build_graph'));
+  assert.ok(names('STOPPED').includes('build_graph'), 'Try again on a stopped build is build_graph');
+});
+
+test('a chat turn on a project whose build failed with no time points reads STOPPED, not STORY', async () => {
+  const store = createMemoryStore();
+  await store.putSource(person.id, P, { name: 'Orchid', text: 'A story that never got in.' });
+  let system = '';
+  const callModel = async ({ messages }) => { system = messages[0].content; return { text: 'The build stopped. Shall I try again?', calls: [], usage: {} }; };
+  const ctx = {
+    person, project: P, store,
+    activeBuild: async () => null,
+    builds: () => [{ run_id: 'pg_1', status: 'failed' }],
+    sa: async () => ({ structuredContent: { project_id: P, time_points: 0 }, content: [{ type: 'text', text: '{}' }] }),
+    morpheus: async () => ({}), startPregraph: async () => ({}), pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k',
+  };
+  await runChatTurn({ person, project: P, text: 'How is my story going?', store, ctx, callModel, model: 'm' });
+  assert.match(system, /Now: the last build stopped/);
+  assert.doesNotMatch(system, /Now: STORY/);
 });
 
 test('toolsFor: COVER and a finished graph send every tool except the build tools', () => {
@@ -89,6 +107,10 @@ test('the NOW phase keys match the NOW lines', () => {
   assert.equal(phaseKey({ ...P1, timePoints: 3, finished: true }), 'FINISHED');
   assert.equal(phaseKey({ ...P1, timePoints: 3, finished: true, making: 'comic' }), 'COVER');
   assert.equal(phaseKey({ ...P1, timePoints: 0 }), 'STORY');
+  assert.equal(phaseKey({ ...P1, timePoints: 0, stopped: true }), 'STOPPED', 'a stopped build is never STORY');
+  assert.equal(phaseKey({ ...P1, timePoints: 0, stopped: true, build: { project: P, status: 'running' } }), 'GRAPH_BUILD', 'a new run wins');
+  assert.equal(phaseKey({ ...P1, timePoints: 3, stopped: true, unfinished: true }), 'UNFINISHED', 'a cut-off story resumes');
+  assert.match(phaseOf({ ...P1, timePoints: 0, stopped: true }), /stopped.*never that it is being made.*build_graph/);
   assert.equal(phaseKey({ ...P1 }), null);
   assert.match(phaseOf({ ...P1, timePoints: 0 }), /^STORY$/);
 });
