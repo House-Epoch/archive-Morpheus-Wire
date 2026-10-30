@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
-import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
+import { needPersonApproval, needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
@@ -714,6 +714,7 @@ export function cleanStylePresetPrompt(text) {
     .trim();
 }
 async function styleRef(ctx, project, a) {
+  needPersonApproval(ctx);
   const ids = await trialIdsOf(ctx, project).catch(() => []);
   const givenIds = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
   const effectiveExploreId = givenIds[0] ?? (!a.media_id ? ids[0] : null) ?? null;

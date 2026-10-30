@@ -270,9 +270,9 @@ export function buildContextualExplorePrompts({
     ];
   }
   return [
-    { label: 'Full figure', prompt: `${name}, a character. full-body character concept, standing, plain background. ${facts}${iterClause}${tail}` },
-    { label: 'Portrait', prompt: `${name}, a character. head-and-shoulders portrait, natural light. ${facts}${iterClause}${tail}` },
-    { label: 'In the story', prompt: `${name}, a character. in a moment from the story, in their setting. ${facts}${iterClause}${tail}` },
+    // Character profile pictures are a close-up face or a front full body on a plain background, never a scene (Nik 2026-10-30).
+    { label: 'Close-up face', prompt: `${name}, a character. close-up facial portrait, head and shoulders, facing the camera, plain non-distracting background. ${facts}${iterClause}${tail}` },
+    { label: 'Front full body', prompt: `${name}, a character. front-facing full-body shot, head to toe, standing, plain non-distracting background. ${facts}${iterClause}${tail}` },
   ];
 }
 

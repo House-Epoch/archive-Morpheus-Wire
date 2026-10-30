@@ -1,0 +1,89 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { approveOnCard, findCard, rejectStamp } from './card-decision.mjs';
+import { needPersonApproval } from './tool-helpers.mjs';
+import { transcript } from './chat.mjs';
+
+const STYLE = ['ex_000000000001', 'ex_000000000002', 'ex_000000000003', 'ex_000000000004', 'ex_000000000005', 'ex_000000000006'];
+const MEI = 'ex_00000000000a';
+const card = (id, structured) => [
+  { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'fill_fields', arguments: '{}' } }] },
+  { role: 'tool', tool_call_id: id, name: 'fill_fields', ok: true, content: '', structured },
+];
+const chatWithCards = () => [
+  { role: 'user', content: 'Show me looks.' },
+  ...card('c1', { type: 'style', node_name: 'the story look', explore: STYLE.map(id => ({ id, label: 'x' })) }),
+  ...card('c2', { type: 'cast', node_name: 'Mei', explore: [{ id: MEI, label: 'Portrait' }] }),
+];
+function fakeStore(entries = chatWithCards()) {
+  return { entries, readChat: async () => entries, appendChat: async (_u, _p, rows) => { entries.push(...rows); } };
+}
+const okTool = calls => async (ctx, name, json) => { calls.push({ ctx, name, args: JSON.parse(json) }); return { ok: true, data: { linked: true } }; };
+
+test('findCard: the card whose shown sketches match the press, in order; none otherwise', () => {
+  const entries = chatWithCards();
+  assert.deepEqual(findCard(entries, STYLE), { kind: 'style', name: 'the story look', ids: STYLE });
+  assert.deepEqual(findCard(entries, [MEI]), { kind: 'single', name: 'Mei', ids: [MEI] });
+  assert.equal(findCard(entries, [...STYLE].reverse()), null);
+  assert.equal(findCard(entries, ['ex_00000000000f']), null);
+});
+
+test('approve: the style card is saved as the look (cover style_ref with all six), as the person, with no chat turn', async () => {
+  const store = fakeStore(), calls = [];
+  const out = await approveOnCard({ ctx: { project: 'p' }, store, user: 'u', project: 'p', body: { explore_ids: STYLE }, runTool: okTool(calls) });
+  assert.equal(out.decision, 'approve');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'cover');
+  assert.deepEqual(calls[0].args, { action: 'style_ref', explore_id: STYLE[0], explore_ids: STYLE, project_id: 'p' });
+  assert.equal(calls[0].ctx.personApproved, true);
+  const [said, reply, row] = store.entries.slice(-3);
+  assert.equal(said.role, 'user');
+  assert.deepEqual({ card: said.card_decision.card, decision: said.card_decision.decision }, { card: STYLE.join(','), decision: 'approve' });
+  assert.equal(reply.tool_calls[0].id, row.tool_call_id);
+  assert.equal(row.ok, true);
+  // A second press answers the first one and writes nothing again.
+  const again = await approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: STYLE }, runTool: okTool(calls) });
+  assert.equal(again.already, true);
+  assert.equal(calls.length, 1);
+});
+
+test('approve: a cast card is linked as that character\'s icon', async () => {
+  const store = fakeStore(), calls = [];
+  await approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: [MEI] }, runTool: okTool(calls) });
+  assert.deepEqual(calls[0].args, { action: 'link', name: 'Mei', explore_id: MEI, role: 'icon', project_id: 'p' });
+  assert.match(store.entries.at(-2).content, /Mei's picture is saved/);
+});
+
+test('approve: a failed write stamps nothing; an unknown card or bad ids are refused', async () => {
+  const store = fakeStore();
+  const before = store.entries.length;
+  const failing = async () => ({ ok: false, data: { error: 'explore_upload_failed' } });
+  await assert.rejects(approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: [MEI] }, runTool: failing }), e => e.status === 502);
+  assert.equal(store.entries.length, before);
+  await assert.rejects(approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: ['ex_00000000000f'] }, runTool: failing }), e => e.status === 404);
+  await assert.rejects(approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: ['nope'] }, runTool: failing }), e => e.status === 400);
+});
+
+test('rejectStamp: a Not this answer carries the card\'s stamp; a decided card refuses it; no press, no stamp', async () => {
+  const store = fakeStore();
+  assert.equal(rejectStamp(store.entries, undefined), null);
+  const stamp = rejectStamp(store.entries, { explore_ids: [MEI] });
+  assert.deepEqual({ card: stamp.card, decision: stamp.decision, name: stamp.name }, { card: MEI, decision: 'reject', name: 'Mei' });
+  await approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: [MEI] }, runTool: okTool([]) });
+  assert.throws(() => rejectStamp(store.entries, { explore_ids: [MEI] }), e => e.status === 409);
+});
+
+test('needPersonApproval: a turn the Studio started on its own never approves; the person\'s turn or press does', () => {
+  assert.throws(() => needPersonApproval({ noticeTurn: true }), /needs_person_approval/);
+  assert.doesNotThrow(() => needPersonApproval({ noticeTurn: true, personApproved: true }));
+  assert.doesNotThrow(() => needPersonApproval({ noticeTurn: false }));
+  assert.doesNotThrow(() => needPersonApproval({}));
+});
+
+test('transcript: a press shows as the person\'s message with its stamp, so the card keeps it after a reload', async () => {
+  const store = fakeStore();
+  await approveOnCard({ ctx: {}, store, user: 'u', project: 'p', body: { explore_ids: STYLE }, runTool: okTool([]) });
+  const said = transcript(store.entries).filter(m => m.role === 'user').at(-1);
+  assert.equal(said.content, 'Yes to the style reference.');
+  assert.deepEqual(said.decision, { card: STYLE.join(','), decision: 'approve' });
+});

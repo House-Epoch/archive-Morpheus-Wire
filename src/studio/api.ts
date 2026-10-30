@@ -85,7 +85,9 @@ export type ChatTool = { id: string; name: string; state: 'ok' | 'failed' | 'ski
 export type ChatSegment = { text: string; tools?: undefined } | { tools: string[]; text?: undefined };
 /** An uploaded chat file (POST /studio-api/attachments); the id is what the chat call sends. */
 export type ChatFile = { id: string; name: string; type: string; size: number; kind: string };
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; segments?: ChatSegment[]; attachment?: { name: string; words: number }; files?: ChatFile[] };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; segments?: ChatSegment[]; attachment?: { name: string; words: number }; files?: ChatFile[];
+  /** The person's press on a picture card this message records (Approve, or Not this with what to change). */
+  decision?: { card: string; decision: 'approve' | 'reject' } };
 
 /** A JSON call to the Studio's own API as the signed-in person; a failed answer throws its error message. */
 export async function studio<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, addClothing, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
+import { CAST_FRAMING, TOOLS, addClothing, castFraming, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 
 const P = 'project_julie_opening';
@@ -166,22 +166,23 @@ test('node lookup: "vendor" finds "a vendor" when the node read by the given nam
   assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor', kind: 'characters' });
 });
 
-test('explore passes the options and returns id and label only, with the fixed tell', async () => {
+test('explore makes one picture per call (the first option) and returns id and label only, with the fixed tell', async () => {
   const options = [{ label: 'Early 30s', prompt: 'a woman in her early 30s' }, { label: 'Mid 30s', prompt: 'a woman in her mid 30s' }];
   const ctx = fakeCtx({ explore: [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }] });
   const out = await tool.handler(ctx, { action: 'explore', options });
-  // The chat's options are kept in order and words; each prompt also carries the story's world rule (none built here).
+  // Nik 2026-10-29: one by one. A single card shows one picture, so only the chat's first option is made, in its words; the
+  // prompt also carries the story's world rule (none built here).
   const sent = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.deepEqual(sent.map(o => o.label), options.map(o => o.label));
+  assert.deepEqual(sent.map(o => o.label), ['Early 30s']);
   for (const [i, o] of sent.entries()) {
     assert.ok(o.prompt.startsWith(options[i].prompt), o.prompt);
     assert.match(o.prompt, /true to this world and its period; nothing modern unless the story is set now\./);
   }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
-  assert.match(out.tell, /^Here are quick examples\. The images show on a card by themselves; never write links, image addresses or ids\./);
-  // EJ: a picked sketch goes on its story card at once, through the media link with its explore_id.
-  assert.match(out.tell, /The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon\./);
+  assert.match(out.tell, /^Here is one picture\. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids\./);
+  // The card's Approve saves it (card-decision.mjs); the chat links it only on a yes in words.
+  assert.match(out.tell, /Approve on the card saves it on its story card by itself; never link it for them\. Only if they say yes in words: media link, explore_id, role icon\./);
   assert.doesNotMatch(out.tell, /only for choosing/);
 });
 
@@ -238,8 +239,8 @@ test('explore: unavailable and failed give a plain tell with the options in word
     const err = Object.assign(new Error(code), { code });
     const out = await tool.handler(fakeCtx({ explore: err }), { action: 'explore', options });
     assert.equal('explore' in out, false, code);
-    assert.deepEqual(out.options, ['Red coat', 'Grey coat']);
-    assert.match(out.tell, /Red coat and Grey coat/, code);
+    assert.deepEqual(out.options, ['Red coat']);
+    assert.match(out.tell, /choices in words: Red coat\./, code);
     assert.doesNotMatch(out.tell, /explore_|inbox_|appearance|wardrobe/, code);
   }
 });
@@ -931,4 +932,20 @@ test('MEDIA_STYLE_PREFIX (D-20261028-022): a text-only Z-Image sketch starts wit
     assert.ok(o.prompt.startsWith('2D cel-shaded anime, crisp ink linework'), o.prompt.slice(0, 80));
   }
   forgetWorld('project_prefix');
+});
+
+test('character profile preset (Nik 2026-10-30): every cast picture is a close-up face or a front full body on a plain background, never a scene', async () => {
+  // A name alone: the first picture is the close-up facial portrait, with the preset last so nothing after it turns it into a scene.
+  const first = fakeCtx({ n: lena() });
+  await tool.handler(first, { action: 'explore', node: 'Lena Voss' });
+  const [one] = first.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(one.prompt.endsWith(CAST_FRAMING.face), one.prompt);
+  // The chat's own option asking for the whole figure gets the front full-body framing, even if it asked for a scene.
+  const full = fakeCtx({ n: lena() });
+  await tool.handler(full, { action: 'explore', node: 'Lena Voss', options: [{ label: 'Full body', prompt: 'Lena standing on the pier at dusk' }] });
+  const [two] = full.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(two.prompt.endsWith(CAST_FRAMING.full), two.prompt);
+  assert.match(two.prompt, /Never an in-scene, environment or story-moment shot\./);
+  assert.equal(castFraming('Portrait, head and shoulders'), CAST_FRAMING.face);
+  assert.equal(castFraming('head-to-toe outfit check'), CAST_FRAMING.full);
 });

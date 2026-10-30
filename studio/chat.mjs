@@ -550,6 +550,7 @@ const PERSONA = [
 const RULES = [
   'Ids come from tool results; never invent them. Never name phase codes, skills or tools; say where we are plainly.',
   'Spending: wave request_approval shows a card with the price. Only its Approve button counts; you never approve; a chat "yes" is not approval.',
+  'Picture cards save on their own Approve; never save a picture for the person.',
   'Looks (outfits, injuries): use states; offer suggested looks in plain words; make only the chosen.',
   'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show or describe the internal frame sheets.',
   'References (character, place, prop pictures) start only after the graph is built and look and style are confirmed.',
@@ -655,7 +656,7 @@ export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}
 const OUTPUT_OPEN = '<tool_output>\n', OUTPUT_CLOSE = '\n</tool_output>';
 // Any spelling of the delimiter inside a tool body is defanged, so the body can never close or reopen the wrapper.
 const defang = body => String(body).replace(/<(\s*\/?\s*)tool_output/gi, '<$1tool-output');
-const wrapOutput = body => OUTPUT_OPEN + defang(body) + OUTPUT_CLOSE;
+export const wrapOutput = body => OUTPUT_OPEN + defang(body) + OUTPUT_CLOSE;
 const unwrapOutput = content => String(content ?? '').replace(/^<tool_output>\n?/, '').replace(/\n?<\/tool_output>$/, '');
 
 // N30: the history sends the last HISTORY_ENTRIES entries in full; the person answers before them are one summary line.
@@ -1804,6 +1805,8 @@ export async function runChatTurn(options) {
   const turnId = randomUUID();
   const started = Date.now();
   log({ event: 'turn_start', turn_id: turnId, person: person.id, project });
+  // A turn with no person message (a build notice, a late tool result) may not approve pictures for them (needPersonApproval).
+  if (options.ctx && typeof options.ctx === 'object') options.ctx.noticeTurn = Boolean(options.notice);
   let result;
   try { result = await runTurn({ ...options, turnId, log }); }
   catch (error) {
@@ -1822,7 +1825,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, cardDecision = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
   const user = person.id;
   // The text the page holds for this turn (N69): the streamed text, with each replace applied as the page applies it (replaceText). The turn's end
   // replaces this text with the canonical one.
@@ -1896,7 +1899,9 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // A notice is the Studio speaking: its entry is marked, so the transcript and the person-turn counts skip it.
   const userEntry = notice
     ? { role: 'user', notice: true, notice_key: notice.key, content: (notice.step === OPEN_STEP ? OPEN_PREFIX : NOTICE_PREFIX) + lateResultContent(notice), at: new Date().toISOString() }
-    : { role: 'user', turn_id: turnId, content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), ...(startStep ? { accepted: startStep } : {}), at: new Date().toISOString() };
+    : { role: 'user', turn_id: turnId, content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), ...(startStep ? { accepted: startStep } : {}),
+      // A Not this answer on a card carries the card's stamp (card-decision.mjs rejectStamp).
+      ...(cardDecision ? { card_decision: cardDecision } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   let interviewHost = ctx?.interviewGraphHost;
   let interviewPrepared = null;
@@ -2439,7 +2444,9 @@ export function transcript(entries, { runStatus } = {}) {
     if (e?.role === 'user') {
       // A build notice is not a person bubble; the reply to it starts a new assistant message.
       if (e.notice) { current = null; continue; }
-      out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}), ...(e.files?.length ? { files: e.files.map(attachmentRef) } : {}) });
+      out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}), ...(e.files?.length ? { files: e.files.map(attachmentRef) } : {}),
+        // A press on a card (card-decision.mjs): the card reads it to show its stamp after a reload.
+        ...(e.card_decision ? { decision: { card: e.card_decision.card, decision: e.card_decision.decision } } : {}) });
       current = null; continue;
     }
     if (e?.role === 'assistant') {

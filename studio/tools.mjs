@@ -102,7 +102,7 @@ export function validateArgs(schema, args) {
 }
 
 // ---------------------------------------------------------------- helpers
-import { unwrap, clean, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
+import { unwrap, clean, needPersonApproval, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
 export { unwrap };
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -337,6 +337,8 @@ async function latestExploreIdFor(ctx, project_id, who) {
 }
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
+  // A sketch (or the latest one, found by name) made a card's picture or the look is the person's pick; a picture they gave (media_id) is not.
+  if (!a.media_id && (a.role === undefined || ['icon', 'style_ref'].includes(a.role))) needPersonApproval(ctx);
   if (!a.media_id && a.explore_id === undefined && (a.role === 'style_ref' || /^(?:the )?(?:story )?(?:look|style)$/i.test(String(a.name ?? a.node ?? '').trim()))) {
     return pictureTo(ctx, project_id, { name: 'the story look', role: 'style_ref' });
   }

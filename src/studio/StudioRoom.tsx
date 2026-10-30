@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 // The live site's CSP has no 'unsafe-eval'; PixiJS needs this shim to draw the graph under it.
 import 'pixi.js/unsafe-eval';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
@@ -9,7 +9,7 @@ import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
-import { ExploreCard, type ExploreImage } from './ExploreCard';
+import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
@@ -482,7 +482,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const busyNow = useRef(false);
   const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
   // The person's next message, held while a reply runs; sent once when it ends. The ref is taken before sending, so it goes once.
-  type Held = { text: string; source: Attached | null; files: ChatFile[] };
+  // reject: a Not this answer on a picture card (its sketches), sent with the message so the card is stamped with it.
+  type Held = { text: string; source: Attached | null; files: ChatFile[]; reject?: { explore_ids: string[] } | null };
   const [queued, setQueuedState] = useState<Held | null>(null);
   const queuedNow = useRef<Held | null>(null);
   const setQueued = (q: Held | null) => { queuedNow.current = q; setQueuedState(q); };
@@ -605,6 +606,30 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   useEffect(() => {
     studio<{ opened_at?: string }>(token, '/projects/' + encodeURIComponent(project) + '/opened', { method: 'POST' }).catch(() => undefined);
   }, [token, project]);
+
+  // Picture cards (ExploreCard): Approve saves the picture through the Studio at once, with no chat turn; Not this sends the person's
+  // change to the chat with the card's stamp (held like any message while a reply runs). The stamps the chat holds survive a reload.
+  const [stamps, setStamps] = useState<Record<string, CardDecision>>({});
+  const decisions = useMemo(() => {
+    const out: Record<string, CardDecision> = { ...stamps };
+    for (const m of messages) if (m.decision) out[m.decision.card] = m.decision.decision;
+    return out;
+  }, [messages, stamps]);
+  const approveCard = async (shown: ExploreImage[]) => {
+    const ids = shown.map(x => x.id);
+    await studio(token, '/cards/approve', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, explore_ids: ids }) });
+    setStamps(s => ({ ...s, [ids.join(',')]: 'approve' }));
+    reconcileNow.current();
+  };
+  const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string) => {
+    const ids = shown.map(x => x.id);
+    const text = change ? `Not this for ${subject}. Change: ${change}` : `Not this for ${subject}. Make a brand-new one instead.`;
+    const action = sendAction(gate, true);
+    if (action === 'none') throw Error('not_now');
+    const held = { text, source: null, files: [], reject: { explore_ids: ids } };
+    if (action === 'queue') setQueued(held); else submit(held.text, null, messages, [], null, held.reject);
+    setStamps(s => ({ ...s, [ids.join(',')]: 'reject' }));
+  };
 
   // Pre-fill the composer from a panel's call to action, focus it, and on a phone show the chat.
   const ask = (text: string) => {
@@ -787,7 +812,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => clearInterval(t);
   }, []);
   // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
-  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
+  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null, reject: Held['reject'] = null) => {
     const selectedConversation = conversationIdRef.current;
     if (!selectedConversation) return;
     let activeTurnConversation = selectedConversation;
@@ -811,7 +836,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       if (!notice) setFailed({ text, source, files: attach });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(conversationBody(project, selectedConversation, { text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) })) }, (event, data) => {
+      body: JSON.stringify(conversationBody(project, selectedConversation, { text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}), ...(reject ? { card_reject: reject } : {}) })) }, (event, data) => {
       if (stop.signal.aborted || !isCurrentTurn()) return;
       const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured']; conversation?: StudioConversation };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
@@ -856,7 +881,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const q = queuedNow.current;
     if (!q || !shouldFlush({ queued: true, busy, loading, failed: !!failed, conversationId })) return;
     setQueued(null);
-    submit(q.text, q.source, messages, q.files);
+    submit(q.text, q.source, messages, q.files, null, q.reject ?? null);
   }, [busy, loading, failed, conversationId, queued]);
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
   // A notice for a project or conversation that is no longer open is dropped before it can write to another transcript.
@@ -944,19 +969,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                       nodeName={nodeName}
                       exploreType={exploreType}
                       conversationId={conversationId}
-                      busy={busy}
-                      onDecision={(decision, shown) => {
-                        const isStyle = exploreType === 'style' || nodeName === 'the story look' || shown.length > 1;
-                        if (decision === 'yes') {
-                          ask(isStyle
-                            ? 'Yes, approve this style reference and stitch the 6 images into the 16:9 style reference sheet.'
-                            : `Yes, approve this look for ${nodeName || shown[0]?.label || 'this character'}.`);
-                        } else {
-                          ask(isStyle
-                            ? 'No, try a different style reference.'
-                            : `No, try a different look for ${nodeName || shown[0]?.label || 'this character'}.`);
-                        }
-                      }}
+                      decided={decisions[(exploreType === 'style' ? (images as ExploreImage[]).slice(0, 6) : (images as ExploreImage[]).slice(0, 1)).map(x => x.id).join(',')] ?? null}
+                      onApprove={approveCard}
+                      onReject={(shown, change) => rejectCard(shown, change, exploreType === 'style' || shown.length > 1 ? 'the style reference' : (nodeName || shown[0]?.label || 'this picture'))}
                     />
                   : null;
               })}
