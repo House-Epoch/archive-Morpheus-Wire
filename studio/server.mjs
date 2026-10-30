@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
-import { preGraph, statusOf } from './skills/pre-graph/index.mjs';
+import { statusOf } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
@@ -470,22 +470,14 @@ function launchPregraph(person, state) {
     persistEventsSoon(state);
   };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
-  // the Studio's engine copy runs as before (deleted under B7 once it is).
+  // Cloud graph generation must go through Story Atom's durable task ledger. Never fall back to
+  // the legacy Studio engine, which cannot share the owner-scoped attempt budget or task cache.
   const build = async () => {
     state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
     if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
-    const outcome = await preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal,
-      report: e => e?.type === 'mvg' ? undefined : report(e), record, checkpoint: journal.checkpointFor(state) });
-    if (!outcome.result?.done) return outcome;
-    let readback = null;
-    try { readback = await client.call('story_atom_graph_readback', { project_id: state.project }).then(unwrap); }
-    catch (error) { readback = { status: 'unavailable', error: String(error?.code ?? error?.message ?? 'readback_failed').slice(0, 120) }; }
-    const saved = readback?.status === 'saved' && Number(readback?.counts?.nodes) > 0;
-    if (saved) report({ type: 'mvg' });
-    return { ...outcome, mvg: saved, result: { ...outcome.result, workflow_done: true,
-      graph_status: saved ? 'satisfied' : readback?.status === 'empty' ? 'empty' : 'persistence_pending',
-      graph_readback: readback ? { status: readback.status, counts: readback.counts ?? {} } : null } };
+    const stage = 'story_atom_build_unavailable';
+    report({ type: 'blocked', stage, reason: 'Story Atom does not expose the durable graph-build tool.' });
+    return { result: { done: false, blocked: true, stage, graph_status: 'unavailable' } };
   };
   build()
     .then(({ result: r }) => {

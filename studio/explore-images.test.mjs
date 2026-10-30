@@ -176,25 +176,40 @@ test('exploreFilePath resolves from FILE_DIR/explore when DEFAULT_DIR does not y
   }
 });
 
-test('explore: a refused or rate-limited image is retried once, and the images that came are kept', async () => {
+test('explore: each prompt submits once and successful sibling images are kept', async () => {
   const { makeExploreImages } = await import('./explore-images.mjs');
   const { mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
   const dir = await mkdtemp(path.join(tmpdir(), 'explore-'));
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
-  let calls = 0;
+  const calls = [];
   const fetchImpl = async (url, init) => {
-    calls++;
     const prompt = JSON.parse(init.body).prompt;
-    if (/always-refused/.test(prompt)) return { ok: false, status: 400, json: async () => ({ error: { code: 'moderation_blocked' } }) };
-    if (/refused-once/.test(prompt) && calls < 4) return { ok: false, status: 400, json: async () => ({ error: { code: 'moderation_blocked' } }) };
+    calls.push(prompt);
+    if (/failed/.test(prompt)) return { ok: false, status: 500, json: async () => ({ error: { code: 'server_error' } }) };
     return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: png }], usage: { output_tokens: 10 } }) };
   };
   const out = await makeExploreImages({ person: 'u1', project: 'p', key: 'k', fetchImpl, dir, prompts: [
-    { label: 'A', prompt: 'refused-once scene' }, { label: 'B', prompt: 'always-refused scene' }, { label: 'C', prompt: 'plain scene' },
+    { label: 'A', prompt: 'failed scene' }, { label: 'B', prompt: 'plain scene' },
   ] });
-  assert.deepEqual(out.map(o => o.label).sort(), ['A', 'C']);
+  assert.deepEqual(out.map(o => o.label), ['B']);
+  assert.equal(calls.length, 2);
+  assert.equal(calls.filter(prompt => /failed/.test(prompt)).length, 1);
+  assert.equal(calls.filter(prompt => /plain/.test(prompt)).length, 1);
+});
+
+test('explore: a failed first-base Replicate submission does not fall back to another provider submission', async () => {
+  const dir = await tempDir();
+  const seen = [];
+  const fetchImpl = async url => {
+    seen.push(String(url));
+    return { ok: false, status: 503, text: async () => 'unavailable', json: async () => ({}) };
+  };
+  await assert.rejects(makeExploreImages({ person: 'u1', project: 'p', key: KEY, replicateToken: 'replicate-test', fetchImpl, dir,
+    prompts: [{ label: 'Base', prompt: 'one base', first_base: true }] }), { code: 'explore_failed' });
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].includes('replicate.com/v1/models/prunaai/p-image/predictions'));
 });
 
 test('explore: first-base generation uses Replicate prunaai/p-image when replicateToken is provided, and edits use OpenAI gpt-image-2', async () => {
