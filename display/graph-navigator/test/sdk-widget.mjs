@@ -119,6 +119,15 @@ try{
  await page.waitForFunction(before=>window.savedState?.navigator_view?.center!==before.center, beforeTimeline);
  const movedTimeline=await page.evaluate(()=>structuredClone(window.savedState.navigator_view));
  assert.notEqual(movedTimeline.center,beforeTimeline.center,'the horizontal time window still moves while collapsed');
+ assert.equal(movedTimeline.span,beforeTimeline.span,'moving the time window preserves its span');
+ const movedBox=await timeWindow.boundingBox();
+ await page.mouse.move(movedBox.x+movedBox.width/2,movedBox.y+movedBox.height/2);
+ await page.mouse.down();
+ await page.mouse.move(movedBox.x+movedBox.width/2-110,movedBox.y+movedBox.height/2,{steps:8});
+ await page.mouse.up();
+ await page.waitForFunction(()=>window.savedState?.navigator_view?.center===0);
+ const clampedTimeline=await page.evaluate(()=>structuredClone(window.savedState.navigator_view));
+ assert.equal(clampedTimeline.windowStart,0,'moving past the left edge clamps the time window to the first time point');
  const spanBeforeResize=movedTimeline.span;
  const rightGrip=page.locator('[data-win-edge="r"]'),gripBox=await rightGrip.boundingBox();
  await page.mouse.move(gripBox.x+gripBox.width/2,gripBox.y+gripBox.height/2);
