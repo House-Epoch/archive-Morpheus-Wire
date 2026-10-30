@@ -131,9 +131,15 @@ const deliveryUrl = result => {
  */
 export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k' });
 
-/** The free-form image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default image_free). */
+/**
+ * The paid image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default studio_image, Morpheus Wire's
+ * Studio card route: Nano Banana 2.1 at 1k, high thinking, no fallback, approved only by the card's press). Nik 2026-10-30:
+ * "the image isnt free" and "we dont peg it as free we just arent charging right now". The old default image_free was never a
+ * Morpheus Wire route, so no card could be prepared. The Studio charges the person nothing for it today (credits 0, no wallet
+ * hold); the route's real price is recorded beside it as cost_credits, so charging can be switched on without a new route.
+ */
 export function jobRouteFrom(env = {}) {
-  return { route: env.STUDIO_HF_IMAGE_ROUTE || 'image_free', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
+  return { route: env.STUDIO_HF_IMAGE_ROUTE || 'studio_image', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
 }
 
 /** A coded refusal from Morpheus Wire's press route, only when it is a plain code (never a token or a message body). */
@@ -170,7 +176,7 @@ export function createImages({
 }) {
   // higgsfield: the business key, for the wallet payer only. mw(person, name, args) -> raw Morpheus Wire tool result, for the
   // Higgsfield payer only: the person's own grant, used through the provider job tools. jobRoute: { route, tool } the job is
-  // frozen on (a free-form image route; null refuses the Higgsfield payer before any card). The two never stand in for each other.
+  // frozen on (the paid card route; null refuses the Higgsfield payer before any card). The two never stand in for each other.
   const mwCall = async (person, name, args) => {
     if (typeof mw !== 'function') throw Object.assign(new Error('higgsfield_unavailable'), { status: 503 });
     return dataOfResult(await mw(person, name, args));
@@ -196,6 +202,8 @@ export function createImages({
     estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
     manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
     credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
+    // The Higgsfield card's real price (Morpheus Wire's estimate for the job that ran), recorded although the Studio charged nothing.
+    cost_credits: typeof r.cost_credits === 'number' ? r.cost_credits : null,
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
     media_id: r.media_id || null, media_error: r.media_error || null,
   });
@@ -291,9 +299,11 @@ export function createImages({
       await store.saveFile(rec.user, rec.id, got.ext, got.bytes, got.type);
       saved = got;
     } catch { saved = null; }
-    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, payer: 'higgsfield' });
+    // credits: what the Studio charged (nothing, for now); cost_credits: the job's real price, kept for when charging is switched on.
+    const cost_credits = typeof rec.job_estimate === 'number' ? rec.job_estimate : null;
+    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, cost_credits, payer: 'higgsfield' });
     return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
-      credits_spent: null, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
+      credits_spent: null, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
       file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
     });
   }
@@ -388,7 +398,8 @@ export function createImages({
         try {
           job = await mwCall(person, 'prepare_provider_job', {
             project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
-            arguments: { params: { ...HF_IMAGE_PARAMS, aspect_ratio } },
+            // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
+            arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
             inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
             idempotency_key: 'studio-' + id,
           });
