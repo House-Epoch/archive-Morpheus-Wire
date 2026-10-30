@@ -763,6 +763,86 @@ export function isWorldLocation(name, scale = '') {
   return toks.at(-1) === 'planet' || toks.at(-1) === 'dimension' || toks.at(-1) === 'dimensions' || nn === 'outer space';
 }
 
+/** Wave 2 token budget: snippets per target/candidate, words per snippet, and the candidate cap. */
+export const CHAR_W2_MOMENTS = 2;
+export const CHAR_W2_SNIPPET_WORDS = 50;
+export const CHAR_W2_MAX_CANDIDATES = 25;
+
+const windowTps = (g, centerIdx, before, after) =>
+  g.tps.slice(Math.max(0, centerIdx - before), Math.min(g.tps.length - 1, centerIdx + after) + 1);
+
+/** Prose window around a time point index: `[id] text` parts joined by spaces, clamped to the graph edges. */
+export function proseWindowText(g, centerIdx, before = 3, after = 2) {
+  return windowTps(g, centerIdx, before, after).map(t => `[${t.id}] ${t.text}`).join(' ');
+}
+
+/** Wave 2 name filter: the two normalised names share a token of length > 2, or one contains the other. */
+export function charNameMatch(a, b) {
+  const aNorm = normName(a?.name), bNorm = normName(b?.name);
+  if (!aNorm || !bNorm) return false;
+  const aTokens = new Set(aNorm.split(' ').filter(t => t.length > 2));
+  const sharesToken = bNorm.split(' ').filter(t => t.length > 2).some(t => aTokens.has(t));
+  return sharesToken || bNorm.includes(aNorm) || aNorm.includes(bNorm);
+}
+
+/**
+ * Verbatim evidence snippets for a character node: for up to `moments` of node.idx (in order), the prose window
+ * (one time point either side) cut to about `words` words, centred on the first whole-word, case-insensitive
+ * occurrence of the node's name, or on the start of the node's own time point when the name is not in the window.
+ * Returns [{ at: <time point id>, text }].
+ */
+export function charSnippets(g, node, { moments = CHAR_W2_MOMENTS, words = CHAR_W2_SNIPPET_WORDS } = {}) {
+  const name = String(node?.name ?? '').replace(/\s+/g, ' ').trim();
+  const nameRe = name ? new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu') : null;
+  const out = [];
+  for (const idx of (node?.idx ?? []).slice(0, moments)) {
+    const lo = Math.max(0, idx - 1);
+    const segs = windowTps(g, idx, 1, 1).map(t => String(t.text ?? '').replace(/\s+/g, ' ').trim());
+    const flatWords = segs.flatMap(s => (s ? s.split(' ') : []));
+    if (!flatWords.length) continue;
+    const flat = flatWords.join(' ');
+    const hit = nameRe ? nameRe.exec(flat) : null;
+    const ownStart = segs.slice(0, idx - lo).reduce((n, s) => n + (s ? s.split(' ').length : 0), 0);
+    const anchor = hit
+      ? (hit.index === 0 ? 0 : flat.slice(0, hit.index).split(' ').length - 1)
+      : ownStart;
+    const W = Math.min(words, flatWords.length);
+    let start = Math.max(0, anchor - Math.floor(W / 2));
+    const end = Math.min(flatWords.length, start + W);
+    start = Math.max(0, end - W);
+    out.push({ at: g.tps[idx].id, text: flatWords.slice(start, end).join(' ') });
+  }
+  return out;
+}
+
+/**
+ * Wave 2 candidate list when the name filter is too thin: name-filter matches first (original order), then the rest
+ * ranked by (1) same non-empty wave-1 role as the target, (2) smallest story distance between any idx of target and
+ * candidate (no idx last), (3) original order. Never the target, no duplicates, at most `limit`.
+ */
+export function rankCharCandidates(target, others, rolesById, limit = CHAR_W2_MAX_CANDIDATES) {
+  const seen = new Set([target.id]);
+  const pool = [];
+  for (const o of others) {
+    if (seen.has(o.id)) continue;
+    seen.add(o.id);
+    pool.push(o);
+  }
+  const matched = pool.filter(o => charNameMatch(target, o));
+  const tRole = normName(rolesById.get(target.id));
+  const gapOf = o => {
+    let best = Infinity;
+    for (const x of target.idx ?? []) for (const y of o.idx ?? []) best = Math.min(best, Math.abs(x - y));
+    return best;
+  };
+  const rest = pool.map((o, i) => ({ o, i, same: Boolean(tRole) && normName(rolesById.get(o.id)) === tRole, gap: gapOf(o) }))
+    .filter(x => !charNameMatch(target, x.o))
+    .sort((a, b) => (Number(b.same) - Number(a.same))
+      || (a.gap < b.gap ? -1 : a.gap > b.gap ? 1 : 0)
+      || a.i - b.i);
+  return [...matched, ...rest.map(x => x.o)].slice(0, limit);
+}
+
 const CHAR_WAVE1_SYSTEM = loadPrompt('binding_characters_wave1');
 const CHAR_WAVE2_SYSTEM = loadPrompt('binding_characters_wave2');
 
@@ -796,8 +876,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
   const w1Results = await Promise.all(activeNodes.map(async n => {
     if (signal?.aborted) return { id: n.id, name: n.name, role: '', same_as: null, persona_of: null, evidence: '' };
     const centerIdx = n.idx?.[0] ?? 0;
-    const lo = Math.max(0, centerIdx - 3), hi = Math.min(g.tps.length - 1, centerIdx + 2);
-    const prose = g.tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
+    const prose = proseWindowText(g, centerIdx);
     const nameEvIds = new Set(nameEvidenceOf(g, n.id).map(e => e.id));
     const nNorm = normName(n.name);
     const nearby = activeNodes.filter(other => {
@@ -879,28 +958,18 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
   const w2Results = await Promise.all(survivingRoots.map(async r => {
     if (signal?.aborted) return { id: r.id, same_as: null, persona_of: null, evidence: '' };
     const rRole = w1RolesById.get(r.id) || '';
-    const rName = r.name;
-    const rNorm = normName(rName);
-    const rTokens = new Set(rNorm.split(' ').filter(t => t.length > 2));
 
     let others = survivingRoots.filter(o => o.id !== r.id);
-    if (others.length > 25) {
-      others = others.filter(o => {
-        const oNorm = normName(o.name);
-        const oTokens = oNorm.split(' ').filter(t => t.length > 2);
-        const sharesToken = oTokens.some(t => rTokens.has(t));
-        const subName = Boolean(oNorm && rNorm && (oNorm.includes(rNorm) || rNorm.includes(oNorm)));
-        return sharesToken || subName;
-      });
-      if (others.length < 5) {
-        others = survivingRoots.filter(o => o.id !== r.id).slice(0, 25);
-      }
+    if (others.length > CHAR_W2_MAX_CANDIDATES) {
+      const matched = others.filter(o => charNameMatch(r, o));
+      others = matched.length >= 5 ? matched : rankCharCandidates(r, others, w1RolesById, CHAR_W2_MAX_CANDIDATES);
     }
     const candidatePayload = others.map(o => ({
       id: o.id,
       name: o.name,
       role: w1RolesById.get(o.id) || '',
       moments: (o.time_points ?? []).slice(0, 3),
+      snippets: charSnippets(g, o),
     }));
     if (!candidatePayload.length) return { id: r.id, same_as: null, persona_of: null, evidence: '' };
     const validRoots = new Set(candidatePayload.map(x => x.id));
@@ -909,6 +978,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
       name: r.name,
       role: rRole,
       moments: (r.time_points ?? []).slice(0, 4),
+      snippets: charSnippets(g, r),
     };
     const t0 = Date.now(), started = new Date();
     let parsed = null, out = null;
