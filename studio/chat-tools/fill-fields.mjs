@@ -506,8 +506,24 @@ async function sketchReferences(ctx, project, node) {
   }
   const bytesOf = async id => { if (!id) return null; const b = await ctx.mediaBytes(id).catch(() => null); return b?.length ? { bytes: b, type: pictureType(b) } : null; };
   const [style, subject] = await Promise.all([bytesOf(styleId), bytesOf(subjectId)]);
-  return { style, subject };
+  // The ids too: a cast edit on Higgsfield takes Morpheus Wire media, not bytes (castEdit).
+  return { style, subject, styleId: style ? styleId : null, subjectId: subject ? subjectId : null };
 }
+
+// Nik 2026-10-30 (option A, "1.a."): every edit of a character's picture after the first runs on the person's own Higgsfield account
+// (Nano Banana 2.1, 1:1, 1k, high thinking; server.mjs castEdit, Morpheus Wire cast_edit) at 1.5 credits, and the person's "Make this
+// change" press on the picture card is the approval. That press is the paid Not this stamp on the person's own message in this turn
+// (card-decision.mjs rejectStamp, paid: true) for this character; a turn the Studio started on its own never spends, and one press
+// pays for one edit. Returns { change } (what the person asked to change) or null.
+export async function castEditApproval(ctx, project, node) {
+  if (ctx?.noticeTurn === true || ctx?.castEditSpent === true || typeof ctx?.store?.readChat !== 'function' || !ctx?.person?.id) return null;
+  const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+  const said = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
+  const stamp = said?.card_decision;
+  if (!stamp || stamp.decision !== 'reject' || stamp.paid !== true || normName(stamp.name || '') !== normName(node?.name || '')) return null;
+  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
+}
+const CAST_EDIT_NEEDS_PRESS = 'Not edited: a change to a character picture costs 1.5 credits on the person’s own Higgsfield account, so it runs only from the picture card. Ask them to press Not this on the card, write the change and press Make this change. Never edit it without that press.';
 // A picture's type from its first bytes (png, jpeg or webp).
 const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
 
@@ -861,7 +877,7 @@ async function explore(ctx, project, a) {
   const priorPic = await priorExplorePicture(ctx, project, node, type, a).catch(() => null);
   // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
   // sheet (and the subject's own picture or prior sketch when iterating) as input pictures.
-  let references = [], refNote = '', firstBase = type === 'style';
+  let references = [], refNote = '', firstBase = type === 'style', castEdit = null;
   if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
     const refs = await sketchReferences(ctx, project, node);
     if (!refs.style) {
@@ -871,6 +887,14 @@ async function explore(ctx, project, a) {
     const subjectRef = isFresh ? null : (refs.subject ?? priorPic);
     firstBase = !subjectRef && a.use_sample_input !== true;
     references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
+    // An edit of a character's own picture runs on Higgsfield, approved by the card's paid press (castEditApproval).
+    if (type === 'cast' && subjectRef && typeof ctx.castEdit === 'function') {
+      const approval = await castEditApproval(ctx, project, node);
+      if (!approval) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_NEEDS_PRESS };
+      // The sketch the person pressed Not this on (its explore_id) is what they want changed; else their saved picture, else the latest sketch.
+      const fromSketch = priorPic?.id && (a.explore_id || !refs.subject);
+      castEdit = { change: approval.change, subjectId: fromSketch ? null : refs.subjectId, priorExploreId: fromSketch ? priorPic.id : null, styleId: refs.styleId };
+    }
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
     refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
       + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
@@ -947,7 +971,8 @@ async function explore(ctx, project, a) {
   }
   // One picture per call (Nik 2026-10-29): a character, place or prop card shows one image, so only one is made, one by one.
   if (type !== 'style') options = options.slice(0, 1);
-  if (references.length) {
+  // A cast edit carries its pictures as Morpheus Wire inputs in its own order (below), not as sketch references.
+  if (references.length && !castEdit) {
     const stylePrefix = type === 'style' ? 'Create a new image, copy style from image 1. ' : '';
     options = options.map(o => ({ ...o, prompt: `${stylePrefix}${o.prompt}${refNote}`, references }));
   }
@@ -961,9 +986,28 @@ async function explore(ctx, project, a) {
   const about = node ? { node_name: node.name, ...(type ? { type } : {}) } : {};
   let images;
   try {
-    const got = await ctx.explore(options);
-    images = Array.isArray(got) ? got : got?.explore ?? [];
+    if (castEdit) {
+      // Image 1 the character's picture, image 2 the style reference sheet (Morpheus Wire cast_edit). One press pays one edit.
+      ctx.castEditSpent = true;
+      const subject = castEdit.subjectId ?? (castEdit.priorExploreId ? (await ctx.exploreMedia(castEdit.priorExploreId))?.media_id : null);
+      if (!subject) throw Object.assign(new Error('The character picture to edit could not be read.'), { code: 'explore_failed' });
+      const [first] = options;
+      const prompt = [`Edit image 1, ${node.name}'s current picture: keep the same person, face and identity, and change only what is asked.`,
+        castEdit.change ? `Requested change: ${castEdit.change}.` : '',
+        'Image 2 is the style reference only: match its medium, light, palette and texture; never copy its people, faces, clothes or places, and never draw the sheet, its band or its text.',
+        first.prompt].filter(Boolean).join(' ');
+      images = await ctx.castEdit({ prompt, label: first.label, reference_media_ids: [subject, castEdit.styleId].filter(Boolean) });
+    } else {
+      const got = await ctx.explore(options);
+      images = Array.isArray(got) ? got : got?.explore ?? [];
+    }
   } catch (err) {
+    if (castEdit) {
+      if (err?.code === 'payer_not_connected' || /payer_not_connected/.test(String(err?.message))) {
+        return { ...about, tell: 'Not edited: edits run on the person’s own Higgsfield account, which is not connected. Nothing was charged. Ask them to connect Higgsfield.' };
+      }
+      return { ...about, tell: `The edit did not come through: ${String(err?.message || 'unknown error').slice(0, 200)}` };
+    }
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
     if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
     if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };

@@ -949,3 +949,84 @@ test('character profile preset (Nik 2026-10-30): every cast picture is a close-u
   assert.equal(castFraming('Portrait, head and shoulders'), CAST_FRAMING.face);
   assert.equal(castFraming('head-to-toe outfit check'), CAST_FRAMING.full);
 });
+
+// Nik 2026-10-30 (option A, "1.a."): an edit of a character's picture runs on the person's own Higgsfield account (ctx.castEdit,
+// Morpheus Wire cast_edit), approved only by the card's paid "Make this change" press in this turn; the first picture stays on Z-Image.
+function castEditCtx({ said, noticeTurn = false, castEdit } = {}) {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  const calls = { castEdit: [], explore: [] };
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' }, noticeTurn,
+    mediaBytes: async () => PNG,
+    store: { readChat: async () => (said ? [{ role: 'user', content: said.content, ...(said.stamp ? { card_decision: said.stamp } : {}) }] : []) },
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: [{ role: 'style_ref', media_id: STYLE }] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_mei', kind: 'characters', name: 'Mei', fields: { appearance: 'eighteen, long black hair' } }, media: [{ role: 'reference', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { calls.explore.push(options); return [{ id: 'ex_000000000001', label: options[0].label }]; },
+    castEdit: castEdit ?? (async args => { calls.castEdit.push(args); return [{ id: 'ex_00000000000e', url: '/studio-api/explore/ex_00000000000e', label: args.label, prompt: args.prompt }]; }),
+  };
+  return { ctx, calls, STYLE, FACE };
+}
+const paidPress = { content: 'Not this for Mei. Change: shorter hair', stamp: { card: 'ex_000000000009', decision: 'reject', kind: 'single', name: 'Mei', paid: true } };
+
+test('cast edit: the card\'s paid press runs one Higgsfield edit (image 1 her picture, image 2 the style sheet) with the change and the framing preset', async () => {
+  const { TOOLS: FILL, CAST_FRAMING } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls, STYLE, FACE } = castEditCtx({ said: paidPress });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(calls.explore.length, 0, 'never the sketch models for an edit');
+  assert.equal(calls.castEdit.length, 1);
+  const [sent] = calls.castEdit;
+  assert.deepEqual(sent.reference_media_ids, [FACE, STYLE]);
+  assert.match(sent.prompt, /^Edit image 1, Mei's current picture/);
+  assert.match(sent.prompt, /Requested change: shorter hair\./);
+  assert.ok(sent.prompt.endsWith(CAST_FRAMING.face), sent.prompt);
+  assert.deepEqual(out.explore, [{ id: 'ex_00000000000e', label: sent.label }]);
+  // One press pays one edit: a second edit in the same turn is refused.
+  const again = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(again.ready, false);
+  assert.equal(calls.castEdit.length, 1);
+});
+
+test('cast edit: no paid press (a typed change, another character, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  for (const setup of [{ said: { content: 'make her hair shorter' } }, { said: { ...paidPress, stamp: { ...paidPress.stamp, name: 'Lin' } } },
+    { said: { ...paidPress, stamp: { ...paidPress.stamp, paid: undefined } } }, { said: paidPress, noticeTurn: true }]) {
+    const { ctx, calls } = castEditCtx(setup);
+    const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+    assert.equal(out.ready, false, JSON.stringify(setup));
+    assert.match(out.tell, /1\.5 credits/);
+    assert.match(out.tell, /Make this change/);
+    assert.equal(calls.castEdit.length + calls.explore.length, 0);
+  }
+});
+
+test('cast edit: a fresh picture stays on Z-Image with no press; a person without Higgsfield is told, with nothing charged', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const fresh = castEditCtx();
+  await tool.handler(fresh.ctx, { action: 'explore', node: 'character_mei', fresh: true });
+  assert.equal(fresh.calls.castEdit.length, 0);
+  assert.equal(fresh.calls.explore[0][0].first_base, true, 'first-base Z-Image');
+  const off = castEditCtx({ said: paidPress, castEdit: async () => { throw Object.assign(new Error('payer_not_connected'), { status: 409 }); } });
+  const out = await tool.handler(off.ctx, { action: 'explore', node: 'character_mei' });
+  assert.match(out.tell, /not connected\. Nothing was charged/);
+  assert.equal(out.explore, undefined);
+});
+
+test('cast edit: the sketch the person pressed Not this on is the one edited, uploaded first as Morpheus Wire media', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls, STYLE } = castEditCtx({ said: paidPress });
+  const SKETCH = 'media_' + '3'.repeat(32), uploaded = [];
+  ctx.exploreBytes = async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]);
+  ctx.exploreMedia = async id => { uploaded.push(id); return { media_id: SKETCH }; };
+  await tool.handler(ctx, { action: 'explore', node: 'character_mei', explore_id: 'ex_000000000009' });
+  assert.deepEqual(uploaded, ['ex_000000000009']);
+  assert.deepEqual(calls.castEdit[0].reference_media_ids, [SKETCH, STYLE]);
+});

@@ -277,6 +277,19 @@ export function buildContextualExplorePrompts({
   ];
 }
 
+/**
+ * One picture made elsewhere (a cast edit on the person's Higgsfield account, server.mjs castEdit) kept as this person's exploration
+ * image, so it shows on a card and is approved like any sketch. Stored as PNG, the same as every sketch.
+ */
+export async function keepExploreImage({ person, project, label, prompt, bytes, usd = null, store = createFileExploreStore() }) {
+  if (!bytes?.length) throw explore('explore_failed', 'The image could not be made.');
+  const { default: sharp } = await import('sharp');
+  const png = await sharp(bytes).png().toBuffer();
+  const id = 'ex_' + randomBytes(6).toString('hex');
+  await store.save({ person, project, id, label, prompt, png, outputTokens: null, usd });
+  return { id, url: '/studio-api/explore/' + id, prompt, label };
+}
+
 /** The PNG path for this owner's image, or null. Another person's id resolves to their own folder, where it does not exist. */
 export function exploreFilePath({ person, id, dir = DEFAULT_DIR }) {
   if (typeof id !== 'string' || !ID.test(id)) return null;

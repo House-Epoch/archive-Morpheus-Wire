@@ -132,6 +132,8 @@ function ExploreTile({ token, image, project, nodeId, conversationId, showCaptio
 /** The press on a card, and what it became: the stamp is read back from the chat after a reload (card-decision.mjs). */
 export type CardDecision = 'approve' | 'reject';
 type Step = 'idle' | 'saving' | 'approved' | 'asking' | 'sending' | 'rejected';
+// Morpheus Wire's table price for one cast_edit (Nano Banana 2.1 at 1k), the cost a character picture change shows before its press.
+const CAST_EDIT_CREDITS = 1.5;
 
 /**
  * Style reference (6 images; Approve saves them as the 16:9 style reference sheet) or one suggested picture named for the character,
@@ -168,6 +170,9 @@ export function ExploreCard({
   const shown = isStyle ? images.slice(0, 6) : images.slice(0, 1);
   const headerTitle = isStyle ? 'Style reference' : (cleanName || shown[0]?.label || 'Suggested look');
   const gridCols = isStyle ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)';
+  // A change to a character's picture is a paid edit on the person's own Higgsfield account (Nik 2026-10-30, option A): the button
+  // says so before the press, and the press is the approval.
+  const paidEdit = exploreType === 'cast';
   // The stamp the chat holds wins over this page's own step (a press made on another device, or before a reload).
   const shownStep: Step = decided === 'approve' ? 'approved' : decided === 'reject' && step !== 'sending' ? 'rejected' : step;
   const what = isStyle ? 'these six as the look of your story' : `this as ${cleanName || 'the'}${cleanName ? '’s' : ''} picture`;
@@ -215,10 +220,11 @@ export function ExploreCard({
             <textarea id={'chg-' + shown[0]?.id} data-testid="explore-change" rows={2} maxLength={500} value={change} autoFocus
               placeholder={isStyle ? 'e.g. warmer light, less grain' : 'e.g. shorter hair, a green coat'} onChange={e => setChange(e.target.value)} disabled={shownStep === 'sending'} />
             <div className="st-card-row">
-              <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : 'Make this change'}</button>
+              <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : paidEdit ? `Make this change · ${CAST_EDIT_CREDITS} credits` : 'Make this change'}</button>
               <button type="button" className="cc-btn-quiet" data-testid="explore-fresh" disabled={shownStep === 'sending'} onClick={() => void reject(true)}>New image instead</button>
               <button type="button" className="cc-btn-quiet" disabled={shownStep === 'sending'} onClick={() => { setStep('idle'); setError(''); }}>Back</button>
             </div>
+            {paidEdit ? <small className="st-image-caption" data-testid="explore-edit-cost">The change runs on your Higgsfield account ({CAST_EDIT_CREDITS} credits). A new image instead is free.</small> : null}
           </form>
         ) : (
           <div className="st-card-row">
