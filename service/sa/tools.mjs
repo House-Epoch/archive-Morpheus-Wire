@@ -2,10 +2,10 @@
 // plus the project navigator, workspaces, flag bucket, rebase form and run status). Every tool runs as the signed-in
 // user (the shared token or API key) and every project-scoped call checks that the project is theirs.
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
-import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
+import { startIngest, readRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { setCover } from './cover.mjs';
@@ -17,7 +17,8 @@ import { startEnrichment } from '../../skills/sa-enrich/run/enrich.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
-import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
+import { readBuildJob, submitBuildForms } from './graph-engine-access.mjs';
+import { changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readGraph, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
@@ -279,31 +280,8 @@ async function callToolCore(ctx, user, name, a = {}) {
       const run = await ingest(a.project_id, a.after_time_point ?? null);
       return withContinuation({ project_id: a.project_id, ...run, next: 'Ingest only. Poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} (or use story_atom_addsource_build, which adds the source and builds only the new part in one run).' }, { then: 'story_atom_pregraph_start' });
     }
-    case 'story_atom_next': {
-      await owned();
-      let runs = await listRuns(store, a.project_id);
-      // A 'running' row this process is not running (a restart cut it off) never holds the loop: it is marked interrupted,
-      // so a build asking next gets the project's real state instead of "running" forever.
-      let swept = false;
-      for (const r of runs) if (r.status === 'running' && !isLive(r.run) && await interruptRun(store, r)) swept = true;
-      if (swept) runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_') && r.kind !== 'enrichment');   // graph notes and enrichment run beside the loop
-      if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
-      const latestIngest = runs.find(r => r.kind === 'ingest_source');
-      if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
-      return issueJob(store, a.project_id);
-    }
-    case 'story_atom_submit': {
-      await owned();
-      const t0 = Date.now();
-      const result = await submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user, all_windows: a.all_windows === true, ...(Array.isArray(a.batch_time_points) ? { batch_time_points: a.batch_time_points } : {}) });
-      if (process.env.SA_RECORD_SUBMITS) {   // proof recorder: one JSON line per submit; never throws
-        try {
-          appendFileSync(process.env.SA_RECORD_SUBMITS, JSON.stringify({ at: new Date().toISOString(), project_id: a.project_id, job: a.job, ms: Date.now() - t0, accepted: result?.accepted, forms: a.forms }) + '\n');
-        } catch { /* recorder must never break a submit */ }
-      }
-      return result;
-    }
+    case 'story_atom_next': return readBuildJob(ctx, user, a.project_id);
+    case 'story_atom_submit': return submitBuildForms(ctx, user, a);
     case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
