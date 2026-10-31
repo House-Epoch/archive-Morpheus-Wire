@@ -30,7 +30,7 @@ import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, 
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, SKILLS, modelTools, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
 import { mountStudioInstructionRoutes } from './chat-instructions.mjs';
-import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent } from './external-agent.mjs';
+import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent, executeExternalTool } from './external-agent.mjs';
 import { SKILL_NAMES as STUDIO_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { fillRest } from './fill-rest.mjs';
@@ -38,7 +38,7 @@ import { pictureOnNode } from './node-picture.mjs';
 import { renameNode } from './node-rename.mjs';
 import { mergeNodes, unmergeNodes } from './node-merge.mjs';
 import { graphEdit } from './skills/graph-edit/index.mjs';
-import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, studioToolResult, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
@@ -249,7 +249,7 @@ mountExternalAgent(app, {
     if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && !project) throw fail(400, 'project_required');
     const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
     const runtime = conversation ? runtimeFor(person, project, conversation) : null;
-    return runTool(chatCtx(person, project, runtime), body.name, body.arguments);
+    return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args: body.arguments, message: body.message, runTool, formatResult: studioToolResult });
   },
 });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
