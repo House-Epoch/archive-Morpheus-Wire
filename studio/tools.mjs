@@ -257,6 +257,9 @@ export function waveCard(out) {
 // internal only, so the chat never links, offers or names one. The chat works in storyboard frames (role 'frame').
 // The help text is what the chat agent reads.
 export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
+// Grounding media (optional, from outside the Studio): linked with the internal role 'board' to these slots only. 'board' is not a
+// chat link role; only the 'ground' action of the media tool writes it, and only for these slots.
+export const GROUNDING_SLOTS = ['grounding_top_down', 'grounding_left', 'grounding_right', 'grounding_frame', 'grounding_media'];
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
@@ -342,6 +345,26 @@ async function latestExploreIdFor(ctx, project_id, who) {
     }
   }
   return null;
+}
+/** Links one grounding media to its slot (role 'board'). The key is fixed by project, node, media and slot, so a repeat is one write. */
+async function groundMedia(ctx, a) {
+  const project_id = needProject(ctx, a);
+  if (!GROUNDING_SLOTS.includes(a.slot)) throw new Error('grounding_slot_required');
+  if (!a.media_id) throw new Error('media_id_required');
+  if (!a.node) throw new Error('node_required');
+  const isTp = TIME_POINT_ID.test(a.node);
+  const onTimePoint = a.slot === 'grounding_frame' || a.slot === 'grounding_media';
+  if (onTimePoint && !isTp) throw new Error('time_point_node_required');
+  if (!onTimePoint && (isTp || a.node.startsWith('workspace_'))) throw new Error('location_node_required');
+  // Same picture safety check as any other link on a story record (a place slot must not carry a minor's picture unchecked).
+  let safety;
+  if (!isTp) {
+    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
+    if (refusal) return refusal;
+    if (checked) safety = 'clean';
+  }
+  return mw(ctx, 'link_node_media', clean({ project_id, media_id: a.media_id, node: a.node, role: 'board', slot: a.slot, association_meta: safety ? { safety } : undefined,
+    idempotency_key: linkKey(project_id, a.node, a.media_id, 'board:' + a.slot) }));
 }
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
@@ -489,8 +512,9 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids. ground: attach grounding media to a slot. Grounding media, e.g. from SpatialLang, if applicable.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'ground'] },
+      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'For ground. Place: top_down, left, right. Time point: frame; media: a video on the first time point of the clips. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
@@ -503,6 +527,7 @@ const BASE_TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
+      if (a.action === 'ground') return groundMedia(ctx, a);
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
@@ -521,9 +546,11 @@ const BASE_TOOLS = [
     description: 'Request approval for a wave, or read it. They approve on the card; never you.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
-      include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
+      include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
+      grounding_video: { type: 'object', description: 'Optional, wave output: a grounding video. Grounding media, e.g. from SpatialLang, if applicable.',
+        properties: { time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}$', maxLength: 60, description: 'First time point of the clips.' }, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' } }, required: ['time_point', 'media_id'], additionalProperties: false } }, ['action']),
     async handler(ctx, a) {
-      const { action, ...rest } = a;
+      const { action, grounding_video, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // Morpheus Wire media takes every wave call per workspace (it refuses one without): a call with no id is about the active one.
       if (!args.workspace_id) {
@@ -561,6 +588,10 @@ const BASE_TOOLS = [
             tell: `Before moving to storyboards or final output movement, every cast and location node must have a locked identity picture: ${idCheck.needs.slice(0, 5).join(', ')}. Show and lock each identity picture first (fill_fields explore -> media link), then ask again.`,
           };
         }
+      }
+      if (grounding_video && action !== 'read') {
+        if (args.wave !== 'output') throw new Error('grounding_video_needs_output_wave');
+        await groundMedia(ctx, { project_id: args.project_id, node: grounding_video.time_point, slot: 'grounding_media', media_id: grounding_video.media_id });
       }
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);

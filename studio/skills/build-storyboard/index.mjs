@@ -4,7 +4,7 @@
 // The one-shot four-frame edit (Nano Banana 2.1) and the internal composition run in Morpheus Wire after approval.
 // The person's review of the frames is reviewStoryboard: results reads the frames as one list, submit keeps or redoes each frame.
 // Approving the storyboard is not in chat: it needs the person's own approval card, which is not built yet.
-import { TIME_POINT, WAVE_ID, DECISION, NODE, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs } from '../media-calls.mjs';
+import { TIME_POINT, WAVE_ID, DECISION, NODE, MEDIA, GROUNDING_NOTE, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs, linkGrounding, invalid } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
 
 /** What the chat agent is told about the skill. */
@@ -16,6 +16,11 @@ export const BUILD_STORYBOARD = {
     properties: {
       project_id: { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$', description: 'An existing Story Atom project.' },
       time_points: { type: 'array', items: TIME_POINT, description: 'Time point ids, 1 to 4, in story order, one frame each.' },
+      grounding: {
+        type: 'array',
+        description: "Optional. Per time point: { time_point, media_id }, a grounding picture drawn into that time point's cell of the storyboard grid. Each time_point must be one of time_points. " + GROUNDING_NOTE,
+        items: { type: 'object', properties: { time_point: TIME_POINT, media_id: MEDIA }, required: ['time_point', 'media_id'], additionalProperties: false },
+      },
     },
     required: ['project_id', 'time_points'],
     additionalProperties: false,
@@ -30,6 +35,12 @@ export const BUILD_STORYBOARD = {
 export async function buildStoryboard({ ctx, run = runTool, ...input } = {}) {
   const a = checkInput(BUILD_STORYBOARD.input_schema, input);
   checkList('time_points', a.time_points, { min: 1, max: 4 });
+  const items = (a.grounding ?? []).map(g => {
+    if (!a.time_points.includes(g.time_point)) throw invalid({ errors: [`grounding: ${g.time_point} is not in time_points`] });
+    return { node: g.time_point, slot: 'grounding_frame', media_id: g.media_id };
+  });
+  if (new Set(items.map(i => i.node)).size !== items.length) throw invalid({ errors: ['grounding: one picture per time point'] });
+  await linkGrounding(ctx, a.project_id, items, run);
   return callTool(ctx, 'wave', waveArgs({ project_id: a.project_id, wave: 'storyboards', nodes: a.time_points }), run);
 }
 

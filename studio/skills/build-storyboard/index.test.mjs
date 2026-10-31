@@ -95,3 +95,32 @@ test('review refusals come before any call: approval or unknown actions, wrong f
     assert.equal(s.calls.length, 0, JSON.stringify(input));
   }
 });
+
+// Grounding media (optional): linked to each time point's grounding_frame slot with role board, before the wave call.
+const GM1 = 'media_' + '1'.repeat(32);
+const GM2 = 'media_' + '2'.repeat(32);
+
+test('grounding: schema exposes the optional field with the SpatialLang sentence, and it is not required', () => {
+  const g = BUILD_STORYBOARD.input_schema.properties.grounding;
+  assert.equal(g.type, 'array');
+  assert.ok(g.description.includes('Grounding media, e.g. from SpatialLang, if applicable.'));
+  assert.deepEqual(Object.keys(g.items.properties), ['time_point', 'media_id']);
+  assert.equal(BUILD_STORYBOARD.input_schema.required.includes('grounding'), false);
+});
+
+test('grounding: each picture is linked to its time point before the wave call', async () => {
+  const s = stub();
+  await buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS, grounding: [{ time_point: TPS[0], media_id: GM1 }, { time_point: TPS[2], media_id: GM2 }] });
+  assert.deepEqual(s.calls.map(c => c[0]), ['media', 'media', 'wave']);
+  assert.deepEqual(s.calls[0][1], { action: 'ground', project_id: PROJECT, node: TPS[0], slot: 'grounding_frame', media_id: GM1 });
+  assert.deepEqual(s.calls[1][1], { action: 'ground', project_id: PROJECT, node: TPS[2], slot: 'grounding_frame', media_id: GM2 });
+  assert.equal(s.calls[2][1].wave, 'storyboards');
+});
+
+test('grounding: a time point outside time_points, or two pictures for one, is invalid and nothing is called', async () => {
+  for (const grounding of [[{ time_point: 'time_point_0009', media_id: GM1 }], [{ time_point: TPS[0], media_id: GM1 }, { time_point: TPS[0], media_id: GM2 }]]) {
+    const s = stub();
+    await assert.rejects(buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS, grounding }), e => e.code === 'invalid_request');
+    assert.equal(s.calls.length, 0);
+  }
+});

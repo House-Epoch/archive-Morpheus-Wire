@@ -40,7 +40,7 @@ Routes per MEDIA_LOCKED §7 and §8.
 3. **One-shot edit, Nano Banana 2.1.** The four frames are painted in one edit of the template (one scene per cell, in order).
 4. **Dissect.** Cut each 1008x567 cell, then upscale it to 1088x612. Each frame is checked: valid file, right ratio, not blank; one retry, then flagged.
 5. **Storyboard review.** The person reviews each frame. A rejected frame is re-edited alone in one batch (Nano Banana 2.1).
-6. **Internal composition.** The approved frames are composed (the 1088x612 frames) into the internal director board (5040x2160). That composition is the first video input. A clip takes its inputs in this order: director board, location sheet, cast sheet, prop sheet, style reference sheet, the driving video (only when there is one), then the song slice for a music video. The board is not delivered.
+6. **Internal composition.** The approved frames are composed (the 1088x612 frames) into the internal director board (5040x2160). That composition is the first video input. A clip takes its inputs in this order: director board, location sheet, cast sheet, prop sheet, style reference sheet, the grounding video (only when there is one), then the song slice for a music video. The board is not delivered.
 7. **Next.** An approved storyboard goes on to image, video and final output generation.
 
 ## Rules it keeps
