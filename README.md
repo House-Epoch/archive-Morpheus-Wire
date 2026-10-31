@@ -36,7 +36,7 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
   an invalid one is 403 and a raised flag, nothing paid. The widget press route remains private. Explicit contextual saved-wave chat/voice approval uses the separate Story Atom model-visible confirmation operation and /internal/confirm_wave verification, never a fabricated press. A retry of the same press answers from `mwcp_presses`.
 - **The job queue** (`src/core/queue.js`): approved jobs are submitted and collected; results are verified, stored
   (clean + tagged copies), linked and handed to Story Atom. Newest request wins per output.
-- **Compositors** (`src/core/compose/`): shot layout sheet (3×2, 3024×1296), cast/location/prop reference sheets
+- **Compositors** (`src/core/compose/`): shot layout sheet (2×2, 2016×1134), cast/location/prop reference sheets
   (priority-drop, cast cap 9), dissect at known lines (turnaround crops, prop grid cells, storyboard frames trimmed
   40/41 px), the 5040×2160 director board, style transfer requests and assembly (FFmpeg: clips in cut order, A1 under,
   voiceover over).

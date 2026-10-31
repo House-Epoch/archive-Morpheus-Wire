@@ -26,8 +26,8 @@ Work happens inside the open workspace (its time points, in its own running orde
 2. **Generate references** (`morpheus_generate_references`, with `morpheus_base_references` and
    `morpheus_state_references`): after CONFIRM STATES in Story Atom, the identities, states, locations and props the
    workspace's `required_media` lists. Code dissects each sheet and grid at known lines and links every crop.
-3. **Storyboards** (`morpheus_director_boards`): one board per six time points of one location (`plan_boards`), inputs
-   built by `compose_board_sheets`, one 21:9 generation, dissected into six frames by code; the director board is composed
+3. **Storyboards** (`morpheus_director_boards`): one board per four time points of one location (`plan_boards`), inputs
+   built by `compose_board_sheets`, one 16:9 generation, dissected into four frames by code; the director board is composed
    by code and stays internal. FRAME REVIEW decides keep, edit or regenerate per frame.
 4. **Video** (`morpheus_video`) per approved board, or **comic pages** for a comic workspace
    (`morpheus_output_routing`).

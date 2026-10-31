@@ -5,17 +5,17 @@ file records how the internal director board relates to it. The person says "sto
 them.
 
 ## What the director board is
-A code-composed image (5040×2160, 21:9) made from an approved storyboard, never a generation of its own:
-- the six frames (1088×612) at x 56/1200/2344, y 56/1108, each with a 420 px text band (dialogue, the verbatim source
+A code-composed image (5040×2160) made from an approved storyboard, never a generation of its own:
+- the four frames (1088×612, 2×2, read 1 → 2 then 3 → 4) at x 656/1800, y 56/1108, each with a 420 px text band (dialogue, the verbatim source
   text and the time point id);
 - a sidebar from x 3544 to 5023: the cast area (1479×1274; tiers by how many cast appear, billing order left to right,
   top to bottom) and the location top-down (1419×798).
-The person only ever sees the six frames, as WebP.
+The person only ever sees the four frames, as WebP.
 
 ## Where the frames come from
-One `storyboard` generation per board on Nano Banana 2.1 at 21:9 (3024×1296): inputs in order the shot layout sheet, the
+One `storyboard` generation per board on Nano Banana 2.1 at 16:9 (2016×1134): inputs in order the shot layout sheet, the
 location sheet, the cast sheet, the prop sheet and the style reference; the prompt is the source only. Code dissects the
-grid into six frames (trim 40 top and 41 bottom, upscale to 1088×612). One location per board; sublocations stay on their
+grid into four frames (1008×567 cells, upscale to 1088×612). One location per board; sublocations stay on their
 parent's board; the cast sheet holds at most nine, lowest billing dropped first.
 
 ## How it is used

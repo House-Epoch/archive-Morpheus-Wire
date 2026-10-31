@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
@@ -48,11 +48,11 @@ const dissect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
   z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
     time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
-      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(6),
+      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(BOARD_CELLS),
     cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
     location_topdown: crop }).strict() }).strict(),
 ]);
-const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
+const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(BOARD_CELLS);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 // The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and

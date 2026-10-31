@@ -137,7 +137,7 @@ export async function composeBoardSheets(ctx, p) {
   const styleNode = p.media_style ?? (styleRef ? 'media_style' : null);
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
     location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_ref: styleRef, style_line: p.style_line });
-  // The video's inputs after the director board keep their own order: location → cast → prop.
+  // The video's inputs after the director board keep their own order: location → cast → prop; prepareClipItem adds the style reference sheet (5) and the driving video (6).
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,

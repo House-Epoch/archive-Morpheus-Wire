@@ -17,7 +17,7 @@ stores and links the media and hands every link back to Story Atom.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
 2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
    There is no budget ceiling and no credit tracking.
-3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
+3. **Video is 480p, standard bitrate, native audio, at most 32 seconds.** Every video route names `resolution: "480p"`
    and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing. Use 720p, 1080p or
    `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
    `allow_above_480p: true`. Without that flag a higher setting is refused (`video_resolution_above_default`).
@@ -57,7 +57,7 @@ MCP catalog ids.
 | `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
@@ -88,17 +88,17 @@ Notes that change what you tell the person:
   approves it (never a chat yes, never a wave). Do not prepare it from chat.
 - `cast_edit` is the Studio's character picture edit (1:1, image 1 the character's picture, image 2 the style reference sheet):
   only the person's "Make this change" press on the card approves it. Do not prepare it from chat.
-- A storyboard is one 21:9 generation of six frames (3024×1296 recorded as its source size; generated at 1k), dissected by code;
+- A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 1k), dissected by code;
   comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
-- A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
+- A clip is 8 seconds per time point (25 words), at most 32 seconds, with native audio. Its APPROVE also covers its one
   automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
 
 What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
 and comic pages included (the table still prices 2K at 2 and 4K at 3), GPT Image 2.5 flare medium 0.5, a comic page fallback
-(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
-clip is 90, plus 9 for its possible extension), voiceover line 0.15.
+(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 32 s
+clip is 96, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace
 
@@ -107,7 +107,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
 | `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
-| `storyboards` | one board per six time points of one location | `storyboard` |
+| `storyboards` | one board per four time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 

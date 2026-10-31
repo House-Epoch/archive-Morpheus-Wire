@@ -5,7 +5,7 @@ description: Render one 480p Seedance 2.5 clip with native audio per approved st
 
 # Video: one clip per approved storyboard
 
-Each approved storyboard becomes one clip of at most 30 seconds: 5 seconds per time point, in the board's order, with
+Each approved storyboard becomes one clip of at most 32 seconds: 8 seconds per time point, in the board's order, with
 native audio. Dialogue rides inside the source text; it is neither pre-split nor pre-stretched. Comic workspaces make
 comic pages instead (`morpheus_output_routing`).
 
@@ -16,12 +16,14 @@ comic pages instead (`morpheus_output_routing`).
 
 ## Defaults you do not change unasked
 
-- Seedance 2.5 `omni_reference`, 480p, standard bitrate, native audio on, at most 30 seconds. Higher resolution or bitrate
+- Seedance 2.5 `omni_reference`, 480p, standard bitrate, native audio on, at most 32 seconds. Higher resolution or bitrate
   only when the person asks, with `allow_above_480p: true`.
-- Inputs, exactly four, in this order: the director board (code-composed, 5040×2160) → the location sheet → the cast sheet
-  → the prop sheet. NO style reference on a clip.
+- Inputs, six slots, in this order: 1 the director board (code-composed, 5040×2160) → 2 the location sheet → 3 the cast sheet
+  → 4 the prop sheet → 5 the style reference sheet → 6 the driving video (reserved: read from the board node's `driving_video`
+  link, SpatialLang supplies it later; omitted cleanly when absent, role `video_references`). The song slice
+  (`audio_references`) follows the six slots when the workspace has a song.
 - The prompt (04 media wiring): `GENRE: [genre] — [description]. One continuous shot sequence following the director
-  board, frames 1→6. 0–5 s: [T1] 5–10 s: [T2] … 25–30 s: [T6]`, the time points' source text verbatim. No media style
+  board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–32 s: [T4]`, the time points' source text verbatim. No media style
   words.
 
 ## Run
@@ -29,8 +31,8 @@ comic pages instead (`morpheus_output_routing`).
 1. `request_wave_approval` with `project_id`, `workspace_id` and `wave: "output"`: one `clip` item per board, priced by its
    seconds (3 credits a second at 480p) plus its one possible dialogue extension. Show it. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each clip with `prepare_provider_job`: `route: "clip"`, the `wave_id` and
-   `item_key`, the four inputs (the board node's current `director_board` link from `list_node_media`, then the
-   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board), the prompt, and:
+   `item_key`, the inputs in slot order (the board node's current `director_board` link from `list_node_media`, then the
+   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board, then the style reference sheet and the driving video when present), the prompt, and:
    - `association`: `role: "clip"`, `targets` = every time point of the board with its `time_point` (snap-back: the clip
      links to its original time points), `workspace_id`;
    - `dialogue`: each time point's dialogue lines, in clip order;
@@ -64,7 +66,7 @@ kept it. Then audio and assembly follow (`morpheus_audio_and_assembly`).
 
 ## Never
 
-- Never send the style reference to a clip, and never change the four inputs' order.
+- Never change the six inputs' order.
 - Never run a second automatic extension; never extend without the clip's approval.
 - Never present a provider receipt as a clip.
 
