@@ -171,12 +171,13 @@ test('not pending: preview has can_approve false and mints nothing', async () =>
 
 test('preview carries an item\'s frozen video prompt (text only, capped) and leaves it out when absent', async () => {
   const t = setup();
-  t.saved.items = [{ label: 'clip', credits: 3, video_prompt: { text: 'x'.repeat(5000), basis: 'b', model: 'm' } }, { label: 'plain', credits: 3 }, { label: 'odd', credits: 1, video_prompt: { text: 7 } }];
+  t.saved.items = [{ label: 'clip', credits: 3, video_prompt: { text: 'x'.repeat(5000), basis: 'b', model: 'm' } }, { label: 'plain', credits: 3 }, { label: 'str', credits: 2, video_prompt: 'from Story Atom' }, { label: 'odd', credits: 1, video_prompt: { text: 7 } }];
   const v = await t.waves.preview(A, body);
   assert.equal(v.items[0].video_prompt.length, 2400);
   assert.deepEqual(Object.keys(v.items[0]), ['label', 'credits', 'video_prompt']);
   assert.deepEqual(v.items[1], { label: 'plain', credits: 3 });
-  assert.deepEqual(v.items[2], { label: 'odd', credits: 1 });
+  assert.deepEqual(v.items[2], { label: 'str', credits: 2, video_prompt: 'from Story Atom' }, 'a string from Story Atom is kept');
+  assert.deepEqual(v.items[3], { label: 'odd', credits: 1 });
   assert.ok(!JSON.stringify(v).includes('basis'));
   t.waves.close();
 });
