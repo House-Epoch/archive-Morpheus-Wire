@@ -135,7 +135,9 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
-      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point.
+      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
+      // node's own name first, then each other node joined to it as one person, by id (the navigator lists those under Identities,
+      // each with an Unlink), even one that shares the node's name.
       identityOf: id => {
         const shaped = shapedRef.current, raw = rawRef.current;
         if (!shaped || !raw) return null;
@@ -144,10 +146,9 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
         const group = shaped.groups.get(id);
         const own = group?.timepoints ?? raw.edges.filter(e => e.kind === 'time_point' && e.source === id).map(e => e.target);
         return {
-          names: [{ id, label: node.label, timepoints: own }, ...(group?.members.filter(m => m.label !== node.label) ?? [])],
+          names: [{ id, label: node.label, timepoints: own }, ...(group?.members ?? [])],
           areas: (shaped.areas.get(id) ?? []).map(a => ({ id: a.id, label: a.label, timepoints: a.timepoints, members: a.members, present: a.present })),
           disguises: shaped.disguises.filter(d => d.node === id || d.of === id),
-          members: (group?.members ?? []).map(m => ({ id: m.id, label: m.label })),
         };
       },
       sourceLines: async ids => {

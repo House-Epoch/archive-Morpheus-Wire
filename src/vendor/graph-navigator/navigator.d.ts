@@ -31,13 +31,20 @@ export interface NavigatorOptions {
         index?: number;
     } | null) => void;
     onViewChange?: () => void;
-    /** Rename a node from its details panel (a pencil beside the name); a rejection's message shows under the name. */
+    /**
+     * Rename a node from its details panel (a pencil beside the name). The host writes the name and resolves once it is saved; a
+     * rejection's message is shown under the name and the field stays open. Without this option no pencil is shown.
+     */
     onRename?: (n: {
         id: string;
         type: string;
         label: string;
     }, name: string) => Promise<void>;
-    /** Mark two characters as one person: one dragged onto the other in the graph, after the person confirms; a rejection's message shows to them. */
+    /**
+     * Merge two characters into one person: drag character `a` onto character `into`, then confirm in the details panel. The host
+     * writes the merge and resolves once it is saved; a rejection's message is shown in the confirm. Without this option a drop does
+     * nothing new.
+     */
     onMerge?: (a: {
         id: string;
         type: string;
@@ -47,28 +54,44 @@ export interface NavigatorOptions {
         type: string;
         label: string;
     }) => Promise<void>;
-    /** Unlink one name from its identity group in the details panel, after the person confirms; a rejection's message shows to them. */
+    /** Unlink one name from the identity it was merged into (the Unlink beside it under Identities); a rejection's message shows there. */
     onUnmerge?: (member: {
         id: string;
         label: string;
     }) => Promise<void>;
-    /** MW patch (panel-lead, 2026-10-28, Nik): the details panel's identity group (every name, areas, disguises). */
+    /**
+     * A node's identity group (its own name first, then every other name it goes by, its areas and disguises). The details panel shows
+     * the other names, where each name appears, the areas and the disguises, and lists a character's other names under Identities.
+     */
     identityOf?: (id: string) => PanelIdentity | null;
-    /** MW patch (panel-lead, 2026-10-28, Nik): the verbatim script text per time point id, for the details panel. */
+    /**
+     * The verbatim script text of these time points (by id), for "Show script" in the details panel. Without this option the panel
+     * offers no script text; a rejection shows "The script could not be loaded."
+     */
     sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
 }
+/** One name an identity goes by, and the time points it appears in under that name. */
 export interface PanelName {
     id: string;
     label: string;
     timepoints: string[];
 }
+/** A node's identity group, supplied by the host (NavigatorOptions.identityOf). */
 export interface PanelIdentity {
     /** The node's own name first, then every other name it goes by. */
     names: PanelName[];
-    areas: (PanelName & { members: PanelName[]; present: { node: string; timepoints: string[] }[] })[];
-    disguises: { node: string; of: string; timepoints: string[] }[];
-    /** The other names joined to this one as the same person (born_from), each of which can be unlinked (onUnmerge). */
-    members: { id: string; label: string }[];
+    areas: (PanelName & {
+        members: PanelName[];
+        present: {
+            node: string;
+            timepoints: string[];
+        }[];
+    })[];
+    disguises: {
+        node: string;
+        of: string;
+        timepoints: string[];
+    }[];
 }
 export declare class GraphNavigator {
     private root;
