@@ -134,6 +134,23 @@ test('rebuild: the stale_set from Story Atom, priced by the route that made each
   assert.deepEqual([links.links[0].is_stale, links.links[0].stale_reason], [true, 'hair changed']);
 });
 
+test('rebuild: stale storyboard frames (slot storyboard_frame) rebuild their board once, as one storyboard item', async t => {
+  const { sa, s } = await wired(t);
+  const TPS = ['time_point_0001', 'time_point_0002'];
+  sa.state.boards = new Map([['time_point_0001', { node: 'time_point_0001', time_points: TPS.map(time_point => ({ time_point })), cast: [], props: [], location: null }]]);
+  const stale = [];
+  for (const [i, tp] of TPS.entries()) {
+    const frame = await readyMedia(s.db);
+    await media(s.db, 'node_link', { project_id: PROJECT, media_id: frame.media_id, node: tp, role: 'frame', slot: 'storyboard_frame', time_point: tp, workspace_id: WS,
+      association_meta: { cell: i + 1, board_node: 'time_point_0001' }, idempotency_key: 'link-sbf-000' + i });
+    stale.push({ node: tp, media_id: frame.media_id, reason: 'time of day changed' });
+  }
+  sa.staleFor(users[0], PROJECT, WS, stale);
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-sbf-0001' })));
+  assert.deepEqual(est.items.map(i => [i.key, i.route, i.time_points]), [['time_point_0001:storyboard:time_point_0001', 'storyboard', TPS]]);
+  assert.equal(est.unrouted.length, 0);
+});
+
 test('Story Atom unreachable: wave requests fail plainly, nothing is invented; a new sign-in cannot be verified', async t => {
   const { sa, s } = await wired(t);
   ok(await s.call('service_status'));

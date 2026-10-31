@@ -88,6 +88,15 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
+      // A stale storyboard frame has no route of its own: it is rebuilt by its board's storyboard (one item per board).
+      if (link?.role === 'frame' && link.slot === 'storyboard_frame') {
+        const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
+        const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
+        const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }) : null;
+        if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+        else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+        continue;
+      }
       const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
       if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
       else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
