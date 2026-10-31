@@ -51,14 +51,22 @@ Immediately after `story_atom_start` gives a project ID, the parent calls
 graph writes or delegation. Do the same before resuming an existing project.
 Read the flag bucket and follow the live Story Atom skill.
 
-Keep one active graph writer. When sub-agents are available, the parent delegates
-pregraph to one capable worker as required by the live skill. The worker follows
-the saved project's `next_action` through all stages without redelegating.
-Without sub-agents, complete the loop directly.
+Story first: with only an idea, interview the person (goal, audience, place, what
+changes; one question per reply), then write the treatment (Title / The story
+beat by beat / Cast / Places / Look and style / Key moments) and build only after
+clear approval. A beat is one 25-word time point.
 
-Use the nested next job after accepted submissions. Repair rejected forms in
-the same project with current node versions. Finish graph work only at
-`done:true` with `next_action.kind: "complete"`, then independently read
+Build the graph with one call: `story_atom_pregraph_start {project_id}` after
+`story_atom_start` (ingest only), then poll `story_atom_run {run}` about every
+5 seconds. Never window the script and never call `story_atom_next` or
+`story_atom_submit`. A failed task: `story_atom_pregraph_retry` once per task;
+a missing graph: `story_atom_pregraph_recover`; `RUN_INTERRUPTED`: wait about
+30 seconds and start again, at most 3 times. Keep one active graph writer.
+
+After the build, story details and corrections are Graph Notes
+(`story_atom_graph_note_write`, or `story_atom_graph_note_inbox` for several);
+new scenes are `story_atom_addsource_build`. Finish graph work only when the run
+reports `graph_status: satisfied`, then independently read
 `get_project_state` and `story_atom_flags`. Report validation and unresolved
 creative choices separately. Ingestion finishing, an open navigator or a
 healthy connection does not establish graph completion or media readiness.
@@ -89,8 +97,17 @@ default an unknown tempo or meter to 120 BPM / 4 beats.
 
 Use native image generation for the free style trial as prescribed by the
 style skill. A trial is not a completed video or approved character reference.
-After the person's choice, import that actual file, link its ready media ID,
-record the workspace style and read it back.
+After the person's choice, import that actual file (`import_exploration_image`
+or `import_style_reference`, or `reserve_media_upload`, a PUT of the bytes and
+`finalize_media_upload`), link its ready media ID with `link_node_media`, write
+what the picture shows as a Graph Note correction, record the workspace style
+and read it back.
+
+Media order: workspace (output, scope, aspect); look (six approved sketches lock
+the style sheet); cover with the main cast and place identities; every remaining
+identity; states; the references wave; the storyboard wave and its review; the
+video wave; assembly. Each wave is priced by `request_wave_approval` and runs on
+the person's own Higgsfield account (Runway is not supported yet).
 
 For attachments, follow the actual host upload interface. Pass an absolute
 local path only when the tool parameter explicitly expects one; otherwise use
