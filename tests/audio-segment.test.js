@@ -5,10 +5,10 @@ import { MAINTAIN_SAMPLE_AUDIO_SKILL, videoClipPrompt } from '../src/core/prompt
 
 test('audioWindow: the board sits on the song at 8 s per time point, clipped to the song end; unknown offset or past the end is none', () => {
   assert.deepEqual(audioWindow({ offset: 0, seconds: 15 }), { start_sec: 0, duration_sec: 15 });
-  assert.deepEqual(audioWindow({ offset: 6, seconds: 32, song_seconds: 200 }), { start_sec: 48, duration_sec: 32 });
-  assert.deepEqual(audioWindow({ offset: 2, seconds: 32 }), { start_sec: 16, duration_sec: 32 });
-  assert.deepEqual(audioWindow({ offset: 23, seconds: 32, song_seconds: 200 }), { start_sec: 184, duration_sec: 16 });
-  assert.equal(audioWindow({ offset: 25, seconds: 32, song_seconds: 200 }), null);
+  assert.deepEqual(audioWindow({ offset: 6, seconds: 30, song_seconds: 200 }), { start_sec: 48, duration_sec: 30 });
+  assert.deepEqual(audioWindow({ offset: 2, seconds: 30 }), { start_sec: 16, duration_sec: 30 });
+  assert.deepEqual(audioWindow({ offset: 23, seconds: 30, song_seconds: 200 }), { start_sec: 184, duration_sec: 16 });
+  assert.equal(audioWindow({ offset: 25, seconds: 30, song_seconds: 200 }), null);
   assert.equal(audioWindow({ offset: -1, seconds: 30 }), null);
   assert.equal(audioWindow({ offset: undefined, seconds: 30 }), null);
 });

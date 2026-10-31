@@ -32,7 +32,7 @@ export const stageOf = name => {
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
-// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 32 s) plus its one automatic
+// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 30 s) plus its one automatic
 // dialogue extension, which its APPROVE covers (03).
 // An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
 export const routeName = entry => entry.route || entry.slot;

@@ -304,7 +304,7 @@ clean copies only (`get_media_delivery` refuses a tagged id). Only clean links a
 Seedream 5 Flash: `cast_turnaround`, `prop_grid`. Nano Banana 2.1 (fallback GPT Image 2.5 flare medium): every edit/multi-ingredient route
 (identity_variant, cast_state, person_age, wardrobe, condition, prop_mode, location_draft/icon/final, location_state, place_landmark,
 sublocation, tour, style_transfer, cover_edit, storyboard, frame_edit, frame_regenerate). GPT Image 2.5 flare high 2:3 (fallback Nano
-Banana): `comic_page`. Seedance 2.5 omni_reference 480p native audio ≤ 32 s: `clip` (+ `clip_extend`). text2speech_v2 ElevenLabs: `voiceover`.
+Banana): `comic_page`. Seedance 2.5 omni_reference 480p native audio ≤ 30 s: `clip` (+ `clip_extend`). text2speech_v2 ElevenLabs: `voiceover`.
 Old names (Soul 2, Z Image, Grok Video, Kling, Seed Audio, GPT boards) are gone from `skills/` and `src/` (test-enforced).
 All registered skills were rewritten to the new tool surface and flow.
 
@@ -326,7 +326,7 @@ Baseline before the job: 3 failing tests (route/price drift); those tests were r
 4. **Tag label** = `label` sent with the link, else derived from the node id (`character_evan_mercer` → "Evan Mercer").
 5. **Verify-token response** `{active, user_id, scopes?}`; missing scopes → all four Morpheus scopes.
 6. **Prices** not in the board: Nano Banana 4K storyboard 3, Seedance video_edit 3/s (from the existing dated table); a clip's estimate
-   includes its 3 s extension; unknown clip length prices 32 s. Seedream model id assumed `seedream_5_flash`.
+   includes its 3 s extension; unknown clip length prices 30 s. Seedream model id assumed `seedream_5_flash`.
 7. **Owner of a project:** Morpheus scopes every row to (project id, owner); it does not ask Story Atom who owns a project id.
 8. Retry after a failed automatic check is allowed by `max_jobs` but not counted in the estimate.
 

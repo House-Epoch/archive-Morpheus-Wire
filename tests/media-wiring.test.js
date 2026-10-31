@@ -293,6 +293,13 @@ test('item 7: the three skills that paraphrased these prompts say the service bu
 });
 
 // Video clip inputs (Nik 2026-10-31): six slots in a fixed order; the driving video is reserved and omitted cleanly when absent.
+test('timed prompt windows: 8 s per time point, the last end clamped to the 30 s clip (4 frames end 24–30)', async () => {
+  const { beatWindow } = await import('../src/core/tools/execution.js');
+  const { clipSeconds } = await import('../src/core/execution/routes.js');
+  assert.deepEqual([0, 1, 2, 3].map(i => beatWindow(i, clipSeconds(4))), [[0, 8], [8, 16], [16, 24], [24, 30]]);
+  assert.deepEqual([0, 1, 2].map(i => beatWindow(i, clipSeconds(3))), [[0, 8], [8, 16], [16, 24]], '3 frames are 24 s, no clamp');
+});
+
 test('clip inputs: director board, location, cast, prop, style reference, then the driving video (video_references) when linked', async () => {
   const { clipInputOrder } = await import('../src/core/tools/execution.js');
   const sheets = { location: 'media_loc', cast: 'media_cast', prop: 'media_prop' };

@@ -17,7 +17,7 @@ stores and links the media and hands every link back to Story Atom.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
 2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
    There is no budget ceiling and no credit tracking.
-3. **Video is 480p, standard bitrate, native audio, at most 32 seconds.** Every video route names `resolution: "480p"`
+3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
    and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing. Use 720p, 1080p or
    `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
    `allow_above_480p: true`. Without that flag a higher setting is refused (`video_resolution_above_default`).
@@ -90,15 +90,15 @@ Notes that change what you tell the person:
   only the person's "Make this change" press on the card approves it. Do not prepare it from chat.
 - A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 1k), dissected by code;
   comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
-- A clip is 8 seconds per time point (25 words), at most 32 seconds, with native audio. Its APPROVE also covers its one
+- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its APPROVE also covers its one
   automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
 
 What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
 and comic pages included (the table still prices 2K at 2 and 4K at 3), GPT Image 2.5 flare medium 0.5, a comic page fallback
-(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 32 s
-clip is 96, plus 9 for its possible extension), voiceover line 0.15.
+(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
+clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace
 

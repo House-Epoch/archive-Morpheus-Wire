@@ -353,13 +353,13 @@ GENERATE STORYBOARDS (paid · the person only ever sees "storyboards")
 Use when the references are done and the person wants to see the story as frames.
 
 1. PRESENT THE WIDGET
-Show the storyboard widget: how many storyboards (one per 6 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
+Show the storyboard widget: how many storyboards (one per 4 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
 
 2. LET IT RUN
-On APPROVE, everything runs on its own: each storyboard's six frames are generated in one pass, cut into six, and stored on their time points. Failures raise flags.
+On APPROVE, everything runs on its own: each storyboard's four frames are generated in one pass, cut into four, and stored on their time points. Failures raise flags.
 
 3. PRESENT EACH ONE
-As each storyboard finishes, present it in its own frame review widget: six frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.
+As each storyboard finishes, present it in its own frame review widget: four frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.
 
 Never call them director boards to the person; those are built internally.
 
@@ -478,7 +478,7 @@ No approval form in the editor: tell the person the approximate cost, then do it
 4 Hand off to RE-EXECUTION: Morpheus regenerates the stale items in order (references → storyboards → video / comic) through the same generate skills. Failures raise flags.
 
 COST — "about X, at most Y"
-• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — six frames in one edit — never six separate edits; the difference counts toward the savings.
+• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — four frames in one edit — never six separate edits; the difference counts toward the savings.
 • Video ESTIMATE (X, agent): before editing, sample the actual clips to find where the change really appears on screen; price only those spans.
 
 4 REVIEW

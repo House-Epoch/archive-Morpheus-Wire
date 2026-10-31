@@ -49,9 +49,9 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
   }
   assert.equal(ROUTES.clip.args.mode, 'omni_reference');
   assert.deepEqual([ROUTES.voiceover.model, ROUTES.voiceover.args.variant], ['text2speech_v2', 'elevenlabs']);
-  assert.deepEqual(providerArguments('clip', { duration: 32 }), {
+  assert.deepEqual(providerArguments('clip', { duration: 30 }), {
     tool: 'generate_video', prompt_field: 'params.prompt',
-    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 32 } },
+    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 30 } },
   });
   assert.equal(providerArguments('clip', {}, { fallback: true }), null);
   assert.equal(providerArguments('cast_state', {}, { fallback: true }).arguments.params.model, 'gpt_image_2_5');

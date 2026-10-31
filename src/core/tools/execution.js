@@ -191,6 +191,9 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
+// A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
+export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+
 // The ordered inputs of a clip (Nik 2026-10-31, six slots): 1 director board, 2 location sheet, 3 cast sheet, 4 prop sheet, 5 style reference
 // sheet, 6 driving video (reserved: SpatialLang supplies it later; omitted cleanly when absent). Missing slots are skipped, never padded.
 // orderedInputs carry the labels (the prompt's [ImageN] / [Video1] header); inputs are the provider's { media_id, role } list.
@@ -246,7 +249,7 @@ async function prepareClipItem(ctx, p, request) {
     ...(driving ? ['[Video1] is the Driving Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
-    const t0 = idx * SECONDS_PER_TIME_POINT, t1 = (idx + 1) * SECONDS_PER_TIME_POINT;
+    const [t0, t1] = beatWindow(idx, seconds);
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';

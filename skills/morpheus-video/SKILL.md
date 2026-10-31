@@ -5,7 +5,7 @@ description: Render one 480p Seedance 2.5 clip with native audio per approved st
 
 # Video: one clip per approved storyboard
 
-Each approved storyboard becomes one clip of at most 32 seconds: 8 seconds per time point, in the board's order, with
+Each approved storyboard becomes one clip of at most 30 seconds: 8 seconds per time point (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), in the board's order, with
 native audio. Dialogue rides inside the source text; it is neither pre-split nor pre-stretched. Comic workspaces make
 comic pages instead (`morpheus_output_routing`).
 
@@ -16,14 +16,14 @@ comic pages instead (`morpheus_output_routing`).
 
 ## Defaults you do not change unasked
 
-- Seedance 2.5 `omni_reference`, 480p, standard bitrate, native audio on, at most 32 seconds. Higher resolution or bitrate
+- Seedance 2.5 `omni_reference`, 480p, standard bitrate, native audio on, at most 30 seconds. Higher resolution or bitrate
   only when the person asks, with `allow_above_480p: true`.
 - Inputs, six slots, in this order: 1 the director board (code-composed, 5040×2160) → 2 the location sheet → 3 the cast sheet
   → 4 the prop sheet → 5 the style reference sheet → 6 the driving video (reserved: read from the board node's `driving_video`
   link, SpatialLang supplies it later; omitted cleanly when absent, role `video_references`). The song slice
   (`audio_references`) follows the six slots when the workspace has a song.
 - The prompt (04 media wiring): `GENRE: [genre] — [description]. One continuous shot sequence following the director
-  board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–32 s: [T4]`, the time points' source text verbatim. No media style
+  board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–30 s: [T4]`, the time points' source text verbatim. No media style
   words.
 
 ## Run
