@@ -15,6 +15,7 @@ import { getWorkspace } from '../sa/workspaces.mjs';
 import { TICKET_TTL_MS,readTicket } from '../sa/presses.mjs';
 import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
+import { createHostInstructions } from './host-instructions.mjs';
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
@@ -39,7 +40,8 @@ const aliases = [
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
   { name:'verify_workspace', description:'Read-only compatibility alias for get_connection_status. No graph or media changes.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_skill', description:'Read the active Story Atom skill.', inputSchema:obj({skill:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}}) },
-  { name:'get_workflow_contract', description:'The canonical connection contract and the deployed Story Atom skill.', inputSchema:obj() },
+  { name:'get_workflow_contract', description:'The canonical connection contract, full current Studio instructions and exact available MCP tool bindings.', inputSchema:obj() },
+  { name:'get_studio_skill', description:'Read one current Studio specialist skill without executing it. Use the Studio skill catalog from get_workflow_contract; MCP tool bindings still govern execution.', inputSchema:obj({name:{type:'string'}},['name']) },
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => ({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
@@ -58,6 +60,11 @@ const jsonResult = out => {
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
+  const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
+  async function instructionState(who) {
+    let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Missing media stays explicit in the available tool map. */}
+    return hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media]});
+  }
   // The token Story Atom sends to Morpheus Wire's /internal/*: SERVICE_TOKEN, or the local dev internal token (sa/dev-link.mjs).
   const mwToken=linkToken(env);
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
@@ -269,6 +276,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
     if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
+    if(name==='story_atom_skill'){const policy=await instructionState(who);return {text:policy.text,studio_policy:policy.studio_policy};}
     if(name.startsWith('story_atom_')){
       if(name==='story_atom_frame_review'&&Array.isArray(a.decisions)&&a.decisions.some(d=>d?.job_id!==undefined))throw error('INVALID_FRAME_REVIEW');
       if(name==='story_atom_press'){
@@ -305,8 +313,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       }
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
-      case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
-      case 'get_workflow_contract':return {...build(env),skill:SKILL(),media_operations:nativeMedia.contract(),approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};
+      case 'get_skill': { if(typeof a.skill==='string'&&a.skill.startsWith('studio:'))return hostInstructions.readSkill(a.skill.slice(7));const policy=await instructionState(who),text=policy.text,offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length,studio_policy:policy.studio_policy};}
+      case 'get_studio_skill':return hostInstructions.readSkill(a.name);
+      case 'get_workflow_contract':{ const policy=await instructionState(who);return {...build(env),skill:policy.text,studio_policy:policy.studio_policy,studio_skills:policy.studio_skills,available_tools:policy.available_tools,studio_tool_map:policy.studio_tool_map,media_operations:{...nativeMedia.contract(),tool_name_map:policy.media_tool_name_map},approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};}
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
@@ -336,7 +345,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       if(!m||m.id===undefined)continue;
       const result=(value)=>out.push({jsonrpc:'2.0',id:m.id,result:value});
       try {
-        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
+        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:(await instructionState(who)).text+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}

@@ -1,0 +1,91 @@
+import { createHash } from 'node:crypto';
+
+const hash = text => createHash('sha256').update(text).digest('hex');
+const visible = tool => tool._meta?.['openai/visibility'] !== 'private'
+  && !(tool._meta?.ui?.visibility?.length && !tool._meta.ui.visibility.includes('model'));
+const bindings = {
+  projects: ['open_workspace', 'story_atom_projects'],
+  build_graph: ['story_atom_start', 'story_atom_pregraph_start', 'story_atom_run'],
+  build_graph_status: ['story_atom_run', 'get_project_state'],
+  graph_note: ['story_atom_graph_note_write', 'story_atom_graph_note_inbox'],
+  graph_find: ['story_atom_find'], graph_node: ['story_atom_node'], graph_window: ['story_atom_window'],
+  graph_flags: ['story_atom_flags'], workspace: ['story_atom_workspace'],
+  read_skill: ['get_skill', 'morpheus_get_skill'], skill_load: ['get_studio_skill'],
+  add_source: ['story_atom_addsource_build'],
+  media_link: ['morpheus_link_node_media'], wave: ['morpheus_request_wave_approval', 'morpheus_read_wave'],
+  assembly: ['morpheus_start_assembly', 'morpheus_read_assembly'],
+};
+
+export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, now = Date.now, ttl = 60000 } = {}) {
+  let cached = null, fetchedAt = 0, pending = null;
+  const source = url ? new URL(url) : null;
+  if (source && (source.protocol !== 'https:' || source.username || source.password || source.search || source.hash)) throw Error('INVALID_STUDIO_INSTRUCTION_URL');
+  async function readJson(target) {
+    const response = await fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json', ...(serviceToken ? { Authorization: 'Bearer ' + serviceToken } : {}) } });
+    if (!response.ok) throw Error('STUDIO_INSTRUCTIONS_UNAVAILABLE');
+    const text = await response.text();
+    if (text.length > 256000) throw Error('INVALID_STUDIO_INSTRUCTIONS');
+    return JSON.parse(text);
+  }
+  async function load() {
+    if (!source) return { status: 'not_configured' };
+    if (cached && now() - fetchedAt < ttl) return { status: 'current', document: cached };
+    pending ??= (async () => {
+      try {
+        const doc = await readJson(source.href);
+        if (doc.id !== 'storyhouse.studio-agent-instructions' || typeof doc.version !== 'string' || doc.version.length > 100
+          || typeof doc.content !== 'string' || doc.content.length > 64000 || doc.sha256 !== hash(doc.content)
+          || !Array.isArray(doc.skill_catalog) || doc.skill_catalog.length > 100 || !Array.isArray(doc.tools)
+          || !['conversation', 'opening', 'final_reply'].every(key => typeof doc.prompts?.[key] === 'string' && doc.content.includes(doc.prompts[key]))) throw Error('INVALID_STUDIO_INSTRUCTIONS');
+        cached = doc; fetchedAt = now();
+        return { status: 'current', document: doc };
+      } catch {
+        return { status: cached ? 'stale' : 'unavailable', ...(cached ? { document: cached } : {}), code: 'STUDIO_INSTRUCTIONS_UNAVAILABLE' };
+      } finally { pending = null; }
+    })();
+    return pending;
+  }
+  async function document() {
+    const state = await load(), doc = state.document;
+    return { state, receipt: { status: state.status, ...(state.code ? { code: state.code } : {}),
+      ...(doc ? { id: doc.id, version: doc.version, sha256: doc.sha256, source: doc.source, source_commit: doc.source_commit } : {}) } };
+  }
+  async function compose({ tools = [], skill = '' } = {}) {
+    const { state, receipt } = await document(), doc = state.document;
+    const available = [...new Set(tools.filter(visible).map(tool => tool.name))].sort();
+    const names = new Set(available);
+    const map = Object.fromEntries(Object.entries(bindings).map(([name, targets]) => [name,
+      { status: targets.every(target => names.has(target)) ? 'available' : 'not_fully_exposed', tools: targets.filter(target => names.has(target)) }]));
+    const media = Object.fromEntries(available.filter(name => name.startsWith('morpheus_')).map(name => [name.slice(9), name]));
+    const adaptation = [
+      'MCP EXECUTION BINDINGS FOR THIS CONNECTION',
+      'The full Studio text below is the actual Studio conversation, opening and final-reply instruction body. Its internal tool names and UI references describe the Studio surface. Preserve its behavior and production order; execute through the current MCP catalog and schemas below, never invented Studio-only calls.',
+      'A new approved source uses story_atom_start, then story_atom_pregraph_start and story_atom_run. Never drive the retired next/submit window loop. Read the same saved project back after completion.',
+      'Read the project and workspace through the supplied tools for current facts; do not treat the generic export\'s No project is open line as saved project state.',
+      'For Studio skills, get_studio_skill reads the exact current steps. Existing connections may instead call get_skill with skill="studio:<name>". Both are read-only; they never run a Studio skill or grant approval. Morpheus skills use their matching morpheus_ catalog names; provider tool names inside arguments stay unchanged.',
+      'Do not substitute ordinary graph writes for the Studio graph-edit operations (merge, unlink, rename or retire) unless a current tool explicitly supplies that operation. fill_fields, cover, attachment IDs, card stamps and image approval are Studio facilities, not automatically MCP capabilities. If no equivalent is supplied, explain the exact missing operation; never invent IDs, a press or a completed result.',
+      'The Studio\'s paid button rule means actual canonical person approval. On this MCP surface, saved waves may also use the explicitly supplied story_atom_approval present/confirm/status flow after showing the frozen price and scope and waiting for the real contextual answer. A generic yes never approves. Single-job and frame/rebase gates retain their own requirements.',
+      'Assembly, when supplied, is morpheus_start_assembly followed by morpheus_read_assembly, using the actual schema and the same idempotency key. No paid generation or mutation is authorized by instruction retrieval.',
+      'Available model-visible tools: ' + available.join(', '),
+      'Studio operation map: ' + JSON.stringify(map),
+      'Native media name map: ' + JSON.stringify(media),
+    ].join('\n');
+    const legacy = skill.replace(/A chat "yes" is never approval to spend credits\./g,
+      'An unrelated or blanket chat yes never approves spending; saved-wave approval requires the canonical presented estimate and actual contextual present/confirm evidence.');
+    const text = [adaptation, doc ? doc.content : 'The full Studio instructions are unavailable. Report that limit; do not claim Studio parity.',
+      'STORY ATOM SERVICE PROCEDURE (MCP bindings above govern tool names and approvals)', legacy,
+      'Instruction receipt: ' + JSON.stringify(receipt),
+      state.status !== 'current' ? 'The Studio instruction source is not current; read get_workflow_contract before starting guided production and report the source limit if it remains unavailable.' : '',
+    ].filter(Boolean).join('\n\n');
+    return { text, studio_policy: receipt, available_tools: available, studio_tool_map: map, media_tool_name_map: media,
+      studio_skills: doc?.skill_catalog || [] };
+  }
+  async function readSkill(name) {
+    const { state, receipt } = await document();
+    if (state.status !== 'current' || !state.document?.skill_catalog.some(skill => skill.name === name)) throw Error('STUDIO_SKILL_UNAVAILABLE');
+    const data = await readJson(source.href.replace(/\/$/, '') + '/skills/' + encodeURIComponent(name));
+    if (data.name !== name || data.version !== state.document.version || data.result === undefined) throw Error('INVALID_STUDIO_SKILL');
+    return { name, source: data.source, studio_policy: receipt, content: typeof data.result === 'string' ? data.result : JSON.stringify(data.result) };
+  }
+  return { compose, readSkill };
+}
