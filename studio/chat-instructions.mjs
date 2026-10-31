@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 // The actual Studio model instructions live here. Both Studio chat and MCP export use these same values.
 
-export const PROMPT_VERSION = 'chat-8';
+export const PROMPT_VERSION = 'chat-9';
 
 export const OPEN_SYSTEM = [
   'You write the opening message of a story project chat in the Morpheus Wire Studio. The person just opened their project.',
@@ -80,7 +80,7 @@ const CATALOG = [
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
   ['make-references', 'all pictures in one pass, once look is set.'],
-  ['build-storyboard', 'six frames, then review-storyboard with the person.'],
+  ['build-storyboard', 'the current board layout from the tools, then review-storyboard with the person.'],
 ];
 
 export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}) {
