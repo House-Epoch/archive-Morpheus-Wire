@@ -2,7 +2,7 @@
 // A state is differences only, pinned to time point ids, edited from its own identity/base (never state-from-state).
 // Stored in sa_nodes as kind `state`, born_from = [of_node], so a change to the base makes the state stale (rule 11).
 // Code builds the id: state_<of_node>_<n>.
-import { splitEntry, looseEntry, submitForm, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
+import { splitEntry, looseEntry, submitForm, asList, isEmpty, GENERIC_KIND, PROVENANCE_FIELDS } from './forms.mjs';
 import { loadGraph, STATE_KIND, STATE_BASE_KINDS } from './validator.mjs';
 import { createNode, updateNodeMerged } from './nodes.mjs';
 import { NOTES_DESCRIPTION, noteLine, mergeNotes, replaceNotesText } from './notes.mjs';
@@ -21,11 +21,16 @@ export const STATE_FIELDS = Object.freeze({
   time_points: { type: 'ref[]', kinds: 'time_points', required: true, description: 'Every time point where this state shows.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
   notes: { type: 'text', description: NOTES_DESCRIPTION },
+  // enrichment fields (skills/sa-enrich): stored as real fields on the state node
+  condition: { type: 'enum', enum: ['injury', 'dirt', 'wet', 'exhaustion', 'age', 'other'], enrichment: true, description: 'What kind of continuity condition this is.' },
+  ...PROVENANCE_FIELDS,
 });
+const ENRICH_STATE_KEYS = Object.keys(STATE_FIELDS).filter(k => STATE_FIELDS[k].enrichment);
 
 export function buildStateForm(graph = null) {
   const fields = {};
   for (const [name, f] of Object.entries(STATE_FIELDS)) {
+    if (f.enrichment) continue;   // filled by the enrichment run, not asked of the job loop
     const out = { ...f };
     if (name === 'time_points') { delete out.kinds; if (graph) out.options = [...graph.timePoints].sort(); }
     else if (f.kinds && graph) out.options = [...graph.nodes.values()].filter(n => f.kinds.includes(n.kind)).map(n => n.id).sort();
@@ -66,6 +71,7 @@ export async function submitStateForm(store, { project_id, entries, written_by =
       written.push({ ...r.written[0], index, notes_added: loose.lines, created: true });
       continue;
     }
+    const extra = Object.fromEntries(ENRICH_STATE_KEYS.filter(k => k in values).map(k => [k, values[k]]));
     const timePoints = values.time_points ?? current?.time_points ?? [];
     const differences = values.differences ?? current?.fields?.differences ?? (noteLines.length ? 'see notes' : 'not stated');
     const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
@@ -78,7 +84,7 @@ export async function submitStateForm(store, { project_id, entries, written_by =
       const r = await updateNodeMerged(store, { project_id, id, written_by, expected_version: e0.expected_version, edges,
         build: cur => {
           const notes = replace ? replaceNotesText(values.notes, lines) : mergeNotes(cur.fields?.notes, noteLines).text;
-          const fields = { ...cur.fields, of_node: ofNode, differences };
+          const fields = { ...cur.fields, of_node: ofNode, differences, ...extra };
           if (replace) delete fields.notes;
           const patch = { time_points: values.time_points ?? cur.time_points ?? [], name, level: base.level,
             fields: { ...fields, ...(notes ? { notes } : {}) } };
@@ -90,7 +96,7 @@ export async function submitStateForm(store, { project_id, entries, written_by =
     }
     if (created) {
       const notes = mergeNotes('', noteLines).text;
-      node = await createNode(store, { project_id, id, kind: STATE_KIND, level: base.level, name, fields: { of_node: ofNode, differences, ...(notes ? { notes } : {}) },
+      node = await createNode(store, { project_id, id, kind: STATE_KIND, level: base.level, name, fields: { of_node: ofNode, differences, ...extra, ...(notes ? { notes } : {}) },
         time_points: timePoints, confidence: values.confidence ?? null, edges, written_by });
     }
     graph.nodes.set(id, node); graph.parents.set(id, [ofNode]);
@@ -137,7 +143,7 @@ async function stateNode(store, project_id, id) {
 
 // the choice is written to the state's own fields without a new version: confirming is not a change of content,
 // so it must not mark the state's media stale the way a content write does
-async function setChoice(store, project_id, nodes, choice) {
+export async function setChoice(store, project_id, nodes, choice) {
   for (const n of nodes) await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...n.fields, ...choice } });
   return nodes.map(n => n.id);
 }
