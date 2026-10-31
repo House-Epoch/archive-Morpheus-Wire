@@ -948,7 +948,9 @@ async function pregraphBody({ client, project, report = () => {}, record = async
   // Story Atom ends either done:true (stage 'satisfied', validation problems as information) or the old 'repair' stop.
   // Story Atom's validator findings after the pass: counted by kind, reported, never repaired here.
   const validator = {};
-  for (const p of job.validation?.problems ?? []) validator[p.kind] = (validator[p.kind] || 0) + 1;
+  // A node with empty born_from whose allowed parent kinds do not exist in the graph at all (Time Graph builds only the lower
+  // levels) is counted apart as `<kind>_no_parent_nodes`: no edge could have been written, so it is not an edge-writing miss.
+  for (const p of job.validation?.problems ?? []) { const k = p.no_candidates ? p.kind + '_no_parent_nodes' : p.kind; validator[k] = (validator[k] || 0) + 1; }
   const info = { story_atom_stage: done(job) ? 'satisfied' : job.stage, validator };
   report({ type: 'done', ...info, ...tally });
   return result({ done: true, ...info, ...placeOf(place), ...(binding?.round1 ? { binding_round1: binding.round1 } : {}) }, summary);

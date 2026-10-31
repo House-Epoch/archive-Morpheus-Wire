@@ -78,7 +78,11 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
   if (isState && bornFrom.length !== 1)
     problems.push({ kind: 'missing_born_from', message: `${id}: a state is born from exactly one base node (of_node)` });
   else if (!isState && !pendingAllowed && !dag.isRootKind(kind) && bornFrom.length === 0)
-    problems.push({ kind: 'missing_born_from', message: `${id}: born_from is empty; a ${kind} node needs parents from: ${allowed.join(', ')}` });
+    // no_candidates: the graph holds no active node of any allowed parent kind other than its own (same-kind parents are identity links, not the hierarchy), so nothing could have been linked (a graph
+    // built only from the lower levels, e.g. a Time Graph of cast / places / props). Still reported, but told apart from a
+    // node that skipped parents which exist.
+    problems.push({ kind: 'missing_born_from', no_candidates: ![...graph.nodes.values()].some(n => n.kind !== kind && allowed.includes(n.kind)),
+      message: `${id}: born_from is empty; a ${kind} node needs parents from: ${allowed.join(', ')}` });
 
   const others = new Map(graph.parents); others.delete(id);
   if (closesCycle(id, edges.map(e => e.parent_id), others))

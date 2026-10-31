@@ -58,7 +58,7 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   const submits = [], names = [];
   const client = { call: async (name, a) => {
     names.push(name);
-    if (name === 'story_atom_next') return cursor < queue.length ? sc(queue[cursor]) : sc({ stage: 'repair', forms: {}, validation: { problems: [{ kind: 'missing_born_from' }, { kind: 'missing_born_from' }, { kind: 'invalid_form' }] } });
+    if (name === 'story_atom_next') return cursor < queue.length ? sc(queue[cursor]) : sc({ stage: 'repair', forms: {}, validation: { problems: [{ kind: 'missing_born_from' }, { kind: 'missing_born_from' }, { kind: 'missing_born_from', no_candidates: true }, { kind: 'invalid_form' }] } });
     if (name === 'story_atom_projects') return sc({ time_points: 3 });
     if (name === 'story_atom_source') return sc({ source: [...tps].reverse() });
     if (name === 'story_atom_submit') {
@@ -83,7 +83,7 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.done, true);
   assert.equal(r.story_atom_stage, 'repair');
-  assert.deepEqual(r.validator, { missing_born_from: 2, invalid_form: 1 });
+  assert.deepEqual(r.validator, { missing_born_from: 2, missing_born_from_no_parent_nodes: 1, invalid_form: 1 });
   assert.deepEqual(submits.map(s => s.job), ['extract_1', 'extract_2', 'extract_3', 'cleanup_1', 'l5_1', 'living_1']);
   // Ann is created once (first job), referenced by name afterwards; actions written per point
   assert.equal(submits[0].forms.characters.length, 1);
