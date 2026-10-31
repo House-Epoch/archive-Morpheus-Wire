@@ -13,12 +13,14 @@ import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type S
 import { animate } from 'motion';
 import './graph-navigator.css';
 import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
-import { castLooksHtml, hiddenProp } from './looks';
+import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
+import { detailHtml, type PanelLink, type PanelView } from './panel';
+import { clickMark, opensPanel, type ClickMark } from './clicks';
+export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
-const isCast = (t: string) => /(^|\.)(cast|character)$/i.test(t);
 // Cast and prop pictures sit in circles like their dots; places and time points keep the picture's own shape.
 const isRoundFrame = (t: string) => isCast(t) || /(^|\.)props?$/i.test(t);
 const BUB_CH = 28;
@@ -43,6 +45,24 @@ export interface NavigatorOptions {
    * rejection's message is shown under the name and the field stays open. Without this option no pencil is shown.
    */
   onRename?: (n: { id: string; type: string; label: string }, name: string) => Promise<void>;
+  /**
+   * Merge two characters into one person: drag character `a` onto character `into`, then confirm in the details panel. The host
+   * writes the merge and resolves once it is saved; a rejection's message is shown in the confirm. Without this option a drop does
+   * nothing new.
+   */
+  onMerge?: (a: { id: string; type: string; label: string }, into: { id: string; type: string; label: string }) => Promise<void>;
+  /** Unlink one name from the identity it was merged into (the Unlink beside it under Identities); a rejection's message shows there. */
+  onUnmerge?: (member: { id: string; label: string }) => Promise<void>;
+  /**
+   * A node's identity group (its own name first, then every other name it goes by, its areas and disguises). The details panel shows
+   * the other names, where each name appears, the areas and the disguises, and lists a character's other names under Identities.
+   */
+  identityOf?: (id: string) => PanelIdentity | null;
+  /**
+   * The verbatim script text of these time points (by id), for "Show script" in the details panel. Without this option the panel
+   * offers no script text; a rejection shows "The script could not be loaded."
+   */
+  sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
 }
 
 const hsl = (h: number, s: number, l: number) => {
@@ -121,7 +141,7 @@ export class GraphNavigator {
       </div>
       <aside id="${sidebarId}" data-sidebar aria-label="Graph sidebar" class="gn-sidebar grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
         <section data-vis class="max-h-[55vh] overflow-auto border-b border-ink-700 p-3"></section>
-        <section data-detail class="min-h-0 overflow-auto p-4" hidden></section>
+        <section data-detail class="min-h-0 overflow-auto" hidden></section>
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
@@ -172,6 +192,7 @@ export class GraphNavigator {
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
+    this.scriptText.clear(); this.scriptWait.clear(); this.scriptFailed.clear(); this.panelKeys.clear(); this.panelKeysNode = undefined; this.lastClick = null;
     const saved=view?.version===1?view:undefined;
     const strings=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):[];
     const finite=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?v:fallback;
@@ -395,7 +416,8 @@ export class GraphNavigator {
     if (n === this.hover || n === this.selected) return { ...full, dot: false, fs: 10, lh: 13 };   // a dot opens while you point at it
     return { L: full.L, w: 10, h: 10, dot: true, fs: 9, lh: 12 };
   }
-  private collideR(d: N) { if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
+  // A character dragged toward a merge passes over the others (no collision), so the one it is dropped on stays put.
+  private collideR(d: N) { if (d === this.mergeDrag) return 0; if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
   private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
   private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
   private snapAppearance() {
@@ -708,6 +730,12 @@ export class GraphNavigator {
       }
       if (n === this.selected || n === this.hover) g.circle(x, y, n.r + 2.5).stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
     }
+    // The character a dragged character would merge into: a focus-blue ring outside its dot or picture, above the dragged node.
+    const into = this.mergeTarget;
+    if (into && vis.has(into)) {
+      const r = this.frameImages.get(into.id)?.container.visible ? this.frameSize(into).w / 2 : into.r;
+      this.topG.circle(into.x!, into.y!, r + 7).fill({ color: 0x5cc8ff, alpha: .12 }).stroke({ width: 3, color: 0x5cc8ff, alpha: .95 });
+    }
     this.drawLabels(nodes, focus, near);
   }
 
@@ -804,10 +832,10 @@ export class GraphNavigator {
     const r = this.app.canvas.getBoundingClientRect();
     return { x: (ev.clientX - r.left - this.world.x) / this.world.scale.x, y: (ev.clientY - r.top - this.world.y) / this.world.scale.y };
   }
-  private hit(p: { x: number; y: number }) {
+  private hit(p: { x: number; y: number }, skip?: N) {
     let best: N | null = null, bd = Infinity;
     for (const n of this.sim.nodes()) {
-      if (n.type === TP && !this.anchored) continue;
+      if (n === skip || (n.type === TP && !this.anchored)) continue;
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
       if (this.frameImages.get(n.id)?.container.visible) {
         const { w, h } = this.frameSize(n);
@@ -830,20 +858,24 @@ export class GraphNavigator {
     cv.addEventListener('pointermove', ev => {
       if (!drag) { (this as any)._mouse = this.toWorld(ev); this.reheat(0.03); const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'default'; } return; }
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (drag.node && drag.moved) { this.userLayoutChange();const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
+      if (drag.node && drag.moved) { this.userLayoutChange();const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.startMergeDrag(drag.node); this.mergeTarget = this.mergeTargetAt(drag.node, p); this.reheat(0.15); }
 
     });
     cv.addEventListener('pointerup', ev => {
       if (drag?.node) { drag.node.fx = undefined; drag.node.fy = undefined; }
       this.nodeDragActive=false;
+      // A character dropped on another character asks, in the details panel, whether they are one person.
+      const into = drag?.node && drag.moved ? this.mergeTargetAt(drag.node, this.toWorld(ev)) : null;
+      this.endMergeDrag();
       if(drag?.node&&drag.moved){this.userLayoutChange();this.reheat(0.15);}
-      if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
+      if (drag && !drag.moved) this.click(ev);
+      if (drag?.node && into) this.askMerge(drag.node, into);
       drag = null;
       this.opts.onViewChange?.();
     });
     cv.addEventListener('pointercancel',()=>{
       if(drag?.node){drag.node.fx=drag.node.fy=undefined;this.userLayoutChange();this.reheat(0.15);}
-      this.nodeDragActive=false;drag=null;
+      this.nodeDragActive=false;drag=null;this.endMergeDrag();
     });
     cv.addEventListener('pointerleave', () => { this.hover = null; (this as any)._mouse = null; });
     // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
@@ -895,8 +927,9 @@ export class GraphNavigator {
       if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
       if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
       if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
-      // Escape while a rename is saving never closes the panel: its outcome (or refusal) shows there.
-      if (ev.key === 'Escape' && !this.renameBusy) this.select(null);
+      // Escape while a rename, merge or unlink is saving never closes the panel: its outcome (or refusal) shows there.
+      // An open merge confirm is cancelled first; the panel stays.
+      if (ev.key === 'Escape' && !this.renameBusy && !this.mergeBusy && !this.unlinkBusy) { if (this.mergeAsk) this.endMerge(); else this.select(null); }
     });
     this.el.vis.addEventListener('click', ev => {
       const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
@@ -917,16 +950,38 @@ export class GraphNavigator {
       ev.preventDefault(); void this.saveRename();
     });
     this.el.detail.addEventListener('keydown', ev => {
-      if (ev.key !== 'Escape' || !(ev.target as HTMLElement).matches('[data-rename-input]')) return;
-      ev.stopPropagation(); if (!this.renameBusy) this.endRename();
+      if (ev.key !== 'Escape') return;
+      const t = ev.target as HTMLElement;
+      if (t.matches('[data-rename-input]')) { ev.stopPropagation(); if (!this.renameBusy) this.endRename(); return; }
+      if (t.closest('[data-merge-confirm]')) { ev.stopPropagation(); if (!this.mergeBusy) this.endMerge(); }
     });
     this.el.detail.addEventListener('click', ev => {
+      // The panel's close and its "Show all" / "Show script" toggles. Close waits while a save is in flight, like Escape.
+      const p = (ev.target as HTMLElement).closest('[data-mwp-act]') as HTMLElement | null;
+      if (p) {
+        if (p.dataset.mwpAct === 'close' && !this.renameBusy && !this.mergeBusy && !this.unlinkBusy) this.select(null);
+        if (p.dataset.mwpAct === 'toggle') {
+          const key = p.dataset.key ?? '';
+          if (!this.panelKeys.delete(key)) this.panelKeys.add(key);
+          else if (key.startsWith('src:')) this.scriptFailed.clear();   // hiding a script lets a failed fetch try again
+          this.renderDetail();
+        }
+        return;
+      }
       const r = (ev.target as HTMLElement).closest('[data-rename-act]') as HTMLElement | null;
       if (r) {
         if (r.dataset.renameAct === 'edit' && this.selected && !this.renameBusy) this.startRename();
         if (r.dataset.renameAct === 'cancel' && !this.renameBusy) this.endRename();
         return;
       }
+      const m = (ev.target as HTMLElement).closest('[data-merge-act]') as HTMLElement | null;
+      if (m) {
+        if (m.dataset.mergeAct === 'confirm') void this.confirmMerge();
+        if (m.dataset.mergeAct === 'cancel' && !this.mergeBusy) this.endMerge();
+        return;
+      }
+      const u = (ev.target as HTMLElement).closest('[data-unmerge-act]') as HTMLElement | null;
+      if (u) { void this.unlink(u.dataset.unmergeAct!); return; }
       const b = (ev.target as HTMLElement).closest('[data-node]') as HTMLElement | null; if (!b) return;
       const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.timeIndex!); this.select(n ?? null);
     });
@@ -944,6 +999,16 @@ export class GraphNavigator {
       if (Math.abs(t - this.gPos) < 0.02 && Math.round(t) === this.center) { this.gRaf = 0; this.gTarget = null; return; }
       this.gRaf = requestAnimationFrame(step);
     }; this.gRaf = requestAnimationFrame(step); }
+  }
+  // A single click selects, as always; a double-click on a node pulls out the side panel for it, keeping the node the first click
+  // selected (clicks.ts).
+  private lastClick: ClickMark | null = null;
+  private click(ev: PointerEvent) {
+    const last = this.lastClick; this.lastClick = null;
+    if (opensPanel(last, ev, this.selected?.id ?? null)) { if (!this.panelOpen) this.setPanelOpen(true); return; }
+    const n = this.hit(this.toWorld(ev));
+    this.lastClick = clickMark(ev, n?.id ?? null);
+    this.select(n);
   }
   select(n: N | null) {
     if(n!==this.selected)this.clearDetailScrollRestore();
@@ -1146,23 +1211,6 @@ export class GraphNavigator {
   private renaming: string | null = null;
   private renameBusy = false;
   private renameError = '';
-  private titleHtml(n: N) {
-    const name = `<div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>`;
-    if (!this.opts.onRename || n.type === TP) return name;
-    if (this.renaming !== n.id) {
-      return `<div class="mt-1 flex items-start gap-1.5"><div class="min-w-0 flex-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
-        <button type="button" data-rename-act="edit" aria-label="Rename ${esc(n.label)}" title="Rename" class="mt-0.5 shrink-0 rounded p-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
-    }
-    const off = this.renameBusy ? ' disabled' : '';
-    return `<form data-rename-form class="mt-1" novalidate>
-        <input data-rename-input aria-label="New name" maxlength="120" value="${esc(n.label)}"${this.renameBusy ? ' readonly' : ''} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
-        <div class="mt-1.5 flex items-center gap-1.5">
-          <button type="submit" data-rename-act="save"${off} class="rounded bg-ink-100 px-2.5 py-0.5 text-[12px] font-semibold text-ink-900 disabled:opacity-60">${this.renameBusy ? 'Saving…' : 'Save'}</button>
-          <button type="button" data-rename-act="cancel"${off} class="rounded border border-ink-700 px-2.5 py-0.5 text-[12px] text-ink-300 hover:border-ink-300">Cancel</button>
-        </div>
-        ${this.renameError ? `<div role="alert" class="mt-1 text-[12px] text-red-300">${esc(this.renameError)}</div>` : ''}
-      </form>`;
-  }
   private startRename() {
     this.renaming = this.selected!.id; this.renameError = ''; this.renderDetail();
     const input = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'); input?.focus(); input?.select();
@@ -1183,40 +1231,85 @@ export class GraphNavigator {
       const again = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'); if (again) { again.value = name; again.focus(); }
     }
   }
+  // Merge by drag (opts.onMerge): the character under a dragged character, the pair awaiting confirmation, a merge in flight and
+  // its last refusal. Unlink (opts.onUnmerge): the member being unlinked and the last refusal, on the node it was shown under.
+  private mergeTarget: N | null = null;
+  private mergeDrag: N | null = null;
+  private mergeAsk: { a: N; into: N } | null = null;
+  private mergeBusy = false;
+  private mergeError = '';
+  private unlinkBusy: string | null = null;
+  private unlinkError: { node: string; message: string } | null = null;
+  private mergeTargetAt(dragged: N, p: { x: number; y: number }) {
+    if (!this.opts.onMerge || !isCast(dragged.type)) return null;
+    const under = this.hit(p, dragged);
+    return under && canMerge(dragged, under) ? under : null;
+  }
+  private startMergeDrag(n: N) {
+    if (this.mergeDrag || !this.opts.onMerge || !isCast(n.type)) return;
+    this.mergeDrag = n; this.refreshCollide();
+  }
+  private endMergeDrag() {
+    this.mergeTarget = null;
+    if (this.mergeDrag) { this.mergeDrag = null; this.refreshCollide(); }
+  }
+  private askMerge(a: N, into: N) {
+    if (this.mergeBusy) return;
+    this.mergeAsk = { a, into }; this.mergeError = '';
+    if (!this.panelOpen) this.setPanelOpen(true);
+    this.select(into);
+    const confirm = this.el.detail.querySelector<HTMLElement>('[data-merge-confirm]');
+    confirm?.scrollIntoView({ block: 'nearest' }); confirm?.querySelector<HTMLButtonElement>('[data-merge-act="confirm"]')?.focus({ preventScroll: true });
+  }
+  private endMerge() { this.mergeAsk = null; this.mergeError = ''; this.renderDetail(); }
+  private async confirmMerge() {
+    const ask = this.mergeAsk;
+    if (!ask || this.mergeBusy || !this.opts.onMerge) return;
+    this.mergeBusy = true; this.mergeError = ''; this.renderDetail();
+    try {
+      await this.opts.onMerge({ id: ask.a.id, type: ask.a.type, label: ask.a.label }, { id: ask.into.id, type: ask.into.type, label: ask.into.label });
+      // The live feed carries the merged graph; the panel and tracks re-render now so the confirm closes at once.
+      this.mergeAsk = null; this.mergeBusy = false; this.renderDetail(); this.renderVis(); this.opts.onViewChange?.();
+    } catch (error) {
+      this.mergeBusy = false; this.mergeError = (error as Error)?.message || 'The two could not be merged.'; this.renderDetail();
+      this.el.detail.querySelector<HTMLButtonElement>('[data-merge-act="confirm"]')?.focus();
+    }
+  }
+  private async unlink(memberId: string) {
+    const n = this.selected;
+    if (!n || this.unlinkBusy || !this.opts.onUnmerge) return;
+    const member = otherNames(this.opts.identityOf?.(n.id), n.id).find(m => m.id === memberId);
+    if (!member) return;
+    this.unlinkBusy = member.id; this.unlinkError = null; this.renderDetail();
+    try {
+      await this.opts.onUnmerge({ id: member.id, label: member.label });
+      this.unlinkBusy = null; this.renderDetail(); this.renderVis(); this.opts.onViewChange?.();
+    } catch (error) {
+      this.unlinkBusy = null; this.unlinkError = { node: n.id, message: (error as Error)?.message || `${member.label} could not be unlinked.` }; this.renderDetail();
+      this.el.detail.querySelector<HTMLButtonElement>(`[data-unmerge-act="${CSS.escape(member.id)}"]`)?.focus();
+    }
+  }
   private renderDetail() {
     if(this.pendingDetailScroll?.node!==this.selected)this.clearDetailScrollRestore();
     // Another node opened: a rename in progress on the old one is dropped (never applied to the new one).
     if (this.renaming && this.renaming !== this.selected?.id && !this.renameBusy) { this.renaming = null; this.renameError = ''; }
+    // Likewise a merge awaiting confirmation (or one whose dragged character has left the graph), and an old unlink refusal.
+    if (this.mergeAsk && !this.mergeBusy && (this.mergeAsk.into.id !== this.selected?.id || !this.nodes.has(this.mergeAsk.a.id))) { this.mergeAsk = null; this.mergeError = ''; }
+    if (this.unlinkError && this.unlinkError.node !== this.selected?.id) this.unlinkError = null;
     this.updatePanelMode();
     const n = this.selected;
     if (!n) { this.replacePanel(this.el.detail,'',false);this.detailNode=undefined; return; }
-    const nb = [...this.scopedNeighbours(n)].map(id => this.nodes.get(id)!);
-    const groups: Record<string, N[]> = {}; for (const m of nb) (groups[m.type] ??= []).push(m);
-    const tpl = (groups[TP] ?? []).sort((a, b) => a.timeIndex! - b.timeIndex!); delete groups[TP];
-    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([k, v]) => v !== undefined && v !== null && !hiddenProp(k, v));
-    const detailValue=(v:unknown):string=>Array.isArray(v)?v.map(detailValue).join(' · '):typeof v==='object'?JSON.stringify(v,null,2):String(v);
-    const html = `
-      ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
-      ${n.media?.length ? `
-        <section class="mb-4" aria-label="Linked media">
-          <div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Media · ${n.media.length}</div>
-          <div data-scroll-key="media-gallery" data-media-gallery class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
-            ${n.media.map(m=>`<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
-              <img src="${esc(m.thumbnail_url)}" alt="${esc(m.label||m.role)}" loading="lazy" class="h-28 w-full rounded-md object-contain" data-media-id="${esc(m.media_id)}">
-              <figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300" title="${esc(m.label||m.role)}">${esc(m.label||m.role)}</figcaption>
-              ${m.time_point?`<button data-node="${esc(m.time_point)}" class="px-1 text-[9px] text-focus hover:underline">Time point ${(this.nodes.get(m.time_point)?.timeIndex??0)+1}</button>`:''}
-              ${m.section==='profile'?'<span class="block px-1 text-[9px] text-ink-400">Profile reference</span>':''}
-            </figure>`).join('')}
-          </div>
-        </section>` : ''}
-      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
-      ${this.titleHtml(n)}
-      <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
-      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${esc(detailValue(v))}</span></div>`).join('')}</div>` : ''}
-      ${castLooksHtml(n.props?.identities, n.media, id => { const t = this.nodes.get(id)?.timeIndex; return t == null ? null : t + 1; })}
-      ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.timeIndex!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.timeIndex! + 1}</button>`).join('')}</div>` : ''}
-      ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
-        ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
+    // The panel's "Show all" and "Show script" toggles belong to the node they were opened on.
+    if (this.panelKeysNode !== n.id) { this.panelKeysNode = n.id; this.panelKeys.clear(); }
+    const ask = this.mergeAsk?.into.id === n.id ? this.mergeAsk : null;
+    const identity = this.opts.identityOf?.(n.id) ?? null;
+    const others = isCast(n.type) && this.opts.identityOf ? otherNames(identity, n.id) : [];
+    const html = detailHtml(this.panelView(identity), n, {
+      rename: this.opts.onRename && n.type !== TP ? { editing: this.renaming === n.id, busy: this.renameBusy, error: this.renameError } : null,
+      confirm: ask ? mergeConfirmHtml(ask.a, ask.into, this.mergeBusy, this.mergeError) : '',
+      identities: identitiesHtml(others, !!this.opts.onUnmerge, this.unlinkBusy, this.unlinkError?.node === n.id ? this.unlinkError.message : ''),
+      locked: this.renameBusy || this.mergeBusy || !!this.unlinkBusy,
+    });
     // A live update while the name is being typed keeps the typed text and the caret.
     const typing=this.renaming===n.id?this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'):null;
     const draft=typing&&{value:typing.value,focused:document.activeElement===typing,from:typing.selectionStart,to:typing.selectionEnd};
@@ -1224,6 +1317,51 @@ export class GraphNavigator {
     const field=draft&&changed?this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'):null;
     if(field&&draft){field.value=draft.value;if(draft.focused){field.focus();field.setSelectionRange(draft.from,draft.to);}}
     if(changed){const preview=this.el.detail.querySelector<HTMLImageElement>('[data-preview]');preview?.addEventListener('error',()=>preview.remove(),{once:true});}
+  }
+  // The details panel's view of the graph. Links keep their kinds here (the adjacency has none), rebuilt when the links change.
+  private panelKeys = new Set<string>();
+  private panelKeysNode: string | undefined;
+  private linkIndex: { of: L[]; size: number; map: Map<string, PanelLink[]> } | null = null;
+  private linksOf(id: string): PanelLink[] {
+    if (this.linkIndex?.of !== this.links || this.linkIndex.size !== this.links.length) {
+      const map = new Map<string, PanelLink[]>();
+      const add = (a: string, b: string, kind: string, out: boolean) => { let l = map.get(a); if (!l) map.set(a, (l = [])); l.push({ id: b, kind, out }); };
+      for (const l of this.links) { add(l.source.id, l.target.id, l.kind ?? '', true); add(l.target.id, l.source.id, l.kind ?? '', false); }
+      this.linkIndex = { of: this.links, size: this.links.length, map };
+    }
+    return this.linkIndex.map.get(id) ?? [];
+  }
+  private panelView(identity: PanelIdentity | null): PanelView {
+    return {
+      node: id => this.nodes.get(id),
+      neighbours: id => [...(this.adj.get(id) ?? [])],
+      scoped: id => { const n = this.nodes.get(id); return n ? [...this.scopedNeighbours(n)] : []; },
+      links: id => this.linksOf(id),
+      inView: tp => tp.timeIndex != null && this.inWindow(tp.timeIndex),
+      identity,
+      open: this.panelKeys,
+      script: this.opts.sourceLines ? {
+        text: id => this.scriptText.get(id),
+        waiting: id => this.scriptWait.has(id),
+        failed: id => this.scriptFailed.has(id),
+        want: ids => this.fetchScript(ids),
+      } : null,
+    };
+  }
+  // Script text per time point from opts.sourceLines: fetched on "Show script", kept until another graph loads. A failed fetch is not
+  // retried on every render (that would loop); hiding and showing the script again retries it.
+  private scriptText = new Map<string, string>();
+  private scriptWait = new Set<string>();
+  private scriptFailed = new Set<string>();
+  private fetchScript(ids: string[]) {
+    const want = ids.filter(id => !this.scriptText.has(id) && !this.scriptWait.has(id) && !this.scriptFailed.has(id)), ask = this.opts.sourceLines;
+    if (!want.length || !ask) return;
+    for (const id of want) this.scriptWait.add(id);
+    // The panel asks while it renders; the answer (or the failure) renders it again once its markup is in place.
+    queueMicrotask(() => { void Promise.resolve().then(() => ask(want))
+      .then(got => { for (const id of want) this.scriptText.set(id, typeof got?.[id] === 'string' ? got[id] : ''); })
+      .catch(error => { for (const id of want) this.scriptFailed.add(id); console.warn('Graph Navigator: the script text could not be loaded', error); })
+      .finally(() => { for (const id of want) this.scriptWait.delete(id); this.renderDetail(); }); });
   }
 }
 

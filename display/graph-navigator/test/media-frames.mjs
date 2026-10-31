@@ -212,7 +212,8 @@ try {
   assert.ok(slowProof.frames.maxGap>=80&&slowProof.frames.frames/((slowProof.frames.last-slowProof.frames.started)/1000)<20,'the real renderer also runs below 20fps');
   await dense.close();
   // Each image-bearing node is a colored frame: cast and props in a circle, places and time points in their picture's shape. Media history and the
-  // cast's encountered storyboard frames stay in a scrollable right detail panel.
+  // cast's encountered storyboard frames stay in the scrollable right details panel: the profile picture leads, six frames show,
+  // "Show all" opens the rest.
   const gallery=await browser.newPage({viewport:{width:1100,height:700}});
   gallery.on('pageerror',error=>errors.push(error.message));
   await gallery.route('**/media-harness.html',route=>route.fulfill({
@@ -225,38 +226,44 @@ try {
     window.nav=new GraphNavigator(document.querySelector('#graph'));
     window.galleryGraph={
       nodes:[{id:'character_ren',type:'L4.CAST',label:'Ren',thumbnail_url:thumb,thumbnail_ratio:0.6,
-        media:[{media_id:'media_portrait',thumbnail_url:thumb,role:'icon',label:'Profile',section:'profile'},
-          ...Array.from({length:12},(_,i)=>({media_id:'media_frame_'+i,thumbnail_url:thumb,role:'frame',label:'Frame '+i,section:'storyboard',time_point:'time_point_0001'}))]}],
+        media:[{media_id:'media_portrait',thumbnail_url:thumb+'#profile',role:'icon',label:'Profile',section:'profile'},
+          ...Array.from({length:12},(_,i)=>({media_id:'media_frame_'+i,thumbnail_url:thumb+'#frame-'+i,role:'frame',label:'Frame '+i,section:'storyboard',time_point:'time_point_0001'}))]}],
       timepoints:[{id:'time_point_0001',index:0,label:'Scene',thumbnail_url:thumb,thumbnail_ratio:1.777,
         media:[{media_id:'media_frame',thumbnail_url:thumb,role:'frame',label:'Storyboard frame'}]}],
       edges:[{source:'character_ren',target:'time_point_0001',kind:'time_point'}]};
     await window.nav.load(window.galleryGraph);
     window.nav.selectById('character_ren');
   },imageBase);
-  await gallery.waitForFunction(()=>document.querySelectorAll('[data-media-gallery] img').length===13);
+  await gallery.waitForFunction(()=>document.querySelectorAll('[data-media-gallery] img').length===6);
   const result=await gallery.evaluate(()=>{
     const n=window.nav.nodes.get('character_ren'),frame=window.nav.frameSize(n);
     const panel=document.querySelector('[data-detail]'),grid=panel.querySelector('[data-media-gallery]');
     return {selected:window.nav.snapshot().selected?.id,ratio:frame.w/frame.h,items:grid.querySelectorAll('img').length,
-      scrollable:grid.scrollHeight>grid.clientHeight,heading:panel.textContent};
+      hero:panel.querySelector('img[data-preview]')?.getAttribute('src'),more:panel.querySelector('[data-mwp-act="toggle"][data-key="media"]')?.textContent,
+      heading:panel.textContent};
   });
   assert.equal(result.selected,'character_ren');
   assert.ok(Math.abs(result.ratio-1)<.001,'a cast profile picture sits in a circle frame, whatever the picture\'s shape');
-  assert.equal(result.items,13);assert.equal(result.scrollable,true,'all contacted frames scroll in the sidebar');
+  assert.ok(result.hero?.endsWith('#profile'),'the profile reference leads the panel');
+  assert.equal(result.items,6);assert.equal(result.more,'Show all 12','the rest of the frames are one click away');
   assert.match(result.heading,/Time point 1/);
+  await gallery.locator('[data-panel-toggle]').click();
+  await gallery.locator('[data-detail] [data-mwp-act="toggle"][data-key="media"]').click();
+  await gallery.waitForFunction(()=>document.querySelectorAll('[data-media-gallery] img').length===12);
   await gallery.evaluate(async()=>{
-    const grid=document.querySelector('[data-media-gallery]');grid.scrollTop=140;
-    window.galleryBefore={view:window.nav.captureView(),scroll:grid.scrollTop};
-    window.galleryGraph.nodes[0].media.push({media_id:'media_new',thumbnail_url:window.galleryGraph.nodes[0].thumbnail_url,role:'frame',section:'storyboard',label:'New frame'});
+    const panel=document.querySelector('[data-detail]');panel.scrollTop=140;
+    window.galleryBefore={view:window.nav.captureView(),scroll:panel.scrollTop,scrollable:panel.scrollHeight>panel.clientHeight};
+    window.galleryGraph.nodes[0].media.push({media_id:'media_new',thumbnail_url:window.galleryGraph.nodes[0].thumbnail_url+'#new',role:'frame',section:'storyboard',label:'New frame'});
     await window.nav.sync(window.galleryGraph);
   });
-  const after=await gallery.evaluate(()=>({view:window.nav.captureView(),scroll:document.querySelector('[data-media-gallery]').scrollTop,
+  const after=await gallery.evaluate(()=>({view:window.nav.captureView(),scroll:document.querySelector('[data-detail]').scrollTop,
     count:document.querySelectorAll('[data-media-gallery] img').length}));
   const before=await gallery.evaluate(()=>window.galleryBefore);
+  assert.equal(before.scrollable,true,'all contacted frames scroll in the sidebar');
   assert.equal(after.view.selected,before.view.selected);
   assert.deepEqual(after.view.camera,before.view.camera);
-  assert.equal(after.scroll,before.scroll,'incremental media append preserves gallery scroll');
-  assert.equal(after.count,14);
+  assert.equal(after.scroll,before.scroll,'incremental media append preserves the details scroll');
+  assert.equal(after.count,13,'an open "Show all" stays open across a live update');
   await gallery.close();
   assert.deepEqual(errors, []);
   console.log('PASS: preview refresh without blanking; canonical time indices, TP7 view/selection, passive layout, reorder/removal and settled restoration.');
