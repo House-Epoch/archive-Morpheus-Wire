@@ -64,6 +64,8 @@ Work happens inside the open workspace (its time points, in its own running orde
 - **Deterministic media.** Prompts are the code-filled templates of the route table; inputs go in the decided order
   (storyboard: layout sheet → location sheet → cast sheet → prop sheet → style reference; video: director board →
   location sheet → cast sheet → prop sheet, no style reference). Video renders at 480p unless the person asks for more.
+  A clip's video prompt is written per board by one model call from the board picture and its time points, frozen on the clip item
+  (`read_wave` item.video_prompt) and shown before approval; prepare uses it as written.
 - **Tagged and clean copies.** Generation gets the tagged copy (the node's name burned in; the style reference's STYLE
   REFERENCE ONLY band); the person only ever sees and downloads the clean copy.
 - **Newest request wins** for media jobs: a newer request for the same output cancels an older one still queued; one

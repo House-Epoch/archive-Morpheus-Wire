@@ -1,0 +1,263 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { executionTools } from '../src/core/tools/execution.js';
+import { waveItems, waveItemRequest } from '../src/core/execution/waves.js';
+import { basisOf, boardSlices, boardVideoPrompt, loadVideoPromptPreset, openaiVideoPrompter, VIDEO_PROMPT_MODEL } from '../src/core/execution/video-prompt.js';
+import { beatWindow } from '../src/core/execution/routes.js';
+import { stack } from './stack.js';
+import { users } from './helpers.js';
+import * as executionModule from '../src/core/tools/execution.js';
+
+// The clip's video prompt (Nik 2026-10-31): one OpenAI vision call per director board, written when the wave is frozen, used at prepare.
+// Fakes only: a fake fetch for the Responses API, a fake wave store, Story Atom and media store. Nothing is paid, nothing leaves the machine.
+const OWNER = 'user_julie_writer', PROJECT = 'project_julie', WS = 'workspace_trailer', WAVE = 'wave_' + '1'.repeat(32);
+const media = n => 'media_' + String(n).repeat(32).slice(0, 32);
+const BOARD = 'time_point_0001', DIR_BOARD = media('d'), OTHER_BOARD = media('e'), STYLE = media('s');
+const png = (width = 640, height = 360) => sharp({ create: { width, height, channels: 3, background: '#406080' } }).png().toBuffer();
+const tp = (n, extra = {}) => ({ time_point: 'time_point_000' + n, source: 'Source line ' + n + '.', action: 'Action ' + n + '.', dialogue: [], cast: ['character_mara_quill'], props: ['prop_brass_key'], location: 'location_lighthouse', time_of_day: 'dusk', ...extra });
+const BI = {
+  node: BOARD, style_line: 'Graphic noir.', location: { node: 'location_lighthouse', name: 'The Lighthouse' }, props: [{ node: 'prop_brass_key', name: 'Brass Key' }],
+  cast: [{ node: 'character_mara_quill', name: 'Mara Quill', billing: 1, sheet: 'skip',
+    motion: [{ name: 'run', movement: 'runs up the stairs', intensity: 'fast', time_points: ['time_point_0001', 'time_point_0002'], per_time_point: [{ time_point: 'time_point_0001', movement: 'sprints', intensity: 'high' }, { time_point: 'time_point_0002', movement: 'slows', intensity: 'low' }] }],
+    states: [{ name: 'soaked', wardrobe: 'yellow oilskin coat', time_points: ['time_point_0002', 'time_point_0003'] }] }],
+  time_points: [tp(1), tp(2, { dialogue: [{ speaker: 'Mara Quill', line: 'Who left the light on?' }] }), tp(3), tp(4)],
+};
+const OK = text => ({ id: 'resp_1', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 10, output_tokens: 20 } });
+const fakeFetch = (reply = OK('0-8s: Mara Quill sprints.'), status = 200) => {
+  const f = async (url, init) => { f.calls.push({ url, init, body: JSON.parse(init.body) }); return { ok: status < 400, status, json: async () => reply }; };
+  f.calls = [];
+  return f;
+};
+
+// ---------------------------------------------------------------- preset, prompter
+test('the preset loads: v1 is the latest and has its text; an unknown version is refused', () => {
+  const p = loadVideoPromptPreset();
+  assert.equal(p.version, 'v1');
+  assert.ok(p.text.startsWith('You write the video prompt for ONE clip') && p.text.length > 1000);
+  assert.equal(loadVideoPromptPreset('v1').text, p.text);
+  assert.throws(() => loadVideoPromptPreset('latest'), /video_prompt_preset_unknown/);
+  assert.throws(() => loadVideoPromptPreset('v99'));
+});
+
+test('the prompter is null without OPENAI_API_KEY', () => {
+  assert.equal(openaiVideoPrompter({}, fakeFetch()), null);
+});
+
+test('the prompter posts one Responses call: model, medium effort, preset as instructions, slices and a downscaled png board', async () => {
+  const f = fakeFetch(OK('  **0-8s:** Mara Quill sprints.\n\n8-16s: She slows.  '));
+  const prompter = openaiVideoPrompter({ OPENAI_API_KEY: 'sk-test' }, f);
+  const slices = [{ window: '0-8s', verbatim: 'x' }];
+  const out = await prompter({ instructions: 'THE PRESET', slices, image: await png(3200, 1600) });
+  assert.equal(f.calls.length, 1);
+  const { url, init, body } = f.calls[0];
+  assert.equal(url, 'https://api.openai.com/v1/responses');
+  assert.equal(init.headers.authorization, 'Bearer sk-test');
+  assert.deepEqual([body.model, body.reasoning, body.instructions, body.max_output_tokens], [VIDEO_PROMPT_MODEL, { effort: 'medium' }, 'THE PRESET', 6000]);
+  assert.equal(VIDEO_PROMPT_MODEL, 'gpt-6-luna');
+  const [text, image] = body.input[0].content;
+  assert.equal(body.input[0].role, 'user');
+  assert.deepEqual([text.type, text.text, image.type, image.detail], ['input_text', JSON.stringify(slices), 'input_image', 'high']);
+  assert.ok(image.image_url.startsWith('data:image/png;base64,'));
+  const meta = await sharp(Buffer.from(image.image_url.split(',')[1], 'base64')).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ['png', 2048, 1024], 'fit inside 2048');
+  assert.deepEqual(out, { text: '0-8s: Mara Quill sprints. 8-16s: She slows.', model: 'gpt-6-luna', usage: { input_tokens: 10, output_tokens: 20 }, response_id: 'resp_1' });
+});
+
+test('the prompter: base url and model overrides; an error status and an empty answer are plain errors; the text is capped', async () => {
+  const f = fakeFetch(OK('word '.repeat(1000)));
+  const out = await openaiVideoPrompter({ OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://oa.test/v9', OPENAI_VIDEO_PROMPT_MODEL: 'gpt-x' }, f)({ instructions: 'i', slices: [], image: await png() });
+  assert.equal(f.calls[0].url, 'https://oa.test/v9/responses');
+  assert.equal(f.calls[0].body.model, 'gpt-x');
+  assert.ok(out.text.length <= 2400);
+  const bad = openaiVideoPrompter({ OPENAI_API_KEY: 'k' }, fakeFetch({ error: { code: 'rate_limit_exceeded' } }, 429));
+  await assert.rejects(async () => bad({ instructions: 'i', slices: [], image: await png() }), err => err.message === 'video_prompt_failed' && err.status === 502 && err.details.status === 429 && err.details.code === 'rate_limit_exceeded');
+  const empty = openaiVideoPrompter({ OPENAI_API_KEY: 'k' }, fakeFetch({ output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] }));
+  await assert.rejects(async () => empty({ instructions: 'i', slices: [], image: await png() }), err => err.message === 'video_prompt_empty');
+});
+
+// ---------------------------------------------------------------- slices
+test('boardSlices: four windows 0-8 / 8-16 / 16-24 / 24-30, verbatim words, names, movement and states; empty fields left out', () => {
+  const slices = boardSlices(BI, 30);
+  assert.deepEqual(slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
+  assert.equal(beatWindow(3, 30).join('-'), '24-30');
+  assert.equal(slices[0].verbatim, 'Source line 1.');
+  assert.deepEqual(slices[1].dialogue, [{ speaker: 'Mara Quill', line: 'Who left the light on?' }]);
+  assert.ok(!('dialogue' in slices[0]), 'no dialogue, no field');
+  assert.deepEqual([slices[0].cast, slices[0].props, slices[0].location, slices[0].time_of_day], [['Mara Quill'], ['Brass Key'], 'The Lighthouse', 'dusk']);
+  assert.deepEqual(slices[0].movement, [{ who: 'Mara Quill', movement: 'sprints', intensity: 'high' }]);
+  assert.deepEqual(slices[1].movement, [{ who: 'Mara Quill', movement: 'slows', intensity: 'low' }]);
+  assert.ok(!('movement' in slices[2]) && !('states' in slices[0]));
+  assert.deepEqual(slices[2].states, [{ who: 'Mara Quill', state: 'soaked', wardrobe: 'yellow oilskin coat' }]);
+  assert.equal(boardSlices({ node: 'b', time_points: [{ time_point: 'time_point_0001', cast: ['character_old_ned'] }] })[0].cast[0], 'Old Ned', 'an unnamed node is prettified');
+});
+
+test('basisOf is stable for the same preset, board and slices and changes with each', () => {
+  const s = boardSlices(BI, 30), base = basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s });
+  assert.match(base, /^[0-9a-f]{64}$/);
+  assert.equal(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: boardSlices(BI, 30) }));
+  assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s }));
+  assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: OTHER_BOARD, slices: s }));
+  assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s.slice(1) }));
+});
+
+// ---------------------------------------------------------------- the wave freezes it
+// A fake service: wave store (list/read), Story Atom, the media store with the board's links and one picture.
+function harness({ videoPrompter, links = { [BOARD]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] }, waves = [], bi = BI } = {}) {
+  const h = { logs: [], waves, links, prepared: [], bi };
+  h.ctx = {
+    owner: OWNER, config: {}, videoPrompter, log: e => h.logs.push(e),
+    repo: {
+      wave: async (owner, action, p) => {
+        if (action === 'list') return { waves: h.waves };
+        if (action === 'read') return h.waves.find(w => w.wave_id === p.wave_id) ?? null;
+        if (action === 'storyboard_read') return { board: p.board, approved: true };
+        throw new Error('unexpected ' + action);
+      },
+      media: async (owner, action, p) => {
+        if (action === 'node_links') return { links: h.links[p.node] ?? [] };
+        if (action === 'media_capability') return { status: 'ready', media_id: p.media_id, object_path: 'o/' + p.media_id };
+        throw new Error('unexpected ' + action);
+      },
+      download: async () => h.picture ??= await png(),
+    },
+    storyAtom: {
+      requiredMedia: async () => [{ node: BOARD, slot: 'clip', kind: 'board', time_points: h.bi.time_points.map(t => t.time_point) }],
+      boardInputs: async () => h.bi,
+    },
+  };
+  return h;
+}
+const prompter = (text = 'GENERATED: 0-8s Mara Quill sprints up the stairs.') => { const f = async args => { f.calls.push(args); return { text, model: 'gpt-6-luna', usage: { total_tokens: 5 } }; }; f.calls = []; return f; };
+const output = h => waveItems(h.ctx, PROJECT, WS, 'output');
+
+test('an output wave puts video_prompt on the clip item with ONE call: preset as instructions, slices, the board picture', async () => {
+  const vp = prompter(), h = harness({ videoPrompter: vp });
+  const { items } = await output(h);
+  const clip = items.find(i => i.route === 'clip');
+  assert.equal(vp.calls.length, 1);
+  assert.equal(vp.calls[0].instructions, loadVideoPromptPreset().text);
+  assert.deepEqual(vp.calls[0].slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
+  assert.equal((await sharp(vp.calls[0].image).metadata()).width, 640);
+  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v1', 'gpt-6-luna', DIR_BOARD]);
+  assert.match(clip.video_prompt.basis, /^[0-9a-f]{64}$/);
+  assert.ok(!Number.isNaN(Date.parse(clip.video_prompt.made_at)));
+  assert.ok(JSON.stringify(clip.video_prompt).length < 4096);
+  const made = h.logs.find(e => e.event === 'video_prompt_made');
+  assert.deepEqual([made.board, made.model, made.basis], [BOARD, 'gpt-6-luna', clip.video_prompt.basis]);
+});
+
+test('a second freeze with a wave already holding the same basis makes zero calls and returns the identical record', async () => {
+  const first = harness({ videoPrompter: prompter() });
+  const frozen = (await output(first)).items.find(i => i.route === 'clip');
+  const vp = prompter('SHOULD NOT BE USED');
+  const again = harness({ videoPrompter: vp, waves: [{ wave_id: WAVE, workspace_id: WS, wave: 'output', items: [frozen] }] });
+  const item = (await output(again)).items.find(i => i.route === 'clip');
+  assert.equal(vp.calls.length, 0);
+  assert.deepEqual(item.video_prompt, frozen.video_prompt);
+  // A changed time point is a new basis: one new call.
+  const changed = harness({ videoPrompter: vp, waves: again.waves, bi: { ...BI, time_points: [tp(1, { source: 'Another line.' }), ...BI.time_points.slice(1)] } });
+  await output(changed);
+  assert.equal(vp.calls.length, 1);
+});
+
+test('a failed call leaves the item without video_prompt, logs the error, and the wave still comes back', async () => {
+  const boom = async () => { throw Object.assign(Error('video_prompt_failed'), { status: 502, details: { status: 500, code: 'server_error' } }); };
+  const h = harness({ videoPrompter: boom });
+  const { items } = await output(h);
+  const clip = items.find(i => i.route === 'clip');
+  assert.ok(clip && !('video_prompt' in clip));
+  const failed = h.logs.find(e => e.event === 'video_prompt_failed');
+  assert.deepEqual([failed.node, failed.error, failed.details.code], [BOARD, 'video_prompt_failed', 'server_error']);
+});
+
+test('no prompter, or no director board: no call, no video_prompt, the skip is logged', async () => {
+  const none = harness({ videoPrompter: null });
+  assert.ok(!('video_prompt' in (await output(none)).items.find(i => i.route === 'clip')));
+  assert.equal(none.logs[0].event, 'video_prompt_skipped');
+  const vp = prompter(), noBoard = harness({ videoPrompter: vp, links: {} });
+  assert.ok(!('video_prompt' in (await output(noBoard)).items.find(i => i.route === 'clip')));
+  assert.equal(vp.calls.length, 0);
+  assert.deepEqual(noBoard.logs.map(e => [e.event, e.reason]), [['video_prompt_skipped', 'no_director_board']]);
+  assert.equal(await boardVideoPrompt({ videoPrompter: null }, { bi: BI, director_board: DIR_BOARD }), null);
+});
+
+// ---------------------------------------------------------------- prepare uses it
+const prepareWave = executionModule.executionTools.find(t => t.name === 'prepare_wave_item');
+const TOOL = { name: 'generate_video', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
+  prompt: { type: 'string' }, model: { type: 'string' }, duration: { type: 'number' }, medias: { type: 'array' } } } } } };
+
+async function prepareHarness({ video_prompt, links }) {
+  const frozen = harness({ videoPrompter: prompter() });
+  const item = (await output(frozen)).items.find(i => i.route === 'clip');
+  const h = harness({ videoPrompter: null, links, waves: [{ wave_id: WAVE, workspace_id: WS, wave: 'output', state: 'approved', version: 1, jobs: [],
+    items: [video_prompt === undefined ? item : (({ video_prompt: _, ...rest }) => (video_prompt ? { ...rest, video_prompt } : rest))(item)] }] });
+  h.item = item;
+  h.ctx.providers = { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) };
+  const base = h.ctx.repo.media;
+  let derived = 0;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'audio_get' ? { a1: null } : action === 'derived_reserve' ? { media_id: media(++derived), object_path: 'd/' + derived }
+    : action === 'derive_finalize' ? { media_id: p.media_id } : base(owner, action, p));
+  h.ctx.repo.store = async () => {};
+  h.ctx.repo.execution = async (owner, action, p) => { h.prepared.push(p); return { job_id: 'job_1', project_id: PROJECT, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] }; };
+  h.ctx.storyAtom.graphFields = async () => ({ style_ref: STYLE, media_style: 'media_style' });
+  h.ctx.storyAtom.linkMedia = async () => ({ delivered: true, held: false });
+  h.ctx.config = { executionEnabled: true };
+  return h;
+}
+const prepare = h => prepareWave.run(h.ctx, prepareWave.input.parse({ project_id: PROJECT, wave_id: WAVE, item: h.item.key, idempotency_key: 'video-prompt-0001' }));
+const LINKS = { [BOARD]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] };
+
+test('waveItemRequest carries the frozen video_prompt', async () => {
+  const h = await prepareHarness({ links: LINKS });
+  const request = await waveItemRequest(h.ctx, { project_id: PROJECT, wave_id: WAVE, item_key: h.item.key });
+  assert.deepEqual(request.video_prompt, h.item.video_prompt);
+});
+
+test('prepare: the prompt is the [ImageN] header then the generated text, not the beat lines; the inputs are unchanged', async () => {
+  const h = await prepareHarness({ links: LINKS });
+  await prepare(h);
+  const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
+  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. GENERATED: 0-8s Mara Quill sprints up the stairs.'), prompt);
+  assert.ok(!prompt.includes('Source line 1') && !prompt.includes('Action 1') && !prompt.includes('speaks aloud on camera'), 'the hand-composed beats are not used');
+  assert.ok(prompt.includes('Graphic noir.'), 'the style line stays');
+  assert.deepEqual(spec.inputs.map(i => i.media_id), [DIR_BOARD, STYLE]);
+  assert.deepEqual(spec.video_prompt, { preset: 'v1', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
+  assert.equal(spec.arguments.params.duration, 30);
+});
+
+test('prepare: a director board that is not the one the prompt was written from is refused (board_changed) before anything is prepared', async () => {
+  const h = await prepareHarness({ links: { [BOARD]: [{ slot: 'director_board', role: 'board', media_id: OTHER_BOARD, is_stale: false }] } });
+  await assert.rejects(prepare(h), err => err.message === 'board_changed' && err.status === 409 && err.details.reason === 'director_board_changed' && err.details.approved === DIR_BOARD && err.details.now === OTHER_BOARD);
+  assert.equal(h.prepared.length, 0);
+});
+
+test('prepare: an item with no video_prompt keeps the old composition exactly (the beat lines with their windows)', async () => {
+  const h = await prepareHarness({ video_prompt: null, links: LINKS });
+  await prepare(h);
+  const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
+  assert.ok(prompt.includes('[Image2] is the Style Reference Sheet. 0–8s: Action 1. 8–16s: Action 2. Mara Quill speaks aloud on camera: "Who left the light on?" 16–24s: Action 3. 24–30s: Action 4.'), prompt);
+  assert.ok(!('video_prompt' in spec));
+});
+
+test('the tool list still exposes prepare_wave_item and beatWindow stays exported from tools/execution.js', () => {
+  assert.ok(executionTools.some(t => t.name === 'prepare_wave_item'));
+  assert.equal(executionModule.beatWindow, beatWindow);
+});
+
+// ---------------------------------------------------------------- the stored wave
+test('the real wave store keeps video_prompt on the item (request, read, list) and a second freeze finds it by basis', async t => {
+  const s = await stack(); t.after(s.close);
+  const vp = prompter(), h = harness({ videoPrompter: vp });
+  const item = (await output(h)).items.find(i => i.route === 'clip');
+  const w = await s.repo.wave(users[0], 'request', { project_id: PROJECT, workspace_id: WS, wave: 'output', items: [item], idempotency_key: 'video-prompt-wave-0001' });
+  assert.deepEqual(w.items[0].video_prompt, item.video_prompt);
+  assert.deepEqual((await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: w.wave_id })).items[0].video_prompt, item.video_prompt);
+  const again = harness({ videoPrompter: vp });
+  again.ctx.repo.wave = (owner, action, p) => (action === 'list' ? s.repo.wave(users[0], action, p) : Promise.reject(Error('unexpected ' + action)));
+  const reused = (await output(again)).items.find(i => i.route === 'clip');
+  assert.equal(vp.calls.length, 1, 'the listed wave held the basis: no second call');
+  assert.deepEqual(reused.video_prompt, item.video_prompt);
+  // The same request again (idempotent retry) matches the stored items exactly.
+  assert.equal((await s.repo.wave(users[0], 'request', { project_id: PROJECT, workspace_id: WS, wave: 'output', items: [reused], idempotency_key: 'video-prompt-wave-0001' })).wave_id, w.wave_id);
+});

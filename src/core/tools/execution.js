@@ -221,13 +221,13 @@ async function prepareClipItem(ctx, p, request) {
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'clip', node: bi.node, grounding: p.grounding_media });
-  const { compose } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
-  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   const { slot } = await currentSlots(ctx, p.project_id, bi.node, request.workspace_id);
   const dirBoard = slot('director_board');
   // Nik 2026-10-31: the video prompt frozen on the approved item was written from one director board; a changed board refuses it.
   const frozen = request.video_prompt?.text ? request.video_prompt : null;
   if (frozen && frozen.director_board !== dirBoard) throw coded('board_changed', 409, { reason: 'director_board_changed', approved: frozen.director_board ?? null, now: dirBoard ?? null });
+  const { compose } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
     await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
   }
