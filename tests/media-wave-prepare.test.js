@@ -39,7 +39,7 @@ function harness({ wave = fakeWave(), graph = GRAPH, links = { character_julie: 
   h.spec = i => h.prepared[i ?? h.prepared.length - 1].spec;
   h.ctx = {
     owner: OWNER, config: {},
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
     repo: {
       wave: async (owner, action, p) => {
         if (action !== 'read') throw new Error('unexpected ' + action);
@@ -65,13 +65,14 @@ function harness({ wave = fakeWave(), graph = GRAPH, links = { character_julie: 
   return h;
 }
 // The caller's whole input: wave, item and idempotency key. Anything else is refused by the schema.
-const call = (h, extra = {}) => prepareTool.run(h.ctx, prepareTool.input.parse({ project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001', ...extra }));
+const call = (h, extra = {}) => prepareTool.run(h.ctx, prepareTool.input.parse({ project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001', provider: 'higgsfield', ...extra }));
 const code = (promise, expected) => assert.rejects(promise, err => err.message === expected, expected);
 
 // ---------------------------------------------------------------- the caller supplies no route, node, inputs, fields or arguments
 test('the schema takes the wave, the item, the provider and an idempotency key; nothing the graph should supply', () => {
   const base = { project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001' };
-  assert.equal(prepareTool.input.parse(base).provider, 'higgsfield', 'the provider defaults to Higgsfield');
+  assert.equal(prepareTool.input.parse(base).provider, undefined, 'the provider is optional: left out, the server picks the native route');
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'runway' }).success, false, 'Runway has no input/output bridge: refused at the schema');
   for (const field of ['route', 'node', 'parent_node', 'inputs', 'graph', 'arguments', 'prompt', 'prompt_field', 'tool', 'time_point', 'association', 'output_key']) {
     assert.equal(prepareTool.input.safeParse({ ...base, [field]: 'caller value' }).success, false, field + ' is not a caller field');
   }

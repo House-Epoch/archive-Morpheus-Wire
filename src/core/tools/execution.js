@@ -20,6 +20,11 @@ const project = { project_id: projectId };
 const job = { ...project, job_id: jobId };
 const version = { expected_version: z.number().int().positive() };
 const provider = z.enum(['higgsfield', 'runway']);
+// A job runs on Higgsfield (the person's connected account) or on Morpheus Wire's own native route; Runway has no input/output bridge here
+// (PROVIDER_IO), so it is not offered. Optional: left out, the server picks the native route (execution/native.js selectRoute).
+const jobProvider = z.literal('higgsfield').optional();
+const PROVIDER_OPTIONAL = 'provider is OPTIONAL: leave it out and Morpheus Wire makes the media on its own native routes (images on Replicate Nano Banana 2.1, clips on Seedance with its own Higgsfield key, nothing for the person to connect); ' +
+  'name higgsfield only when the person has connected their own Higgsfield account and you want it to pay. ';
 // A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
 const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // An input: the provider medias role and the Morpheus media item it carries. A reference, icon, state, sheet or style reference
@@ -380,7 +385,8 @@ export const executionTools = [
         schema_hash: toolContractHash(t), offset: p.offset, content: json.slice(p.offset, p.offset + p.length), total_characters: json.length,
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
-    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes) for a free-form edit. ' +
+    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes) for a free-form edit. ' + PROVIDER_OPTIONAL +
+      'tool is optional too (the tool of the route: generate_image or generate_video). ' +
       'Wave items use prepare_wave_item, which takes the route, inputs and fields from the approved wave and the graph; a wave item given here is still checked against the wave. ' +
       'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, appearance, age, wardrobe, mark, look, states, contents, lighting, style_line; ' +
       'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); location_draft takes an optional step exploration (image 1, the person\'s picked picture of the place); the service adds the template as image 1 of a cast turnaround; ' +
@@ -390,7 +396,7 @@ export const executionTools = [
       'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
       '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). ' +
       'grounding_media (optional) links grounding pictures or a video to the node first (location_draft: top_down, left, right; storyboard: cells; clip: video), then the route reads them; keys that do not fit the route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
-    input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider, tool: z.string().min(1).max(128),
+    input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider: jobProvider, tool: z.string().min(1).max(128).optional(),
       prompt: z.string().min(1).max(32000).optional(), graph: graphFields.optional(), node: nodeId.optional(), parent_node: nodeId.optional(), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
       arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
@@ -408,13 +414,13 @@ export const executionTools = [
       return prepareProviderJob(ctx, job);
     } },
   { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
-    description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
+    description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' + PROVIDER_OPTIONAL +
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +
       'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. ' +
       'grounding_media (optional) links grounding pictures or a video to the item\'s node first (location_draft: top_down, left, right; storyboard: cells; clip: video); keys that do not fit the item\'s route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
-    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: provider.default('higgsfield'), grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
+    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: jobProvider, grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
-    description: 'Read the durable job state. response_received does not mean media is ready.',
+    description: 'Read the durable job state. response_received does not mean media is ready. A job made on a native route (no connected provider) also shows native and usage: its owner, route, model, estimate and the amount the provider reported when it sent one.',
     input: z.object(job).strict(), run: readProviderJob },
   { ...write, name: 'execute_provider_job', title: 'Submit an approved provider job once', openWorld: true,
     description: 'Submit one unexpired, approved frozen request (the queue runner does this on its own). Refused while Story Atom is unreachable: nothing new starts then. ' +

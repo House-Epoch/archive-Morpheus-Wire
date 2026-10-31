@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import {reviewWaveInput,confirmWaveInput,reviewConversationWave,confirmConversationWave} from './execution/conversation-approval.js';
+import {reviewWaveInput,confirmWaveInput,approveWaveInput,reviewConversationWave,confirmConversationWave,approveFrozenWave} from './execution/conversation-approval.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
 import { isUserId, jobId, projectId, waveId, workspaceId } from './ids.js';
@@ -73,6 +73,9 @@ export function internalRoutes(app, deps) {
     return withPress(ctx, { action: 'frame_regenerate', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, work);
   }));
   app.post('/internal/review_wave',serviceAuth(config),run((req,res)=>reviewConversationWave(ctxFor(res),reviewWaveInput.parse(req.body))));
+  // An agent's own approval of one frozen wave (also a generate_all wave). Same auth as confirm_wave; no presentation_id, press_id or verify callback.
+  //   POST /internal/approve_wave {project_id, workspace_id, wave_id, manifest_hash, expected_version, estimate_credits, items_hash} -> the canonical approved wave + price
+  app.post('/internal/approve_wave',serviceAuth(config),run((req,res)=>approveFrozenWave(ctxFor(res),approveWaveInput.parse(req.body))));
   app.post('/internal/confirm_wave',serviceAuth(config),run((req,res)=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body))));
   app.post('/internal/approve', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = approval.parse(req.body), owner = res.locals.owner;

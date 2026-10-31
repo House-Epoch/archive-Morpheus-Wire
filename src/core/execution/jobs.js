@@ -3,6 +3,7 @@ import { toolContractHash, validateProviderArguments } from './provider-session.
 import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
+import { selectRoute, toolsOf, nativeSpec, usageAtSubmit, usageOf, withSession } from './native.js';
 import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
@@ -38,6 +39,8 @@ export function jobView(job) {
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
     // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
     provider_reported_amount: providerReportedAmount(job.response),
+    // A native job (Morpheus Wire's own route, no connected provider): who it was made for, the route, the model and its estimate; null otherwise.
+    native: job.spec.native ?? null, usage: usageOf(job),
     inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
     association: job.spec.association || null, wave_id: job.wave_id || null, item_key: job.item_key || null,
     // A transport response is NOT media. Only ingested outputs are persisted.
@@ -290,7 +293,10 @@ export async function prepareProviderJob(ctx, p) {
   if (!preset && !p.prompt) throw fail('invalid_request');
   const dissect = dissectFor(p);
   if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
-  const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
+  // THE route choice (native.js): the connected provider when the person has it and the agent named it, else the route's native engine.
+  const selection = await selectRoute(ctx, { route: p.route, provider: p.provider });
+  const toolName = p.tool ?? base.tool;
+  const tool = (await toolsOf(ctx, selection, providerTools)).find(t => t.name === toolName);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
   let prompt = p.prompt, route = base, answer = {}, readInputs = null;
@@ -329,7 +335,7 @@ export async function prepareProviderJob(ctx, p) {
   }
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {
-    ioFor(p.provider);
+    ioFor(selection.provider);
     if (promptSchema(tool.inputSchema, medias_field)?.type !== 'array') throw fail('provider_medias_field_invalid');
     if (medias_field.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args) !== undefined) throw fail('provider_medias_conflict');
     args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.media_id })));
@@ -340,10 +346,11 @@ export async function prepareProviderJob(ctx, p) {
   const association = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
-      kind: 'morpheus.provider_request/v2', provider: p.provider, route: p.route, tool: p.tool, tool_description: tool.description || '',
+      kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
       arguments: args, schema_hash: toolContractHash(tool),
       // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
-      ...(ctx.replicate && p.tool === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
+      ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
+      ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
       // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
@@ -367,8 +374,7 @@ export async function executeProviderJob(ctx, p) {
   // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
   if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
   storyAtomUp(ctx);
-  const provider = providerFor(existing.spec.provider);
-  return ctx.providers.session(provider, ctx.owner, async session => {
+  return withSession(ctx, existing.spec, async session => {
     const tools = await session.tools();
     const tool = tools.find(t => t.name === existing.spec.tool);
     if (!tool || toolContractHash(tool) !== existing.spec.schema_hash) throw fail('provider_contract_changed', 409);
@@ -384,7 +390,7 @@ export async function executeProviderJob(ctx, p) {
     const claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
     try {
       const response = replicate ? await ctx.replicate.submit(args.params) : await session.call(claimed.spec.tool, args);
-      return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response }));
+      return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response: usageAtSubmit(ctx, claimed, response) }));
     } catch {
       // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
       try {
@@ -533,7 +539,7 @@ export async function collectProviderJob(ctx, p) {
     throw fail('provider_receipt_unrecognized', 502);
   }
   // A Replicate prediction is read with GET /v1/predictions/{id} (reads only); everything else with the provider's own status tool.
-  const statuses = replicate ? await ctx.replicate.statuses(ids) : await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
+  const statuses = replicate ? await ctx.replicate.statuses(ids) : await withSession(ctx, job.spec, async session => {
     const poll = (await session.tools()).find(t => t.name === io.pollTool);
     if (!poll) throw fail('provider_tool_not_found', 404);
     const args = { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: Math.min(p.wait_seconds ?? 0, io.maxWaitSeconds) };
@@ -542,7 +548,8 @@ export async function collectProviderJob(ctx, p) {
   });
   const running = statuses.filter(s => s.state === 'running');
   if (running.length) return stillRunning(ctx, job, statuses, running.length);
-  const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: n ? s.job_id + ':' + n : s.job_id, url })) : []));
+  // A native job's id belongs to Morpheus Wire's own account: it is never offered to a person's provider as a reusable job id (provider-io.js).
+  const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: (job.spec.native ? 'native:' : '') + (n ? s.job_id + ':' + n : s.job_id), url })) : []));
   if (!outputs.length) {
     if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed');
     job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_output_missing' });
@@ -628,6 +635,7 @@ export async function checkClipDialogue(ctx, job, file) {
     const spec = { kind: 'morpheus.provider_request/v2', provider: job.spec.provider, route: 'clip_extend', tool: job.spec.tool, tool_description: job.spec.tool_description || '',
       arguments: { ...job.spec.arguments, params: { ...params, medias: inputs.map(i => ({ role: i.role, value: i.media_id })) } }, schema_hash: job.spec.schema_hash,
       inputs, medias_field: 'params.medias', dialogue: result.remaining, ...(job.spec.tag_details ? { tag_details: job.spec.tag_details } : {}),
+      ...(job.spec.native ? { native: { ...job.spec.native, route: 'clip_extend', estimate: { ...job.spec.native.estimate, credits: tablePrice({ model: route.model, ...route.args }, EXTEND_TAIL_SECONDS) } } } : {}),
       ...(job.spec.association ? { association: { ...job.spec.association, slot: 'clip_extension' } } : {}) };
     const extension = await execute(ctx, 'prepare_extension', { project_id: job.project_id, extension_of: job.job_id, idempotency_key: 'extend-' + job.job_id, spec });
     await record('extended', { struck: result.struck, missing: result.missing });

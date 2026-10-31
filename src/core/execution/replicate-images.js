@@ -12,6 +12,10 @@
 // GET /v1/predictions/{id}, which reads only. Not configured: null, and nano routes keep their Higgsfield dispatch.
 export const REPLICATE_NANO_MODEL = 'google/nano-banana-2.1';
 export const REPLICATE_ASPECTS = Object.freeze(['match_input_image', '1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9']);
+// Z-Image Turbo: the native route for a picture with NO input image (the style reference, exploration), as the web Studio does
+// (cloud-studio studio/explore-images.mjs). Input: prompt, width, height, output_format. Replicate's per-image price by size (checked 2026-10-31).
+export const REPLICATE_ZIMAGE_MODEL = 'prunaai/z-image-turbo';
+export const zImageUsd = ([w, h]) => (w * h <= 500000 ? 0.0025 : w * h <= 1000000 ? 0.005 : 0.01);
 const RESOLUTIONS = Object.freeze({ '1k': '1K', '2k': '2K', '4k': '4K' });
 const API = 'https://api.replicate.com/v1';
 const PREDICTION = /^[a-z0-9]{10,64}$/;
@@ -96,6 +100,26 @@ export function replicateImages(env, fetchImpl = globalThis.fetch, log = () => {
       }
       log({ event: 'replicate_image_submitted', model: REPLICATE_NANO_MODEL, prediction_id: data.id, status: data.status ?? null });
       return replicateReceipt(data);
+    },
+    // ONE picture on any Replicate model, waited for (Prefer: wait=60, then polled with reads): { url, prediction_id, metrics }. THE PAID CALL:
+    // a failed or unreadable prediction is an error here and is never resubmitted by this routine.
+    async generate(model, input, { polls = 40, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+      const { prompt, ...shown } = input;
+      log({ event: 'replicate_generate_submit', model, input: { ...shown, prompt_chars: String(prompt ?? '').length } });
+      const r = await fetchImpl(API + '/models/' + model + '/predictions', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
+        headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' }, body: JSON.stringify({ input }) });
+      let data = await read(r);
+      if (r.status >= 500) throw fail('replicate_unavailable', 502, { status: r.status });
+      if (!r.ok || !isPredictionId(data?.id)) throw fail('replicate_' + r.status, 502);
+      for (let i = 0; i < polls && ['starting', 'processing'].includes(data.status); i++) {
+        await sleep(1500);
+        const g = await fetchImpl(API + '/predictions/' + encodeURIComponent(data.id), { headers: auth, redirect: 'error', signal: AbortSignal.timeout(20000) }).catch(() => null);
+        if (g?.ok) data = (await read(g)) ?? data;
+      }
+      const s = predictionStatus(data.id, data);
+      log({ event: 'replicate_generate_done', model, prediction_id: data.id, status: s.status, metrics: s.metrics });
+      if (s.state !== 'done' || !s.urls.length) throw fail('replicate_generation_failed', 502, { status: s.status });
+      return { url: s.urls[0], prediction_id: data.id, metrics: s.metrics, model };
     },
     // Reads only: a prediction that cannot be read is still running, never a failure.
     async statuses(ids) {

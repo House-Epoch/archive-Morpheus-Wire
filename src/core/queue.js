@@ -28,7 +28,7 @@ export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: q.project_id, node: w.node })).links ?? [];
     if (!links.some(l => l.slot === w.slot && !l.is_stale)) return { waiting: w.step + ' of ' + w.node };
   }
-  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.provider,
+  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.native ? undefined : old.provider,
     idempotency_key: ('reprep_' + q.job_id).slice(0, 100) })).data;
   tried?.delete(q.job_id);
   return { replaced_by: fresh.job_id, state: fresh.state };

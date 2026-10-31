@@ -28,7 +28,7 @@ function harness({ links = {}, sa = {}, saError = null } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: {},
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action !== 'prepare') throw new Error('unexpected ' + action);

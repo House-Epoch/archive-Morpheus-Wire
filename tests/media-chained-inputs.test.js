@@ -23,7 +23,7 @@ function harness({ links = {}, sa = {}, states = {}, saError = null } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: { executionEnabled: true },
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { h.submitted++; throw new Error('the fake provider is never called'); } }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { h.submitted++; throw new Error('the fake provider is never called'); } }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action === 'read') return h.byId.get(p.job_id);

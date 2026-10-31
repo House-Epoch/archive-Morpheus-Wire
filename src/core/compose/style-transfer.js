@@ -13,7 +13,7 @@ export function styleTransferRequests({ project_id, workspace_id, style_ref, ref
   const route = routeOf('style_transfer');
   const { tool, arguments: args } = providerArguments('style_transfer');
   return references.map(ref => ({
-    project_id, workspace_id, route: 'style_transfer', provider: 'higgsfield', tool, prompt: STYLE_TRANSFER_PROMPT, prompt_field: 'params.prompt',
+    project_id, workspace_id, route: 'style_transfer', tool, prompt: STYLE_TRANSFER_PROMPT, prompt_field: 'params.prompt',
     arguments: args, allow_above_480p: false,
     inputs: [{ role: route.media_role, media_id: ref.media_id }, { role: route.media_role, media_id: style_ref }],
     association: { node: ref.node, role: ref.role || 'reference', slot: 'style_transfer', workspace_id, ...(ref.label ? { label: ref.label } : {}) },

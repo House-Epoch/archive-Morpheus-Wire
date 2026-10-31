@@ -77,7 +77,8 @@ async function bytesOf(ctx, project_id, pic) {
   return decoded(Buffer.from(pic.data_base64, 'base64'), pic.mime_type);
 }
 
-export async function makeStyleSheet(ctx, p) {
+// provenance: merged over the stored provenance (generate_style_reference stores a picture the person has not chosen yet).
+export async function makeStyleSheet(ctx, p, { provenance = null } = {}) {
   // Story Atom confirms the person owns the project and the workspace before anything is read or stored (as the style import does).
   if (p.workspace_id) await ctx.storyAtom.requiredMedia(ctx.owner, p.project_id, p.workspace_id);
   else if (ctx.storyAtom?.graphFields) await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id });
@@ -87,7 +88,7 @@ export async function makeStyleSheet(ctx, p) {
   const wsId = p.workspace_id ?? null;
   const key = hash(JSON.stringify([ctx.owner, p.project_id, wsId, p.idempotency_key]));
   const metadata = { kind: 'morpheus.style_sheet/v1', workspace_id: wsId, source: 'style_sheet', grid: sheet.grid,
-    pictures: sources.map(s => ({ media_id: s.media_id ?? null, sha256: s.sha256 ?? null })), selection_asserted_by: 'agent_after_person_pick' };
+    pictures: sources.map(s => ({ media_id: s.media_id ?? null, sha256: s.sha256 ?? null })), selection_asserted_by: 'agent_after_person_pick', ...(provenance ?? {}) };
   const reservation = await ctx.repo.media(ctx.owner, 'reserve_media_upload', { project_id: p.project_id, idempotency_key: 'style-sheet-reserve-' + key,
     filename: 'style_reference_sheet.png', mime_type: 'image/png', size: sheet.bytes.length, metadata });
   let media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });

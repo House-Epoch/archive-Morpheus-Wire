@@ -54,10 +54,13 @@ function importedId(result) {
 // Binds every frozen input of an approved job to a provider value and returns the bindings, in input order.
 // upload(url) -> value replaces the provider's import tool (a Replicate job: the bytes go to Replicate's file store, replicate-images.js);
 // then no input is bound to a provider job id, which only the provider that made it can read.
+// A native Higgsfield job (server key) keeps its imported inputs in the adapter's memory, so they are imported anew at every dispatch
+// (fresh) and never taken from a job id of another account.
 export async function bridgeInputs(ctx, session, tools, job, execute, { upload = null } = {}) {
   const inputs = job.spec.inputs || [];
   if (!inputs.length) return [];
-  if ((job.inputs_bound || []).length === inputs.length) return job.inputs_bound;
+  const fresh = Boolean(job.spec.native) && !upload;
+  if (!fresh && (job.inputs_bound || []).length === inputs.length) return job.inputs_bound;
   const io = ioFor(job.spec.provider);
   const importTool = () => {
     const tool = tools.find(t => t.name === io.importTool);
@@ -71,7 +74,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
   };
   const bindings = [];
   for (const [ordinal, input] of inputs.entries()) {
-    const known = (job.inputs_bound || []).find(b => b.ordinal === ordinal);
+    const known = fresh ? null : (job.inputs_bound || []).find(b => b.ordinal === ordinal);
     if (known) { bindings.push(known); continue; }
     const asset = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: job.project_id, media_id: input.media_id });
     if (asset.status !== 'ready') throw fail('media_not_ready', 409);
@@ -89,7 +92,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
       continue;
     }
     // Made by a recorded job on this provider: the provider already holds it under that job id.
-    if (!upload && asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
+    if (!upload && !job.spec.native && asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
       bindings.push({ role: input.role, media_id: input.media_id, value: asset.provider_job_id, source: 'provider_job' });
       continue;
     }
@@ -98,7 +101,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
     bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });
-  return bound.inputs_bound;
+  return fresh ? bindings : bound.inputs_bound;
 }
 
 // The short-lived generation copy is deleted once the provider has taken it. A failed delete is flagged, never a failed job.

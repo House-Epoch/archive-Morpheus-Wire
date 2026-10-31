@@ -3,6 +3,7 @@ import { assembleWorkspace, composeBoardSheets, directorBoard, splitBoards } fro
 import { renderAssembly } from '../compose/assembly.js';
 import { styleTransferRequests } from '../compose/style-transfer.js';
 import { styleSheetTool } from '../compose/style-sheet.js';
+import { generateStyleReferenceTool } from '../compose/style-generate.js';
 import { prepareProviderJob } from '../execution/jobs.js';
 import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
 
@@ -29,6 +30,7 @@ const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'],
 
 export const composeTools = [
   styleSheetTool,
+  generateStyleReferenceTool,
   {
     ...read, name: 'plan_boards', title: 'Plan storyboards',
     description: 'One board per 4 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 4; ' +

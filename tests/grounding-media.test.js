@@ -27,7 +27,7 @@ function harness(links = {}) {
   const h = { prepared: [], links, linked: [] };
   h.ctx = {
     owner: OWNER, config: { executionEnabled: true },
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { throw new Error('never called'); } }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { throw new Error('never called'); } }) },
     repo: {
       execution: async (owner, action, p) => { h.prepared.push(p); return { job_id: 'job_1', project_id: p.project_id, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] }; },
       media: async (owner, action, p) => {

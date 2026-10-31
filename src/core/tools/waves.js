@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KINDS, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
+import { KINDS, UNIT, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
 
@@ -23,6 +23,45 @@ async function count(ctx, p) {
 // The press's binding includes the project and workspace (press contract).
 const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: w.version, estimate_credits: Number(w.estimate_credits) });
 
+// "Generate the rest" (the Studio's button) as ONE connector operation. Every wave the workspace still lacks is counted (references, storyboards, output),
+// and ALL their items are frozen as ONE wave: one item list, one total price, one handle (the wave id) and one approval, checked by the same hash and
+// version SQL as any wave (internal.js /internal/approve_wave). A wave the graph cannot count yet (storyboards before the cast has its sheets) is named in
+// `later` and is picked up by the next generate_all. Items keep their own stage, so references run before storyboards and clips; a clip still waits for its
+// storyboard to be approved. Nothing is submitted here.
+const GENERATE_ALL_WAVES = ['references', 'storyboards', 'output'];
+const LATER = new Set(['CAST_SHEET_MISSING']);
+async function generateAll(ctx, p) {
+  const items = [], unrouted = [], later = [], counts = {};
+  for (const wave of GENERATE_ALL_WAVES) {
+    let found;
+    try {
+      if (wave === 'references') {
+        found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+        if (found.items.length) await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
+      } else found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+    } catch (error) {
+      if (!LATER.has(error.message)) throw error;
+      later.push({ wave, reason: error.message, details: error.details ?? null });
+      continue;
+    }
+    counts[wave] = found.items.length;
+    items.push(...found.items.map(it => ({ ...it, wave_kind: wave })));
+    unrouted.push(...found.unrouted);
+  }
+  const unique = [...new Map(items.sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9)).map(i => [i.key, i])).values()];
+  if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted },
+    summary: 'Nothing is missing' + (later.length ? ' yet; ' + later.map(l => l.wave).join(', ') + ' cannot be counted until the earlier media exists' : '') + '. No approval is needed.' };
+  const frozen = unique.map(({ wave_kind: _kind, ...item }) => item);
+  const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: 'output', items: frozen, idempotency_key: p.idempotency_key });
+  const e = estimate(w.items);
+  const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
+  return { data: { ...w, handle: w.wave_id, unit: UNIT, total: { estimate_credits: Number(w.estimate_credits), unit: UNIT, items: w.items.length }, counts, later, unrouted,
+    price_source: e.price_source, list: lines, approve: approve(w) },
+  summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
+    (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + later.map(l => l.wave + ' (' + l.reason + ')').join(', ') + '.' : '') +
+    String.fromCharCode(10) + 'Nothing runs until the whole list is approved (handle ' + w.wave_id + ').' };
+}
+
 export const waveTools = [
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
@@ -38,6 +77,13 @@ export const waveTools = [
       return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w) },
         summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for person approval: button or contextual chat/voice via story_atom_approval.' };
     },
+  },
+  {
+    name: 'generate_all', title: 'Generate the rest of the workspace', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
+    description: 'The Studio "Generate the rest" button as one call: count every wave the workspace still lacks (references for identities with no picture, storyboards, output clips), freeze them as ONE wave and return ONE item list, ONE total price and ONE handle (wave_id). ' +
+      'Show the list and the total to the person; one approval (handle + manifest_hash + expected_version from approve) approves the whole list. Text only. Repeat the same idempotency_key to read the same wave back. ' +
+      'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Does not submit paid work.',
+    input: z.object({ ...scope, idempotency_key: z.string().min(8).max(100) }).strict(), run: generateAll,
   },
   {
     name: 'read_wave', title: 'Read required media waves', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true, widget: true,

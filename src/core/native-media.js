@@ -42,7 +42,9 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "compose_board_sheets",
   "compose_director_board",
   "prepare_style_transfer",
-  "compose_style_sheet"
+  "compose_style_sheet",
+  "generate_style_reference",
+  "generate_all"
 ]);
 const allowed = new Set(NATIVE_MEDIA_TOOLS);
 const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_loop',reasoning:'read_write'});

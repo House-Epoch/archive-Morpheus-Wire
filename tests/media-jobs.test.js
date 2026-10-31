@@ -85,7 +85,7 @@ function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs,
         retry_of: original.job_id, spec: { ...original.spec, manual_retry_of: original.job_id } };
       store.set(retry.job_id, retry); return view(retry);
     } },
-    providers: { session: async (provider, owner, fn) => fn(session) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn(session) },
     storyAtom: { isDown: () => false, raiseFlag: async (owner, payload) => { h.flags.push(payload); return { ok: true }; } },
     outputs: outputs ?? (async () => ({ bytes: Buffer.alloc(8), mime: 'image/png', size: 8, sha256: 'a'.repeat(64), source_host: 'cdn.higgsfield.ai' })),
   };
@@ -164,7 +164,7 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
   const h = harness();
   const tool = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
     prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' } } } } } };
-  h.ctx.providers = { session: async (provider, owner, fn) => fn({ tools: async () => [tool] }) };
+  h.ctx.providers = { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [tool] }) };
   h.ctx.repo.execution = async (owner, action, p) => {
     h.calls.push({ action, p });
     if (action !== 'prepare') throw new Error('unexpected ' + action);
