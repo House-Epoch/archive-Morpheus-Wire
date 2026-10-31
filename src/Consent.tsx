@@ -12,7 +12,7 @@ type Details = { client_name: string; scopes: string[]; redirect_host: string | 
 export function Consent({ services, token, request, service, canGrant, termsRoute = 'connectors' }: {
   services: Services; token: string; request: string; service: string | null; canGrant: boolean; termsRoute?: string;
 }) {
-  const validResources = [services.mcp.mcpUrl, services.storyAtom?.mcpUrl].filter((value): value is string => Boolean(value));
+  const validResources = [services.mcp.mcpUrl, services.sdk?.mcpUrl, services.storyAtom?.mcpUrl].filter((value): value is string => Boolean(value));
   const origin = window.location.origin;
   const resourceIsKnown = service ? validResources.includes(service) : false;
   const [details, setDetails] = useState<Details | null>(null);
