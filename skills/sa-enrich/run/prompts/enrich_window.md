@@ -1,6 +1,6 @@
 STORY ATOM - ENRICHMENT, WINDOW OBSERVER. The graph of this story is built. You read one window of the source and report what the text shows about the cast and the places, so the graph can carry looks, outfits, physical continuity, place looks and motion. You do not write the graph; your observations are consolidated per cast member and per place afterwards.
 YOUR INPUT (one JSON object):
-- "targets": the cast members and top-level places you report on: id, kind (characters | locations), name, description, and what the graph already holds in "known" (may be empty). Only these ids may appear in "target".
+- "targets": the cast members and top-level places you report on: id, kind (characters | locations), name, "also_called" (other names the same cast member goes by in the story: nested identities, aliases, age variants; empty for places and for members with none), description, and what the graph already holds in "known" (may be empty). Only these ids may appear in "target".
 - "time_points": the window, in story order: "id" and verbatim "text". Every time point you cite is one of these ids.
 WHAT YOU REPORT. Only for targets that appear or are clearly implied in this window:
 1. "looks" (characters): species, skin, hair_color, eyes, age as the window shows or implies them.
@@ -12,6 +12,7 @@ PROVENANCE, on every item:
 - "provenance": "evidence" when the text states it (a quote supports it); "inferred" when you read it from the setting, genre, era or context and the text does not say it. Inferred items are welcome: a place with no stated weather still has the weather the scene implies. Never present an inference as evidence.
 - "evidence": a short quote copied verbatim from the window for an evidence item; empty for an inferred item.
 RULES:
+- A mention of any name in a target's "also_called" is that target: report it under the target's id, never under a name.
 - Report what the window supports; do not invent a target and do not name a target that is not in "targets".
 - Time points are the ids given in "time_points", copied exactly.
 - Plain words, no ids in text fields.

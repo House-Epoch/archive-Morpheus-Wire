@@ -67,8 +67,35 @@ const KNOWN = {
   characters: ['species', 'skin', 'hair_color', 'eyes', 'age', 'appearance'],
   locations: ['appearance', 'architecture', 'era', 'interior_exterior', 'lighting', 'weather'],
 };
-const targetView = n => ({ id: n.id, kind: n.kind, name: n.name, description: n.description ?? '',
-  known: Object.fromEntries(KNOWN[n.kind].filter(k => n.fields?.[k]).map(k => [k, n.fields[k]])) });
+/**
+ * Names of every live characters node nested under each character (fields.identity_of, or born_from it in graph.parents),
+ * through nested levels, de-duplicated, never the character's own name. Locations get none: nested places are separate.
+ */
+export function alsoCalledOf(graph) {
+  const live = graph.nodes.filter(n => !n.retired && n.kind === 'characters');
+  const kids = new Map();
+  const add = (parent, child) => { if (!kids.has(parent)) kids.set(parent, new Set()); kids.get(parent).add(child); };
+  for (const c of live) {
+    if (c.fields?.identity_of) add(c.fields.identity_of, c);
+    for (const p of arr(graph.parents?.[c.id])) add(p, c);
+  }
+  const out = new Map();
+  for (const n of live) {
+    const names = [], seen = new Set([n.id]);
+    const walk = id => { for (const c of kids.get(id) ?? []) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      if (c.name && c.name !== n.name && !names.includes(c.name)) names.push(c.name);
+      walk(c.id);
+    } };
+    walk(n.id);
+    out.set(n.id, names);
+  }
+  return out;
+}
+
+const targetView = (n, alsoCalled = new Map()) => ({ id: n.id, kind: n.kind, name: n.name, also_called: alsoCalled.get(n.id) ?? [],
+  description: n.description ?? '', known: Object.fromEntries(KNOWN[n.kind].filter(k => n.fields?.[k]).map(k => [k, n.fields[k]])) });
 
 export const countsOf = graph => {
   const counts = Object.fromEntries(ENRICH_KINDS.map(k => [k, 0]));
@@ -86,8 +113,8 @@ async function ask(config, settings, { callType, tier1, body }) {
 const OBSERVATION_LISTS = ['looks', 'wardrobe', 'conditions', 'places', 'motion'];
 
 /** One window: its time points and the parent targets in, the window's observations out (as the model gave them). */
-export async function observeWindow({ config, settings, targets, window, index }) {
-  const body = { targets: targets.map(targetView), time_points: window.map(t => ({ id: t.id, text: t.text })) };
+export async function observeWindow({ config, settings, targets, window, index, alsoCalled }) {
+  const body = { targets: targets.map(t => targetView(t, alsoCalled)), time_points: window.map(t => ({ id: t.id, text: t.text })) };
   const answer = await ask(config, settings, { callType: `enrich_window_${index + 1}`, tier1: prompt('enrich_window'), body });
   return Object.fromEntries(OBSERVATION_LISTS.map(l => [l, arr(answer[l])]));
 }
@@ -102,8 +129,8 @@ export function observationsFor(target, perWindow) {
 }
 
 /** One target across windows: its observations in, its final enrichment out (as the model gave it). */
-export async function consolidateTarget({ config, settings, target, observations }) {
-  const body = { target: targetView(target), observations };
+export async function consolidateTarget({ config, settings, target, observations, alsoCalled }) {
+  const body = { target: targetView(target, alsoCalled), observations };
   const answer = await ask(config, settings, { callType: `enrich_consolidate_${target.id}`.slice(0, 64), tier1: prompt('enrich_consolidate'), body });
   return { fields: answer.fields && typeof answer.fields === 'object' && !Array.isArray(answer.fields) ? answer.fields : {},
     wardrobe: arr(answer.wardrobe), conditions: arr(answer.conditions), motion: arr(answer.motion) };
@@ -152,6 +179,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   const graph = await readGraph(store, project_id);
   const counts_before = countsOf(graph);
   const targets = targetsOf(graph);
+  const alsoCalled = alsoCalledOf(graph);
   const windows = windowsOf(graph.time_points, settings.windowTokens);
   const errors = [];
   let calls = 0;
@@ -161,7 +189,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   await progress(0, 'observe');
   await pool(windows.map((w, i) => [w, i]), settings.parallel, async ([window, i]) => {
     calls++;
-    try { perWindow[i] = await observeWindow({ config, settings, targets, window, index: i }); }
+    try { perWindow[i] = await observeWindow({ config, settings, targets, window, index: i, alsoCalled }); }
     catch (e) { errors.push({ stage: 'window', window: i + 1, error: String(e?.message ?? e) }); }
   });
   if (windows.length && perWindow.every(w => w === null)) throw new Error('ENRICH_ALL_WINDOWS_FAILED');
@@ -172,7 +200,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   const withObservations = targets.map(t => ({ target: t, observations: observationsFor(t, perWindow) })).filter(x => x.observations.length);
   await pool(withObservations, settings.parallel, async ({ target, observations }) => {
     calls++;
-    try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations })); }
+    try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations, alsoCalled })); }
     catch (e) { errors.push({ stage: 'consolidate', target: target.id, error: String(e?.message ?? e) }); }
   });
 

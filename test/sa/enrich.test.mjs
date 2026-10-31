@@ -5,7 +5,7 @@ import { settled } from '../../service/sa/runs.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
-import { windowsOf, targetsOf, tokensOf } from '../../skills/sa-enrich/run/enrich.mjs';
+import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow } from '../../skills/sa-enrich/run/enrich.mjs';
 import { boardInputs, graphFields, locationSlice } from '../../service/sa/media-inputs.mjs';
 
 const TPS = [
@@ -230,4 +230,30 @@ test('media inputs expose motion, place looks and character look fields', async 
   assert.deepEqual(ren.motion[0].per_time_point.map(p => p.time_point), [tp(1), tp(2)]);
   assert.equal(board.location.lighting, 'amber lamplight');
   assert.equal(board.location.scene_looks[0].look, 'warm and cramped');
+});
+
+test('also_called lists nested identity and born_from names through nested levels, never the own name or places', async () => {
+  const { ctx, user, project_id } = await build();
+  await callTool(ctx, user, 'story_atom_change', { project_id, forms: { characters: [
+    { name: 'Madame', description: 'Owner.', time_points: [tp(1)] },
+    { name: 'Chou', description: 'Her name.', time_points: [tp(1)], identity_of: 'character_madame' },
+    { name: 'Madame Chou', description: 'Full name.', time_points: [tp(2)], born_from: ['character_madame'] },
+    { name: 'Young Chou', description: 'Younger.', time_points: [tp(3)], identity_of: 'character_chou' },
+    { name: 'Madame', description: 'Duplicate of own name.', time_points: [tp(3)], identity_of: 'character_chou' }] } });
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  const map = alsoCalledOf(graph);
+  assert.deepEqual([...map.get('character_madame')].sort(), ['Chou', 'Madame Chou', 'Young Chou']);
+  assert.deepEqual(map.get('character_ren').sort(), ['Ren Alias', 'Ren Child']);
+  assert.deepEqual(map.get('location_old_mill') ?? [], []);
+});
+
+test('observeWindow sends also_called in the request body', async () => {
+  const { ctx, user, project_id } = await build();
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  const { calls, config } = fake({ enrich_window: WINDOW_ANSWER });
+  await observeWindow({ config, settings: { model: 'fixture-model', effort: 'low', maxTokens: 1000 }, targets: targetsOf(graph),
+    window: [{ id: tp(1), text: TPS[0] }], index: 0, alsoCalled: alsoCalledOf(graph) });
+  const text = JSON.stringify(calls[0].prompt);
+  assert.ok(text.includes('also_called'), 'request carries also_called');
+  assert.ok(text.includes('Ren Child') && text.includes('Ren Alias'), 'request carries the nested names');
 });
