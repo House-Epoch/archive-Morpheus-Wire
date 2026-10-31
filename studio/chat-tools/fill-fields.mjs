@@ -128,7 +128,8 @@ export function present(type, field, node) {
   const desc = txt(node.description) || txt(f.description);
   const appearance = txt(f.appearance);
   if (type === 'cast') {
-    if (field === 'appearance') return Boolean(appearance);
+    // Graph enrichment writes a character's look as species, skin, hair_color and eyes (no appearance text): any of them is a look.
+    if (field === 'appearance') return Boolean(appearance || txt(f.species) || txt(f.skin) || txt(f.hair_color) || txt(f.eyes));
     if (field === 'age') return Boolean(txt(f.age)) || AGE_RE.test(appearance) || AT_AGE_RE.test(appearance);
     if (field === 'wardrobe') return Boolean(txt(f.wardrobe)) || CLOTH_RE.test(appearance) || CLOTH_RE.test(desc) || linkedWardrobe(node);
     return Boolean(txt(f[field]));
@@ -650,10 +651,19 @@ export function extractStoryWorldSummary({ text = '', locations = [], styleLine 
 /** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
 // What a sketch is drawn from: the node's description and real fields, never Story Atom's own bookkeeping (its notes log every pronoun
 // it absorbed, "... accompany her" under a man, and a man was drawn as a woman: EJ loop 7).
-const BOOKKEEPING = /^(notes|identities|time_point_ids|_.*)$/;
-const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && String(Array.isArray(v) ? v.join(' ') : v ?? '').trim());
-const storyLine = node => {
-  const t = [node.description, ...sketchFields(node).map(([, v]) => (Array.isArray(v) ? v.join(' ') : v))].join(' ').replace(/\s+/g, ' ').trim();
+const BOOKKEEPING = /^(notes|identities|time_point_ids|time_points|provenance|evidence|_.*)$/;
+// A field value as plain words. Enrichment writes lists of objects (a place's scene_looks, a character's per_time_point): each item
+// reads as its text values, never as "[object Object]"; the time point ids inside it are Story Atom's own addresses and are left out.
+const TIME_KEY = /^(time_points?|time_point_ids?)$/;
+const plainValue = v => {
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map(plainValue).filter(Boolean).join('; ');
+  if (typeof v === 'object') return Object.entries(v).filter(([k]) => !TIME_KEY.test(k)).map(([, x]) => plainValue(x)).filter(Boolean).join(', ');
+  return String(v).trim();
+};
+const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && plainValue(v));
+export const storyLine = node => {
+  const t = [node.description, ...sketchFields(node).map(([, v]) => plainValue(v))].join(' ').replace(/\s+/g, ' ').trim();
   return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
 };
 
@@ -1063,7 +1073,7 @@ function alreadyHeld(type, field, value, node, appearanceNow) {
   return Boolean(held) && canon(held) === canon(value);
 }
 const appearanceOf = node => txt(node.fields?.appearance);
-const allText = node => [node.description, ...Object.values(node.fields ?? {}).map(v => (Array.isArray(v) ? v.join(' ') : v))].join(' ');
+const allText = node => [node.description, ...Object.values(node.fields ?? {}).map(plainValue)].join(' ');
 
 const MEDIA_FIELD_KEYS = new Set(['reference_image', 'media_id', 'icon']);
 async function saveHeldNote(ctx, project, name, fieldsObj, refMediaId) {
