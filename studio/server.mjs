@@ -28,6 +28,7 @@ import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, 
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
+import { fillRest } from './fill-rest.mjs';
 import { pictureOnNode } from './node-picture.mjs';
 import { renameNode } from './node-rename.mjs';
 import { graphEdit } from './skills/graph-edit/index.mjs';
@@ -48,7 +49,7 @@ import { exploreFile, keepExploreImage, makeExploreImages } from './explore-imag
 import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
-import { foldCharacters } from './tool-helpers.mjs';
+import { foldCharacters, parentPlaces } from './tool-helpers.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -893,8 +894,10 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
-    const allLocStatus = locations.map((l, idx) => {
-      const full = allLocFulls[idx];
+    // Only the places the graph shows on their own: a room inside another place is drawn under it and needs no picture of its own.
+    const locFullOf = new Map(locations.map((l, idx) => [l, allLocFulls[idx]]));
+    const allLocStatus = parentPlaces(locations, l => locFullOf.get(l)?.node ?? locFullOf.get(l)).map(l => {
+      const full = locFullOf.get(l);
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(l.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
@@ -911,14 +914,14 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). When the person rejects a set or asks for more or other styles, call fill_fields(action: "explore", node: "the story look", fresh: true, candidate_style: "<a clearly different aesthetic prompt>") in that same turn so a new set is drawn and shown; never answer with words alone. To build on one look they liked, pass its explore_id instead. Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
     } else if (nextUnsetChar) {
       const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
-      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
+      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked, unless the person names another character or place: then make that one's picture first (fill_fields explore with that node) and come back to ${nextUnsetChar.name} after.`;
     } else if (!placeLocked && topPlace?.name) {
       activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks, save with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${topPlace.name}"), and lock its identity picture before making the cover.`;
     } else if (!coverLocked && castStatus.length > 0) {
       activeStepNote = `Step 4 (Movie Cover With Project Title): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to generate portrait movie cover options with the project title "${projectTitle}" written on the cover, iterate if requested, and lock the chosen cover with cover(action: "set") (which populates the project selection page).`;
     } else if (missingCastIdentities.length > 0 || missingLocIdentities.length > 0) {
       const nextTarget = missingCastIdentities[0] ?? missingLocIdentities[0];
-      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"). HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
+      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"), unless the person names another character or place: then that one first. HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
     } else if (coverLocked) {
       activeStepNote = 'Step 6 (Bootstrap Complete — Ready for Final Output Movement & Waves): Style Reference Sheet, Movie Cover, and 100% of Cast and Location identities are locked! You may now discuss final output movement and run Morpheus Wire waves (references -> storyboards -> output).';
     }
@@ -1624,6 +1627,30 @@ app.post('/studio-api/cards/approve', route(async (req, res) => {
     logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
     throw error;
   }
+}));
+// "Generate the rest" (studio/fill-rest.mjs): first picture cards for every parent cast member and place still missing one, then
+// the references wave's approval card. It runs in the background (every remaining picture outlasts a request); one run per person and
+// project at a time, and GET reports whether it is still going so the page refreshes the chat until it ends.
+const fillRestRuns = new Map();
+app.post('/studio-api/fill-rest', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const key = person.id + ':' + project;
+  if (fillRestRuns.has(key)) return res.status(409).json({ error: 'fill_rest_running' });
+  const runtime = runtimeFor(person, project, conversation);
+  const run = fillRest({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, runTool })
+    .then(out => logLine({ kind: 'fill_rest', project, made: out.made.length, failed: out.made.filter(m => !m.ok).length, remaining: out.remaining, wave: out.wave?.ok ?? null }))
+    .catch(error => logLine({ kind: 'fill_rest_failed', project, error: error.message }))
+    .finally(() => fillRestRuns.delete(key));
+  fillRestRuns.set(key, run);
+  res.status(202).json({ started: true });
+}));
+app.get('/studio-api/fill-rest', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  res.json({ running: fillRestRuns.has(person.id + ':' + project) });
 }));
 // A picture the person dropped on a character, place or prop in the graph (studio/node-picture.mjs): uploaded first through
 // POST /studio-api/attachments, then made that node's identity picture here, with no chat turn.

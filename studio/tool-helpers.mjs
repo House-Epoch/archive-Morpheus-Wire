@@ -48,6 +48,14 @@ export function foldCharacters(nodes, parents = {}) {
     aliases: [...new Set(list.filter(a => idOf(a) !== idOf(n) && rootById.get(idOf(a)) === idOf(n)).map(a => a.name).filter(Boolean))],
   }));
 }
+/**
+ * The places the story graph shows on their own: a location inside another (its `fields.parent` names that place) is drawn under its
+ * parent, so it is not asked for a picture of its own (Nik 2026-10-30: "not the nested only the parent"). `fullOf(node)` is the node
+ * read with story_atom_node (or null when that read failed, which keeps the place). Returns the list in order, without nested places.
+ */
+export function parentPlaces(nodes, fullOf) {
+  return (Array.isArray(nodes) ? nodes : []).filter(n => n && !String(fullOf(n)?.fields?.parent ?? '').trim());
+}
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 // No id pattern for the model: Story Atom checks its own ids, and the schema stays within the chat cap.

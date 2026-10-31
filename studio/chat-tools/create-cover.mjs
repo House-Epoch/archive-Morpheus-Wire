@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
-import { foldCharacters, needPersonApproval, needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
+import { foldCharacters, needPersonApproval, needProject, obj, parentPlaces, sa, unwrap } from '../tool-helpers.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
@@ -185,7 +185,8 @@ async function plan(ctx, project) {
   const toned = ((hasText(ov.genre) || hasText(lf.genre)) && (hasText(ov.tone) || hasText(lf.tone))) || /\btone\b/i.test(txt(lf.style_line)) || toneNode;
   // All places, the most used first, with what they look like.
   const allPlacesList = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0));
-  const allPlaceNodes = await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) })));
+  // Only the places the graph shows on their own (a room inside another place needs no picture of its own).
+  const allPlaceNodes = parentPlaces(await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) }))), p => p.node);
   const placeNodes = allPlaceNodes.slice(0, 6);
   // The cover CANNOT be made without the Style Reference Sheet AND every main character's identity picture set (by showing & iterating images).
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured);
@@ -222,7 +223,7 @@ async function plan(ctx, project) {
   const next_step = !styled
     ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, fall back to ChatGPT Image 2 with sample input via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref") plus genre and tone.'
     : nextUnsetCast
-      ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover.`
+      ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover. If the person names another character or place, make that one's picture first and come back to ${nextUnsetCast.name} after.`
       : !placeLocked
         ? `Step 3 (Main Place — ${placeNodes[0]?.name ?? 'the main place'}): Confirm how ${placeNodes[0]?.name ?? 'the main place'} looks and save with fill_fields(action: "write") before making the cover.`
         : `Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
@@ -261,7 +262,8 @@ export async function allIdentitiesNeeds(ctx, project) {
     Promise.all(locList.map(l => readFull(ctx, project, l.id))),
   ]);
   const cast = castList.map((c, i) => ({ id: c.id, name: c.name, pictured: Boolean(pictureOf(castFulls[i])) }));
-  const locations = locList.map((l, i) => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(locFulls[i])) }));
+  const locations = parentPlaces(locList.map((l, i) => ({ id: l.id, name: l.name, full: locFulls[i] })), l => l.full)
+    .map(l => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(l.full)) }));
   const missing_cast = cast.filter(c => !c.pictured).map(c => c.name);
   const missing_locations = locations.filter(l => !l.pictured).map(l => l.name);
   const needs = [
@@ -280,8 +282,14 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
   const byId = new Map(fillable.map(n => [n.id, n]));
   let chosen = nodeIds.map(id => byId.get(id)).filter(Boolean);
   if (!nodeIds.length) {
-    const places = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 1);
-    chosen = [...await mainCast(ctx, project), ...places];
+    // The most used place the graph shows on its own: a room inside another place is never the main place (live 2026-10-30: the
+    // references wave waited on "how Lu Xian Pavilion - Grand Hall looks", a room of the pavilion).
+    const ranked = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0));
+    let place = null;
+    for (const n of ranked) {
+      if (!String((await readFull(ctx, project, n.id))?.fields?.parent ?? '').trim()) { place = n; break; }
+    }
+    chosen = [...await mainCast(ctx, project), ...(place ? [place] : [])];
   }
   const needs = [];
   for (const n of chosen) {

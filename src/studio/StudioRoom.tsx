@@ -704,6 +704,24 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     await studio(token, '/nodes/rename', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, name }) });
     reconcileNow.current();
   };
+  // "Generate the rest" (studio/fill-rest.mjs): first picture cards for every cast member and place still missing one, then the
+  // references wave's card. It runs on the server; the chat is refreshed every few seconds until it ends.
+  const [fillRunning, setFillRunning] = useState(false);
+  const generateRest = async () => {
+    if (fillRunning) return;
+    setFillRunning(true);
+    try {
+      await studio(token, '/fill-rest', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current }) });
+      for (;;) {
+        await new Promise(r => setTimeout(r, 6000));
+        reconcileNow.current();
+        const s = await studio<{ running: boolean }>(token, '/fill-rest?project=' + encodeURIComponent(project));
+        if (!s.running) break;
+      }
+      reconcileNow.current();
+    } catch { /* a run already going, or the page lost its session: the chat shows what was made */ }
+    finally { setFillRunning(false); }
+  };
   // paid: a change to a character's picture ("Make this change", shown with its price) approves one Higgsfield edit.
   const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string, cast = false) => {
     const ids = shown.map(x => x.id);
@@ -1132,6 +1150,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           );
         })() : null}
+        <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
+          title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
+          style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
+          {fillRunning ? 'Making pictures…' : 'Generate the rest'}
+        </button>
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
