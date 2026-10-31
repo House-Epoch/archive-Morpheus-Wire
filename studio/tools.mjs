@@ -356,7 +356,14 @@ async function groundMedia(ctx, a) {
   const onTimePoint = a.slot === 'grounding_frame' || a.slot === 'grounding_media';
   if (onTimePoint && !isTp) throw new Error('time_point_node_required');
   if (!onTimePoint && (isTp || a.node.startsWith('workspace_'))) throw new Error('location_node_required');
-  return mw(ctx, 'link_node_media', clean({ project_id, media_id: a.media_id, node: a.node, role: 'board', slot: a.slot,
+  // Same picture safety check as any other link on a story record (a place slot must not carry a minor's picture unchecked).
+  let safety;
+  if (!isTp) {
+    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
+    if (refusal) return refusal;
+    if (checked) safety = 'clean';
+  }
+  return mw(ctx, 'link_node_media', clean({ project_id, media_id: a.media_id, node: a.node, role: 'board', slot: a.slot, association_meta: safety ? { safety } : undefined,
     idempotency_key: linkKey(project_id, a.node, a.media_id, 'board:' + a.slot) }));
 }
 async function linkMedia(ctx, a) {
