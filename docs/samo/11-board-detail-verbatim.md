@@ -2,7 +2,7 @@
 
 ## SCHEMA TREE — every field we expect
 PROJECT
-TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (6 × 5 s)
+TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (4 × 8 s)
 CAST: id · NAME · billing_order · look · mark · APPEARANCE PROFILE (age · hair · clothing · face · condition) · identities[ ] (age · turnaround sheet · crops: front · back · icon · eyes · trio|mark · states[ ] (difference · time point IDs · image (edit of identity) · confidence))
 LOCATION: id · NAME · interior | exterior · parent → · contents[ ] (incl. sub-locations) · topdown_draft · icon = perspective · topdown (final) · states[ ] physical only (time point IDs · image (edit of topdown))
 PROP: id · NAME · look · state grid image · states[ ] (state · cell index · time point IDs) · icon = base cell
