@@ -276,10 +276,15 @@ test('link: a style reference goes to the story look node whatever node the chat
   };
   const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA_S, node: 'media_style', role: 'style_ref' }));
   assert.equal(r.ok, true, JSON.stringify(r.data));
-  assert.equal(links.length, 1);
-  assert.equal(links[0][1].node, 'media_style_look');
-  assert.equal(links[0][1].role, 'style_ref');
-  assert.equal(links[0][1].workspace_id, 'workspace_film');
+  // The style reference is composed from the one picture (compose_style_sheet, a single picture), then linked.
+  const composed = links.filter(([name]) => name === 'compose_style_sheet');
+  assert.equal(composed.length, 1);
+  assert.equal(composed[0][1].pictures.length, 1);
+  const linked = links.filter(([name]) => name !== 'compose_style_sheet');
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0][1].node, 'media_style_look');
+  assert.equal(linked[0][1].role, 'style_ref');
+  assert.equal(linked[0][1].workspace_id, 'workspace_film');
 });
 
 test('media list: each picture the person attached carries its file name', async () => {

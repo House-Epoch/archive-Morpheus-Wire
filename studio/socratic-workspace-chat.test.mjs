@@ -140,7 +140,7 @@ test('buildHubAndSpokePrompt mounts 00_HUB.md + active phase spoke with visual-f
     const prompt = buildHubAndSpokePrompt(spoke);
     assert.match(prompt, /ROLE & CORE MISSION/);
     assert.match(prompt, /VISUAL-FIRST SOCRATIC ELICITATION/);
-    assert.match(prompt, /gpt-image-2/);
+    assert.match(prompt, /Nano Banana 2.1/);
     assert.doesNotMatch(prompt, /\bdirector\b/i);
     assert.ok(prompt.length < 4500, `Prompt length ${prompt.length} for ${spoke} stays well under cap`);
   }

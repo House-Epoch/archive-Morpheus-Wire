@@ -136,7 +136,7 @@ type Step = 'idle' | 'saving' | 'approved' | 'asking' | 'sending' | 'rejected';
 const CAST_EDIT_CREDITS = 1.5;
 
 /**
- * Style reference (6 images; Approve saves them as the 16:9 style reference sheet) or one suggested picture named for the character,
+ * Style reference (one look picture; Approve locks it as the style reference) or one suggested picture named for the character,
  * place or prop (Approve saves it on their card). Approve writes to the story at once, with no chat turn; Not this asks what to change.
  */
 export function ExploreCard({
@@ -167,15 +167,15 @@ export function ExploreCard({
   const [error, setError] = useState('');
   const cleanName = typeof nodeName === 'string' && nodeName.trim() && nodeName.trim().toLowerCase() !== 'the story look' ? nodeName.trim() : '';
   const isStyle = exploreType === 'style' || (!cleanName && images.length >= 6);
-  const shown = isStyle ? images.slice(0, 6) : images.slice(0, 1);
+  const shown = images.slice(0, 1);
   const headerTitle = isStyle ? 'Style reference' : (cleanName || shown[0]?.label || 'Suggested look');
-  const gridCols = isStyle ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)';
+  const gridCols = 'minmax(0, 1fr)';
   // A change to a character's picture is a paid edit on the person's own Higgsfield account (Nik 2026-10-30, option A): the button
   // says so before the press, and the press is the approval.
   const paidEdit = exploreType === 'cast';
   // The stamp the chat holds wins over this page's own step (a press made on another device, or before a reload).
   const shownStep: Step = decided === 'approve' ? 'approved' : decided === 'reject' && step !== 'sending' ? 'rejected' : step;
-  const what = isStyle ? 'these six as the look of your story' : `this as ${cleanName || 'the'}${cleanName ? '’s' : ''} picture`;
+  const what = isStyle ? 'this as the look of your story' : `this as ${cleanName || 'the'}${cleanName ? '’s' : ''} picture`;
   const badge = shownStep === 'approved' ? <StateBadge tone="mint" label="Approved" />
     : shownStep === 'rejected' ? <StateBadge tone="muted" label="Change asked" />
     : onApprove ? <StateBadge tone="amber" label="Needs your OK" /> : null;
@@ -212,7 +212,7 @@ export function ExploreCard({
         ))}
       </div>
       {!onApprove ? <small className="st-image-caption">Example only</small>
-        : shownStep === 'approved' ? <p className="st-card-done" role="status" data-testid="explore-approved">✓ Saved to your story{isStyle ? ' as the style reference sheet.' : '.'}</p>
+        : shownStep === 'approved' ? <p className="st-card-done" role="status" data-testid="explore-approved">✓ Saved to your story{isStyle ? ' as the style reference.' : '.'}</p>
         : shownStep === 'rejected' ? <p className="st-card-done is-neutral" role="status" data-testid="explore-rejected">Not used. Your change went to Morpheus.</p>
         : shownStep === 'asking' || shownStep === 'sending' ? (
           <form className="st-card-ask" onSubmit={e => { e.preventDefault(); void reject(false); }}>

@@ -925,7 +925,7 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   assert.match(s, /graph, held, pipeline, node, time-point counts/);
   // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
   assert.match(s, /2 WORKSPACE: what we make \(a video or a comic\), its scope and its shape \(aspect\); set it first, even while the story builds\./);
-  assert.match(s, /3 LOOK: \(Style Sheet First\) checkpoint 1\./);
+  assert.match(s, /3 LOOK: \(Style First\) checkpoint 1\./);
   assert.match(s, /4 COVER: making the cover gathers the settings, cast bases and main places/);
   assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile phases 2-5/);
 });
@@ -1314,7 +1314,7 @@ test('a reply never carries its own picture or file links; a lead-in left pointi
   assert.equal(dropReplyLinks('Nothing to strip here.'), 'Nothing to strip here.');
 });
 
-test('uploadedImagesNote instructs the chat to ask to reuse styling, practice the core aesthetic prompt on Z-Image first, and fall back to gpt-image-2 with use_sample_input: true', async () => {
+test('uploadedImagesNote instructs the chat to ask to reuse styling, practice the core aesthetic prompt on Z-Image first, and redo with the samples as input (Nano Banana 2.1) with use_sample_input: true', async () => {
   const { uploadedImagesNote } = await import('./chat.mjs');
   const note = uploadedImagesNote([
     {
@@ -1325,7 +1325,7 @@ test('uploadedImagesNote instructs the chat to ask to reuse styling, practice th
   ]);
   assert.match(note, /ask them if they want to reuse the styling\/aesthetic of that image/i);
   assert.match(note, /practice replicating that core aesthetic via prompt first \(Z-Image\)/i);
-  assert.match(note, /fall back to ChatGPT Image 2 \(gpt-image-2\) with the given sample\(s\) as image input/i);
+  assert.match(note, /redo it with the given sample\(s\) as image input \(Nano Banana 2\.1\)/i);
   assert.match(note, /use_sample_input: true/);
 });
 

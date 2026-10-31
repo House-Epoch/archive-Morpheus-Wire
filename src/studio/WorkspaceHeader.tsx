@@ -137,8 +137,8 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
             {sheet.state === 'loading' ? <div className="st-ws-sheet-frame is-loading" role="status"><span className="st-sr-only">Loading the style reference</span></div>
               : sheet.state === 'failed' ? <p className="st-ws-sheet-note">The style reference could not be loaded. Try again in a moment.</p>
               : <>
-                {sheet.ref.url ? <div className="st-ws-sheet-frame"><img src={sheet.ref.url} alt="Style reference sheet" /></div>
-                  : <p className="st-ws-sheet-note">The style reference sheet is not ready yet.</p>}
+                {sheet.ref.url ? <div className="st-ws-sheet-frame"><img src={sheet.ref.url} alt="Style reference" /></div>
+                  : <p className="st-ws-sheet-note">The style reference is not ready yet.</p>}
                 {sheet.ref.style_line ? <p className="st-ws-sheet-line">{sheet.ref.style_line}</p> : null}
               </>}
             <button type="button" className="st-ws-new" onClick={() => { setSheet(null); onAsk(settings.find(s => s.sheet)?.change ?? 'Change the style.'); }}>Change the style</button>

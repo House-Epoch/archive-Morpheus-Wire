@@ -93,7 +93,7 @@ test('no Replicate token -> explore_unavailable, no network call (OpenAI is no l
   assert.equal(calls.length, 0);
 });
 
-test('7 prompts -> the first six are made (a card holds six, the style reference sheet)', async () => {
+test('7 prompts -> the first six are made (a call holds up to six)', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
   const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(7), replicateToken: KEY, fetchImpl, dir });

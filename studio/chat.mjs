@@ -783,7 +783,7 @@ export function uploadedImagesNote(entries = []) {
     'Cached reference images provided by the person in this chat (NEVER propose an unrelated look like "painterly" when they provided specific reference images):',
     ...lines,
     'PURPOSE FIRST: if the person did not say what an image is for, ask in one line (the story\'s look, a character, a place or an important prop) before linking it.',
-    'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference Sheet is not locked yet, ask them if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to generate the 6-cell Style Reference Sheet.',
+    'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference is not locked yet, ask them if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), redo it with the given sample(s) as image input (Nano Banana 2.1) by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to draw the look from them.',
   ].join('\n');
 }
 
@@ -1915,7 +1915,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const st = tail[expIdx].structured;
       const ids = st.explore.map(x => x?.id).filter(Boolean);
       if (st.type === 'style' && ids.length) {
-        exploreYesNote = [{ role: 'system', content: `The person approved the style reference preview: call cover with action "style_ref" and explore_ids ${JSON.stringify(ids)} now to stitch the 6 images into the 16:9 Style Reference Sheet and lock the story look, then move to the next gap.` }];
+        exploreYesNote = [{ role: 'system', content: `The person approved the style reference preview: call cover with action "style_ref" and explore_ids ${JSON.stringify(ids.slice(0, 1))} now: the one approved look picture locks the Style Reference, and lock the story look, then move to the next gap.` }];
       } else if (st.node_name && ids[0]) {
         exploreYesNote = [{ role: 'system', content: `The person approved the suggested look for ${st.node_name}: call media with action "link", name "${st.node_name}", explore_id "${ids[0]}", role "icon" now to lock it onto ${st.node_name}'s node, then move to the next gap.` }];
       }

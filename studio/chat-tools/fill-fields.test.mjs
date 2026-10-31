@@ -600,7 +600,7 @@ test('explore: "the story look" sketches the look itself (key frame, character a
   assert.equal(out.node_name, 'the story look');
   // The style trial's four test scenes (morpheus-media-style), never the story's own characters or places.
   const trial = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.deepEqual(trial.map(o => o.label), ['Wide exterior', 'Interior', 'A person at work', 'Two people', 'Night light', 'Close detail']);
+  assert.deepEqual(trial.map(o => o.label), ['Look']);
   for (const o of trial) assert.match(o.prompt, /not (a character|characters|a named place) of the story/);
   forgetWorld(P);
 });
@@ -703,7 +703,7 @@ test('explore: a minor character\'s own picture is used only when the safety loo
   assert.ok(sent.every(o => o.references.length === 2), 'a clean picture is used');
 });
 
-test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with graph-sampled anthology demographics without pre-locking', async () => {
+test('explore style: fluidly logs candidate_style on the one look picture with graph-sampled anthology demographics without pre-locking', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   forgetWorld('project_anth');
@@ -742,20 +742,18 @@ test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with gr
   assert.equal(out.style_locked, false);
   assert.match(out.anthology_demographics, /adult human/);
   assert.match(out.anthology_demographics, /teen human/);
-  assert.equal(sent.length, 6);
+  assert.equal(sent.length, 1);
   for (const o of sent) {
-    assert.equal(o.size, '1:1');
+    assert.equal(o.size, '16:9');
     assert.equal(o.first_base, true);
-    assert.ok(o.prompt.includes(candidate), 'consistent candidate style prompt across all 6 scenarios');
+    assert.ok(o.prompt.includes(candidate), 'consistent candidate style prompt on the look picture');
   }
-  const workPrompt = sent.find(o => o.label === 'A person at work').prompt;
-  const twoPrompt = sent.find(o => o.label === 'Two people').prompt;
-  assert.match(workPrompt, /adult human/);
-  assert.match(twoPrompt, /teen human/);
+  assert.match(sent[0].prompt, /adult human/);
+  assert.match(sent[0].prompt, /teen human/);
   forgetWorld('project_anth');
 });
 
-test('explore style bootstrap: first pass practices the analyzed core aesthetic prompt on Z-Image (first_base: true), and falls back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input when failing to get close enough', async () => {
+test('explore style bootstrap: first pass practices the analyzed core aesthetic prompt on Z-Image (first_base: true), and redoes it on Nano Banana 2.1 with the given sample(s) as image input when failing to get close enough', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   forgetWorld('project_style_copy');
@@ -791,7 +789,7 @@ test('explore style bootstrap: first pass practices the analyzed core aesthetic 
     node: 'the story look',
   });
   assert.equal(firstOut.type, 'style');
-  assert.equal(sent.at(-1).length, 6);
+  assert.equal(sent.at(-1).length, 1);
   for (const o of sent.at(-1)) {
     assert.equal(o.first_base, true, 'first style pass practices the aesthetic prompt via Z-Image (first_base: true)');
     assert.equal(o.references, undefined, 'no image input on first prompt-practice pass');
@@ -799,21 +797,21 @@ test('explore style bootstrap: first pass practices the analyzed core aesthetic 
     assert.ok(o.prompt.includes('High-contrast chiaroscuro rim light'), 'must inject analyzed aesthetic prompt from sample 2');
   }
 
-  // Pass 2 (Fallback to ChatGPT Image 2 with given samples as input when Pass 1 fails to get close enough):
+  // Pass 2 (Redo on Nano Banana 2.1 with given samples as input when Pass 1 fails to get close enough):
   const fallbackOut = await tool.handler(ctx, {
     action: 'explore',
     node: 'the story look',
     use_sample_input: true,
   });
   assert.equal(fallbackOut.type, 'style');
-  assert.equal(sent.at(-1).length, 6);
+  assert.equal(sent.at(-1).length, 1);
   for (const o of sent.at(-1)) {
     assert.ok(o.prompt.startsWith('Create a new image, copy style from image 1. '), 'must prefix style copy instruction on fallback');
     assert.ok(o.prompt.includes('Live-action 35mm anamorphic film photography'), 'must still include the aesthetic prompt');
-    assert.equal(o.references?.length, 2, 'must pass all given sample images as references to gpt-image-2');
+    assert.equal(o.references?.length, 2, 'must pass all given sample images as references to Nano Banana 2.1');
     assert.equal(o.references[0].type, 'image/jpeg');
     assert.equal(o.references[1].type, 'image/png');
-    assert.equal(o.first_base, undefined, 'must not set first_base when falling back to gpt-image-2 with sample image inputs');
+    assert.equal(o.first_base, undefined, 'must not set first_base when redoing on Nano Banana 2.1 with sample image inputs');
   }
   forgetWorld('project_style_copy');
 });
@@ -839,7 +837,7 @@ test('explore style redo: after a rejected style set, the next set draws fresh (
     };
     const out = await tool.handler(ctx, { action: 'explore', node: 'the story look', candidate_style: 'hand-inked graphic novel, flat cel shading' });
     assert.equal(out.type, 'style');
-    assert.equal(sent.at(-1).length, 6, words);
+    assert.equal(sent.at(-1).length, 1, words);
     for (const o of sent.at(-1)) {
       assert.equal(o.first_base, true, `${words}: a redo draws a fresh set`);
       assert.equal(o.references, undefined, `${words}: the rejected image is not the reference`);

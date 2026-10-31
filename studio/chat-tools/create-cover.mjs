@@ -188,7 +188,7 @@ async function plan(ctx, project) {
   // Only the places the graph shows on their own (a room inside another place needs no picture of its own).
   const allPlaceNodes = parentPlaces(await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) }))), p => p.node);
   const placeNodes = allPlaceNodes.slice(0, 6);
-  // The cover CANNOT be made without the Style Reference Sheet AND every main character's identity picture set (by showing & iterating images).
+  // The cover CANNOT be made without the Style Reference AND every main character's identity picture set (by showing & iterating images).
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured);
   // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: a place's saved look
   // was asked for again).
@@ -221,12 +221,12 @@ async function plan(ctx, project) {
   const coverPlace = cover_place ? placeOf(cover_place) : null;
   const nextUnsetCast = main_cast.find(c => !c.pictured);
   const next_step = !styled
-    ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, fall back to ChatGPT Image 2 with sample input via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref") plus genre and tone.'
+    ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, redo it with the sample as input (Nano Banana 2.1) via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen look picture as the Style Reference with cover(action: "style_ref") plus genre and tone.'
     : nextUnsetCast
       ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover. If the person names another character or place, make that one's picture first and come back to ${nextUnsetCast.name} after.`
       : !placeLocked
         ? `Step 3 (Main Place — ${placeNodes[0]?.name ?? 'the main place'}): Confirm how ${placeNodes[0]?.name ?? 'the main place'} looks and save with fill_fields(action: "write") before making the cover.`
-        : `Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
+        : `Step 4 (Cover): Style Reference, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
   const tell = ready
     ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open: ${words(needs.slice(0, 2))}` : ''}.`
     // Worded as the next thing to propose, not a status (loop 7: relayed as "<place>'s look hasn't been saved yet").
@@ -336,7 +336,7 @@ async function coverSketch(ctx, project) {
     references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
     if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
   }
-  const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the 6-cell reference grid or header band, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
+  const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the reference's banner text, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
   const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
   const images = Array.isArray(got) ? got : got?.explore ?? [];
   return { node_name: 'the cover', type: 'cover', title, explore: images.map(({ id, label }) => ({ id, label })),
@@ -794,14 +794,14 @@ async function styleRefOnce(ctx, project, a) {
     await ctx.store.writeHeld(ctx.person.id, project, next);
     return { held: true, approved: accumulatedExploreIds.length, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
-  // EJ: the style reference is a composed sheet (six cells, 16:9, the STYLE REFERENCE band); the clean pick stays on the look node
+  // The style reference is the ONE chosen picture, locked by Morpheus Wire (which stamps the STYLE REFERENCE ONLY band on its generation copy); the clean pick stays on the look node
   // as a plain reference. When the sheet cannot be made, the clean picture is the style reference, as before.
   const enrichedArgs = accumulatedExploreIds.length ? { ...a, explore_ids: accumulatedExploreIds } : a;
   const sheet = await styleSheet(ctx, project, enrichedArgs, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
   // The clean pick stays beside the sheet (Story Atom keeps a look's pictures current when its words change; the newest one counts).
   if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
-  // The look's words: given with the pick (or logged fluidly during the 6-image style trial), they are locked in now upon user confirmation.
+  // The look's words: given with the pick (or logged fluidly during the style trial), they are locked in now upon user confirmation.
   const said = styleLineCandidate;
   if (said) await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: said.slice(0, 500) }, project_id: project }).catch(() => null);
   const lineNow = txt((await readFull(ctx, project, style.id))?.fields?.style_line);
@@ -813,7 +813,7 @@ async function styleRefOnce(ctx, project, a) {
   }
   const approvedCount = accumulatedExploreIds.length;
   return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), approved: approvedCount,
-    tell: 'That picture is now the look of the story.' + (approvedCount && approvedCount < 6 ? ` Only ${approvedCount} of 6 images were approved: show more in this look until six are approved, then set the look again with all six (explore_ids).` : '') };
+    tell: 'That picture is now the look of the story.' };
 }
 /** The look's clean picture: its plain reference (kept beside the sheet), else its style reference; null when the story has none. */
 async function currentLookPicture(ctx, project) {
@@ -828,27 +828,19 @@ const sheetPicture = bytes => {
   return { data_base64: b.toString('base64'), mime_type };
 };
 /**
- * The style reference sheet, composed by Morpheus Wire (compose_style_sheet, EJ Q5): the chosen picture first (the picked sketch's bytes,
- * else the stored picture by id), then the other cells of the latest look trial in this chat. The clean sheet's media id; null when the
- * project has no workspace yet (Morpheus Wire composes per workspace).
+ * The style reference, locked by Morpheus Wire (compose_style_sheet) from ONE picture: the one the person chose (the picked sketch's
+ * bytes, else the first approved explore id, else the stored picture by id). Morpheus Wire keeps it whole and stamps the STYLE REFERENCE
+ * ONLY banner on its generation copy. The clean picture's media id; null when the project has no workspace yet (Morpheus Wire composes
+ * per workspace).
  */
 async function styleSheet(ctx, project, a, media_id) {
   const workspace_id = await workspaceOf(ctx, project);
-  const picked = EXPLORE_ID.test(String(a.explore_id ?? '')) ? a.explore_id : null;
+  const given = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
+  const picked = given[0] ?? null;
   const first = picked && typeof ctx.exploreBytes === 'function' ? await ctx.exploreBytes(picked) : null;
-  const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
-  const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
-  // The approved images (Nik D-20261028-022): the six the person said yes to become the sheet; else the latest trial's other cells.
-  const approved = (Array.isArray(a.explore_ids) ? a.explore_ids : []).filter(id => EXPLORE_ID.test(String(id)) && id !== picked);
-  const ids = (approved.length ? [...new Set(approved)] : (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked)).slice(0, 5);
-  const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
-  const sampleMediaIds = [...chat].reverse()
-    .flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : []))
-    .filter(f => f?.kind === 'image' && MEDIA_ID.test(String(f.media_id ?? '')) && f.media_id !== media_id)
-    .map(f => ({ media_id: f.media_id }));
-  const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture), ...sampleMediaIds].slice(0, 6);
-  // Same pick, same trial, same workspace: the same sheet (Morpheus Wire answers a repeated key with the sheet it made).
-  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
+  const pictures = [first ? sheetPicture(first) : { media_id }];
+  // Same pick, same workspace: the same style reference (Morpheus Wire answers a repeated key with the picture it made).
+  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? ''].join('|')).digest('hex').slice(0, 32);
   const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, ...(workspace_id ? { workspace_id } : {}), pictures, selected_by_person: true, idempotency_key: key }));
   return MEDIA_ID.test(String(out?.media_id ?? '')) ? out.media_id : null;
 }
@@ -933,7 +925,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Look and cover. plan: gaps. hold: answer mid-build. held: list. progress: new names. match: held answers. sketch: cover options; set: picked one. style_ref: look (explore_ids: 6 approved).',
+    description: 'Look and cover. plan: gaps. hold: answer mid-build. held: list. progress: new names. match: held answers. sketch: cover options; set: picked one. style_ref: look (explore_id).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },

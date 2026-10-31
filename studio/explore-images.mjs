@@ -21,7 +21,7 @@ export const NANO_BANANA = 'google/nano-banana-2.1';
 const predictionsOf = model => 'https://api.replicate.com/v1/models/' + model + '/predictions';
 // No word that names a drawing medium ("sketch" made gpt-image-2 draw grey pencil): the medium comes from the prompt's chosen look.
 const PREFIX = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
-// Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
+// Up to six prompts per call (kept for older cards); the style trial is one picture.
 const MAX_PER_CALL = 6;
 // Images made at once. Provider submissions are never retried automatically.
 const EXPLORE_PARALLEL = 3;
@@ -80,7 +80,7 @@ const Z_SIZES = { '1024x1024': [992, 992], '1:1': [992, 992], '1024x1536': [800,
 const NANO_RATIOS = { '1024x1024': '1:1', '1:1': '1:1', '1024x1536': '2:3', '1536x1024': '3:2', '9:16': '9:16', '16:9': '16:9' };
 const usdZ = ([w, h]) => (w * h <= 500000 ? 0.0025 : w * h <= 1000000 ? 0.005 : 0.01);
 const USD_NANO_1K = 0.0336;
-// With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
+// With reference pictures (EJ: every sketch after the look takes the style reference picture, and the subject's own picture, as input)
 // the pictures go in as image_input; the prompt says what to make from them.
 // Reference pictures go in at most 1024 px on the long side (loop 7: a 1920 px sheet and a full portrait made three sketches take over
 // 30 s, past the turn); a picture that cannot be read is sent as it is.

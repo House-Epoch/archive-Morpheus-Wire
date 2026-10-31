@@ -61,7 +61,7 @@ const RULES = [
 const PHASES = [
   '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
-  '3 LOOK: (Style Sheet First) checkpoint 1. Genre, theme, palette, vibe; sketch looks (fill_fields explore, node "the story look") until 6 are approved; cover style_ref (explore_ids) locks the 6-cell Style Sheet. Exit: style reference set.',
+  '3 LOOK: (Style First) checkpoint 1. Genre, theme, palette, vibe; sketch the look (fill_fields explore, node "the story look"); one approved look picture locks the Style Reference (cover style_ref, explore_id). Exit: style reference set.',
   '4 COVER: making the cover gathers the settings, cast bases and main places: lock main cast & place identities, then cover sketch with title -> set. Exit: cover approved.',
   '5 GAPS: lock every remaining cast & location identity before talking about final output movement. Exit: all identities locked.',
   '6 STORYBOARD: only after 1-5: references, then frames; each frame reviewed with the person (keep or redo). Exit: storyboard approved.',

@@ -420,7 +420,7 @@ function extractAestheticPrompt(summary = '') {
 /**
  * Collects the person's given sample image(s) (up to 4) and their analyzed core aesthetic prompt for the style reference bootstrap.
  * On the first style exploration pass, the system practices replicating this core aesthetic prompt on Z-Image (text-to-image).
- * If the prompt pass fails to get close enough, it falls back to ChatGPT Image 2 (gpt-image-2) using these sample image(s) as input.
+ * If the prompt pass fails to get close enough, it redoes the look with these sample image(s) as input (Nano Banana 2.1).
  */
 export async function lookSamples(ctx, project) {
   const samples = [];
@@ -610,14 +610,9 @@ const FRAMES = {
   prop: [
     ['Hero shot', 'single standalone view of the object alone, clear studio light ? one single frame, never a multi-panel grid or collage', '1:1'],
   ],
-  // The style trial: six 1:1 scenarios testing one locked media style (lighting, color grading, animation/medium) across varied scenes.
+  // The style trial: ONE picture testing the locked media style (lighting, color grading, animation/medium) on a scene of the world.
   style: [
-    ['Wide exterior', 'a wide exterior of this world in this look, not a named place of the story', '1:1'],
-    ['Interior', 'an interior of this world in this look, not a named place of the story', '1:1'],
-    ['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story', '1:1'],
-    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story', '1:1'],
-    ['Night light', 'a scene of this world at night or by lamplight, in this look, not a named place of the story', '1:1'],
-    ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story', '1:1'],
+    ['Look', 'a wide scene of this world in this look, showing its light, color and texture; not a named place of the story', '16:9'],
   ],
 };
 const STORY_MAX = 900;
@@ -760,7 +755,7 @@ export function personOf(node) {
   return null;
 }
 
-/** Samples character demographics touched by the graph (adult human, teen human, attire/species cues) so the 6 style reference scenes serve as an anthology reference without copying named character identities. */
+/** Samples character demographics touched by the graph (adult human, teen human, attire/species cues) so the style reference picture serves as an anthology reference without copying named character identities. */
 export async function sampleGraphAnthology(ctx, project) {
   try {
     const res = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'characters' });
@@ -800,13 +795,10 @@ export function sketchOptions(node, type, context = {}) {
   const anth = context.anthology ?? {};
   return (FRAMES[type] ?? FRAMES.cast).map(([label, frame, size]) => {
     let enrichedFrame = frame;
-    if (type === 'style' && label === 'A person at work') {
-      const demo = anth.adult ? `an adult human (${anth.adult})` : 'an adult human of this world';
-      enrichedFrame = `one person (${demo}) doing an everyday action in this look; anyone of this world, not a character of the story`;
-    } else if (type === 'style' && label === 'Two people') {
-      const demoA = anth.adult ? `an adult human (${anth.adult})` : 'an adult human';
-      const demoB = anth.teen ? `a teen human (${anth.teen})` : 'a teen or younger human of this world';
-      enrichedFrame = `two people (${demoA} and ${demoB}) talking in this look; anyone of this world, not characters of the story`;
+    if (type === 'style' && label === 'Look' && (anth.adult || anth.teen)) {
+      // The one look picture may show people of this world (graph-sampled demographics), never a character of the story.
+      const people = [anth.adult ? `an adult human (${anth.adult})` : '', anth.teen ? `a teen human (${anth.teen})` : ''].filter(Boolean).join(' and ');
+      enrichedFrame = `${frame}. If people appear, anyone of this world, such as ${people}; not characters of the story`;
     }
     const effectiveLabel = type && type !== 'style' && txt(node?.name) ? txt(node.name) : label;
     return {
@@ -927,8 +919,8 @@ async function explore(ctx, project, a) {
     // Style Reference Bootstrap:
     // 1. Analyze any user-given sample image(s) into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading).
     // 2. First pass (!priorPic and !use_sample_input): practice replicating that core aesthetic via prompt alone on Z-Image (firstBase = true).
-    // 3. Fallback pass (use_sample_input: true, or iterating after a prior style trial failed to get close enough): fall back to ChatGPT Image 2 (gpt-image-2)
-    //    passing the given sample image(s) (up to 4) as image inputs to bootstrap the 6-cell Style Reference Sheet.
+    // 3. Fallback pass (use_sample_input: true, or iterating after a prior style trial failed to get close enough): redo it on Nano Banana 2.1
+    //    passing the given sample image(s) (up to 4) as image inputs to bootstrap the Style Reference picture.
     const { samples, aesthetic_prompt } = isFresh ? { samples: [], aesthetic_prompt: '' } : await lookSamples(ctx, project).catch(() => ({ samples: [], aesthetic_prompt: '' }));
     if (aesthetic_prompt && (!txt(a.candidate_style) || /user'?s provided|reference image|reuse|same style/i.test(txt(a.candidate_style)) || !txt(a.candidate_style).toLowerCase().includes(aesthetic_prompt.slice(0, 20).toLowerCase()))) {
       a = { ...a, candidate_style: [txt(a.candidate_style), aesthetic_prompt].filter(Boolean).join(' — ') };
@@ -1051,7 +1043,7 @@ async function explore(ctx, project, a) {
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     tell: (type === 'style'
-      ? 'Here are 6 style reference previews. The images show on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card saves the 16:9 Style Reference Sheet by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
+      ? 'Here is the style reference picture. It shows on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card locks it as the Style Reference by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
       : 'Here is one picture. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if it works. Approve on the card saves it on its story card by itself; never link it for them. Only if they say yes in words: media link, explore_id, role icon.')
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
       // saved is told so (to the chat only: the reply talks about the pictures, never about saving).

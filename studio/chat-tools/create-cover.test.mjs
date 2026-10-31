@@ -663,7 +663,7 @@ test('cover set from a picked option keeps the person\'s style picture as the lo
   assert.deepEqual(cover, { media_id: 'media_' + '9'.repeat(32) });
 });
 
-test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
+test('style_ref: the one chosen picture is composed into the style reference, the clean pick stays as a reference', async () => {
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
@@ -677,15 +677,32 @@ test('style_ref: the composed six-cell sheet becomes the style reference, the cl
   await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_00000000000' + i, label: 'cell ' + i })) } }]);
   const r = await run(ctx, { action: 'style_ref', explore_id: 'ex_000000000001' });
   assert.equal(r.linked, true);
-  // Morpheus Wire composes the sheet: the chosen sketch first, then the trial's other five, as base64 PNGs, for the workspace.
+  // Morpheus Wire gets ONE picture: the chosen sketch, as base64 PNG, for the workspace (the trial's other cells are never sent).
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].workspace_id, 'workspace_film');
   assert.equal(uploads[0].selected_by_person, true);
-  assert.equal(uploads[0].pictures.length, 6);
+  assert.equal(uploads[0].pictures.length, 1);
   assert.equal(uploads[0].pictures[0].mime_type, 'image/png');
   assert.equal(uploads[0].pictures[0].data_base64, png.toString('base64'));
   const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
   assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
+});
+
+test('style_ref: several approved ids (older cards) still send ONE picture, the first, to compose_style_sheet', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3, current_workspace_id: 'workspace_film' } });
+  const SHEET = 'media_' + 'b'.repeat(32), asked = [], fetched = [];
+  ctx.exploreMedia = async () => ({ media_id: 'media_' + 'a'.repeat(32) });
+  ctx.exploreBytes = async id => { fetched.push(id); return png; };
+  const link = ctx.morpheus;
+  ctx.morpheus = async (native, args) => (native === 'compose_style_sheet' ? (asked.push(args), { structuredContent: { media_id: SHEET } }) : link(native, args));
+  const ids = [1, 2, 3, 4, 5, 6].map(i => 'ex_00000000000' + i);
+  await run(ctx, { action: 'style_ref', explore_id: ids[0], explore_ids: ids });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].pictures.length, 1);
+  assert.deepEqual([...new Set(fetched)], [ids[0]]);
 });
 
 // EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
