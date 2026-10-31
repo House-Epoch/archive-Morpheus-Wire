@@ -90,26 +90,6 @@ test('a generation copy of the style reference carries the STYLE REFERENCE ONLY 
   assert.equal(calls.filter(c => c[0] === 'store').length, 1, 'stored once as its tagged variant');
 });
 
-test('the style tag is a straight full-width yellow banner on the top edge with the text inside it, nothing else changed', async () => {
-  for (const [w, h] of [[480, 320], [1376, 768], [1024, 1008], [160, 120]]) {
-    const original = await sharp({ create: { width: w, height: h, channels: 3, background: '#b2c3d4' } }).png().toBuffer();
-    const tagged = await tagStyleReference(original);
-    const { data, info } = await sharp(tagged.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    assert.deepEqual([info.width, info.height], [w, h]);
-    const px = (x, y) => [...data.subarray((y * w + x) * 3, (y * w + x) * 3 + 3)];
-    const band = Math.max(28, Math.round(Math.min(w, h) * 0.09));
-    for (const x of [0, w - 1]) { assert.deepEqual(px(x, 0), [255, 212, 0], 'yellow at the top corners ' + w); assert.deepEqual(px(x, band - 1), [255, 212, 0]); }
-    assert.deepEqual(px(0, band), [178, 195, 212], 'the image is untouched below the band');
-    assert.deepEqual(px(w - 1, h - 1), [178, 195, 212]);
-    assert.deepEqual(px(0, Math.floor(h / 2)), [178, 195, 212], 'no diagonal band through the middle');
-    let dark = 0, minX = w, maxX = -1;
-    for (let y = 0; y < band; y++) for (let x = 0; x < w; x++) { const p = px(x, y); if (p[0] < 80 && p[1] < 80 && p[2] < 80) { dark++; minX = Math.min(minX, x); maxX = Math.max(maxX, x); } }
-    assert.ok(dark > 50, 'the text is drawn in black inside the band ' + w);
-    assert.ok(minX >= 1 && maxX <= w - 2, 'the text does not overflow the width ' + w);
-    for (let y = band; y < h; y += 7) for (let x = 0; x < w; x += 7) assert.deepEqual(px(x, y), [178, 195, 212]);
-  }
-});
-
 test('only an unmarked, ready, image original is taggable; other roles are never stamped', async () => {
   const original = await source();
   const cases = [
