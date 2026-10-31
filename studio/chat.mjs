@@ -12,6 +12,7 @@ import { createStoryContextCache, storyContext } from './story-context.mjs';
 import { storyWorld } from './chat-tools/fill-fields.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
 import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
+import { SECONDS_PER_TIME_POINT } from './time-math.mjs';
 
 export { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace };
 
@@ -544,7 +545,8 @@ const PERSONA = [
   'Show, don\'t tell: a look, character or place you suggest is a sketch this same turn (fill_fields explore; never offer first), not a description; then ask what is close.',
   'Living notes: save each detail the person states or confirms that turn (while it builds: cover hold; once built: fill_fields write or graph_note); never re-ask it. Never invent plot, people or events.',
   'Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none.',
-  'Never re-ask a supplied output or runtime. For a vague answer, offer one default and ask; record nothing first.',
+  `Never re-ask a supplied output or runtime. Moment = ${SECONDS_PER_TIME_POINT} s. For a vague answer, offer one default and ask; record nothing first.`,
+  // Nik 2026-10-31: the live chat answered "12 beats of 5 seconds" with no time math in its prompt.
   'After a tool result, say what it shows, then the next step, or the failure and what to do. Never repeat a done action.',
   'End with one question, never the one you just asked; respect stop/pause and genuine completion.',
 ];
@@ -595,7 +597,7 @@ const CATALOG = [
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
   ['make-references', 'all pictures in one pass, once look is set.'],
-  ['build-storyboard', 'six frames, then review-storyboard with the person.'],
+  ['build-storyboard', 'four frames, then review-storyboard with the person.'],
 ];
 
 /**

@@ -10,7 +10,7 @@ const stub = (reply = { ok: true, data: { wave: 'storyboards', state: 'pending_a
 const PROJECT = 'project_julie';
 const TPS = ['time_point_0001', 'time_point_0002', 'time_point_0003'];
 
-test('descriptor speaks of frames, never of a board, and allows at most six time points', () => {
+test('descriptor speaks of frames, never of a board, and allows at most four time points', () => {
   assert.equal(BUILD_STORYBOARD.name, 'build-storyboard');
   assert.match(BUILD_STORYBOARD.description, /frame/);
   assert.doesNotMatch(JSON.stringify(BUILD_STORYBOARD), /director|board_|compose/i);
@@ -31,10 +31,10 @@ test('step request asks for approval of the storyboard frames', async () => {
   assert.equal(s.calls[0][1].wave, 'storyboards');
 });
 
-test('more than six frames, no frames, repeats and bad ids are refused before any call', async () => {
-  const seven = Array.from({ length: 7 }, (_, i) => `time_point_000${i + 1}`);
+test('more than four frames, no frames, repeats and bad ids are refused before any call', async () => {
+  const five = Array.from({ length: 5 }, (_, i) => `time_point_000${i + 1}`);
   const bad = [
-    { project_id: PROJECT, time_points: seven },
+    { project_id: PROJECT, time_points: five },
     { project_id: PROJECT, time_points: [] },
     { project_id: PROJECT, time_points: [TPS[0], TPS[0]] },
     { project_id: PROJECT, time_points: ['scene_1'] },

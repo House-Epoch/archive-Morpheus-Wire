@@ -20,7 +20,7 @@ This session's milestone: drive the Morpheus Wire Studio, as a non-technical use
 
 Stop at the storyboard. **Never generate video.**
 
-What "storyboard" means (EJ): one Nano Banana 2.1 generation per board of up to six consecutive moments at one place, cut by code into single frames. Each frame is then its own picture: reviewed, regenerated or edited alone. The person never sees that the frames were one image. The director board (frames + cast sidebar + location top-down) is composed by code, **internal only**, never shown. There is no "moodboard" step.
+What "storyboard" means (EJ): one Nano Banana 2.1 generation per board of up to four consecutive moments at one place, cut by code into single frames. Each frame is then its own picture: reviewed, regenerated or edited alone. The person never sees that the frames were one image. The director board (frames + cast sidebar + location top-down) is composed by code, **internal only**, never shown. There is no "moodboard" step.
 
 ## 2. Read first (sources of truth)
 
@@ -33,9 +33,9 @@ What "storyboard" means (EJ): one Nano Banana 2.1 generation per board of up to 
 3. Figma board `BKy3xQMQcZ7bjM9f197yai` (Story House): director board 412:2389, cast references 168:2155, frame review 155:2022, pipeline 413:2401. Where the board and MEDIA_LOCKED differ, MEDIA_LOCKED wins.
 
 ### EJ's storyboard spec (2026-10-26, newer than the locked file)
-1. Each moment gets one frame, cut from its cell. The 3×2 grid on Figma is the **input** grid, so the cut is clean.
+1. Each moment gets one frame, cut from its cell. The 2x2 grid on Figma is the **input** grid, so the cut is clean.
 2. Cast: the cast turnaround sheet is built from the approved base picture (image 3), dissected, and its crops fill the director board and the storyboard's cast sheet. The storyboard's cast sheet stitches every cast member of that board; fewer cast = more detail each; minimum one front full-body per cast member.
-3. Storyboard inputs, in order: **1** the cell guide (each cell: its number, graph details and the verbatim source text), **2** the location sheet (top-down lowest priority), **3** the cast sheet, then the prop sheet. The prompt lists the moments 1–6 in order.
+3. Storyboard inputs, in order: **1** the cell guide (each cell: its number, graph details and the verbatim source text), **2** the location sheet (top-down lowest priority), **3** the cast sheet, then the prop sheet. The prompt lists the moments 1–4 in order. The clip (video) inputs, in order: director board, location sheet, cast sheet, prop sheet, style reference sheet, the driving video (only when there is one), then the song slice for a music video.
 4. After the cut, each frame is a single image: regenerate or edit it alone, preferably a cheap low-quality edit in the chat.
 5. Nest: a place inside a place; a state under what it changes (wardrobe or altered appearance under its cast member; prop states under the prop).
 
@@ -128,7 +128,7 @@ Studio:
    - Pre-existing: no cycle check when nesting a place inside a place.
 3. **Build "store both" (§10)** in Morpheus Wire before any new reference is made: at link time, a picture linked in a tag role (reference, icon, state, sheet, style_ref, and every dissected crop) gets a stored tagged copy beside the clean original (internal, never listed, previewed or downloadable); generations read the stored tagged copy; a relink or new label replaces it. Backfill the project's existing entity pictures. Tests, commit, push, restart.
 4. **References for the opening** through the page: Lin's cast sheet (from his approved portrait as image 3) and the three sub-location perspectives. Approve on the page card only. Then check: the wave prepared (Studio log), jobs ran and collected (`.dev-local/dev.log`, storage), the sheet was dissected into crops linked with `cast_turnaround_*` slots, and view every result (Gate B). Redo poor ones through the chat.
-5. **Storyboard for moments 1–5** through the page. Approve on the card. Check the prepare built the cell guide and sheets (view them in storage), the job ran, the cut produced five frames linked to their moments, and the director board stayed internal. **Rate the frames against the script; target ≥80.**
+5. **Storyboard for moments 1–4** through the page. Approve on the card. Check the prepare built the cell guide and sheets (view them in storage), the job ran, the cut produced four frames linked to their moments, and the director board stayed internal. **Rate the frames against the script; target ≥80.**
 6. **Frame review (then build the cheap redo, §10):** redo weak frames one at a time, preferably as a low-quality edit in the chat.
 7. **Mutation A** (twin sister through the notes) and **Mutation B** (recast the lead; stale references retired; offer re-sketch or frame regeneration).
 8. **Score the rubric** (100 points, zero fatal), add RUN-LOG rows with evidence, crew log.
