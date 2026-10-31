@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { createHash } from 'node:crypto';
+import { users, PROJECT } from './helpers.js';
+import { mcpService, stack } from './stack.js';
+import { fakeStoryAtom } from './fake-story-atom.js';
+import { canonicalJson } from '../src/core/press.js';
+import { verifyOutput } from '../src/core/execution/provider-output.js';
+import { replicateImages, REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL } from '../src/core/execution/replicate-images.js';
+import { NATIVE_MEDIA_TOOLS } from '../src/core/native-media.js';
+import { approveFrozenWave, confirmConversationWave, prepareApprovedWave, prepareKey } from '../src/core/execution/conversation-approval.js';
+import { priceSlot } from '../src/core/execution/waves.js';
+import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
+
+// Web Studio functions an agent must reach through the story-atom /mcp connector (text only, same code paths). Every call here goes through
+// POST /internal/native_media, the door story-atom's bridge uses, so a tool that the catalog drops is a failure here, not a static list check.
+const WS = 'workspace_trailer';
+const ALL = ['projects:read', 'projects:write', 'media:read', 'media:write'];
+const READ = ['projects:read', 'media:read'];
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function replicateMock() {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    calls.push({ method: init.method || 'GET', path: u.pathname, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body });
+    if (init.method === 'POST' && u.pathname === '/v1/models/prunaai/z-image-turbo/predictions') return json(201, { id: 'zimg0abc123xyz', status: 'succeeded', output: ['https://replicate.delivery/x/a.png'] });
+    if (init.method === 'POST' && u.pathname === '/v1/models/google/nano-banana-2.1/predictions') return json(201, { id: 'nano0abc123xyz', status: 'succeeded', output: ['https://replicate.delivery/x/b.png'] });
+    throw Error('unexpected network call ' + (init.method || 'GET') + ' ' + u.href);
+  };
+  return { fetchImpl, calls };
+}
+async function wired(t, extra = {}) {
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const mock = replicateMock();
+  const png = await sharp({ create: { width: 800, height: 800, channels: 3, background: '#445566' } }).png().toBuffer();
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token },
+    replicate: replicateImages({ REPLICATE_API_TOKEN: 'r8_test' }, mock.fetchImpl),
+    fetchOutput: async (_p, url, o) => ({ bytes: png, ...verifyOutput(png, 'image/png', o.expectedKind), source_host: new URL(url).hostname }), ...extra });
+  t.after(s.close); sa.state.tokens.set(s.token, { user_id: users[0] });
+  const post = (path, body) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': users[0] }, body: JSON.stringify(body) });
+  const catalog = async scopes => (await (await post('/internal/native_media', { action: 'catalog', scopes })).json()).tools;
+  const native = async (name, args = {}, scopes = ALL) => { const r = await post('/internal/native_media', { action: 'call', scopes, name, arguments: args }); return { status: r.status, body: await r.json() }; };
+  return { sa, s, mock, post, catalog, native };
+}
+
+test('the native catalog serves review_results, submit_review, approve_storyboard, explore_image, compose_style_sheet and import_exploration_image, each under its own scopes', async t => {
+  const w = await wired(t);
+  const names = ['review_results', 'submit_review', 'approve_storyboard', 'explore_image', 'compose_style_sheet', 'import_exploration_image'];
+  for (const n of names) assert.ok(NATIVE_MEDIA_TOOLS.includes(n), n);
+  const all = await w.catalog(ALL);
+  for (const n of names) assert.ok(all.some(x => x.name === n), 'served: ' + n);
+  const scopesOf = n => all.find(x => x.name === n).securitySchemes[0].scopes;
+  assert.deepEqual(scopesOf('review_results').sort(), ['media:read', 'projects:read']);
+  assert.deepEqual(scopesOf('approve_storyboard'), ['projects:write']);
+  for (const n of ['submit_review', 'explore_image']) assert.ok(scopesOf(n).includes('media:write'), n);
+  const read = (await w.catalog(READ)).map(x => x.name);
+  assert.ok(read.includes('review_results'));
+  for (const n of ['submit_review', 'approve_storyboard', 'explore_image']) assert.ok(!read.includes(n), 'a read-only grant does not see ' + n);
+  assert.equal((await w.native('approve_storyboard', { project_id: PROJECT, workspace_id: WS, board: 'board_0001' }, READ)).status, 403);
+});
+
+test('review_results, submit_review and approve_storyboard run their real handlers through the native door', async t => {
+  const w = await wired(t);
+  w.sa.require(users[0], PROJECT, WS, [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' }]);
+  const requested = await w.s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'parity-wave-0001' }, { client: 'chatgpt' });
+  const wave = requested._meta['mw/payload'];
+  const items_hash = createHash('sha256').update(canonicalJson(wave.items)).digest('hex');
+  const approved = await w.post('/internal/approve_wave', { project_id: PROJECT, workspace_id: WS, wave_id: wave.wave_id, manifest_hash: wave.manifest_hash, expected_version: wave.version, estimate_credits: Number(wave.estimate_credits), items_hash });
+  assert.equal(approved.status, 200);
+  const review = await w.native('review_results', { project_id: PROJECT, wave_id: wave.wave_id });
+  // The wave has not finished, so the real handler refuses it by name: the catalog served the tool and the handler ran.
+  assert.deepEqual([review.status, review.body.error], [409, 'wave_not_finished']);
+  const submit = await w.native('submit_review', { project_id: PROJECT, wave_id: wave.wave_id, decisions: [{ item: 'job_nothing', decision: 'redo', note: 'hands wrong' }] });
+  assert.deepEqual([submit.status, submit.body.error], [409, 'wave_not_finished']);
+  const approve = await w.native('approve_storyboard', { project_id: PROJECT, workspace_id: WS, board: 'board_0001' });
+  assert.equal(approve.status, 404);
+  assert.match(JSON.stringify(approve.body), /storyboard_not_found/);
+});
+
+test('explore_image: Z-Image with no reference, Nano Banana 2.1 with one; stored clean, free, usage recorded, a repeat is not a second run, the id feeds import_exploration_image', async t => {
+  const w = await wired(t);
+  const args = { project_id: PROJECT, prompt: 'A rain-soaked harbour at dusk, painted look, one lamp lit.', size: '16:9', idempotency_key: 'explore-img-0001' };
+  const first = await w.native('explore_image', args);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const d = first.body.data;
+  const post = w.mock.calls.find(c => c.method === 'POST');
+  assert.equal(post.path, '/v1/models/' + REPLICATE_ZIMAGE_MODEL + '/predictions');
+  assert.deepEqual([post.body.input.width, post.body.input.height, post.body.input.output_format], [1328, 752, 'png']);
+  assert.match(post.body.input.prompt, /rain-soaked harbour/);
+  assert.deepEqual([d.status, d.linked, d.paid, d.price.credits, d.price.requires_approval, d.model], ['ready', false, false, 0, false, REPLICATE_ZIMAGE_MODEL]);
+  assert.deepEqual([d.usage.owner, d.usage.route, d.usage.native, d.usage.prediction_id], [users[0], 'exploration', true, 'zimg0abc123xyz']);
+  assert.match(d.url, /^https:\/\//);
+  const row = (await w.s.db.query('select variant, status, metadata from public.mwcp_media where media_id=$1', [d.media_id])).rows[0];
+  assert.deepEqual([row.variant, row.status, row.metadata.kind], ['clean', 'ready', 'morpheus.exploration_image/v1']);
+  const again = await w.native('explore_image', args);
+  assert.equal(again.body.data.media_id, d.media_id);
+  assert.equal(w.mock.calls.filter(c => c.method === 'POST').length, 1, 'the same key is not a second model run');
+  // With a stored picture as input the Studio rule is Nano Banana 2.1 at 1K, both groundings on.
+  const edited = await w.native('explore_image', { project_id: PROJECT, prompt: 'The same harbour at dawn.', size: '3:2', reference_media_ids: [d.media_id], idempotency_key: 'explore-img-0002' });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  const nano = w.mock.calls.filter(c => c.method === 'POST')[1];
+  assert.equal(nano.path, '/v1/models/' + REPLICATE_NANO_MODEL + '/predictions');
+  assert.deepEqual([nano.body.input.resolution, nano.body.input.aspect_ratio, nano.body.input.google_search, nano.body.input.image_search], ['1K', '3:2', true, true]);
+  assert.match(nano.body.input.image_input[0], /^data:image\/jpeg;base64,/);
+  assert.equal(edited.body.data.model, REPLICATE_NANO_MODEL);
+  // The picture the person picks becomes the node's base through the same connector.
+  const imported = await w.native('import_exploration_image', { project_id: PROJECT, node: 'character_julie', kind: 'cast', media_id: d.media_id, selected_by_person: true, idempotency_key: 'explore-pick-0001' });
+  assert.equal(imported.status, 200, JSON.stringify(imported.body));
+  assert.deepEqual([imported.body.data.media_id, imported.body.data.slot], [d.media_id, 'exploration_base']);
+});
+
+test('explore_image without a Replicate key fails loudly and stores nothing', async t => {
+  const w = await wired(t, { replicate: null });
+  const r = await w.native('explore_image', { project_id: PROJECT, prompt: 'A quiet kitchen.', idempotency_key: 'explore-img-0003' });
+  assert.equal(r.status, 503);
+  assert.match(JSON.stringify(r.body), /replicate_not_configured/);
+  assert.equal((await w.s.db.query("select count(*)::int n from public.mwcp_media where metadata->>'kind'='morpheus.exploration_image/v1'")).rows[0].n, 0);
+});
+
+// ------------------------------------------------------------------ approval prepares the approved items itself (one path: prepareWaveItem)
+const OWNER = 'user_julie_writer', P = 'project_julie', WAVE = 'wave_' + '1'.repeat(32);
+const media = n => 'media_' + String(n).repeat(32).slice(0, 32);
+const CAST = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' });
+const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' }, medias: { type: 'array' } } } } } };
+function fakeCtx({ items = [CAST], failOn = null } = {}) {
+  const h = { prepared: [], state: 'pending_approval', approvals: 0, logs: [] };
+  const wave = () => ({ project_id: P, wave_id: WAVE, workspace_id: WS, wave: 'references', state: h.state, version: h.state === 'approved' ? 2 : 1, manifest_hash: 'a'.repeat(64),
+    items, jobs: [], estimate_credits: items.reduce((s, i) => s + i.credits, 0), expires_at: new Date(Date.now() + 3600_000).toISOString() });
+  h.wave = wave;
+  h.ctx = {
+    owner: OWNER, config: {}, replicate: {}, higgsfield: {}, log: e => h.logs.push(e),
+    providers: { list: async () => ({ connections: [] }), session: async (_p, _o, fn) => fn({ tools: async () => [TOOL] }) },
+    storyAtom: { graphFields: async () => ({ name: 'Julie', appearance: 'red coat', age: '38', wardrobe: 'red coat', mark: 'scar', style_line: 'Oil paint.', style_ref: media('s'), story_confirmed: true }),
+      verifyApprovalConfirmation: async (_o, b) => ({ valid: true, provenance: 'agent_attested_person_response', channel: 'chat', presentation_id: b.presentation_id }) },
+    repo: {
+      wave: async (_o, action) => { assert.equal(action, 'read'); return wave(); },
+      approveWave: async () => { h.approvals++; h.state = 'approved'; return wave(); },
+      execution: async (_o, action, p) => {
+        assert.equal(action, 'prepare');
+        if (failOn && p.spec.route === failOn) throw Error('preset_field_missing');
+        h.prepared.push(p);
+        return { job_id: 'job_' + h.prepared.length, project_id: P, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] };
+      },
+      media: async (_o, action, p) => {
+        if (action === 'node_links') return { links: [] };
+        if (action === 'reserve_media_upload') return { media_id: media('t'), status: 'pending', object_path: 'tpl/x' };
+        if (action === 'finalize_media_upload') return { media_id: p.media_id, status: 'ready' };
+        if (action === 'media_capability') return p.media_id === media('t') ? { status: 'ready', media_id: p.media_id, sha256: CAST_TEMPLATE.sha256 } : { status: 'ready', media_id: p.media_id };
+        throw Error('unexpected ' + action);
+      },
+      store: async () => {},
+    },
+  };
+  return h;
+}
+const frozen = h => { const w = h.wave(); return { project_id: P, workspace_id: WS, wave_id: WAVE, manifest_hash: w.manifest_hash, expected_version: 1,
+  estimate_credits: Number(w.estimate_credits), items_hash: createHash('sha256').update(canonicalJson(w.items)).digest('hex') }; };
+
+test('approve (delegated) prepares every approved item with no provider argument, keyed as the Studio keys it; a repeat prepares nothing twice', async () => {
+  const h = fakeCtx();
+  const out = await approveFrozenWave(h.ctx, frozen(h));
+  assert.equal(out.state, 'approved');
+  assert.deepEqual([out.preparation.complete, out.preparation.items, out.preparation.prepared, out.preparation.refused.length], [true, 1, 1, 0]);
+  assert.equal(h.prepared.length, 1, 'one job prepared by the approval itself');
+  assert.equal(h.prepared[0].idempotency_key, prepareKey(WAVE, CAST.key));
+  assert.equal(prepareKey(WAVE, 'character_julie:cast_turnaround'), ('prep_' + WAVE + '_character_julie:cast_turnaround').replace(/[^a-z0-9_]/gi, '_').slice(0, 100), 'the Studio\'s key (server.mjs prepareWaveItems)');
+  assert.equal(h.prepared[0].spec.provider, 'higgsfield');
+});
+
+test('confirm (person answered) runs the same prepare path after the one-use grant is consumed', async () => {
+  const h = fakeCtx();
+  const out = await confirmConversationWave(h.ctx, { ...frozen(h), presentation_id: 'approval_' + 'b'.repeat(64) + '.' + 'c'.repeat(24) });
+  assert.equal(out.state, 'approved');
+  assert.deepEqual([out.preparation.prepared, h.prepared.length], [1, 1]);
+});
+
+test('a refused item is reported and logged; the approval stands; a wave that is not approved prepares nothing', async () => {
+  const h = fakeCtx({ failOn: 'cast_turnaround' });
+  const out = await approveFrozenWave(h.ctx, frozen(h));
+  assert.equal(out.state, 'approved');
+  assert.deepEqual(out.preparation.refused.map(r => [r.item, r.error]), [[CAST.key, 'preset_field_missing']]);
+  assert.equal(h.logs.some(e => e.event === 'wave_item_prepare_failed' && e.item === CAST.key), true);
+  const pending = fakeCtx();
+  const r = await prepareApprovedWave(pending.ctx, pending.wave());
+  assert.equal(r.refused[0].error, 'WAVE_NOT_APPROVED');
+  assert.equal(pending.prepared.length, 0);
+});
+
+test('the story-confirmation gate for the references wave is enforced by the service for the connector too', async t => {
+  const w = await wired(t);
+  w.sa.require(users[0], PROJECT, WS, [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' }]);
+  w.sa.state.graph = { style_ref: 'media_style_0001', story_confirmed: false };
+  const refused = await w.native('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'parity-gate-0001' });
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(refused.body), /story_not_confirmed/);
+  const all = await w.native('generate_all', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'parity-gate-0002' });
+  assert.equal(all.status, 409);
+  assert.match(JSON.stringify(all.body), /story_not_confirmed/);
+  assert.equal((await w.s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
+});

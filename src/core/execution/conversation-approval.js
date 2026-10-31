@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {canonicalJson} from '../press.js';
 import {projectId,workspaceId,waveId} from '../ids.js';
+import {prepareWaveItem} from '../tools/execution.js';
 const scope={project_id:projectId,workspace_id:workspaceId,wave_id:waveId};
 export const reviewWaveInput=z.object(scope).strict();
 export const confirmWaveInput=z.object({...scope,presentation_id:z.string().regex(/^approval_[a-f0-9]{64}\.[a-f0-9]{24}$/),
@@ -27,11 +28,36 @@ export const approveWaveInput=z.object({...scope,manifest_hash:z.string().regex(
   estimate_credits:z.number().finite().nonnegative().optional(),items_hash:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 // An agent's own tool call approves one frozen wave directly (Nik D-20261031-122). Nothing about the delegation is stored; the existing approval
 // SQL (mwcp_wave_approve) still checks owner, hash and version. The price is returned on every approval. generate_all's wave is one wave.
+// The approved wave's items are prepared server-side, exactly as the Studio does after its own approval (one path: prepareWaveItem, native routes, no
+// provider argument, keyed per item so a repeat prepares nothing twice). The queue then submits them. A refused item is reported, never hidden, and does
+// not undo the approval. Answers within PREPARE_WAIT_MS; slower items keep preparing and the result says so (read_wave shows the jobs).
+const PREPARE_WAIT_MS=8000;
+export const prepareKey=(wave_id,item)=>('prep_'+wave_id+'_'+item).replace(/[^a-z0-9_]/gi,'_').slice(0,100);
+export async function prepareApprovedWave(ctx,w,{wait=PREPARE_WAIT_MS}={}){
+  const results=[];
+  const work=(async()=>{
+    for(const it of w.items??[]){
+      const item=it?.key;if(typeof item!=='string')continue;
+      try{
+        const r=(await prepareWaveItem(ctx,{project_id:w.project_id,wave_id:w.wave_id,item,idempotency_key:prepareKey(w.wave_id,item)})).data;
+        results.push({item,state:r?.state??null,job_id:r?.job_id??null});
+      }catch(error){
+        ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code:error.message});
+        results.push({item,error:error.message});
+      }
+    }
+    return true;
+  })();
+  let timer;
+  const done=await Promise.race([work,new Promise(r=>{timer=setTimeout(()=>r(false),wait);})]);
+  clearTimeout(timer);
+  return {complete:done,items:w.items?.length??0,prepared:results.filter(r=>!r.error).length,refused:results.filter(r=>r.error),results:[...results]};
+}
 export async function approveFrozenWave(ctx,p){
   const w=await reviewConversationWave(ctx,p);
   assertFrozen(w,p);
   const result=await ctx.repo.approveWave(ctx.owner,p.wave_id,p.manifest_hash,p.expected_version);
-  return {...result,price:{estimate_credits:Number(result.estimate_credits??w.estimate_credits),unit:'Higgsfield credits',items:w.items.length}};
+  return {...result,price:{estimate_credits:Number(result.estimate_credits??w.estimate_credits),unit:'Higgsfield credits',items:w.items.length},preparation:await prepareApprovedWave(ctx,w)};
 }
 export async function confirmConversationWave(ctx,p){
   const w=await reviewConversationWave(ctx,p);
@@ -41,5 +67,5 @@ export async function confirmConversationWave(ctx,p){
     ||answer.presentation_id!==p.presentation_id)fail('approval_confirmation_required',403);
   // Existing SQL locks the owned wave and compares frozen hash/version; no job/provider submission happens here.
   const result=await ctx.repo.approveWave(ctx.owner,p.wave_id,p.manifest_hash,p.expected_version);
-  return {...result,approval_provenance:{kind:answer.provenance,channel:answer.channel,presentation_id:p.presentation_id}};
+  return {...result,approval_provenance:{kind:answer.provenance,channel:answer.channel,presentation_id:p.presentation_id},preparation:await prepareApprovedWave(ctx,w)};
 }

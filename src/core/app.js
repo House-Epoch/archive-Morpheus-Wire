@@ -39,7 +39,7 @@ const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
   'input_node_required', 'input_node_not_linked',
-  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'replicate_not_configured', 'higgsfield_key_not_configured', 'native_route_unavailable', 'style_generation_failed', 'graph_notes_not_available', 'safety_studio_only']);
+  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'replicate_not_configured', 'higgsfield_key_not_configured', 'native_route_unavailable', 'style_generation_failed', 'exploration_failed', 'graph_notes_not_available', 'safety_studio_only']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -63,7 +63,7 @@ function instructions(profile) {
   const outside = profile.host === 'studio' || profile.orchestrate === 'server_batched' ? '' : '\n\nOutside hosts: connect with Story Atom open_workspace or story_atom_projects. Story first: interview the person (goal, audience, place, what changes; one question per reply), write the treatment ' +
     '(Title, the story beat by beat in 25-word time points, Cast, Places, Look and style, Key moments), build only on clear approval. Ingest with story_atom_start, graph with ONE call, story_atom_pregraph_start, then poll story_atom_run; ' +
     'never window the script or call next/submit. Corrections and details once built are Graph Notes (story_atom_graph_note_write or _inbox). New scenes: story_atom_addsource_build. ' +
-    'Show, do not tell: sketch with your own image generation. Pictures reach nodes with import_exploration_image (a file) or reserve_media_upload (PUT the bytes to data.upload), finalize_media_upload, link_node_media. ' +
+    'Show, do not tell: sketch with your own image generation, or with explore_image (no upload; its media id goes to import_exploration_image). Pictures reach nodes with import_exploration_image (a file) or reserve_media_upload (PUT the bytes to data.upload), finalize_media_upload, link_node_media. ' +
     'Order: story, workspace, look, cover, gaps, states, references wave, storyboard wave, video wave, assembly; every wave needs request_wave_approval and approval from the person themselves, never a chat "yes". Plain words to the person: no ids or tool names.';
   const withOutside = base + outside;
   if (profile.orchestrate === 'server_batched') return base + '\n\nPrefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';

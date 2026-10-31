@@ -38,12 +38,16 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "get_execution_updates",
   "request_wave_approval",
   "read_wave",
+  "review_results",
+  "submit_review",
+  "approve_storyboard",
   "plan_boards",
   "compose_board_sheets",
   "compose_director_board",
   "prepare_style_transfer",
   "compose_style_sheet",
   "generate_style_reference",
+  "explore_image",
   "generate_all"
 ]);
 const allowed = new Set(NATIVE_MEDIA_TOOLS);

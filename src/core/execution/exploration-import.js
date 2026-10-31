@@ -34,12 +34,10 @@ export const refuseSafetyMark = (ctx, ...metas) => {
 };
 const hash = text => createHash('sha256').update(text).digest('hex');
 
-async function storeFile(ctx, p, key) {
-  const file = await (ctx.fetchHostStyle || fetchHostStyle)(p.file);
-  const metadata = { kind: 'morpheus.exploration_image/v1', source: 'exploration', node: p.node, subject: p.kind, source_sha256: file.sha256,
-    selection_asserted_by: 'agent_after_person_pick' };
+// Store picture bytes as a clean ready media item (reserve, upload, finalize), idempotent on key. Shared by import (a host file) and explore_image (a generated picture).
+export async function storeExplorationBytes(ctx, p, key, file, metadata, filename = 'exploration_' + (p.kind ?? 'image') + '.' + extensionOf(file.mime)) {
   const reservation = await ctx.repo.media(ctx.owner, 'reserve_media_upload', { project_id: p.project_id, idempotency_key: 'explore-reserve-' + key,
-    filename: 'exploration_' + p.kind + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size, metadata });
+    filename, mime_type: file.mime, size: file.size ?? file.bytes.length, metadata });
   let media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });
   if (media.status === 'pending') {
     await ctx.repo.store(media.object_path, file.bytes, file.mime);
@@ -48,6 +46,12 @@ async function storeFile(ctx, p, key) {
     media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });
   }
   return media;
+}
+async function storeFile(ctx, p, key) {
+  const file = await (ctx.fetchHostStyle || fetchHostStyle)(p.file);
+  const metadata = { kind: 'morpheus.exploration_image/v1', source: 'exploration', node: p.node, subject: p.kind, source_sha256: file.sha256,
+    selection_asserted_by: 'agent_after_person_pick' };
+  return storeExplorationBytes(ctx, p, key, file, metadata);
 }
 
 export async function importExplorationImage(ctx, p) {
