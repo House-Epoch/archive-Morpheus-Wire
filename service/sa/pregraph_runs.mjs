@@ -1,9 +1,10 @@
-// Story Atom owns the graph build. The engine calls this service's own tools
-// through a user-scoped adapter; no Homepage code or external MCP client is used.
+// Story Atom owns the graph build. Its cursor and form writes call private engine functions directly;
+// other service operations use a user-scoped adapter. No Homepage code or external MCP client is used.
 // startPregraphRun is Nik's (PR #41); startEngineRun is its runner, shared by the sa-* skills
 // (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
 import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
-import { ownedProject } from './projects.mjs';
+import { ownedProject, publicizeProjectReferences } from './projects.mjs';
+import { readBuildJob, submitBuildForms } from './graph-engine-access.mjs';
 import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
@@ -13,19 +14,28 @@ import { createMemoryStore } from './store/memory.mjs';
 import { createUser, createProject } from './projects.mjs';
 import { readGraph } from './reads.mjs';
 
-const unwrap = result => result?.structuredContent ?? {};
 // Every graph-engine run kind: one of them at a time per project.
 export const ENGINE_KINDS = ['pregraph_build', 'pregraph_recovery', 'timegraph_build', 'graphbinding_build', 'addsource_build'];
 
-/** The in-process client the engine calls Story Atom through: Story Atom's own tool handler, as the requesting user. */
+/** Internal graph access is independent of the MCP registry; the remaining operations retain their normal tool semantics. */
 export function engineClient(store, user, project_id, run) {
   return { call: async (name, args) => {
-    // Import lazily to avoid a tools <-> runner module cycle.
-    const { TOOLS, callTool } = await import('./tools.mjs');
-    const tool = TOOLS.find(t => t.name === name);
-    if (!tool) throw new Error('PREGRAPH_TOOL_NOT_AVAILABLE');
-    const invoke = () => callTool({ store, pregraphRunId: run }, user, name, args);
-    const transactionalWrite = !tool.annotations.readOnlyHint && store.transaction && store.ownerOf
+    let readOnly, invoke;
+    if (name === 'story_atom_next' || name === 'story_atom_submit') {
+      readOnly = name === 'story_atom_next';
+      const access = () => readOnly
+        ? readBuildJob({ store, pregraphRunId: run }, user, args.project_id)
+        : submitBuildForms({ store, pregraphRunId: run }, user, args);
+      invoke = async () => publicizeProjectReferences(store, user, await access());
+    } else {
+      // Import lazily to avoid a tools <-> runner module cycle.
+      const { TOOLS, callTool } = await import('./tools.mjs');
+      const tool = TOOLS.find(t => t.name === name);
+      if (!tool) throw new Error('PREGRAPH_TOOL_NOT_AVAILABLE');
+      readOnly = tool.annotations.readOnlyHint;
+      invoke = () => callTool({ store, pregraphRunId: run }, user, name, args);
+    }
+    const transactionalWrite = !readOnly && store.transaction && store.ownerOf
       && await store.ownerOf(project_id) === user;
     const result = transactionalWrite ? await store.transaction(project_id, invoke) : await invoke();
     return { structuredContent: result };
@@ -34,14 +44,14 @@ export function engineClient(store, user, project_id, run) {
 
 /**
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
- * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
+ * its result gets graph_status from Story Atom's canonical internal cursor readback. steps: the PLAN-010 step names the run covers.
  */
 export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, recoveryOnly = false, recoveryOf = null }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!recoveryOnly && !provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
   // One graph writer per project: a second start returns the engine run already going (two would wait on each other
-  // through story_atom_next and spend the model twice).
+  // on each other's active runs and spend the model twice).
   // A 'running' row this process is not running is a dead build (a restart cut it off): it is marked interrupted, never handed
   // to the new start as the run going (2026-10-30: a retry polled a dead run forever).
   const engineRuns = (await listRuns(store, project_id)).filter(r => ENGINE_KINDS.includes(r.kind));
@@ -91,7 +101,7 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
 
       // The engine's workflow result can end at a repair cursor. Confirm the
       // canonical graph status from Story Atom before reporting graph success.
-      const canonical = unwrap(await client.call('story_atom_next', { project_id }));
+      const canonical = await readBuildJob({ store, pregraphRunId: run }, user, project_id);
       const workflow_graph_status = withTaskFailures.blocked || withTaskFailures.provider_task_failures?.length ? 'blocked'
         : withTaskFailures.stopped ? 'stopped'
           : canonical.done === true || canonical.graph_done === true ? 'satisfied'
