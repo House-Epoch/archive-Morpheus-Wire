@@ -91,7 +91,8 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   assert.ok(r.tools.some(t=>t.name==='morpheus_plan_boards'));
   assert.ok(r.tools.some(t=>t.name==='story_atom_pregraph_start'));
   const contract=(await bridge(headers,{id:5,method:'tools/call',params:{name:'get_workflow_contract'}})).body.result.structuredContent;
-  assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,'morpheus_prepare_provider_job');
+  assert.equal(contract.media_operations.tool_name_map.plan_boards,'morpheus_plan_boards');
+  assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,undefined); // this fixture does not expose that operation
   assert.match(contract.media_operations.guidance,/Approval preview is story_atom_approve/);
   assert.equal(r.tools.find(t=>t.name==='get_project_state')._meta['openai/widgetAccessible'],true);
   const graph=(await bridge(headers,{id:2,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}})).body.result;
