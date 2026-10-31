@@ -191,6 +191,22 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
+// The ordered inputs of a clip (Nik 2026-10-31, six slots): 1 director board, 2 location sheet, 3 cast sheet, 4 prop sheet, 5 style reference
+// sheet, 6 driving video (reserved: SpatialLang supplies it later; omitted cleanly when absent). Missing slots are skipped, never padded.
+// orderedInputs carry the labels (the prompt's [ImageN] / [Video1] header); inputs are the provider's { media_id, role } list.
+export function clipInputOrder({ dirBoard, sheets = {}, bi = {}, styleRef = null, styleNode = null, driving = null }) {
+  const orderedInputs = [
+    ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
+    ...(sheets.location ? [{ media_id: sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
+    ...(sheets.cast ? [{ media_id: sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
+    ...(sheets.prop ? [{ media_id: sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
+    ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
+    ...(driving ? [{ media_id: driving, role: 'video_references', label: 'Driving Video' }] : []),
+  ];
+  const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
+  return { orderedInputs, inputs };
+}
+
 async function prepareClipItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const now = (bi.time_points ?? []).map(t => t.time_point);
@@ -209,17 +225,8 @@ async function prepareClipItem(ctx, p, request) {
     styleRef = gf?.style_ref ?? null;
     styleNode = gf?.media_style ?? 'media_style';
   }
-  const orderedInputs = [
-    ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
-    ...(sheets.sheets?.location ? [{ media_id: sheets.sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
-    ...(sheets.sheets?.cast ? [{ media_id: sheets.sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
-    ...(sheets.sheets?.prop ? [{ media_id: sheets.sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
-    ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
-  ];
-  // Slot 6 is the driving video, reserved (Nik 2026-10-31; SpatialLang supplies it later): read from the board node's current links, omitted when absent.
-  const driving = slot('driving_video');
-  const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
-  if (driving) inputs.push({ media_id: driving, role: 'video_references' });
+  const { orderedInputs, inputs } = clipInputOrder({ dirBoard, sheets: sheets.sheets, bi, styleRef, styleNode, driving: slot('driving_video') });
+  const images = orderedInputs.filter(i => i.role === 'image_references'), driving = orderedInputs.some(i => i.role === 'video_references');
   const seconds = clipSeconds(bi.time_points?.length);
   // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
   // five images and the driving video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
@@ -235,7 +242,7 @@ async function prepareClipItem(ctx, p, request) {
       inputs.push({ media_id, role: 'audio_references' });
     }
   }
-  const refHeader = [...orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
+  const refHeader = [...images.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
     ...(driving ? ['[Video1] is the Driving Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {

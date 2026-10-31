@@ -38,7 +38,7 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
     'place_landmark', 'sublocation', 'tour', 'style_transfer', 'storyboard', 'frame_edit', 'frame_regenerate', 'comic_page']) {
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'high'], name);
   }
-  assert.deepEqual([ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution], ['21:9', '1k']);
+  assert.deepEqual([ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution], ['16:9', '1k']);
   assert.deepEqual([ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.args.resolution, ROUTES.comic_page.fallback_args.resolution], ['2:3', '1k', '2k']);
   for (const name of ['clip', 'clip_extend']) {
     assert.equal(ROUTES[name].model, 'seedance_2_5');
@@ -49,9 +49,9 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
   }
   assert.equal(ROUTES.clip.args.mode, 'omni_reference');
   assert.deepEqual([ROUTES.voiceover.model, ROUTES.voiceover.args.variant], ['text2speech_v2', 'elevenlabs']);
-  assert.deepEqual(providerArguments('clip', { duration: 30 }), {
+  assert.deepEqual(providerArguments('clip', { duration: 32 }), {
     tool: 'generate_video', prompt_field: 'params.prompt',
-    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 30 } },
+    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 32 } },
   });
   assert.equal(providerArguments('clip', {}, { fallback: true }), null);
   assert.equal(providerArguments('cast_state', {}, { fallback: true }).arguments.params.model, 'gpt_image_2_5');

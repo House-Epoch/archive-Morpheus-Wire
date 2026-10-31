@@ -149,10 +149,10 @@ test('storyboard wave through the platform path: one flare submission per board,
     // the stack's signed URLs are https://storage.test/<path>; dev-local reads its own /dev-storage/ files the same way
     readInput: async url => { const path = new URL(url).pathname.slice(1); return { bytes: await s.repo.download(path), mime: 'image/png' }; } });
   const url = await serveAdapter(t, platform, platformToken);
-  // The provider's result, served by the fixture CDN: a 21:9 grid with texture, so every frame passes its blank check.
-  const noise = Buffer.alloc(3024 * 1296 * 3);
+  // The provider's result, served by the fixture CDN: a 16:9 2×2 grid with texture, so every frame passes its blank check.
+  const noise = Buffer.alloc(2016 * 1134 * 3);
   for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919) % 251;
-  const grid = await sharp(noise, { raw: { width: 3024, height: 1296, channels: 3 } }).png().toBuffer();
+  const grid = await sharp(noise, { raw: { width: 2016, height: 1134, channels: 3 } }).png().toBuffer();
   const fetched = [];
   s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' },
     env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, PROVIDER_TOKEN_KEY: tokenKey, PROVIDER_DISPATCH_ENABLED: 'true' },
@@ -201,7 +201,7 @@ test('storyboard wave through the platform path: one flare submission per board,
   assert.equal(mock.count('/files/generate-upload-url'), 2, 'layout sheet and location sheet');
   const flare = mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT);
   assert.equal(flare.length, 1);
-  assert.equal(flare[0].body.aspect_ratio, '21:9');
+  assert.equal(flare[0].body.aspect_ratio, '16:9');
   assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['1k', 'high', 2], 'a 1k Nano storyboard stays 1k on the dev flare stand-in');
   assert.match(flare[0].body.prompt, /^Ink and watercolour, storm light\./);
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'response_received');

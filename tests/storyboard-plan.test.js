@@ -145,9 +145,9 @@ test('every storyboard cell guide is written on the shared 3 px grid: same size,
   const sheet = await shotLayoutSheet([{ time_point: 'time_point_0001', source: 'A pot is set down.' }, { time_point: 'time_point_0002', source: 'Morning light.' }]);
   const a = await sharp(sheet.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const b = await sharp(await guideBytes('storyboard_grid')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([a.info.width, a.info.height], [3024, 1296]);
+  assert.deepEqual([a.info.width, a.info.height], [2016, 1134]);
   const px = (r, x, y) => r.data.subarray((y * r.info.width + x) * 3, (y * r.info.width + x) * 3 + 3).join(',');
-  for (const [x, y] of [[0, 300], [1, 300], [2, 300], [1006, 300], [1009, 300], [2016, 900], [1500, 646], [1500, 649]]) assert.equal(px(a, x, y), px(b, x, y), x + ',' + y);
+  for (const [x, y] of [[0, 300], [1, 300], [2, 300], [1006, 300], [1009, 300], [2015, 900], [1500, 564], [1500, 569]]) assert.equal(px(a, x, y), px(b, x, y), x + ',' + y);
   assert.equal(px(b, 1, 300), '0,0,0');
   assert.equal(px(b, 3, 300), '255,255,255', 'the line is 3 px');
 });

@@ -147,11 +147,11 @@ test('board edit prompt numbers each scene as pure action with no dialogue or te
     'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. Scene 2 (close): Mara looks at the door. ' + P.BOARD_TAIL);
 });
 
-test('board edit prompt accepts 1 to 6 frames and rejects 0 or 7',()=>{
+test('board edit prompt accepts 1 to 4 frames and rejects 0 or 5',()=>{
   const f = {action:'a'};
-  for (let n = 1; n <= 6; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
+  for (let n = 1; n <= 4; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
   assert.throws(()=>P.boardEditPrompt({frames:[]}), /board_frames_out_of_range/);
-  assert.throws(()=>P.boardEditPrompt({frames:Array(7).fill(f)}), /board_frames_out_of_range/);
+  assert.throws(()=>P.boardEditPrompt({frames:Array(5).fill(f)}), /board_frames_out_of_range/);
 });
 
 test('board input order is the cell guide, location, cast, props, with the style as text',()=>{
