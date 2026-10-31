@@ -1,5 +1,5 @@
 // INTERNAL BOARD POLICY (round 2, Nik): the composed director board and the working sheets behind it are proprietary. They are
-// never shown, previewed, linked, downloadable or returned to a person or an MCP caller. The person sees the six FRAMES of a
+// never shown, previewed, linked, downloadable or returned to a person or an MCP caller. The person sees the four FRAMES of a
 // storyboard; the board is only an input the video pipeline reads in code.
 //
 // Every user-facing path asks these helpers: list_media and list_node_media omit the internal media and board links, the

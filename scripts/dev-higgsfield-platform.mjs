@@ -177,7 +177,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
       if (m.role === 'video_references') video_urls.push(url);
       else image_urls.push(url);
     }
-    const duration = Math.min(30, Math.max(5, Math.round(Number(p.duration) || 15)));
+    const duration = Math.min(32, Math.max(8, Math.round(Number(p.duration) || 16)));
     const aspect_ratio = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'].includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
     const sanitizeSeedancePrompt = s => String(s || '')
       .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')

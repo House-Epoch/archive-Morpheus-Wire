@@ -13,7 +13,7 @@ export const stages = [
     limitation: 'The media style procedure is the morpheus_media_style skill: read it with get_skill. The STYLE REFERENCE sheet is made with compose_style_sheet from the pictures the person chose. There are no desktop doctrine files for this stage.' },
   { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
-  { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
+  { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['four-cell boards, coverage, inspections and continuity end states'] },
   { id: 'video', name: 'Video direction and clip inspection', prefixes: ['skills/video_director/'], outputs: ['approved clips with current board and reference provenance'] },
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];

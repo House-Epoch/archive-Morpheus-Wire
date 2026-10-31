@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, clipSeconds, routeOf } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
@@ -216,10 +216,13 @@ async function prepareClipItem(ctx, p, request) {
     ...(sheets.sheets?.prop ? [{ media_id: sheets.sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
     ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
   ];
+  // Slot 6 is the driving video, reserved (Nik 2026-10-31; SpatialLang supplies it later): read from the board node's current links, omitted when absent.
+  const driving = slot('driving_video');
   const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
+  if (driving) inputs.push({ media_id: driving, role: 'video_references' });
   const seconds = clipSeconds(bi.time_points?.length);
   // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
-  // five images, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
+  // five images and the driving video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
   let song = null;
   const a1 = (await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: request.workspace_id }).catch(() => null))?.a1;
   const window = a1?.media_id && typeof ctx.runFfmpeg === 'function' ? audioWindow({ offset: bi.workspace_offset, seconds, song_seconds: a1.duration_sec ?? null }) : null;
@@ -233,9 +236,10 @@ async function prepareClipItem(ctx, p, request) {
     }
   }
   const refHeader = [...orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
+    ...(driving ? ['[Video1] is the Driving Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
-    const t0 = idx * 5, t1 = (idx + 1) * 5;
+    const t0 = idx * SECONDS_PER_TIME_POINT, t1 = (idx + 1) * SECONDS_PER_TIME_POINT;
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';

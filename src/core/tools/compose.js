@@ -30,7 +30,7 @@ export const composeTools = [
   styleSheetTool,
   {
     ...read, name: 'plan_boards', title: 'Plan storyboards',
-    description: 'One board per 6 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 6; ' +
+    description: 'One board per 4 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 4; ' +
       'a sublocation (parent_location given) stays on its parent location\'s board. Writes nothing.',
     input: z.object({ ...scope, time_points: z.array(z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional() }).strict()).min(1).max(600) }).strict(),
     run: async (_ctx, p) => {
@@ -58,7 +58,9 @@ export const composeTools = [
       style_ref: mediaId.optional(),
       media_style: nodeId.optional(),
       // The project STYLE LINE, as the sentence the board prompt carries.
-      style_line: z.string().trim().min(1).max(2000).optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point'),
+      style_line: z.string().trim().min(1).max(2000).optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point')
+      // Shots are a 2×2 storyboard: 4 time points at most (Nik 2026-10-31); comic page panels (up to 6) are unchanged.
+      .refine(v => v.layout !== 'shots' || v.time_points.length <= 4, 'a storyboard takes at most 4 time points'),
     run: async (ctx, p) => {
       const data = await composeBoardSheets(ctx, p);
       return { data, summary: 'Built the ' + p.layout + ' layout sheet and ' + plural(Object.keys(data.sheets).length - 1, 'reference sheet') + ' for ' + p.node + '.' };
@@ -66,9 +68,9 @@ export const composeTools = [
   },
   {
     ...write, name: 'compose_director_board', title: 'Compose storyboard (internal)',
-    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): six frames 1088×612 with dialogue, ' +
+    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1088×612 with dialogue, ' +
       'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); never shown to the person.',
-    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(6), cast: z.array(sidebarCast).max(18).default([]),
+    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(4), cast: z.array(sidebarCast).max(18).default([]),
       location_topdown: mediaId.optional() }).strict(),
     run: async (ctx, p) => {
       const data = await directorBoard(ctx, p);

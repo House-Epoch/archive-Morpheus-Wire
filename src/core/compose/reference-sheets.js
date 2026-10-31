@@ -45,7 +45,7 @@ export function missingReferences(kind, images) {
 
 // Time point resolve (04, no generation): for an entity at T, the state pinned to T, else its identity/base. A state's media is
 // the reused source's when it has identical differences with another state of the same identity (reuseFor).
-// A board covers up to six time points: an entity takes its look at the first of them where it appears.
+// A board covers up to four time points: an entity takes its look at the first of them where it appears.
 export function resolveAt(entity, timePoints) {
   const at = [].concat(timePoints);
   const states = entity.states || [];

@@ -3,13 +3,13 @@ import { fitText, svgText } from './text.js';
 import { GUIDE_LINE, guideBytes } from './guides.js';
 import { subtractDialogue } from '../prompts/presets.js';
 
-// Program-built layout sheets (04 Storyboard + Comic page, 12 MEDIA WIRING BOARD · 6 TIME POINTS). Image 1 of a storyboard
+// Program-built layout sheets (04 Storyboard + Comic page, 12 MEDIA WIRING BOARD · 4 TIME POINTS). Image 1 of a storyboard
 // generation, the CELL GUIDE: white with black lines, cells known, each cell holding its number, that time point's verbatim
 // evidence source text (EJ, 2026-10-26: it pins each scene to its cell) and its graph details, centered and auto-fit (less text =
 // bigger print, floor 6 px). The grid sets the generation's resolution and cell boxes, so the dissection is clean. A storyboard and a
 // frame redo are written on the shared guide of guides.js (the same grid bytes for every project); a comic page on the panel grid
 // guide of its panel count.
-export const SHOT_LAYOUT = Object.freeze({ cols: 3, rows: 2, width: 3024, height: 1296 });
+export const SHOT_LAYOUT = Object.freeze({ cols: 2, rows: 2, width: 2016, height: 1134 });
 // Redo one frame, B REGENERATE: the same treatment for ONE cell, 16:9, at the size a dissected frame has.
 export const SINGLE_LAYOUT = Object.freeze({ cols: 1, rows: 1, width: 1008, height: 567 });
 // A comic page's panel layout sheet: 2:3, cells in reading order, fewer panels when there are fewer time points.

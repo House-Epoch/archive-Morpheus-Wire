@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 const SKILL_FILES = [
   ['morpheus_media_style', 'morpheus-media-style', 'Settle the workspace media style: the free trial, the chosen STYLE REFERENCE every later image borrows its look from, and style transfer.'],
   ['morpheus_generate_references', 'morpheus-generate-references', 'Generate references: confirm states, then the identities, states, locations and props the workspace needs, and promote the creator\'s photos.'],
-  ['morpheus_director_boards', 'morpheus-director-boards', 'Generate, review and accept one six-frame storyboard per board of the workspace.'],
+  ['morpheus_director_boards', 'morpheus-director-boards', 'Generate, review and accept one four-frame storyboard per board of the workspace.'],
   ['morpheus_video', 'morpheus-video', 'Render one 480p Seedance clip per accepted storyboard, inspect it, carry its ending, and fix single moments with clip edits.'],
   ['morpheus_audio_and_assembly', 'morpheus-audio-and-assembly', 'Set the A1 master song, plan the VO narration, choose clip sound and assemble the final film.'],
   ['morpheus_provider_execution', 'morpheus-provider-execution', 'The exact plan-to-paid-job procedure and route table (models, sizes, fallbacks, the 480p video default).'],
