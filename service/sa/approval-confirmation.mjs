@@ -83,11 +83,32 @@ async function forwardDecision(ctx,user,a,reserved,w){
     catch{return {...receipt(current,w),outcome:'delivery_unknown',retry_allowed:false,instructions:'Approval delivery is unconfirmed. Use status for this same presentation; do not repeat approval or submit provider jobs. Recovery requires a fresh canonical read returning retry_allowed:true.'};}
   }
 }
+// The person delegated approval in the chat; the agent approves the exact frozen wave in one call. Nothing about the
+// delegation is stored here (no presentation row, no evidence): the chat holds it. Returns the frozen price and items.
+async function directApproval(ctx,user,a,w){
+  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
+  if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
+  const binding=bindingOf(w);
+  const view=x=>({project_id:x.project_id,workspace_id:x.workspace_id,wave_id:x.wave_id,wave:x.wave||null,manifest_hash:x.manifest_hash,expected_version:binding.expected_version,
+    estimate_credits:Number(x.estimate_credits),unit:'Higgsfield credits',item_count:x.items.length,items:x.items,wave_state:x.state,version:x.version});
+  let result;
+  try{result=validWave(await ctx.morpheus.approveWave(user,binding),a);}
+  catch(e){
+    // A lost or rejected response says nothing about the grant: read the saved wave before reporting anything.
+    try{result=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:a.workspace_id,wave_id:a.wave_id}),a);}
+    catch{return {...view(w),outcome:'delivery_unknown',instructions:'Approval delivery is unconfirmed. Read the wave state (read_wave) before doing anything; do not repeat approval or submit provider jobs from this result.'};}
+  }
+  const ok=approved(binding,result);
+  return {...view(result),outcome:ok?'approved':'not_approved',
+    instructions:ok?'Approved the exact frozen wave. This approves only this wave; it submits no provider work. Continue with the next step of the flow.'
+      :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
+}
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
   const project=await ownedProject(ctx.store,user,a.project_id),ws=await getWorkspace(ctx.store,a.project_id,a.workspace_id);
   if(!/^wave_[a-f0-9]{32}$/.test(a.wave_id||''))fail('INVALID_APPROVAL');
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);
+  if(a.action==='approve')return directApproval(ctx,user,a,w);
   if(a.action==='present'){
     if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
     const binding=bindingOf(w),id='approval_'+hash([user,binding]),now=Date.now();
@@ -97,7 +118,7 @@ export async function conversationApproval(ctx,user,a){
     const ids=[...new Set(w.items.map(i=>i.node).filter(x=>typeof x==='string'))].slice(0,25);
     const names=new Map((ids.length?await ctx.store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(n=>[n.id,n.name]));
     const items=w.items.map((i,index)=>({label:(names.get(i.node)||'Media item '+(index+1))+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number(i.credits)}));
-    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',rebuild:'Rebuild stale media'})[w.wave]||'Media';
+    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages (one price)'})[w.wave]||'Media';
     const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items, estimated '+binding.estimate_credits+' Higgsfield credits. Do you approve this batch? Say yes to approve or no to decline. This covers only this frozen batch.';
     const result={user_id:user,binding,presentation_id:id+'.'+randomBytes(12).toString('hex'),presented_at:instant(now),expires_at:instant(now+PRESENTATION_TTL_MS),question,items,decision:null,outcome:'awaiting_person'};
     // status done means this recording operation completed; result.outcome is the approval state.

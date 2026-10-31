@@ -5,6 +5,7 @@
 //   POST {MW}/internal/rebase_choices  {project_id, workspace_id, idempotency_key, rebase:[{node, choice}],
 //                                        base_version_snapshot, stale_set_snapshot, press_id}                 REBASE FORM press
 //   POST {MW}/internal/frame_flag      {project_id, workspace_id, decisions:[{time_point, value, job_id?}], press_id}   FRAME REVIEW press
+//   POST {MW}/internal/approve_wave   {project_id, workspace_id, wave_id, manifest_hash, expected_version, estimate_credits, items_hash}   story_atom_approval approve (chat-delegated, no press) -> the approved canonical wave
 //   POST {MW}/internal/approve         {project_id, workspace_id, wave_id | job_id, manifest_hash, expected_version, press_id}   APPROVE press
 // Only widgets.mjs press() calls these; no model-callable tool reaches them.
 import { PRESS_ID_RE } from './presses.mjs';
@@ -33,6 +34,8 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
     enabled,
     reviewWave:(user,body)=>call('/internal/review_wave',user,body,false),
     confirmWave:(user,body)=>call('/internal/confirm_wave',user,body,false),
+    // Agent-delegated approval (the person delegated in chat): one call approves the exact frozen binding. Nothing about the delegation is sent or stored.
+    approveWave:(user,body)=>call('/internal/approve_wave',user,body,false),
     rebaseChoices(user, body) {
       if (!Array.isArray(body?.rebase) || !body.rebase.length || !body.rebase.every(r => r && typeof r.node === 'string' && REBASE_CHOICES.includes(r.choice))) throw fail('INVALID_REBASE_CHOICES', 400);
       if (typeof body.idempotency_key !== 'string' || !body.base_version_snapshot || !Array.isArray(body.stale_set_snapshot)) throw fail('INVALID_REBASE_CHOICES', 400);

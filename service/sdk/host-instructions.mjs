@@ -11,7 +11,8 @@ const bindings = {
   graph_find: ['story_atom_find'], graph_node: ['story_atom_node'], graph_window: ['story_atom_window'],
   graph_flags: ['story_atom_flags'], workspace: ['story_atom_workspace'], states: ['story_atom_states'],
   read_skill: ['get_skill', 'morpheus_get_skill'], skill_load: ['get_studio_skill'], skill: ['get_studio_skill'],
-  media: ['morpheus_list_media', 'morpheus_link_node_media'],
+  media: ['morpheus_list_media', 'morpheus_link_node_media', 'morpheus_generate_style_reference', 'morpheus_generate_all', 'morpheus_submit_review'],
+  approval: ['story_atom_approval'],
   add_source: ['story_atom_addsource_build'],
   media_link: ['morpheus_link_node_media'], wave: ['morpheus_request_wave_approval', 'morpheus_read_wave'],
   assembly: ['morpheus_start_assembly', 'morpheus_read_assembly'],
@@ -60,8 +61,7 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
       const targets = bindings[name];
       if (!targets) return [name, { status: 'not_exposed', tools: [] }];
       const supplied = targets.filter(target => names.has(target));
-      return [name, { status: targets.length === supplied.length ? (['skill', 'media'].includes(name) ? 'partial' : 'available') : 'not_fully_exposed', tools: supplied,
-        ...(name === 'skill' ? { limitation: 'Load steps only; Studio skill execution is not exposed.' } : name === 'media' ? { limitation: 'List/link only; Studio picture approval and exploration are separate capabilities.' } : {}) }];
+      return [name, { status: targets.length === supplied.length ? 'available' : 'not_fully_exposed', tools: supplied }];
     }));
     const media = Object.fromEntries(available.filter(name => name.startsWith('morpheus_')).map(name => [name.slice(9), name]));
     const frameLimit = tools.find(tool => tool.name === 'story_atom_frame_review')?.inputSchema?.properties?.time_points?.maxItems;
@@ -69,11 +69,12 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
       'MCP EXECUTION BINDINGS FOR THIS CONNECTION',
       'The full Studio text below is the actual Studio conversation, opening and final-reply instruction body. Its internal tool names and UI references describe the Studio surface. Preserve its behavior and production order; execute through the current MCP catalog and schemas below, never invented Studio-only calls.',
       'A new approved source uses story_atom_start, then story_atom_pregraph_start and story_atom_run. Never drive the retired next/submit window loop. Read the same saved project back after completion.',
+      'CONNECTOR FLOW (text only, no widgets): 1 story_atom_start (ingest) and poll story_atom_run. 2 story_atom_pregraph_start and poll story_atom_run until done. 3 story_atom_enrich_start and poll story_atom_run. 4 The person confirms the story (story_atom_projects confirm_story). 5 morpheus_generate_style_reference, describe or show the picture, and wait for the person to confirm it; then link it on the media_style node with role style_ref. 6 References wave: request the wave, then story_atom_approval present and confirm with the real answer from the person, or story_atom_approval approve with delegated_in_chat:true when the person delegated that approval to you in the chat. Per-item keep or redo with a reason uses morpheus_review_results and morpheus_submit_review. 7 Storyboard wave, same approval. 8 Clips (native Seedance) wave, same approval. Or morpheus_generate_all for the whole production at one price, approved the same way. No provider argument is needed: native routes are the default.',
       'Source segmentation is performed by the service using token boundaries, not word counts. Never equate 25 words with 25 tokens or manually window the source. Read timing from the current workspace and frame/board sizes from the current schemas and planning results. Older skill examples do not override those values.' + (Number.isInteger(frameLimit) ? ' The current frame-review schema accepts at most ' + frameLimit + ' time points.' : ''),
       'Read the project and workspace through the supplied tools for current facts; do not treat the generic export\'s No project is open line as saved project state.',
       'For Studio skills, get_studio_skill reads the exact current steps. Existing connections may instead call get_skill with skill="studio:<name>". Both are read-only; they never run a Studio skill or grant approval. Morpheus skills use their matching morpheus_ catalog names; provider tool names inside arguments stay unchanged.',
       'Do not substitute ordinary graph writes for the Studio graph-edit operations (merge, unlink, rename or retire) unless a current tool explicitly supplies that operation. fill_fields, cover, attachment IDs, card stamps and image approval are Studio facilities, not automatically MCP capabilities. If no equivalent is supplied, explain the exact missing operation; never invent IDs, a press or a completed result.',
-      'The Studio\'s paid button rule means actual canonical person approval. On this MCP surface, saved waves may also use the explicitly supplied story_atom_approval present/confirm/status flow after showing the frozen price and scope and waiting for the real contextual answer. A generic yes never approves. Single-job and frame/rebase gates retain their own requirements.',
+      'The Studio\'s paid button rule means actual canonical person approval. On this MCP surface, saved waves may also use the explicitly supplied story_atom_approval present/confirm/status flow after showing the frozen price and scope and waiting for the real contextual answer. A generic yes never approves. Only when the person explicitly delegates the approval of a wave in the chat may you use story_atom_approval approve (it stores nothing about the delegation; say in the chat what you approved and the price). Single-job and frame/rebase gates retain their own requirements.',
       'Assembly, when supplied, is morpheus_start_assembly followed by morpheus_read_assembly, using the actual schema and the same idempotency key. No paid generation or mutation is authorized by instruction retrieval.',
       'Available model-visible tools: ' + available.join(', '),
       'Studio operation map: ' + JSON.stringify(map),

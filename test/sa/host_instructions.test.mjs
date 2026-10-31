@@ -27,7 +27,11 @@ test('MCP carries the complete Studio body, current tool bindings and exact read
   assert.equal(result.studio_tool_map.build_graph.status, 'available');
   assert.equal(result.studio_tool_map.graph_note.status, 'not_fully_exposed');
   assert.equal(result.studio_tool_map.fill_fields.status, 'not_exposed');
-  assert.equal(result.studio_tool_map.skill.status, 'partial');
+  assert.equal(result.studio_tool_map.skill.status, 'available');
+  assert.equal(result.studio_tool_map.skill.limitation, undefined);
+  assert.equal(result.studio_tool_map.media.status, 'not_fully_exposed');
+  assert.match(result.text, /CONNECTOR FLOW/);
+  assert.match(result.text, /native routes are the default/);
   assert.equal(result.media_tool_name_map.start_assembly, 'morpheus_start_assembly');
   assert.ok(!result.available_tools.includes('private_press'));
   const skill = await policy.readSkill('story-first');

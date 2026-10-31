@@ -38,12 +38,24 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "plan_boards",
   "compose_board_sheets",
   "compose_director_board",
-  "prepare_style_transfer"
+  "prepare_style_transfer",
+  "generate_style_reference",
+  "generate_all",
+  "review_results",
+  "submit_review"
 ]);
+// Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
+export const NATIVE_NOTES=Object.freeze({
+  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
+  generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
+  prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
+  review_results:' Lists generated pictures and results for per-item review.',
+  submit_review:' Per-item decision on a reference image or result: keep (approve) or redo, with a note giving the reason. Text only; one decision per item.',
+});
 const allow=new Set(NATIVE_MEDIA_NAMES);
 const PREFIX='morpheus_';
 export const APPROVAL_RECOVERY_GUIDANCE='After uncertain delivery, read status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery forward the unchanged saved decision again. Ambiguous delivery and consumed grants cannot be retried; retry_delivery never records new person evidence or submits provider work.';
-const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves support story_atom_approval present/confirm/status/retry_delivery. Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
+const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves support story_atom_approval present/confirm/status/retry_delivery, and approve in one call when the person delegated approval in the chat (delegated_in_chat:true). Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
@@ -92,7 +104,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(data.contract!=='morpheus.native-media/v1'||!Array.isArray(data.tools))fail('INVALID_MEDIA_RESPONSE');
       const tools=data.tools.filter(t=>allow.has(t.name)&&t.inputSchema?.type==='object'&&Array.isArray(t.securitySchemes)&&permitted(t,who)).map(t=>({
         ...t,name:PREFIX+t.name,title:'Morpheus: '+(t.title||t.name),
-        description:t.description+' Executed by the separate Morpheus Wire service; Story Atom remains the graph authority. Native skill tool names use the morpheus_ prefix in this SDK.',
+        description:t.description+(NATIVE_NOTES[t.name]||'')+' Executed by the separate Morpheus Wire service; Story Atom remains the graph authority. Native skill tool names use the morpheus_ prefix in this SDK.',
       }));
       if(cache.size>=256)cache.delete(cache.keys().next().value);
       cache.set(key,{tools,until:now()+30000});
