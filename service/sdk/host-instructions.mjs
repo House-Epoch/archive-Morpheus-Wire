@@ -9,7 +9,7 @@ const bindings = {
   build_graph_status: ['story_atom_run', 'get_project_state'],
   graph_note: ['story_atom_graph_note_write', 'story_atom_graph_note_inbox'],
   graph_find: ['story_atom_find'], graph_node: ['story_atom_node'], graph_window: ['story_atom_window'],
-  graph_flags: ['story_atom_flags'], workspace: ['story_atom_workspace'],
+  graph_flags: ['story_atom_flags'], workspace: ['story_atom_workspace'], states: ['story_atom_states'],
   read_skill: ['get_skill', 'morpheus_get_skill'], skill_load: ['get_studio_skill'], skill: ['get_studio_skill'],
   media: ['morpheus_list_media', 'morpheus_link_node_media'],
   add_source: ['story_atom_addsource_build'],
