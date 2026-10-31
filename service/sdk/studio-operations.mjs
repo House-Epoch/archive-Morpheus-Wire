@@ -1,0 +1,67 @@
+// Live, schema-preserving bridge to the same operations the Web Studio runs.
+const obj = (properties={},required=[]) => ({type:'object',properties,required,additionalProperties:false});
+const str = {type:'string'};
+const readNames = new Set(['graph_find','graph_node','graph_window','read_skill','build_graph_status']);
+const annotations = readOnlyHint => ({readOnlyHint,destructiveHint:!readOnlyHint,openWorldHint:true});
+const fail = code => Object.assign(new Error(code),{code});
+const data = {type:'object',additionalProperties:true};
+const request = obj({operation:str,path_parameters:{type:'object',additionalProperties:{type:'string'}},query:{type:'object',additionalProperties:{type:['string','number','boolean']}},body:data,content_base64:str,content_type:str},['operation']);
+const localTools = [
+  {name:'studio_get_capabilities',description:'Read the current Web Studio tool schemas, UI API operations, approval requirements and delivery contract. External hosts supply the chat agent; these operations run the real Studio backend.',inputSchema:obj(),annotations:annotations(true)},
+  {name:'studio_read_api',description:'Run an exact read_only GET operation from studio_get_capabilities. Use its registered operation string, path parameters and query. Original Studio ownership and validation apply. Binary results return expiring HTTPS download links.',inputSchema:request,annotations:annotations(true)},
+  {name:'studio_write_api',description:'Run an exact non-read-only Studio API operation from studio_get_capabilities, using its original JSON body or attachment content_base64. This covers editor, comic, upload, graph and project controls. Approval/build/resume operations require studio_action instead. Provider credentials stay in the signed-in account UI.',inputSchema:request,annotations:annotations(false)},
+  {name:'studio_action',description:'Present, confirm or inspect a frozen Studio approval. Present the exact canonical_review and any cost, WAIT for the actual current person response, then confirm with their verbatim quote and decision. Blanket permission or a tool discovery never approves. Read status after uncertainty; never repeat submission. Saved media waves can also use story_atom_approval.',inputSchema:obj({action:{type:'string',enum:['present','confirm','status']},request,presentation_id:str,channel:{type:'string',enum:['chat','voice']},decision:{type:'string',enum:['approve','decline']},person_quote:{type:'string',maxLength:2000},in_reply_to_presented_review:{type:'boolean'}},['action']),annotations:annotations(false)},
+];
+
+export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=fetch,now=Date.now}) {
+  let base=null;
+  try { const u=new URL(instructionsUrl); if(u.protocol==='https:' || (u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))) base=new URL('/studio-api/external/',u); } catch {}
+  let cache=null,failedUntil=0,inflight=null;
+  const configured=!!base && typeof serviceToken==='string' && serviceToken.length>=32;
+  const headers=token => ({'x-studio-service-authorization':'Bearer '+serviceToken,...(token?{authorization:'Bearer '+token}:{}),'content-type':'application/json'});
+  const send = async(path,body,token) => {
+    if(!configured)throw fail('STUDIO_NOT_CONFIGURED');
+    let r;try { r=await fetchImpl(new URL(path,base),{method:body===undefined?'GET':'POST',headers:headers(token),redirect:'error',signal:AbortSignal.timeout(path==='catalog'?5000:125000),...(body===undefined?{}:{body:JSON.stringify(body)})}); } catch {throw fail('STUDIO_UNAVAILABLE');}
+    const value=await r.json().catch(()=>null);
+    if(!r.ok) { const code=typeof value?.error==='string'?value.error.toUpperCase():'STUDIO_OPERATION_FAILED';throw fail(/^[A-Z][A-Z0-9_]{0,100}$/.test(code)?code:'STUDIO_OPERATION_FAILED'); }
+    if(!value || typeof value!=='object')throw fail('INVALID_STUDIO_RESPONSE');
+    return value;
+  };
+  const catalog = async() => {
+    if(cache && cache.until>now()) return cache.value;
+    if(failedUntil>now())throw fail('STUDIO_UNAVAILABLE');
+    if(inflight)return inflight;
+    inflight=refresh();
+    try{return await inflight;}catch(e){failedUntil=now()+15000;throw e;}finally{inflight=null;}
+  };
+  const refresh=async()=>{
+    const value=await send('catalog');
+    if(value.contract!=='studio.external-agent/v1'||!Array.isArray(value.tools)||value.tools.length>100||!Array.isArray(value.api_operations)||value.api_operations.length>400)throw fail('INVALID_STUDIO_CATALOG');
+    const tools=value.tools.map(t=>t.function??t);
+    if(tools.some(t=>typeof t.name!=='string'||! /^[a-z][a-z0-9_]{0,48}$/.test(t.name)||!(t.parameters??t.inputSchema)))throw fail('INVALID_STUDIO_CATALOG');
+    cache={value:{...value,tools},until:now()+60000};return cache.value;
+  };
+  const toolCatalog = async() => {
+    const c=await catalog();
+    return [...localTools,...c.tools.map(t=>({name:'studio_'+t.name,description:'Run the Web Studio '+t.name+' tool with its original schema and execution context. '+(t.description||''),
+      inputSchema:obj({project_id:{type:'string',description:'Owned project to operate, when required by this Studio tool. Do not invent or create one merely to open the plugin.'},conversation_id:{type:'string'},message:{type:'string',maxLength:200000,description:'The current person message for operations such as from_message; preserve their source text as data.'},arguments:t.parameters??t.inputSchema},['arguments']),annotations:annotations(readNames.has(t.name))}))];
+  };
+  const invoke = async(who,name,args,token) => {
+    if(!who.scopes?.includes('projects:read')||!who.scopes?.includes('media:read'))throw fail('FORBIDDEN_SCOPE');
+    const c=await catalog(),t=(await toolCatalog()).find(t=>t.name===name);
+    if(!t)throw fail('UNKNOWN_STUDIO_TOOL');
+    if(!t.annotations.readOnlyHint&&(!who.scopes.includes('projects:write')||!who.scopes.includes('media:write')))throw fail('FORBIDDEN_SCOPE');
+    if(name==='studio_get_capabilities')return c;
+    if(!token)throw fail('STUDIO_BEARER_REQUIRED');
+    if(name==='studio_action')return send('action',args,token);
+    if(name==='studio_read_api'||name==='studio_write_api') {
+      const op=c.api_operations.find(o=>o.operation===args.operation);
+      if(!op||op.read_only!==(name==='studio_read_api'))throw fail('INVALID_STUDIO_OPERATION');
+      return send('invoke',args,token);
+    }
+    const studioName=name.slice(7);
+    if(!c.tools.some(t=>t.name===studioName))throw fail('UNKNOWN_STUDIO_TOOL');
+    return send('tool',{name:studioName,project_id:args.project_id,conversation_id:args.conversation_id,message:args.message,arguments:args.arguments},token);
+  };
+  return {catalog,toolCatalog,invoke,configured};
+}
