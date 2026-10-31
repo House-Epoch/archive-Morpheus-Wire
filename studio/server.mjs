@@ -220,10 +220,10 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
-// Public generic instructions only; the fixed load action cannot execute a skill or obtain account context.
+// Service-authenticated generic instructions only; the fixed load action cannot execute a skill or obtain account context.
 const instructionReadOnly = () => { throw fail(403, 'instruction_read_only'); };
 mountStudioInstructionRoutes(app, { tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES,
-  sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
+  sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null, serviceToken: env.SERVICE_TOKEN,
   loadSkill: name => runTool({ sa: instructionReadOnly, morpheus: instructionReadOnly }, 'skill', { action: 'load', name }) });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
 app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
