@@ -3,6 +3,23 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const EXTERNAL_PERSON = Symbol('studio.external.person');
 export const EXTERNAL_BEARER = Symbol('studio.external.bearer');
+/** Save exactly the tool-call/result format the Studio cards read; never launch the Studio conversation model. */
+export async function executeExternalTool({person,project,ctx,name,args,message,runTool,formatResult}) {
+  if (message!==undefined && (typeof message!=='string' || message.length>200000)) throw bad(400,'invalid_message');
+  const call={id:'external_'+id(),name,args:JSON.stringify(args)},at=new Date().toISOString();
+  const log=entries=>ctx.store.appendChat(person.id,project,entries);
+  if(project)await log([
+    ...(message ? [{role:'user',content:message,external:true,at}] : []),
+    {id:call.id,role:'assistant',content:'External agent operation.',external:true,tool_calls:[{id:call.id,type:'function',function:{name,arguments:call.args}}],at},
+  ]);
+  let result;
+  try { result=await runTool({...ctx,message,onLateToolResult:undefined},name,args); }
+  catch(error) { if(project)await log([formatResult(call,{ok:false,data:{error:'studio_tool_failed'}}).row]).catch(()=>{});throw error; }
+  let saved=!project;
+  if(project){try{await log([formatResult(call,result).row]);saved=true;}catch{/* Never turn a lost receipt into an automatic repeat of the operation. */}}
+  if(result?.ok){try{await ctx.invalidateStoryCache?.();}catch{/* cache invalidation is advisory */}}
+  return {...result,external_receipt:{call_id:call.id,project_id:project,status:project?(saved?'saved':'persistence_pending'):'not_project_scoped',retry_operation:false}};
+}
 const PREFIX = '/studio-api/external';
 const bad = (status, code) => Object.assign(new Error(code), { status });
 const object = v => v && typeof v === 'object' && !Array.isArray(v);

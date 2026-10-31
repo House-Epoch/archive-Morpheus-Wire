@@ -645,6 +645,13 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
 
 const dataObject = data => (data && typeof data === 'object' ? data : null);
 
+// The same result rows serve Studio's chat and external host operations.
+export const studioToolResult = (c, res) => {
+    const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
+    const data = dataObject(res.data);
+    return { clean, data, row: { role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() } };
+};
+
 
 /**
  * The NOW state for this turn: the NOW line (phaseOf) and the facts the fallback question reads (finished graph, making choice,
@@ -2119,11 +2126,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     if ((r.text ?? '').trim()) send('replace', { from: r.text, text }); else send('text', { delta: text });
     r.text = text;
   };
-  const toolRow = (c, res) => {
-    const clean = defang((typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000));
-    const data = dataObject(res.data);
-    return { clean, data, row: { role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() } };
-  };
+  const toolRow = studioToolResult;
 
   // The open rundown: one model call, no tools, by OPEN_MS. The model's whole reply is kept (the rundown is the point), then the reply guards run
   // as for any reply. With no answer in time: the lead and the gap question.
@@ -2574,3 +2577,4 @@ export function openaiCaller({ url, key, model, effort = null }) {
     return { text, calls, usage };
   };
 }
+
