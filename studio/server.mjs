@@ -28,7 +28,9 @@ import { castLine, placeLine } from './story-look.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
+import { TOOLS, SKILLS, modelTools, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
+import { mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { SKILL_NAMES as STUDIO_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { fillRest } from './fill-rest.mjs';
 import { pictureOnNode } from './node-picture.mjs';
@@ -220,6 +222,11 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
+// Service-authenticated generic instructions only; the fixed load action cannot execute a skill or obtain account context.
+const instructionReadOnly = () => { throw fail(403, 'instruction_read_only'); };
+mountStudioInstructionRoutes(app, { tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES,
+  sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null, serviceToken: env.SERVICE_TOKEN,
+  loadSkill: name => runTool({ sa: instructionReadOnly, morpheus: instructionReadOnly }, 'skill', { action: 'load', name }) });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
 app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
 const route = handler => async (req, res) => {
