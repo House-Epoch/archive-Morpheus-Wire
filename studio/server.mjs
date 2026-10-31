@@ -246,7 +246,7 @@ mountExternalAgent(app, {
   modelTools, publicOrigin: HOMEPAGE, loopbackOrigin: 'http://127.0.0.1:' + PORT, sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
   executeTool: async (person, body) => {
     const project = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
-    if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && !project) throw fail(400, 'project_required');
+    if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && body.name !== 'build_graph' && !project) throw fail(400, 'project_required');
     const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
     const runtime = conversation ? runtimeFor(person, project, conversation) : null;
     return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args: body.arguments, message: body.message, runTool, formatResult: studioToolResult });
