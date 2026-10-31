@@ -1,7 +1,7 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
-import { explorationImportTool } from '../execution/exploration-import.js';
+import { explorationImportTool, refuseSafetyMark } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
 import { boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
 
@@ -149,6 +149,7 @@ export const mediaTools = [
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
       if (p.role === 'board') throw boardInternal();
+      refuseSafetyMark(ctx, p.association_meta, ...(p.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, [p.media_id]);
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key });
       return {
@@ -183,6 +184,7 @@ export const mediaTools = [
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
       if (p.links.some(l => l.role === 'board')) throw boardInternal();
+      for (const l of p.links) refuseSafetyMark(ctx, l.association_meta, ...(l.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];
       for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i }));

@@ -27,6 +27,11 @@ export const importExplorationHostInput = z.object(baseShape).strict().refine(..
 export const isStudio = ctx => ctx.profile?.host === 'studio';
 
 const fail = (message, status = 400, details) => Object.assign(Error(message), { status, category: 'invalid_input', ...(details ? { details } : {}) });
+// The same rule on every other door that writes a link's association_meta (link_node_media, run_link_media, prepare_provider_job's association):
+// approvedPortrait reads association_meta.safety, so a caller-supplied mark there would be the same bypass.
+export const refuseSafetyMark = (ctx, ...metas) => {
+  if (!isStudio(ctx) && metas.some(m => m && Object.hasOwn(m, 'safety'))) throw fail('safety_studio_only', 400);
+};
 const hash = text => createHash('sha256').update(text).digest('hex');
 
 async function storeFile(ctx, p, key) {

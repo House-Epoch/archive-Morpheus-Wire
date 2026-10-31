@@ -6,6 +6,7 @@ import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js'
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
 import { linkMedia } from '../execution/links.js';
+import { refuseSafetyMark } from '../execution/exploration-import.js';
 import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
@@ -371,7 +372,7 @@ export const executionTools = [
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'),
     // A route not ready yet is refused at this door, after the storyboard gate (prepareProviderJob checks the gate first too).
-    run: async (ctx, p) => { await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route); return prepareProviderJob(ctx, p); } },
+    run: async (ctx, p) => { refuseSafetyMark(ctx, p.association?.association_meta); await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route); return prepareProviderJob(ctx, p); } },
   { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
     description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +

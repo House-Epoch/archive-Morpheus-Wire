@@ -87,3 +87,23 @@ test('safety is in the Studio schema only: gone from the claude, chatgpt and nat
   assert.ok(native.inputSchema.properties.node && !native.inputSchema.properties.safety);
   assert.doesNotMatch(descriptor(tool, negotiate({ clientInfo: { name: 'claude' }, capabilities: {}, scopes, service: sdkService })).description, /safety/i);
 });
+
+test('the safety mark cannot be written through link_node_media or run_link_media by an outside host either', async t => {
+  const { s, ctx } = await wired(t);
+  const m = await readyMedia(s.db);
+  const link = { project_id: PROJECT, node: 'character_kid', media_id: m.media_id, role: 'reference', rebase: true, association_meta: { safety: 'clean' } };
+  for (const client of ['chatgpt', 'claude']) {
+    const one = await s.callAs(client, 'link_node_media', { ...link, idempotency_key: 'link-safety-' + client });
+    assert.equal(one.isError, true, client);
+    assert.match(one.content[0].text, /safety_studio_only/, client);
+  }
+  const batch = await s.callAs('gemini', 'run_link_media', { project_id: PROJECT, idempotency_key: 'link-batch-0001', links: [{ node: 'character_kid', media_id: m.media_id, role: 'reference', rebase: true, association_meta: { safety: 'clean' } }] });
+  assert.equal(batch.isError, true);
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), null);
+  // Without the mark the same link is fine, and the Studio may carry the mark.
+  const plain = await s.callAs('claude', 'link_node_media', { ...link, association_meta: {}, idempotency_key: 'link-plain-0001' });
+  assert.equal(plain.isError, undefined, plain.content?.[0]?.text);
+  const studio = await s.callAs('studio', 'link_node_media', { ...link, idempotency_key: 'link-studio-0001' });
+  assert.equal(studio.isError, undefined, studio.content?.[0]?.text);
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), m.media_id);
+});
