@@ -97,7 +97,7 @@ async function stateImages(kind, state, slotsOf, base) {
 // A state with no picture of its own and no twin with one (reuseFor source null) has no look to draw yet: it is left out, so the
 // entity is drawn from its identity at that time point and the state is named in omitted (a state picture is made by its own
 // references route, which may not be ready: cast_state is in ROUTES_NOT_READY by default). Before this a pinned state with no
-// picture resolved to empty images and refused the board as references_missing (live 2026-10-31, The Lighthouse Key board 1).
+// picture resolved to empty images and refused the board as references_missing.
 async function statesOf(kind, entity, slotsOf, base, omitted = []) {
   const out = [];
   for (const s of entity.states ?? []) out.push({ node: s.node, time_points: s.time_points ?? [], differences: s.differences ?? null, images: await stateImages(kind, s, slotsOf, base) });

@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { executionTools } from '../src/core/tools/execution.js';
 import { waveItems, waveItemRequest } from '../src/core/execution/waves.js';
 import { basisOf, boardSlices, boardVideoPrompt, loadVideoPromptPreset, openaiVideoPrompter, VIDEO_PROMPT_MODEL } from '../src/core/execution/video-prompt.js';
-import { beatWindow } from '../src/core/execution/routes.js';
+import { beatWindow, clipSeconds } from '../src/core/execution/routes.js';
 import { stack } from './stack.js';
 import { users } from './helpers.js';
 import * as executionModule from '../src/core/tools/execution.js';
@@ -103,7 +103,7 @@ test('basisOf is stable for the same preset, board and slices and changes with e
 
 // ---------------------------------------------------------------- the wave freezes it
 // A fake service: wave store (list/read), Story Atom, the media store with the board's links and one picture.
-function harness({ videoPrompter, links = { [BOARD]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] }, waves = [], bi = BI } = {}) {
+function harness({ videoPrompter, waves = [], bi = BI, links = { [bi.node]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] } } = {}) {
   const h = { logs: [], waves, links, prepared: [], bi };
   h.ctx = {
     owner: OWNER, config: {}, videoPrompter, log: e => h.logs.push(e),
@@ -122,7 +122,7 @@ function harness({ videoPrompter, links = { [BOARD]: [{ slot: 'director_board', 
       download: async () => h.picture ??= await png(),
     },
     storyAtom: {
-      requiredMedia: async () => [{ node: BOARD, slot: 'clip', kind: 'board', time_points: h.bi.time_points.map(t => t.time_point) }],
+      requiredMedia: async () => [{ node: h.bi.node, slot: 'clip', kind: 'board', time_points: h.bi.time_points.map(t => t.time_point) }],
       boardInputs: async () => h.bi,
     },
   };
@@ -187,10 +187,10 @@ const prepareWave = executionModule.executionTools.find(t => t.name === 'prepare
 const TOOL = { name: 'generate_video', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
   prompt: { type: 'string' }, model: { type: 'string' }, duration: { type: 'number' }, medias: { type: 'array' } } } } } };
 
-async function prepareHarness({ video_prompt, links }) {
-  const frozen = harness({ videoPrompter: prompter() });
+async function prepareHarness({ video_prompt, links, bi = BI, videoPrompter = prompter() }) {
+  const frozen = harness({ videoPrompter, bi });
   const item = (await output(frozen)).items.find(i => i.route === 'clip');
-  const h = harness({ videoPrompter: null, links, waves: [{ wave_id: WAVE, workspace_id: WS, wave: 'output', state: 'approved', version: 1, jobs: [],
+  const h = harness({ videoPrompter: null, links, bi, waves: [{ wave_id: WAVE, workspace_id: WS, wave: 'output', state: 'approved', version: 1, jobs: [],
     items: [video_prompt === undefined ? item : (({ video_prompt: _, ...rest }) => (video_prompt ? { ...rest, video_prompt } : rest))(item)] }] });
   h.item = item;
   h.ctx.providers = { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) };
@@ -260,4 +260,42 @@ test('the real wave store keeps video_prompt on the item (request, read, list) a
   assert.deepEqual(reused.video_prompt, item.video_prompt);
   // The same request again (idempotent retry) matches the stored items exactly.
   assert.equal((await s.repo.wave(users[0], 'request', { project_id: PROJECT, workspace_id: WS, wave: 'output', items: [reused], idempotency_key: 'video-prompt-wave-0001' })).wave_id, w.wave_id);
+});
+
+// ---------------------------------------------------------------- a second, different story: the behavior is the same for every board
+const DINER = {
+  node: 'time_point_0201', style_line: 'Soft pastel.', location: { node: 'location_corner_diner', name: 'Corner Diner' }, props: [{ node: 'prop_coffee_pot', name: 'Coffee Pot' }],
+  cast: [{ node: 'character_rosa_vega', name: 'Rosa Vega', billing: 1, sheet: 'skip', motion: [{ name: 'pour', per_time_point: [{ time_point: 'time_point_0201', movement: 'pours coffee', intensity: 'low' }] }] },
+    { node: 'character_theo_park', name: 'Theo Park', billing: 2, sheet: 'skip', motion: [{ name: 'fidget', per_time_point: [{ time_point: 'time_point_0202', movement: 'taps the counter', intensity: 'medium' }] }] }],
+  time_points: [
+    { time_point: 'time_point_0201', source: 'Rosa pours Theo a coffee.', cast: ['character_rosa_vega', 'character_theo_park'], props: ['prop_coffee_pot'], location: 'location_corner_diner', time_of_day: 'morning', dialogue: [] },
+    { time_point: 'time_point_0202', source: 'Theo asks about the bill.', cast: ['character_theo_park'], location: 'location_corner_diner', dialogue: [{ speaker: 'Theo Park', line: 'Is this on the house?' }] },
+    { time_point: 'time_point_0203', source: 'Rosa smiles.', cast: ['character_rosa_vega'], location: 'location_corner_diner', dialogue: [{ speaker: 'Narrator V.O.', line: "Nobody ever paid at Rosa's." }] },
+  ],
+};
+test('second story (diner, 3 time points): windows 0-8 / 8-16 / 16-24, names, verbatim dialogue and voiceover', () => {
+  const seconds = clipSeconds(3);
+  assert.equal(seconds, 24);
+  const slices = boardSlices(DINER, seconds);
+  assert.deepEqual(slices.map(s => s.window), ['0-8s', '8-16s', '16-24s']);
+  assert.deepEqual(slices[0].cast, ['Rosa Vega', 'Theo Park']);
+  assert.deepEqual([slices[0].props, slices[0].location, slices[0].movement], [['Coffee Pot'], 'Corner Diner', [{ who: 'Rosa Vega', movement: 'pours coffee', intensity: 'low' }]]);
+  assert.deepEqual(slices[1].dialogue, [{ speaker: 'Theo Park', line: 'Is this on the house?' }]);
+  assert.deepEqual(slices[1].movement, [{ who: 'Theo Park', movement: 'taps the counter', intensity: 'medium' }]);
+  assert.deepEqual(slices[2].dialogue, [{ speaker: 'Narrator V.O.', line: "Nobody ever paid at Rosa's." }]);
+  assert.ok(!JSON.stringify(slices).includes('Mara') && !('dialogue' in slices[0]));
+});
+
+test('second story: the wave freezes the diner board own text and prepare uses it, not another board or the beat lines', async () => {
+  const seen = [];
+  const vp = async ({ slices }) => { seen.push(slices); return { text: 'DINER PLAN: ' + slices.map(s => s.window).join(' ') + ' Rosa Vega pours.', model: 'gpt-6-luna', usage: null }; };
+  const h = await prepareHarness({ bi: DINER, videoPrompter: vp, links: { [DINER.node]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] } });
+  assert.equal(seen.length, 1);
+  assert.equal(h.item.video_prompt.text, 'DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.');
+  await prepare(h);
+  const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
+  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.'), prompt);
+  assert.ok(!prompt.includes('Rosa pours Theo') && !prompt.includes('Source line') && !prompt.includes('Mara'));
+  assert.equal(spec.arguments.params.duration, 24);
+  assert.deepEqual(spec.video_prompt, { preset: 'v1', basis: h.item.video_prompt.basis });
 });
