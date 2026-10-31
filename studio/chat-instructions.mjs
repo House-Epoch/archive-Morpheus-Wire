@@ -3,7 +3,7 @@ import { SECONDS_PER_TIME_POINT } from './time-math.mjs';
 
 // The actual Studio model instructions live here. Both Studio chat and MCP export use these same values.
 
-export const PROMPT_VERSION = 'chat-9';
+export const PROMPT_VERSION = 'chat-10';
 
 export const OPEN_SYSTEM = [
   'You write the opening message of a story project chat in the Morpheus Wire Studio. The person just opened their project.',
@@ -108,7 +108,8 @@ export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}
 
 
 export function studioInstructionDocument({ tools = [], skillNames = [], studioSkillNames = CATALOG.map(([name]) => name), sourceCommit = null } = {}) {
-  const prompts = { conversation: SYSTEM(null, skillNames), opening: OPEN_SYSTEM, final_reply: FINAL_REPLY };
+  const hostMediaRule = 'External host media: if this host has native image generation, use it for EXPLORATION candidates only. Upload a chosen exploration image to Morpheus Wire and link it to its story node. Before importing the chosen style image, create a media_style node and set workspace.media_style to that node; the style import returns a link to the workspace and requires this binding. Make the single style reference, cover, cast and location references, storyboard frames, and video through Morpheus Wire routes and their Studio approval cards. Morpheus Wire routes its own image generation through Replicate. A style reference is one image; Morpheus Wire applies the diagonal STYLE REFERENCE ONLY banner to generation copies. Each story moment is 8 s and has at most four storyboard frames. Optional grounding media may fill location reference views, individual storyboard cells, and video input slot 6. After pre-graph completes, start graph enrichment automatically and read its result before using enriched details.';
+  const prompts = { conversation: [SYSTEM(null, skillNames), hostMediaRule].join('\n'), opening: OPEN_SYSTEM, final_reply: FINAL_REPLY };
   const content = ['STUDIO CONVERSATION INSTRUCTIONS', prompts.conversation, '\nSTUDIO OPENING MODE (only for opening a project)', prompts.opening,
     '\nSTUDIO FINAL REPLY MODE (only after tool work)', prompts.final_reply].join('\n\n');
   return { id: 'storyhouse.studio-agent-instructions', version: PROMPT_VERSION, source: 'studio/chat-instructions.mjs', source_commit: sourceCommit,
