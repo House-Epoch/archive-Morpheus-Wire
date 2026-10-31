@@ -207,6 +207,7 @@ async function prepareHarness({ video_prompt, links, bi = BI, videoPrompter = pr
     items: [video_prompt === undefined ? item : (({ video_prompt: _, ...rest }) => (video_prompt ? { ...rest, video_prompt } : rest))(item)] }] });
   h.item = item;
   h.ctx.providers = { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) };
+  h.ctx.higgsfield = {};
   const base = h.ctx.repo.media;
   let derived = 0;
   h.ctx.repo.media = async (owner, action, p) => (action === 'audio_get' ? { a1: null } : action === 'derived_reserve' ? { media_id: media(++derived), object_path: 'd/' + derived }
