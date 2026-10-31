@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 // The actual Studio model instructions live here. Both Studio chat and MCP export use these same values.
 
@@ -115,16 +115,25 @@ export function studioInstructionDocument({ tools = [], skillNames = [], studioS
     catalog_sha256: createHash('sha256').update(JSON.stringify(tools)).digest('hex') };
 }
 
-export function mountStudioInstructionRoutes(app, { tools = [], skillNames = [], studioSkillNames, sourceCommit = null, loadSkill } = {}) {
+export function mountStudioInstructionRoutes(app, { tools = [], skillNames = [], studioSkillNames, sourceCommit = null, loadSkill, serviceToken } = {}) {
   const document = () => studioInstructionDocument({ tools, skillNames, studioSkillNames, sourceCommit });
-  app.get('/studio-api/agent-instructions', (_req, res) => res.set('Cache-Control', 'no-cache').json(document()));
+  const authorized = req => {
+    if (typeof serviceToken !== 'string' || serviceToken.length < 32) return false;
+    const presented = Buffer.from(req.get('authorization') || ''), expected = Buffer.from('Bearer ' + serviceToken);
+    return presented.length === expected.length && timingSafeEqual(presented, expected);
+  };
+  app.get('/studio-api/agent-instructions', (req, res) => {
+    if (!authorized(req)) return res.status(401).json({ error: 'authorization_required' });
+    res.set('Cache-Control', 'no-store').json(document());
+  });
   app.get('/studio-api/agent-instructions/skills/:name', async (req, res) => {
+    if (!authorized(req)) return res.status(401).json({ error: 'authorization_required' });
     const name = req.params.name;
     if (!document().skill_catalog.some(skill => skill.name === name)) return res.status(404).json({ error: 'skill_unavailable' });
     try {
       const result = await loadSkill(name);
       if (!result?.ok) return res.status(503).json({ error: 'skill_unavailable' });
-      res.set('Cache-Control', 'no-cache').json({ name, source: 'studio/skills', version: PROMPT_VERSION, result: result.data });
+      res.set('Cache-Control', 'no-store').json({ name, source: 'studio/skills', version: PROMPT_VERSION, result: result.data });
     } catch { res.status(503).json({ error: 'skill_unavailable' }); }
   });
 }
