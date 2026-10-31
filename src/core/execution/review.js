@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
-import { routeOf } from './routes.js';
+import { notReadyOf, routeNotReady, routeOf } from './routes.js';
 import { isBoardLink, isInternalMedia } from '../board-policy.js';
 import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
 
@@ -13,8 +13,8 @@ import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js'
 //      Approving the storyboard records an approval per board; the clip route refuses to start for a board not approved.
 //
 // Decisions and storyboard approvals are kept by the wave gateway's review actions (review_record, review_read,
-// storyboard_approve, storyboard_read). Those actions and their table are a PROPOSAL (_media/runs/g5-review.md): until they
-// are deployed every review call answers with the store's error, and the storyboard gate refuses (fail closed).
+// storyboard_approve, storyboard_read), migration v19 (mwcp_review_decisions, mwcp_storyboard_approvals). A board never
+// approved reads approved:false, so the storyboard gate still refuses its clips.
 
 const TERMINAL = new Set(['ingested', 'provider_failed', 'cancelled']);
 const FRAME_ROUTE = 'frame_regenerate';
@@ -135,8 +135,13 @@ export async function submitReview(ctx, { project_id, wave_id, decisions }) {
   const rejected = decisions.filter(d => d.decision === 'redo').map(d => rowOf.get(d.item));
   let redo = null;
   if (rejected.length) {
-    const items = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
-    if (items.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => items[i] === null).map(r => r.item) });
+    // A frame redo runs on frame_regenerate, which is not ready yet (routes.js): refused plainly, nothing is recorded.
+    const notReady = rejected.find(r => notReadyOf(ctx).has(r.redo.route));
+    if (notReady) throw routeNotReady(notReady.redo.route);
+    const priced = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
+    if (priced.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => priced[i] === null).map(r => r.item) });
+    // A job retried in the same wave (one cancelled, one ingested) is two rows of ONE item: redone once (a wave's item keys are unique).
+    const items = [...new Map(priced.map(i => [i.key, i])).values()];
     const wave_kind = redoWaveOf(items.map(i => i.route));
     if (wave_kind === 'references') await assertStyleConfirmed(ctx, project_id, wave.workspace_id);
     const sorted = [...decisions].sort(byItem);

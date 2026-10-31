@@ -41,8 +41,8 @@ test('every /mcp request needs a token and gets a discoverable challenge', async
 const DELETED = ['graph_node', 'save_graph', 'run_graph_batch', 'read_graph', 'query_graph', 'get_chr_window_graph', 'get_time_window', 'get_story_node',
   'write_story_node', 'update_story_node', 'vault_pack', 'vault_search', 'vault_node', 'vault_neighbors', 'vault_path', 'vault_subgraph', 'vault_communities', 'vault_at_time', 'vault_export',
   'complete_level', 'list_documents', 'read_document', 'write_document', 'start_agent_task', 'read_agent_task', 'list_agent_tasks', 'cancel_agent_task', 'get_agent_runner_status',
-  'plan_moodboard', 'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
-const SURFACE = ['estimate_wave', 'request_wave_approval', 'read_wave', 'link_node_media', 'list_node_media', 'unlink_node_media', 'raise_flag', 'rebase_choices', 'frame_flag',
+  'plan_board', 'create_project', 'list_projects', 'open_project', 'open_workspace', 'get_project_state', 'set_cut', 'verify_workspace'];
+const SURFACE = ['request_wave_approval', 'read_wave', 'link_node_media', 'list_node_media', 'unlink_node_media', 'raise_flag', 'rebase_choices', 'frame_flag',
   'set_master_audio', 'set_clip_audio', 'prepare_provider_job', 'execute_provider_job', 'collect_provider_job', 'list_media', 'get_media_delivery'];
 
 test('tool lists: the media layer only; deleted tools are gone and refused; instructions route to Story Atom', async () => {
@@ -68,9 +68,9 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [
       ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
-      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'estimate_wave', 'link_node_media']],
+      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
       ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
-      ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'NO style reference']],
+      ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'grounding video']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],
       ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'allow_above_480p', 'execute_provider_job', 'collect_provider_job', 'request_wave_approval']],
     ]) {
@@ -87,7 +87,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.ok(JSON.stringify(page).includes('more follows at offset 4000'));
     // One-call-per-turn hosts: the batch macro plus the media surface.
     const grok = await names(s, 'grok');
-    assert.ok(grok.includes('run_link_media') && grok.includes('estimate_wave') && grok.includes('get_skill') && grok.includes('frame_flag'));
+    assert.ok(grok.includes('run_link_media') && grok.includes('request_wave_approval') && grok.includes('get_skill') && grok.includes('frame_flag'));
     const grokInit = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Grokbot', version: '1' } });
     assert.match(grokInit.body.result.instructions, /run_\* tools/);
     assert.equal(grokInit.headers.get('x-morpheus-surface'), 'compact_receipt');
@@ -95,7 +95,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     // A read-only connection gets no write tool.
     await s.db.query("update public.mwcp_connections set scopes=array['projects:read','media:read']");
     const readOnly = await names(s, 'gemini');
-    assert.ok(readOnly.includes('estimate_wave') && !readOnly.includes('request_wave_approval') && !readOnly.includes('raise_flag'));
+    assert.ok(!readOnly.includes('estimate_wave') && readOnly.includes('read_wave') && !readOnly.includes('request_wave_approval') && !readOnly.includes('raise_flag'));
   } finally { await s.close(); }
 });
 
@@ -134,7 +134,9 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal(media._meta['openai/outputTemplate'], uri);
     assert.equal((await s.rpc('resources/list', {}, { client: 'chatgpt' })).body.result.resources[0].uri, uri);
     assert.equal((await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0].uri, uri);
-    assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
+    // ChatGPT and Claude hold bytes themselves: the two upload tools are model-visible for them; the other app-only tools stay widget-only.
+    for (const name of ['reserve_media_upload', 'finalize_media_upload']) assert.equal(list.find(t => t.name === name)._meta.ui?.visibility, undefined, name);
+    for (const name of ['select_media', 'refresh_media_preview']) assert.deepEqual(list.find(t => t.name === name)._meta.ui.visibility, ['app'], name);
     const mark = await fetch(s.url + '/brand/morpheus-mark.svg');
     assert.match(mark.headers.get('content-type'), /^image\/svg\+xml/);
     const init = (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } })).body.result;
@@ -145,6 +147,8 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal((await s.rpc('resources/list', {}, { client: 'gemini' })).body.result.resources.length, 0);
     const reserved = await s.call('reserve_media_upload', { project_id: PROJECT, idempotency_key: 'reserve-0001', filename: 'a.png', mime_type: 'image/png', size: 4 }, { client: 'claude' });
     assert.match(reserved._meta.upload.signedUrl, /^https:\/\/storage\.test\/upload\/project_julie\/media_[0-9a-f]{32}\/a\.png$/);
+    // An outside host's model reads the PUT address in the digest: one object, the reserved type, a stated lifetime.
+    assert.deepEqual(reserved.structuredContent.data.upload, { method: 'PUT', url: reserved._meta.upload.signedUrl, headers: { 'content-type': 'image/png' }, expires_in: 7200 });
     // The person sees clean copies only; the model reads ids, the widget gets the whole payload.
     const listed = await s.call('list_media', { project_id: PROJECT }, { client: 'claude' });
     assert.equal(listed.structuredContent.data.media.length, 1);
@@ -162,7 +166,7 @@ test('connection catalog lists six hosts with per-service links', async () => {
     assert.equal(c.hosts[2].mcpUrl, 'https://plugin.test/mcp?client=gemini');
     assert.equal(c.mcpUrl, 'https://plugin.test/mcp');
     assert.ok(c.tools.macros.includes('run_link_media'));
-    assert.ok(c.tools.media_drive.includes('estimate_wave') && c.tools.reasoning.includes('get_skill') && !c.tools.reasoning.includes('get_project_state'));
+    assert.ok(c.tools.media_drive.includes('request_wave_approval') && !c.tools.media_drive.includes('estimate_wave') && c.tools.reasoning.includes('get_skill') && !c.tools.reasoning.includes('get_project_state'));
   } finally { await s.close(); }
 });
 
@@ -177,4 +181,23 @@ test('OpenAI domain verification serves the configured token as plain text, 404 
       assert.equal(await r.text(), body);
     } finally { await s.close(); }
   }
+});
+
+test('instructions teach the outside-host flow to Claude and ChatGPT, not to the Studio or one-call hosts; the contract and policy carry it too', async () => {
+  const s = await stack();
+  try {
+    const init = async (name, client) => (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } }, { client })).body.result.instructions;
+    for (const [name, client] of [['claude', 'claude'], ['openai-mcp', 'chatgpt']]) {
+      const text = await init(name, client);
+      for (const needle of ['story_atom_pregraph_start', 'story_atom_run', 'story_atom_graph_note_write', 'reserve_media_upload', 'request_wave_approval', '25-word time points'])
+        assert.ok(text.includes(needle), client + ' misses ' + needle);
+      assert.doesNotMatch(text, /story_atom_next|story_atom_submit/);
+    }
+    assert.doesNotMatch(await init('morpheuswire-studio', 'studio'), /Outside hosts/);
+    assert.doesNotMatch(await init('grok-client', 'grok'), /Outside hosts/);
+    const { workflowContract } = await import('../src/core/tools/doctrine.js');
+    assert.match(workflowContract().transport_note, /story_atom_pregraph_start/);
+    const policy = await s.call('get_agent_policy', { length: 20000 }, { client: 'claude' });
+    assert.match(policy.content[0].text, /Outside hosts: Claude, ChatGPT/);
+  } finally { await s.close(); }
 });

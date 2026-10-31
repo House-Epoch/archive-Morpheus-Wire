@@ -287,7 +287,7 @@ test('MCP route: provider failure raises a flag; refused output origins and unre
   assert.equal((await held(s.db, 'raise_flag')).length, 2);
 });
 
-test('MCP route: link false stores the result; link_node_media links it later, with no tagged copy stored', async t => {
+test('MCP route: link false stores the result; link_node_media links it later and stores its tagged copy, never listed or delivered', async t => {
   const { s, remote } = await wired(t);
   const prep = jobOf(await s.call('prepare_provider_job', prepareArgs([], key('inspect'))));
   const a = await approve(s.db, prep);
@@ -299,6 +299,11 @@ test('MCP route: link false stores the result; link_node_media links it later, w
   const linked = result(await s.call('link_node_media', { project_id: PROJECT, idempotency_key: key('link'), media_id: stored.outputs[0].media_id, node: 'character_ren', role: 'reference', label: 'Ren' }));
   assert.equal(linked.isError, undefined);
   assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true })).links.length, 1);
-  assert.equal((await media(s.db, 'media_capability', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).tagged, null, 'no tagged copy is stored');
+  const tagged = (await media(s.db, 'media_capability', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).tagged;
+  assert.equal(tagged?.status, 'ready', 'the tagged copy is stored beside the clean original (store both)');
+  assert.equal(tagged.metadata.internal, true);
   assert.equal((await s.call('get_media_delivery', { project_id: PROJECT, media_id: stored.outputs[0].media_id })).isError, undefined);
+  assert.equal((await s.call('get_media_delivery', { project_id: PROJECT, media_id: tagged.media_id })).isError, true, 'the tagged copy is never delivered');
+  const listed = (await media(s.db, 'list_media', { project_id: PROJECT })).media.map(m => m.media_id);
+  assert.equal(listed.includes(tagged.media_id), false, 'nor listed');
 });

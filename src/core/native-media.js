@@ -3,7 +3,7 @@ import { descriptor, toolByName } from './tools/index.js';
 import { SCOPES } from './config.js';
 import { isUserId } from './ids.js';
 
-// Only native production handlers. Graph writes, OAuth/admin, raw upload capabilities, approval
+// Only native production handlers. Graph writes, OAuth/admin, approval
 // and arbitrary provider calls are deliberately absent from this boundary.
 export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "get_agent_policy",
@@ -16,8 +16,11 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "list_media",
   "list_node_media",
   "get_media_delivery",
+  "reserve_media_upload",
+  "finalize_media_upload",
   "link_node_media",
   "import_style_reference",
+  "import_exploration_image",
   "import_audio",
   "get_workspace_audio",
   "set_master_audio",
@@ -33,13 +36,19 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "cancel_provider_job",
   "recover_provider_job",
   "get_execution_updates",
-  "estimate_wave",
   "request_wave_approval",
   "read_wave",
+  "review_results",
+  "submit_review",
+  "approve_storyboard",
   "plan_boards",
   "compose_board_sheets",
   "compose_director_board",
-  "prepare_style_transfer"
+  "prepare_style_transfer",
+  "compose_style_sheet",
+  "generate_style_reference",
+  "explore_image",
+  "generate_all"
 ]);
 const allowed = new Set(NATIVE_MEDIA_TOOLS);
 const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_loop',reasoning:'read_write'});

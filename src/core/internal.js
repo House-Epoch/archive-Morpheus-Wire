@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import {reviewWaveInput,confirmWaveInput,reviewConversationWave,confirmConversationWave} from './execution/conversation-approval.js';
+import {reviewWaveInput,confirmWaveInput,approveWaveInput,reviewConversationWave,confirmConversationWave,approveFrozenWave} from './execution/conversation-approval.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
-import { jobId, projectId, waveId, workspaceId } from './ids.js';
+import { isUserId, jobId, projectId, waveId, workspaceId } from './ids.js';
 import { withPress } from './press.js';
-import { serviceAuth } from './story-atom.js';
+import { USER_HEADER, serviceAuth } from './story-atom.js';
 import { frameDecisions, frameFlag, rebaseChoices, rebasePress } from './tools/flags.js';
 
 // SA → MW over *.railway.internal (docs/samo 01 §3, 08 note): Story Atom's widgets call Story Atom only, and Story Atom hands
@@ -21,6 +21,23 @@ const approval = z.object({ project_id: projectId, workspace_id: workspaceId, wa
   .refine(v => Boolean(v.wave_id) !== Boolean(v.job_id), 'wave_id or job_id'); // display fields (estimate) are ignored
 const framePress = frameDecisions.extend({ press_id: z.string().max(100).optional() });
 const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
+// Studio → MW (cloud-studio images.mjs makeJobPress): the person's Approve press on their own image card, handed over by the
+// Studio with the shared SERVICE_TOKEN after it checked the session person owns the card. The owner is the person's own session
+// token in X-Person-Authorization, verified with Story Atom as on /mcp (live 2026-10-30: the Studio knows only its own uuid for a
+// person, never the Story Atom user_<name> that X-User-Id needs, so every press was refused); X-User-Id is still taken without it.
+//   POST /internal/job_approve     {project_id, job_id, manifest_hash, expected_version}                               CARD press
+// It approves only a prepared job on a card route (STUDIO_PRESS_ROUTES), outside any workspace or wave, at the hash and
+// version the card showed; a repeat of the same press answers the same approval (mwcp_execution_approve). Never a model tool.
+export const STUDIO_PRESS_ROUTES = Object.freeze(new Set(['studio_image', 'cast_edit']));
+const cardPress = z.object({ project_id: projectId, job_id: jobId, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive() });
+// The card press's owner: the person's session token when given (a bad one is 401, as on /mcp), else a Story Atom user id.
+async function pressOwner(req, deps) {
+  const bearer = /^Bearer (\S{1,4096})$/.exec(req.get('x-person-authorization') || '')?.[1];
+  if (bearer) return (await deps.storyAtom.verifyToken(bearer)).owner;
+  const user = req.get(USER_HEADER) || '';
+  if (!isUserId(user)) throw mismatch();
+  return user;
+}
 
 export function internalRoutes(app, deps) {
   const { repo, config } = deps;
@@ -56,6 +73,9 @@ export function internalRoutes(app, deps) {
     return withPress(ctx, { action: 'frame_regenerate', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, work);
   }));
   app.post('/internal/review_wave',serviceAuth(config),run((req,res)=>reviewConversationWave(ctxFor(res),reviewWaveInput.parse(req.body))));
+  // An agent's own approval of one frozen wave (also a generate_all wave). Same auth as confirm_wave; no presentation_id, press_id or verify callback.
+  //   POST /internal/approve_wave {project_id, workspace_id, wave_id, manifest_hash, expected_version, estimate_credits, items_hash} -> the canonical approved wave + price
+  app.post('/internal/approve_wave',serviceAuth(config),run((req,res)=>approveFrozenWave(ctxFor(res),approveWaveInput.parse(req.body))));
   app.post('/internal/confirm_wave',serviceAuth(config),run((req,res)=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body))));
   app.post('/internal/approve', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = approval.parse(req.body), owner = res.locals.owner;
@@ -71,5 +91,11 @@ export function internalRoutes(app, deps) {
       if (job.workspace_id !== p.workspace_id) throw mismatch();
       return jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] });
     });
+  }));
+  app.post('/internal/job_approve', serviceAuth(config, { user: false }), run(async req => {
+    const p = cardPress.parse(req.body), owner = await pressOwner(req, deps);
+    const job = await repo.execution(owner, 'read', { project_id: p.project_id, job_id: p.job_id });
+    if (!STUDIO_PRESS_ROUTES.has(job.spec?.route) || job.workspace_id || job.wave_id) throw mismatch();
+    return { data: jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] }) };
   }));
 }

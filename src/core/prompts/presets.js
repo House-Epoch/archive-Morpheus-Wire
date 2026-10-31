@@ -15,12 +15,23 @@ const tags = list => (list || []).map(clean).filter(Boolean).join(', ');
 //    people, plain white surround, no labels."
 // INFERRED: the spec's "+" joins the style line to the prompt; it is a space here, not a literal "+".
 // INFERRED: with no contents, the "Contents: ." sentence is dropped rather than left empty.
-export function locationDraftPrompt({ style_line, name, contents = [] }) {
+// EXPLORATION (EJ 2026-10-27): when the person picked an exploration picture of the place, it is image 1 and the sentence after the
+// style line says so. Without it the prompt is the text-only draft above, unchanged.
+export const TOP_DOWN_ENV_PREFIX = 'Full-environment top-down orthographic map grounded in its continuous surrounding world and parent exterior — never an isolated floating room or cutout in empty space.';
+export const TOP_DOWN_SURROUND_APPENDIX = 'Include all details of the entire environment inside and outside the perimeter so the location sits naturally within its surrounding area and parent environment, never floating in the middle of nowhere. Neutral overcast light, no shadows, no people, no labels.';
+
+export function locationDraftPrompt({ style_line, name, contents = [], parent_contents = [], exploration = false, grounding = 0 }) {
+  const first = exploration ? 2 : 1, last = first + grounding - 1;
   const c = tags(contents);
+  const p = tags(parent_contents);
   return join(style_line,
+    exploration && 'Use image 1, the place the person chose, as the visual reference: preserve its recognisable layout and style, and redraw it as this top-down view.',
+    grounding > 0 && `${grounding === 1 ? `Image ${first} is a grounding render` : `Images ${first}–${last} are grounding renders`} of this place${grounding === 3 ? ' (top-down, then left and right perspective views)' : ''}: match their layout, structure and proportions exactly; take no colour, style or lighting from them.`,
+    TOP_DOWN_ENV_PREFIX,
     `Dollhouse cutaway seen from exactly 90 degrees above: ${clean(name)}, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin.`,
     c && `Contents: ${c}.`,
-    'Neutral overcast light, no shadows, no people, plain white surround, no labels.');
+    p && `Surrounding parent environment outside perimeter: ${p}.`,
+    TOP_DOWN_SURROUND_APPENDIX);
 }
 
 // Spec 168:2304, line 379, "STEP 2 · PERSPECTIVE = ICON · 1:1 · input: STEP 1":
@@ -74,14 +85,28 @@ export function locationContentsTags(slice = {}) {
   };
   const list = key => [].concat(slice[key] ?? []).filter(keep).map(text).filter(Boolean);
   const kind = clean(slice.interior_exterior ?? slice.type).toLowerCase();
+  const parentItems = [].concat(
+    slice.parent_slice?.parents ?? [],
+    slice.parent_slice?.surrounding ?? [],
+    slice.parents ?? [],
+    slice.parent && typeof slice.parent === 'object' ? [slice.parent] : [],
+    slice.surrounding ?? [],
+    slice.environment ?? []
+  ).filter(keep).map(p => {
+    const t = text(p);
+    return t ? `Surrounding parent environment: ${t}` : '';
+  }).filter(Boolean);
   const out = [
     kind === 'interior' || kind === 'exterior' ? kind : '',
     dropPeopleSentences(slice.description, names),
+    dropPeopleSentences(slice.appearance, names),
     ...list('fixtures'),
     ...list('props'),
     ...list('objects'),
     ...list('sublocations'),
+    ...list('sub_locations'),
     dropPeopleSentences(slice.layout_notes ?? slice.layout, names),
+    ...parentItems,
   ].map(clean).filter(Boolean);
   return [...new Set(out)];
 }
@@ -141,6 +166,10 @@ export function gridShape(n) {
   return { cols, rows, padding: cols * rows - n };
 }
 
+// THE GUIDE EDIT PRESET (EJ 2026-10-26): every prompt that paints onto a guide (guides.js: the cast sheet, an age variant of a sheet,
+// a storyboard's cell guide) opens with this, then the route's own prompt. Image 1 is the guide; its cells and lines stay put.
+export const GUIDE_EDIT = 'Edit image, maintain guided cells,';
+
 // Spec 420:2381 (CAST STEP 1), verbatim, filled from the graph. Source: _media/runs/spec-round2-verbatim.md.
 // The bracketed fields are CHARACTER NAME, APPEARANCE, AGE, WARDROBE, NOTABLE MARK (optional, with its own sentence) and the
 // project's STYLE LINE. Each sentence of the spec is one line. The photo line is added only when image 3 (the person's
@@ -151,22 +180,57 @@ const CAST_PHOTO_LINE = 'Match the person in image 3 exactly.';
 const SHEET_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
   'Cell B (middle): full-body BACK view, same pose and same scale as A.',
-  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders.',
   'Cell D (top-right strip): close-up of both eyes.',
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
 ];
-const SHEET_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const SHEET_TAIL = "Same person, same face, same proportions and same wardrobe in every cell. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.";
+// The cast sheet's own panel lines (client spec, mannequin template): each panel names the mannequin pose it takes over.
+const CAST_PANELS = [
+  "Panel A (left): full-body FRONT view, the whole figure from head to feet, in the mannequin's pose and scale.",
+  'Panel B (middle): full-body BACK view, the same pose and scale as A.',
+  "Panel C (right, large): three-quarter bust icon, head and shoulders, in the mannequin's angle and framing.",
+  "Panel D (top-right strip): close-up of both eyes, framed as the mannequin's eyes.",
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head (the mirror of E1), E3 back of the head.',
+];
+// A field as one sentence: its own closing stop kept, never doubled (a description that ends in a period read "..").
+const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
   const notable = notableMark(mark);
   return [
-    `Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, ${clean(name)}, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.`,
-    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, ${clean(name)}, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     photo && CAST_PHOTO_LINE,
-    ...SHEET_CELLS,
+    ...CAST_PANELS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
     `Match the art style, palette and rendering of image 2 exactly. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
+}
+
+// CAST SHEET BY CELLS (EJ 2026-10-26): one single picture per cell of the cast guide. Image 1 is the style reference. Step 1 (front,
+// portrait): image 2 is the person's approved portrait when there is one. Step 2: image 2 is the step 1 front, image 3 the step 1
+// portrait, so every cell is the same person in the same clothes.
+export const CAST_CELL_SHOTS = Object.freeze({
+  front: 'a full-body FRONT view, standing, neutral pose, arms relaxed, the whole figure from head to feet in frame, on a soft white-to-grey gradient',
+  portrait: 'a three-quarter face portrait, head and shoulders, on pure white',
+  back: 'a full-body BACK view, the same pose and scale as image 2, the whole figure from head to feet in frame, on a soft white-to-grey gradient',
+  eyes: 'an extreme close-up of both eyes, level and centered across the middle of the frame, from brow to cheekbone',
+  profile_left: 'the head in LEFT profile, facing left, head and neck, on a soft white-to-grey gradient',
+  profile_right: 'the head in RIGHT profile, facing right, head and neck, on a soft white-to-grey gradient',
+  back_head: 'the back of the head seen from directly behind, head and neck, the face not visible, on a soft white-to-grey gradient',
+});
+export function castCellPrompt(piece, { style_line, name, appearance, age, wardrobe, mark, photo = false }) {
+  const notable = notableMark(mark);
+  const first = piece === 'front' || piece === 'portrait';
+  return [
+    `One picture of ONE character, ${clean(name)}: ${CAST_CELL_SHOTS[piece]}. A single view of one person only, never a second figure or a second view.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    notable && `Notable mark: ${notable}.`,
+    first ? (photo && 'Match the person in image 2 exactly.') : 'The same person as images 2 and 3: the same face, hair, proportions and wardrobe.',
+    'Even neutral studio light. No text, labels, numbers, borders or watermarks.',
+    `Match the art style, palette and rendering of image 1 exactly. ${clean(style_line)}`,
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 
@@ -176,8 +240,8 @@ export function castTurnaroundPrompt({ style_line, name, appearance, age, wardro
 export function identityVariantPrompt({ style_line, name, appearance, age, wardrobe, mark }) {
   const notable = notableMark(mark);
   return [
-    `Edit image 1. Image 1 is the finished character reference sheet of ${clean(name)} at their base age. Repaint the SAME person at age ${clean(age)} into the same cells: keep every grid line, cell, crop and position exactly as in image 1, and change only the apparent age.`,
-    `Character: ${clean(appearance)}. Age ${clean(age)}. Wearing ${clean(wardrobe)}.`,
+    `${GUIDE_EDIT} repaint the SAME person in image 1, ${clean(name)}, at age ${clean(age)} in every cell, changing only the apparent age.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     ...SHEET_CELLS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
@@ -186,25 +250,68 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
 }
 
 // Spec 168:2773, line 165: "Input 1 = template · then tagged references (cast, location, props) · style sentence.
-// Preset prompt + agent's form → all six scenes painted into the cells in ONE image." Frame fields: spec line 276
+// Preset prompt + agent's form → all four scenes painted into the cells in ONE image." Frame fields: spec line 276
 // "block · seconds · per frame: action, shot, line+speaker"; dialogue format line 185 'EVAN: "Dialogue line for this beat."'.
-// INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 6 frames.
+// INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 4 frames.
 // A frame's dialogue is a list of { speaker, line } (a storyboard's text bands), or the single speaker/line pair.
+export const BOARD_TAIL = 'Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
+export function subtractDialogue(excerpt = '', dialogue = []) {
+  let out = String(excerpt ?? '');
+  const list = Array.isArray(dialogue) ? dialogue : (dialogue ? [dialogue] : []);
+  for (const d of list) {
+    const line = typeof d === 'string' ? d : String(d?.line ?? d?.text ?? d?.verbatim ?? '');
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pat = new RegExp(`["\\u201C'*]?\\s*${escaped}\\s*["\\u201D'*]?`, 'gi');
+    out = out.replace(pat, ' ');
+  }
+  return clean(
+    out
+      .replace(/[“"][^”"]*[”"]/g, ' ')
+      .replace(/\*[^*]{1,300}\*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[,;:\-\u2014\s]+|[,;:\-\u2014\s]+$/g, '')
+  );
+}
 export function boardEditPrompt({ frames = [] }) {
-  if (frames.length < 1 || frames.length > 6) throw new Error('board_frames_out_of_range');
-  const scenes = frames.map((f, i) => join(
-    `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${clean(f.action)}.`,
-    join(...(f.dialogue ?? (f.speaker && f.line ? [{ speaker: f.speaker, line: f.line }] : [])).map(d => (d.speaker ? `${clean(d.speaker)}: "${clean(d.line)}"` : `"${clean(d.line)}"`)))));
-  return join(`Edit image 1. Paint all ${frames.length} scenes into the cells of the template in ONE image, one scene per cell, in order.`,
-    ...scenes);
+  if (frames.length < 1 || frames.length > 4) throw new Error('board_frames_out_of_range');
+  const scenes = frames.map((f, i) => {
+    const act = clean(f.action);
+    const vrb = subtractDialogue(f.verbatim, f.dialogue);
+    const body = act && vrb && act !== vrb ? `${act.replace(/[\s.]+$/, '')} (${vrb.replace(/[\s.]+$/, '')})` : (act || vrb || clean(f.verbatim));
+    return `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
+  });
+  return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the cells of image 1 in ONE image, one scene per cell, in order.`,
+    ...scenes,
+    BOARD_TAIL);
 }
 
-// Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order per line 165.
-// Returns the image inputs in that order. The style is returned as text, not as an image.
-export function boardInputOrder({ template, cast = [], location, props = [], style_line }) {
+// Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order (Nik 2026-10-28, D-20261028-016):
+// 1 the cell guide (grid input png), 2 the location sheet, 3 the cast sheet, 4 the prop sheet, 5 the style reference sheet (when present).
+export function boardInputOrder({ template, cast = [], location, props = [], style_ref, style_line }) {
   if (!template) throw new Error('board_template_required');
   return {
-    images: [template, ...cast, ...(location ? [location] : []), ...props],
+    images: [template, ...(location ? [location] : []), ...cast, ...props, ...(style_ref ? [style_ref] : [])],
     style_sentence: clean(style_line),
   };
+}
+
+// Video clip lip-sync & audio preservation presets (Nik 2026-10-27, D-20261027-039 & D-20261027-040):
+// Boolean lipsync selector: true = singing lip-sync pre-prompt, false = spoken acting lip-sync pre-prompt.
+// Maintain sample audio skill string preserves reference vocal timing; style_line is always placed last.
+export const LIPSYNC_SINGING_PREPROMPT = 'Singing lip-sync performance: synchronize mouth movements, vowel shapes, breath phrasing, and rhythmic cadence precisely to the vocal melody and lyrics.';
+export const LIPSYNC_ACTING_PREPROMPT = 'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.';
+export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain original audio from sample audio';
+
+export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, style_line = '' } = {}) {
+  const pre = lipsync === true ? LIPSYNC_SINGING_PREPROMPT : (lipsync === false ? LIPSYNC_ACTING_PREPROMPT : '');
+  const audioSkill = (maintain_sample_audio || lipsync === true) ? `${MAINTAIN_SAMPLE_AUDIO_SKILL}.` : '';
+  return join(
+    pre,
+    audioSkill,
+    clean(action),
+    clean(dialogue),
+    clean(style_line),
+  );
 }

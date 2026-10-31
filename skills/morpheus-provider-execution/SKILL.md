@@ -12,8 +12,10 @@ stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **Nothing paid without canonical person approval.** A saved wave supports the APPROVE button or explicit contextual
-   chat/voice confirmation through Story Atom story_atom_approval. Single-job and prepared-frame widget gates remain.
+1. **Nothing paid without the person's approval.** The person approves by default (APPROVE button, or present then confirm
+   with their words through Story Atom story_atom_approval). If the person told you in chat you may approve on their
+   behalf, call action approve yourself; every approval returns the price and items, and the person can withdraw this
+   any time in chat. Single-job and prepared-frame widget gates remain.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
 2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
    There is no budget ceiling and no credit tracking.
@@ -38,51 +40,69 @@ MCP catalog ids.
 
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
-| `cast_turnaround` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
-| `prop_base` | `generate_image` | `seedream_5_flash` | aspect_ratio=1:1 | — | — |
-| `prop_grid` | `generate_image` |  `seedream_5_flash` |  | — | — |
+| `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | — | — |
+| `prop_base` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
+| `prop_grid` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 
 `prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
-| `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `location_draft` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
-| `location_icon` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `location_final` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `location_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
-| `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=2:3 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9, resolution=4k | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
-| `frame_edit` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
-| `frame_regenerate` | `generate_image` | `nano_banana_2_1` |  | `gpt_image_2_5` | variant=flare, quality=medium |
-| `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
+| `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `cast_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `condition` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `prop_mode` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `location_draft` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | — | — |
+| `location_icon` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `location_final` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `location_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `place_landmark` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
+| `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
+| `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
+| `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
+| `studio_image` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
+| `cast_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
+- Not ready yet (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
+  `comic_page`, `clip` and `clip_extend`. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
+  one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
+  can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
-- Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
-  and a location's step 1 draft (`location_draft`). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
-  Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
+- Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration), at
+  `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) and storyboards at `resolution=2k`
+  (owner rule, 2026-10-31). Higgsfield's `nano_banana_2_1` has no `quality` field. With the service's Replicate key set, every
+  Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on
+  (owner rule, 2026-10-31); the job, its approval and its price are the same.
+- A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
+  reference as image 2 and the person's approved portrait as image 3 when there is one. The `cast_cells` code route (seven OpenAI
+  pictures) stays in the code for its history; a wave no longer picks it.
+- Nano Banana 2.1 makes the first image of a cast member (the turnaround sheet), a prop's base (`prop_base`, text only)
+  and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is an edit of the base.
+  These have no fallback. Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare high
   is its fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
-- A storyboard is one 21:9 generation of six frames (3024×1296), dissected by code; comic pages are GPT Image 2.5 flare
-  high at 2:3, fewer panels allowed.
-- A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
+- `studio_image` is the Studio's image card on the person's own Higgsfield account: only the person's Approve press on the card
+  approves it (never a chat yes, never a wave). Do not prepare it from chat.
+- `cast_edit` is the Studio's character picture edit (1:1, image 1 the character's picture, image 2 the style reference sheet):
+  only the person's "Make this change" press on the card approves it. Do not prepare it from chat.
+- A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 1k), dissected by code;
+  comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
+- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its APPROVE also covers its one
   automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
 
-What each route costs (Higgsfield credits, the route table): Seedream 5 Flash 1, Nano Banana 2.1 1.5 (2 at 2K, 3 at 4K;
-a storyboard is 3), GPT Image 2.5 flare medium 0.5, a comic page (high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
+What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
+and comic pages included (the table still prices 2K at 2 and 4K at 3), GPT Image 2.5 flare medium 0.5, a comic page fallback
+(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
 clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace
@@ -92,17 +112,17 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
 | `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
-| `cover` | the 2:3 project cover | `cover_edit` |
-| `storyboards` | one board per six time points of one location | `storyboard` |
+| `storyboards` | one board per four time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 
-1. **Estimate.** `estimate_wave` with `project_id`, `workspace_id` and `wave` (`include` or `exclude` with item keys to
-   make only some). It returns every item (`key`, `label`, `route`, `model`, `credits`, `fallback_credits`) and the
-   `estimate_credits`. Slots Morpheus has no route for come back in `unrouted`; report them. Nothing is written.
-2. **Show it.** Tell the person in a few lines: how many items of each kind and the estimate in credits.
-3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
-   and reprices; you cannot name a price. Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
+1. **Request approval.** `request_wave_approval` with `project_id`, `workspace_id`, `wave` (`include` or `exclude` with item
+   keys to make only some) and an `idempotency_key`. It freezes every item (`key`, `label`, `route`, `model`, `credits`,
+   `fallback_credits`) and the `estimate_credits`; the service counts and prices, you cannot name a price. Slots Morpheus
+   has no route for come back in `unrouted`; report them.
+2. **Show it.** Tell the person in a few lines: how many items of each kind and the amount in credits. Once jobs run,
+   each job's `provider_reported_amount` is what the provider itself reported spending; show that, never your own sum.
+3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. If the person told you in chat you may approve for them, call story_atom_approval action approve yourself; it returns the price and items. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at
@@ -187,4 +207,4 @@ what the person must do next (press APPROVE, connect a provider, wait for the re
 
 ## Saved-wave approval options
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

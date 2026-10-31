@@ -65,6 +65,8 @@ export function digest(tool, result) {
   // Text renders keep their whole page: the tool's own paging (offset, limit) bounds it, and cutting it would skip text.
   const body = slim(rest, 0, text ? Infinity : STRING_MAX);
   const out = { kind: 'morpheus.llm_digest/v2', tool: tool.name, summary: result.summary, ...(project_id ? { project: { id: project_id } } : {}), data: body };
+  // The one place a signed address must reach the model: an upload a host PUTs its own bytes to (slim() drops every url).
+  if (data.upload && typeof data.upload.url === 'string') out.data.upload = data.upload;
   return text ? out : shrink(out);
 }
 
@@ -102,6 +104,10 @@ export function render({ tool, result, profile, config }) {
     const body = markdown(kind, result.data);
     return {
       content: [text((DISPLAY.has(kind) ? DIRECTIVE + '\n\n' : '') + result.summary + '\n\n' + body)],
+      // The Studio (our own server, not a chat host) reads the tool's data, not the table: its editor import (list_node_media,
+      // list_media), its wave prepare (read_wave items) and its job reads take structuredContent. Without it the editor's
+      // "Import from workspace" found no clip (live 2026-10-31) and an approved wave prepared nothing (loop 8).
+      ...(profile.host === 'studio' ? { structuredContent: result.data && typeof result.data === 'object' ? result.data : {} } : {}),
       _meta: { ...(result.meta || {}), returnDisplay: body },
     };
   }
@@ -111,17 +117,49 @@ export function render({ tool, result, profile, config }) {
 // Error envelope (docs/contracts/README.md). Contract codes carry details and a sentence for people.
 const where = d => (d?.cid ? d.cid + ' (' + (d.scope ?? 'shared') + ')' : 'This node');
 const HUMAN = {
+  // THE ONE STORYBOARD GATE (EJ 2026-10-26): every cast member in the board has its full sheet or an explicit skip.
+  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (wave references, the person approves the card), or, only if the person says so, write "skip" in their sheet field.',
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
   APPROVAL_REQUIRED: d => (d?.reason || 'This single job waits for its APPROVE widget; contextual chat/voice confirmation is available for properly frozen saved waves through Story Atom story_atom_approval') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
-  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs person approval by button or contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval first.',
+  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs approval first: the person (button or contextual chat/voice confirmation through Story Atom story_atom_approval), or the agent calling approve itself if the person delegated it in chat.',
   WAVE_ITEM_UNKNOWN: d => (d?.item_key || 'This item') + ' is not part of wave ' + (d?.wave_id || '') + '.',
   WAVE_ITEM_MISMATCH: d => (d?.item_key || 'This item') + ' was approved for ' + (d?.models || []).filter(Boolean).join(' or ') + ' on route ' + (d?.route || '') + '; the job asked for ' + (d?.job_model || 'another model') + '.',
   WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new APPROVE.',
   EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new APPROVE.',
 };
+// Graceful chat intake (EJ Q1): the refusals a chat meets most often, in plain words it can act on, with the details the
+// refusal carries (coded() in waves.js). A code not listed here keeps its code as its message.
+const ids = list => (list ?? []).map(w => w.name ? w.workspace_id + ' (' + w.name + ')' : w.workspace_id).join(', ');
+const PLAIN = {
+  workspace_required: d => d?.reason === 'several_workspaces' ? 'This project has several workspaces: ' + ids(d.workspaces) + '. Ask the person which one, then send its workspace_id.'
+    : d?.reason === 'no_workspace' ? 'This project has no workspace yet. Open or create one in Story Atom, then send its workspace_id.'
+    : 'Send workspace_id: the workspace of this project could not be looked up.',
+  graph_notes_not_available: () => 'Story Atom answered not_found: it does not take graph notes from Morpheus Wire yet (its graph-note routes are not deployed), or this project is not the person\'s. Nothing was written.',
+  route_not_ready: d => 'This step (' + (d?.route ?? 'route') + ') is not ready yet in Morpheus Wire, so nothing was started. Tell the person it comes later; do not try it another way.',
+  storyboard_not_approved: d => 'The storyboard ' + (d?.board ? d.board + ' ' : '') + 'is not approved yet. Review its frames (review_results, submit_review), then approve_storyboard; the clip can start after that.',
+  style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Finish the media style first; references wait for it.',
+  story_not_confirmed: () => 'The story is not confirmed in Story Atom yet. Confirm it there, then ask for references again.',
+  wave_not_approved: d => 'This wave is ' + (d?.state ?? 'not approved') + '. It needs the person\'s approval before its results can be reviewed.',
+  wave_not_finished: d => 'This wave is still running' + (d?.open_jobs != null ? ' (' + d.open_jobs + ' of ' + d.jobs + ' jobs open)' : '') + '. Review it when every job has finished.',
+  review_incomplete: d => 'Every row needs keep or redo. Missing: ' + (d?.missing ?? []).slice(0, 12).join(', ') + '.',
+  not_keepable: d => (d?.item ?? 'This row') + ' did not pass its checks (' + (d?.checks ?? 'failed') + '), so it can only be redone.',
+  frames_not_approved: d => 'Not every frame of ' + (d?.board ?? 'this storyboard') + ' is kept yet: ' + (d?.frames ?? []).slice(0, 12).join(', ') + '.',
+  storyboard_not_found: d => 'No reviewed frames for ' + (d?.board ?? 'this storyboard') + ' yet. Review its wave first.',
+  unknown_item: d => (d?.item ?? 'This item') + ' is not a row of this wave. Read review_results for the row items.',
+  duplicate_item: d => (d?.item ?? 'This item') + ' was decided twice in one call. Send one decision per row.',
+  no_route: d => 'Morpheus Wire has no route for ' + ((d?.items ?? []).join(', ') || 'this item') + '.',
+  provider_not_connected: () => 'No media provider is connected for this account. The person connects Higgsfield or Runway on the Morpheus Wire Connectors page.',
+  provider_dispatch_disabled: () => 'Provider jobs are switched off on this server, so nothing was sent and nothing was spent.',
+  story_atom_unavailable: () => 'Story Atom is reconnecting. Nothing new was started; try again in a minute.',
+  not_found: () => 'Not found for this person and project. Check the ids (project_id, workspace_id, wave_id, job_id, media_id).',
+  idempotency_conflict: () => 'This idempotency_key was already used for a different request. Use a new key for a new request.',
+};
 export function envelope(code, error) {
-  if (!DOMAIN_CODES[code]) return { kind: 'morpheus.error/v1', code, message: code, retryable: /revision_conflict/.test(code) };
+  if (!DOMAIN_CODES[code]) {
+    const details = error?.details && typeof error.details === 'object' ? error.details : undefined;
+    return { kind: 'morpheus.error/v1', code, message: PLAIN[code] ? PLAIN[code](details) : code, retryable: /revision_conflict/.test(code), ...(details ? { details } : {}) };
+  }
   const details = error?.details || {};
   return { kind: 'morpheus.error/v1', code, message: HUMAN[code](details), retryable: code === 'REVISION_CONFLICT', details };
 }
@@ -129,7 +167,8 @@ export function envelope(code, error) {
 export function renderError({ tool, message, profile, challenge, error }) {
   const meta = challenge ? { 'mcp/www_authenticate': [challenge] } : {};
   const env = envelope(message, error);
-  const line = DOMAIN_CODES[message] ? message + ': ' + env.message : message;
-  const body = profile?.surface === 'compact_receipt' ? JSON.stringify({ ok: false, tool: tool?.name, error: message, ...(DOMAIN_CODES[message] ? { message: env.message, details: env.details } : {}) }) : line;
+  const plain = DOMAIN_CODES[message] || PLAIN[message];
+  const line = plain ? message + ': ' + env.message : message;
+  const body = profile?.surface === 'compact_receipt' ? JSON.stringify({ ok: false, tool: tool?.name, error: message, ...(plain ? { message: env.message, details: env.details } : {}) }) : line;
   return { isError: true, content: [text(body)], structuredContent: env, _meta: meta };
 }

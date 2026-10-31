@@ -4,7 +4,7 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { media, readyMedia, users, PROJECT } from './helpers.js';
 import { priceSlot } from '../src/core/execution/waves.js';
-import { PRICE_TABLE, ROUTES } from '../src/core/execution/routes.js';
+import { CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds } from '../src/core/execution/routes.js';
 
 const WS = 'workspace_trailer';
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r; };
@@ -20,24 +20,32 @@ async function wired(t, env = {}) {
 }
 const payload = r => r._meta['mw/payload'];
 
-test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a clip by its time points plus its one extension', () => {
+test('one time point is 8 s; a clip is at most 4 time points capped at the Seedance 30 s limit; unknown length is the maximum (Nik 2026-10-31)', () => {
+  assert.deepEqual([SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, CLIP_MAX_SECONDS], [8, 30, 30]);
+  assert.deepEqual([clipSeconds(1), clipSeconds(2), clipSeconds(3), clipSeconds(4), clipSeconds(9), clipSeconds(0), clipSeconds(undefined)], [8, 16, 24, 30, 30, 30, 30]);
+});
+
+test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points plus its one extension', () => {
   const price = (slot, extra = {}) => priceSlot(WS, { node: 'character_julie', slot, kind: 'cast', ...extra });
-  assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits], ['seedream_5_flash', 1]);
-  assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['seedream_5_flash', 1]);
-  assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 1.5, 'gpt_image_2_5']);
-  assert.equal(price('cast_state').fallback_params.quality, 'medium');
-  assert.equal(price('storyboard').credits, 3);
-  assert.deepEqual([price('comic_page').model, price('comic_page').params.variant, price('comic_page').params.quality, price('comic_page').params.aspect_ratio, price('comic_page').credits], ['gpt_image_2_5', 'flare', 'high', '2:3', 2.75]);
+  assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits, price('cast_turnaround').params.thinking_level], ['nano_banana_2_1', 2, 'high']);
+  assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['nano_banana_2_1', 1.5]);
+  assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 2, 'gpt_image_2_5']);
+  assert.equal(price('cast_state').fallback_params.quality, 'high');
+  assert.equal(price('storyboard').credits, 2);
+  assert.deepEqual([price('storyboard').params.resolution, price('storyboard').params.thinking_level], ['2k', 'high']);
+  assert.deepEqual([price('comic_page').model, price('comic_page').params.resolution, price('comic_page').params.aspect_ratio, price('comic_page').credits, price('comic_page').fallback], ['nano_banana_2_1', '1k', '2:3', 1.5, 'gpt_image_2_5']);
   const clip = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] });
-  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 15, 9, 54]);
+  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 24, 9, 81]);
   assert.equal(price('clip', { node: 'board_0001' }).seconds, 30, 'an unknown length prices the 30 s maximum');
+  assert.equal(price('clip', { node: 'board_0001', time_points: ['time_point_0001'] }).seconds, 8, 'one time point is 8 s');
   assert.equal(price('clip', { node: 'board_0001', time_points: Array(9).fill('time_point_0001') }).seconds, 30);
   assert.equal(clip.max_jobs, 2, 'the clip and its one automatic dialogue extension');
   assert.equal(price('voiceover').credits, 0.15);
   assert.equal(price('media_style_sample'), null);
   // Every route has a price; no old model names remain in the table.
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
-  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
+  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'gpt_image_2_5_openai', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
+  assert.deepEqual([price('cast_cells').model, price('cast_cells').credits], ['gpt_image_2_5_openai', 0.7]);
 });
 
 test('required_media of one workspace: estimate, APPROVE through Story Atom, then jobs admitted per item without a ceiling', async t => {
@@ -49,24 +57,25 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
     { node: 'board_0001', slot: 'storyboard', kind: 'board' },
     { node: 'character_julie', slot: 'mystery_slot', kind: 'cast' },
   ]);
-  const est = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' })));
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0001' })));
+  // A person's sheet is the cast_turnaround route (Nano Banana 2.1 2k, 2); the place draft and prop grid are provider routes too (1k, 1.5 each).
   assert.deepEqual(est.items.map(i => i.key), ['character_julie:cast_turnaround', 'location_kitchen:location_draft', 'prop_locket:prop_grid']);
-  assert.equal(est.estimate_credits, 3);
+  assert.equal(Number(est.estimate_credits), 5);
   assert.deepEqual(est.unrouted, [{ node: 'character_julie', slot: 'mystery_slot', reason: 'no_route' }]);
   assert.equal(est.ceiling_credits, undefined, 'no ceiling (01 rule 5)');
-  const sbs = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards' })));
+  const sbs = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'wave-cnt-0002' })));
   assert.deepEqual(sbs.items.map(i => i.key), ['board_0001:storyboard']);
-  const only = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references', include: ['character_julie:'] })));
-  assert.deepEqual([only.items.length, only.all], [1, 3]);
+  const only = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', include: ['character_julie:'], idempotency_key: 'wave-cnt-0003' })));
+  assert.deepEqual(only.items.map(i => i.key), ['character_julie:cast_turnaround']);
   // Story Atom was asked with the person's id and the shared service token.
   assert.ok(sa.state.calls.some(c => c.path === '/internal/required_media' && c.user === users[0] && c.body.workspace_id === WS));
 
   const req = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-0001' })));
   assert.match(req.wave_id, /^wave_[0-9a-f]{32}$/);
-  assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 3]);
+  assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 5]);
   assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'project_id', 'wave_id', 'workspace_id']);
-  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
-  const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'character_julie:cast_turnaround', spec: spec(), ...extra });
+  const spec = (model = 'nano_banana_2_1') => ({ provider: 'higgsfield', route: 'location_draft', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' } }, schema_hash: 'a'.repeat(64) });
+  const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'location_kitchen:location_draft', spec: spec(), ...extra });
   await assert.rejects(prepare('wave-job-0000'), /WAVE_NOT_APPROVED/);
   // A chat yes is not approval: there is no MCP approval tool. The APPROVE press arrives from Story Atom.
   assert.equal((await internal('/internal/approve', req.approve, 'not-a-user')).status, 400);
@@ -76,7 +85,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   assert.equal(approved.state, 'approved');
   // Admitted at once, on the item's route and model; at most max_jobs that were not cancelled before dispatch.
   const j1 = await prepare('wave-job-0001');
-  assert.deepEqual([j1.state, j1.workspace_id, j1.output_key], ['approved', WS, WS + ':character_julie_cast_turnaround']);
+  assert.deepEqual([j1.state, j1.workspace_id, j1.output_key], ['approved', WS, WS + ':location_kitchen_location_draft']);
   await assert.rejects(prepare('wave-job-0002', { spec: spec('soul_2') }), /WAVE_ITEM_MISMATCH/);
   await assert.rejects(prepare('wave-job-0003', { item_key: 'character_julie:prop_grid' }), /WAVE_ITEM_UNKNOWN/);
   const j2 = await prepare('wave-job-0004', { spec: { ...spec(), tool_description: 'retry' } });
@@ -102,7 +111,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   sa.require(users[0], PROJECT, 'workspace_empty', []);
   assert.equal(payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: 'workspace_empty', wave: 'references', idempotency_key: 'wave-req-0004' }))).state, 'nothing_to_make');
   // Ids are Story Atom ids.
-  assert.equal((await s.call('estimate_wave', { project_id: PROJECT, workspace_id: 'Workspace 1', wave: 'references' })).isError, true);
+  assert.equal((await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: 'Workspace 1', wave: 'references', idempotency_key: 'wave-cnt-0004' })).isError, true);
 });
 
 test('rebuild: the stale_set from Story Atom, priced by the route that made each item, marked stale here', async t => {
@@ -116,21 +125,38 @@ test('rebuild: the stale_set from Story Atom, priced by the route that made each
     { node: 'time_point_0001', media_id: frame.media_id, reason: 'character_julie changed' },
     { node: 'prop_unknown', media_id: 'media_' + '0'.repeat(32), reason: 'x' },
   ]);
-  const est = payload(ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild' })));
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-cnt-0005' })));
   assert.deepEqual(est.items.map(i => [i.key, i.route, i.credits, i.stale_media_id]), [
-    ['character_julie:cast_turnaround', 'cast_turnaround', 1, old.media_id],
-    ['time_point_0001:storyboard:time_point_0001', 'storyboard', 3, frame.media_id]]);
+    ['character_julie:cast_turnaround', 'cast_turnaround', 2, old.media_id],
+    ['time_point_0001:storyboard:time_point_0001', 'storyboard', 2, frame.media_id]]);
   assert.equal(est.unrouted.length, 1);
   const links = await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_julie' });
   assert.deepEqual([links.links[0].is_stale, links.links[0].stale_reason], [true, 'hair changed']);
 });
 
-test('Story Atom unreachable: estimates fail plainly, nothing is invented; a new sign-in cannot be verified', async t => {
+test('rebuild: stale storyboard frames (slot storyboard_frame) rebuild their board once, as one storyboard item', async t => {
+  const { sa, s } = await wired(t);
+  const TPS = ['time_point_0001', 'time_point_0002'];
+  sa.state.boards = new Map([['time_point_0001', { node: 'time_point_0001', time_points: TPS.map(time_point => ({ time_point })), cast: [], props: [], location: null }]]);
+  const stale = [];
+  for (const [i, tp] of TPS.entries()) {
+    const frame = await readyMedia(s.db);
+    await media(s.db, 'node_link', { project_id: PROJECT, media_id: frame.media_id, node: tp, role: 'frame', slot: 'storyboard_frame', time_point: tp, workspace_id: WS,
+      association_meta: { cell: i + 1, board_node: 'time_point_0001' }, idempotency_key: 'link-sbf-000' + i });
+    stale.push({ node: tp, media_id: frame.media_id, reason: 'time of day changed' });
+  }
+  sa.staleFor(users[0], PROJECT, WS, stale);
+  const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-sbf-0001' })));
+  assert.deepEqual(est.items.map(i => [i.key, i.route, i.time_points]), [['time_point_0001:storyboard:time_point_0001', 'storyboard', TPS]]);
+  assert.equal(est.unrouted.length, 0);
+});
+
+test('Story Atom unreachable: wave requests fail plainly, nothing is invented; a new sign-in cannot be verified', async t => {
   const { sa, s } = await wired(t);
   ok(await s.call('service_status'));
   sa.down();
   // The token verified a moment ago is cached for a minute, so the call runs and reports Story Atom unreachable.
-  const r = await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' });
+  const r = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0006' });
   assert.equal(r.isError, true); assert.equal(r.structuredContent.code, 'story_atom_unavailable');
   const status = payload(ok(await s.call('service_status')));
   assert.equal(status.story_atom.state, 'reconnecting');
@@ -138,7 +164,7 @@ test('Story Atom unreachable: estimates fail plainly, nothing is invented; a new
   const fresh = await s.rpc('tools/list', {}, { auth: 'x'.repeat(43) });
   assert.equal(fresh.status, 503);
   sa.up();
-  ok(await s.call('estimate_wave', { project_id: PROJECT, workspace_id: WS, wave: 'references' }));
+  ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0007' }));
   assert.equal(payload(ok(await s.call('service_status'))).story_atom.state, 'connected');
   // An unknown token is refused with the sign-in challenge.
   const unknown = await s.rpc('tools/list', {}, { auth: 'y'.repeat(43) });

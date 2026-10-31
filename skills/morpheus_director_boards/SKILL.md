@@ -5,17 +5,17 @@ file records how the internal director board relates to it. The person says "sto
 them.
 
 ## What the director board is
-A code-composed image (5040×2160, 21:9) made from an approved storyboard, never a generation of its own:
-- the six frames (1088×612) at x 56/1200/2344, y 56/1108, each with a 420 px text band (dialogue, the verbatim source
+A code-composed image (5040×2160) made from an approved storyboard, never a generation of its own:
+- the four frames (1568×882, 2×2, read 1 → 2 then 3 → 4) at x 188/1788, y 32/1096, each with a 150 px text band (dialogue, the verbatim source
   text and the time point id);
 - a sidebar from x 3544 to 5023: the cast area (1479×1274; tiers by how many cast appear, billing order left to right,
   top to bottom) and the location top-down (1419×798).
-The person only ever sees the six frames, as WebP.
+The person only ever sees the four frames, as WebP.
 
 ## Where the frames come from
-One `storyboard` generation per board on Nano Banana 2.1 at 21:9 (3024×1296): inputs in order the shot layout sheet, the
+One `storyboard` generation per board on Nano Banana 2.1 at 16:9 (2016×1134): inputs in order the shot layout sheet, the
 location sheet, the cast sheet, the prop sheet and the style reference; the prompt is the source only. Code dissects the
-grid into six frames (trim 40 top and 41 bottom, upscale to 1088×612). One location per board; sublocations stay on their
+grid into four frames (1008×567 cells, upscale to 1088×612). One location per board; sublocations stay on their
 parent's board; the cast sheet holds at most nine, lowest billing dropped first.
 
 ## How it is used
@@ -35,4 +35,4 @@ or a provider receipt as a board or a frame, and never use an unrelated image as
 
 ## Saved-wave approval options
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

@@ -6,10 +6,12 @@ import { fixture, users } from './helpers.js';
 export const mcpService = { role: 'mcp', name: 'morpheus-cloud-mcp', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'open', ui: null };
 
 // Real SQL in PGlite; only Supabase Auth identity and Storage signing are fixtures.
-export function makeRepo(db) {
+// scripts/dev-local.mjs passes its own auth and storage (on-disk bytes, local signed URLs); tests use the fixtures.
+export function makeRepo(db, { auth, storage } = {}) {
   const specs = {
     mwcp_media_gateway: a => ['select public.mwcp_media_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
+    mwcp_execution_manual_retry: a => ['select public.mwcp_execution_manual_retry($1,$2::jsonb) result', [a.p_owner, JSON.stringify(a.p)]],
     mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_assembly_gateway: a => ['select public.mwcp_assembly_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_queue_scan: a => ['select public.mwcp_queue_scan($1) result', [a.p_limit]],
@@ -36,7 +38,7 @@ export function makeRepo(db) {
         return { data, error: null };
       } catch (error) { return { data: null, error }; }
     },
-    auth: {
+    auth: auth || {
       getUser: async jwt => (jwt === 'session-0'
         ? { data: { user: { id: '00000000-0000-4000-8000-000000000000', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { user_id: users[0] } } }, error: null }
         : { data: { user: null }, error: Error('fixture identity denied') }),
@@ -54,7 +56,7 @@ export function makeRepo(db) {
       };
       return builder;
     },
-    storage: {
+    storage: storage || {
       from: () => ({
         createSignedUploadUrl: async path => ({ data: { token: 'upload-token', signedUrl: signed('upload/' + path) }, error: null }),
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),
@@ -78,15 +80,15 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, waveFor } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, replicate, videoPrompter = null, higgsfield, waveFor } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
-  const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
+  const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ROUTES_NOT_READY: '', ...env };
   const base = makeRepo(db);
   // waveFor(wave) wraps the wave gateway for one test (the app copies the repo, so the wrap must be made here).
   const repo = waveFor ? { ...base, wave: waveFor(base.wave) } : base;
-  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg });
+  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg, replicate, videoPrompter, higgsfield });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;

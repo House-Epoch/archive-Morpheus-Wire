@@ -35,6 +35,14 @@ test('chat exposed: directive, escaped tables and returnDisplay', () => {
   assert.equal(render({ tool: { name: 'get_skill', render: 'document' }, result: { data: { path: 'a', content: 'x' }, summary: 's' }, profile: { surface: 'chat_exposed' }, config }).content[0].text.includes(DIRECTIVE), false);
 });
 
+test('chat exposed for the Studio host: the same text, plus the tool data as structuredContent (its editor and wave prepare read it)', () => {
+  const out = render({ tool, result, profile: { surface: 'chat_exposed', host: 'studio' }, config });
+  assert.ok(out.content[0].text.startsWith(DIRECTIVE));
+  assert.equal(out._meta.returnDisplay, markdown('links', data));
+  assert.deepEqual(out.structuredContent.links.map(l => l.media_id), [data.media[0].media_id]);
+  assert.equal(render({ tool, result, profile: { surface: 'chat_exposed', host: 'claude' }, config }).structuredContent, undefined, 'other chat hosts keep text only');
+});
+
 test('compact receipt with batch steps and a deep link', () => {
   const out = render({ tool: { ...tool, batch: ['link_node_media ×N'] }, result: { ...result, data: { ...data, media_id: 'media_' + 'c'.repeat(32), held: true } }, profile: { surface: 'compact_receipt' }, config });
   const receipt = JSON.parse(out.content[0].text);
@@ -62,7 +70,9 @@ test('errors carry the contract envelope', () => {
   assert.equal(out.isError, true);
   assert.equal(out.content[0].text, 'WAVE_ITEM_MISMATCH: character_julie:cast_turnaround was approved for seedream_5_flash on route cast_turnaround; the job asked for soul_2.');
   assert.equal(out.structuredContent.code, 'WAVE_ITEM_MISMATCH');
-  assert.deepEqual(envelope('story_atom_unavailable'), { kind: 'morpheus.error/v1', code: 'story_atom_unavailable', message: 'story_atom_unavailable', retryable: false });
+  // Graceful chat intake: a common refusal reads in plain words; a code with no plain text keeps its code as its message.
+  assert.deepEqual(envelope('story_atom_unavailable'), { kind: 'morpheus.error/v1', code: 'story_atom_unavailable', message: 'Story Atom is reconnecting. Nothing new was started; try again in a minute.', retryable: false });
+  assert.deepEqual(envelope('media_not_tagged'), { kind: 'morpheus.error/v1', code: 'media_not_tagged', message: 'media_not_tagged', retryable: false });
   const compact = JSON.parse(renderError({ tool: { name: 'prepare_provider_job' }, message: 'WAVE_ITEM_USED', profile: { surface: 'compact_receipt' }, error: { details: { item_key: 'k', max_jobs: 2 } } }).content[0].text);
   assert.equal(compact.message, 'k already ran its approved 2 job(s); a new run needs a new APPROVE.');
   assert.match(renderError({ message: 'APPROVAL_REQUIRED', profile: { surface: 'chat_exposed' }, error: {} }).content[0].text, /APPROVE widget/);

@@ -1,27 +1,29 @@
 import { createHash } from 'node:crypto';
-import { EXTEND_TAIL_SECONDS, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { EXTEND_TAIL_SECONDS, notReadyOf, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
+import { currentSlots } from './links.js';
+import { boardVideoPrompt } from './video-prompt.js';
 
-// Generation waves of ONE workspace (docs/samo 01 §3: required_media = estimate_wave / request_wave_approval / read_wave
+// Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
 // Morpheus prices each slot from its route table and freezes the list for the APPROVE widget. No ceiling, no ledger:
 // the estimate is the only cost shown (01 rules 5, 12).
 //   references   identities, states, locations, props, style transfer
-//   cover        the 2:3 project cover
-//   storyboards  one 21:9 generation per board
+//   storyboards  one 16:9 generation per board (2×2 cells)
 //   output       clips (with their one dialogue extension), comic pages, voiceover
 //   rebuild      every stale media item of the workspace, by the route that made it
 export const WAVES = Object.freeze({
-  references: { title: 'References' }, cover: { title: 'Project cover' }, storyboards: { title: 'Storyboards' },
+  references: { title: 'References' }, storyboards: { title: 'Storyboards' },
   output: { title: 'Output media' }, rebuild: { title: 'Rebuild stale media' },
 });
 export const UNIT = 'Higgsfield credits';
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
 // A refusal whose message is its own code (style_not_confirmed, storyboard_not_approved, ...), with the reason in details.
 export const coded = (code, status = 409, details = {}) => Object.assign(Error(code), { status, category: 'invalid_input', details: { reason: code, ...details } });
-// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → cover → storyboards → video / comic → audio.
+// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → storyboards → video / comic → audio. The project cover
+// belongs to Story Atom (Rule-Clear-Authority detail 10); stage 2 stays unused so stored stage numbers keep their meaning.
 // A later stage of a rebuild wave starts only when every earlier item has run (mwcp_execution claim, REBUILD_WAITING).
-export const STAGE = Object.freeze({ references: 1, cover: 2, storyboards: 3, output: 4, audio: 5 });
+export const STAGE = Object.freeze({ references: 1, storyboards: 3, output: 4, audio: 5 });
 export const stageOf = name => {
   const route = routeOf(name);
   if (!route) return null;
@@ -32,7 +34,7 @@ export const stageOf = name => {
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
-// One priced item for one slot of one node. A clip is priced at 5 s per time point (at most 30 s) plus its one automatic
+// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 30 s) plus its one automatic
 // dialogue extension, which its APPROVE covers (03).
 // An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
 export const routeName = entry => entry.route || entry.slot;
@@ -44,9 +46,11 @@ export function priceSlot(workspace_id, entry) {
   const params = { model: route.model, ...route.args };
   const fallback_params = route.fallback ? { model: route.fallback, ...route.fallback_args } : null;
   const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
-  const main = tablePrice(params, seconds);
+  // A code route made of several pictures (cast_cells) is priced per picture.
+  const main = tablePrice(params, seconds) == null ? null : round2(tablePrice(params, seconds) * (route.cells ?? 1));
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
-  // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2).
+  // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2). Its time
+  // points are frozen on the item, so the prepare builds exactly the board that was approved.
   const frames = route.wave === 'storyboards' ? (entry.time_points?.length ?? null) : null;
   const extend = name === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
@@ -57,7 +61,7 @@ export function priceSlot(workspace_id, entry) {
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
     ...(seconds ? { seconds } : {}), ...(extend ? { extension_credits: extend } : {}),
-    ...(frames ? { frames, credits_per_frame: round2(main / frames) } : {}),
+    ...(frames ? { frames, credits_per_frame: round2(main / frames), time_points: [...entry.time_points] } : {}),
     max_jobs: route.max_jobs, output_key: [workspace_id, key.replace(/:/g, '_')].join(':'),
     ...(entry.media_id ? { stale_media_id: entry.media_id, reason: entry.reason ?? null } : {}),
   };
@@ -67,8 +71,16 @@ export function priceSlot(workspace_id, entry) {
 export const KINDS = Object.freeze(['cast', 'location', 'prop', 'identity', 'state']);
 
 // kinds (optional): only items of these kinds, e.g. ['cast', 'prop']. Empty or absent = every kind.
-export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
-  if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
+// THE ONE STORYBOARD GATE (EJ 2026-10-26): a cast member in a board either has its full sheet or an explicit skip (Story Atom's sheet
+// field, board_inputs cast[].sheet). Any other is refused, CAST_SHEET_MISSING, naming who and how to fix it. Nothing else holds a board.
+export function assertCastSheets(bi) {
+  const filled = v => v === 'skip' || /^media_[0-9a-f]{32}$/.test(String(v ?? ''));
+  const missing = (bi?.cast ?? []).filter(c => !filled(c.sheet)).map(c => ({ node: c.node, name: c.name ?? null }));
+  if (missing.length) throw coded('CAST_SHEET_MISSING', 409, { cast: missing, board: bi.node ?? null });
+}
+
+export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [], include = [], exclude = [] } = {}) {
+  if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
   const items = [], unrouted = [];
@@ -78,13 +90,27 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
+      // A stale storyboard frame has no route of its own: it is rebuilt by its board's storyboard (one item per board).
+      if (link?.role === 'frame' && link.slot === 'storyboard_frame') {
+        const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
+        const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
+        const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }) : null;
+        if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+        else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+        continue;
+      }
       const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
-      item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+      else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
     for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
+      // A person's base sheet was made cell by cell on OpenAI (cast_cells, EJ 2026-10-26). Nik 2026-10-29: every image but exploration
+      // is Nano Banana 2.1, so the base sheet is the cast_turnaround route again (one edit of the cast guide); an age variant keeps its own route.
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
+      // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
+      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'route_not_ready' }); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }
@@ -93,9 +119,39 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // Kind scope: an item with no kind (a stale item Story Atom did not kind) is outside any kind scope.
   const scoped = kinds.length ? reuse.items.filter(i => kinds.includes(i.kind)) : reuse.items;
   // One item per output: the same node and slot asked twice is priced once.
-  const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
+  // The caller's include / exclude is applied here, before the video prompts: a clip the person did not select costs no model call.
+  const unique = selected([...new Map(scoped.map(i => [i.key, i])).values()], { include, exclude });
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
-  return { items: unique, unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+  // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip.
+  if (wave === 'storyboards') for (const it of unique) assertCastSheets(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: it.time_point ?? it.node }));
+  return { items: await withVideoPrompts(ctx, project_id, workspace_id, unique), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+}
+
+// The clip's video prompt (Nik 2026-10-31), written once per director board when the wave is frozen and carried on the clip item
+// (item.video_prompt), so the person sees it before approving and prepare uses exactly it. The same basis (preset version, board picture,
+// time points) in an earlier wave of the workspace is reused, newest first: a retry freezes identical items and makes no second call.
+// A failed call never blocks the wave: it is logged with its error and the item keeps the old composition (no video_prompt).
+async function withVideoPrompts(ctx, project_id, workspace_id, items) {
+  if (!items.some(i => i.route === 'clip')) return items;
+  if (!ctx.videoPrompter) { ctx.log?.({ event: 'video_prompt_skipped', reason: 'no_prompter' }); return items; }
+  let earlier = [];
+  try { earlier = (await ctx.repo.wave(ctx.owner, 'list', { project_id, workspace_id }))?.waves ?? []; }
+  catch (error) { ctx.log?.({ event: 'video_prompt_failed', stage: 'list_waves', error: error.message }); }
+  const reuse = basis => earlier.flatMap(w => w.items ?? []).find(i => i.video_prompt?.basis === basis)?.video_prompt ?? null;
+  const out = [];
+  for (const item of items) {
+    if (item.route !== 'clip') { out.push(item); continue; }
+    try {
+      const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
+      const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
+      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
+      out.push(video_prompt ? { ...item, video_prompt } : item);
+    } catch (error) {
+      ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 // MEDIA_LOCKED §2 (row 2.0): make-references only after the story and the style are confirmed. The style reference is the
@@ -142,7 +198,9 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     route: routeName(item), tool: item.tool, node: item.node,
     ...(item.parent ? { parent_node: item.parent } : {}),
     ...(item.time_point ? { time_point: item.time_point } : {}),
+    ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
+    ...(item.video_prompt ? { video_prompt: item.video_prompt } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };
 }

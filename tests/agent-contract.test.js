@@ -32,7 +32,7 @@ test('agent source instructions describe entry, media gates and specializations'
 test('native video speech timeline and independent audio are documented', () => {
   assert.match(skillByName('morpheus_video').text, /native audio/i);
   assert.match(skillByName('morpheus_video').text, /Dialogue rides inside the source text/);
-  assert.match(skillByName('morpheus_video').text, /5 seconds per time point/);
+  assert.match(skillByName('morpheus_video').text, /8 seconds per time point/);
   assert.match(skillByName('morpheus_audio_and_assembly').text, /three sound layers/i);
   assert.match(skillByName('morpheus_audio_and_assembly').text, /Which clips keep their own sound/);
 });

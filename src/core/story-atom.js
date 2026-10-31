@@ -74,12 +74,27 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     return data ?? {};
   }
 
+  // A link goes to Story Atom's media intake (story-atom PR #43, form v1): the link fields plus assign {node} and the tagged copy's
+  // id, so Story Atom keeps the clean original and its tagged copy on ONE link record (EJ Q4). A Story Atom without the intake
+  // answers 404 (not deployed yet): the same link then goes to /internal/link_media as before, without the intake-only fields,
+  // so no link is lost. Every other handoff goes to its own path.
+  const INTAKE_ONLY = ['assign', 'tagged_media_id', 'tags', 'request_id'];
+  async function deliver(kind, path, payload, user) {
+    if (kind !== 'link_media' || !payload.assign) return call(path, payload, user);
+    try { return await call(PATHS.media_intake, payload, user); }
+    catch (error) {
+      if (error.status !== 404) throw error;
+      log({ event: 'media_intake_not_deployed', fallback: 'link_media' });
+      return call(PATHS.link_media, Object.fromEntries(Object.entries(payload).filter(([k]) => !INTAKE_ONLY.includes(k))), user);
+    }
+  }
+
   // MW → SA: deliver now, or hold in the outbox while Story Atom is unreachable (kept in order, never dropped).
   async function sendOrHold(kind, path, user, payload) {
     // Held items go first: while any is waiting, a new one queues behind it so Story Atom sees them in order.
     const waiting = enabled && downSince === null ? (await repo.outbox('pending', { limit: 1 })).items.length > 0 : true;
     if (!waiting) {
-      try { await call(path, payload, user); return { delivered: true, held: false }; }
+      try { await deliver(kind, path, payload, user); return { delivered: true, held: false }; }
       catch (error) { if (error.message !== 'story_atom_unavailable') throw error; }
     }
     await repo.outbox('hold', { owner_user_id: user, project_id: payload.project_id ?? null, kind, payload });
@@ -93,7 +108,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       let delivered = 0, rejected = 0;
       const { items } = await repo.outbox('pending', { limit: 200 });
       for (const item of items) {
-        try { await call(PATHS[item.kind], item.payload, item.owner_user_id); }
+        try { await deliver(item.kind, PATHS[item.kind], item.payload, item.owner_user_id); }
         catch (error) {
           await repo.outbox('failed', { outbox_id: item.outbox_id, error: error.message });
           // Unreachable again: the rest stay held, in order, for the next return. Rejected: kept with its error, the rest go on.
@@ -147,6 +162,16 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     // MW → SA: the graph fields a preset route cannot take from the caller (STYLE LINE, location CONTENTS). Story Atom
     // does not expose this endpoint yet (proposed in s5-wire.md); until it does the call fails and the route is refused.
     graphFields: (user, body) => call('/internal/graph_fields', body, user),
+    // One storyboard's inputs: the board holding a time point, its cells (verbatim source first), location, cast and props.
+    boardInputs: (user, body) => call('/internal/board_inputs', body, user),
+    // The workspaces of a project (graceful chat intake, intake.js): [{ workspace_id, name }]. Requested from Story Atom
+    // (HANDOFF on the Graceful chat intake card); until it answers, a call without workspace_id is refused plainly.
+    // Graph notes (sa-graphnote schema v1, tools/graph-notes.js): the calling agent's chosen path, forwarded as it was given.
+    // Requested from Story Atom as internal endpoints with the bodies of story_atom_graph_note_write / _inbox (HANDOFF on the
+    // Graph notes from media card).
+    graphNoteWrite: (user, body) => call('/internal/graph_note_write', body, user),
+    graphNoteInbox: (user, body) => call('/internal/graph_note_inbox', body, user),
+    projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),
@@ -164,7 +189,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     },
   };
 }
-const PATHS = { link_media: '/internal/link_media', raise_flag: '/internal/raise_flag', frame_flag: '/internal/frame_flag' };
+const PATHS = { link_media: '/internal/link_media', media_intake: '/internal/media_intake', raise_flag: '/internal/raise_flag', frame_flag: '/internal/frame_flag' };
 const list = v => (Array.isArray(v) ? v : []);
 
 // No Story Atom configured (local development and the database tests): nothing is reachable, every handoff is held.

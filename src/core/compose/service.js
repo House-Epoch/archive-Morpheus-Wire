@@ -6,8 +6,13 @@ import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-she
 import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
+// The cut each link was made with (the guide it was cut by): a sheet cut again by a changed guide links its new pieces.
+const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), storyboard: 'g' + GUIDES.storyboard_grid.sha256.slice(0, 8) };
 import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
+import { GUIDES } from './guides.js';
+import { BOARD_CELLS } from '../execution/routes.js';
+import { boardInternal, isInternalMedia } from '../board-policy.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -15,8 +20,8 @@ import { boardInputOrder } from '../prompts/presets.js';
 const fail = (m, status = 400) => Object.assign(Error(m), { status });
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to,
-// stamped in memory and never stored: the bytes generation would receive.
+// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to:
+// its stored tagged copy (store both, EJ 2026-10-26; links.js generationCopy), the bytes generation receives.
 export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
   ctx.assemblySignal?.throwIfAborted();
   const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id) : null;
@@ -41,14 +46,14 @@ export async function storeDerived(ctx, project_id, { bytes, mime_type = 'image/
   return slot.media_id;
 }
 
-// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to 6 consecutive workspace time points, split where the
+// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to 4 consecutive (2×2 cells, Nik 2026-10-31) workspace time points, split where the
 // location changes. A sublocation stays on its parent location's board (parent_location names the parent).
 export function splitBoards(timePoints) {
   const boards = [];
   let current = null;
   for (const tp of timePoints) {
     const where = tp.parent_location || tp.location || null;
-    if (!current || current.time_points.length === 6 || current.location !== where) boards.push(current = { location: where, time_points: [] });
+    if (!current || current.time_points.length === BOARD_CELLS || current.location !== where) boards.push(current = { location: where, time_points: [] });
     current.time_points.push(tp.time_point);
   }
   return boards.map((b, i) => ({ board: i + 1, ...b }));
@@ -70,7 +75,7 @@ async function loadImages(ctx, project_id, images, node) {
 // The inputs of one storyboard (or one regenerated frame, or one comic page), built from the graph details the caller
 // read from Story Atom: the layout sheet, and the location, cast and prop sheets holding ONLY what appears in these time
 // points, each entity resolved to its state at the time point (04 Time point resolve). Input orders (OPEN PLANNING GAPS 4):
-// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop, no style ref.
+// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref → grounding video (optional slot 6; execution.js prepareClipItem).
 // THE GRAPH IS THE SOURCE: every entity is resolved here from its graph images at its time points, and the whole board is
 // refused (references_missing) before anything is stored when one of them lacks the reference images its sheet needs.
 export async function composeBoardSheets(ctx, p) {
@@ -100,7 +105,13 @@ export async function composeBoardSheets(ctx, p) {
   ].filter(g => g.missing.length);
   if (gaps.length) throw Object.assign(fail('references_missing'), { details: { entities: gaps } });
 
-  const layout = await LAYOUTS[p.layout || 'shots'](cells);
+  // Grounding frames (optional): a time point's grounding_media is loaded clean (untagged) and drawn into its cell of the layout sheet.
+  const frames = [];
+  for (const tp of tps) {
+    if (tp.grounding_media && isInternalMedia(await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: tp.grounding_media }))) throw boardInternal();
+    frames.push(tp.grounding_media ? await bytesOf(ctx, p.project_id, tp.grounding_media, { tagged: false }) : null);
+  }
+  const layout = await LAYOUTS[p.layout || 'shots'](cells, frames.some(Boolean) ? frames : null);
   const details = { workspace_id: p.workspace_id, node: p.node, time_points: tps.map(t => t.time_point) };
   const sheets = { layout: await storeDerived(ctx, p.project_id, { bytes: layout.bytes, filename: (p.layout || 'shots') + '_layout_sheet.png', kind: 'morpheus.layout_sheet/v1', internal: true, details }) };
   const cut = {};
@@ -127,19 +138,27 @@ export async function composeBoardSheets(ctx, p) {
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.prop = s.cut;
   }
-  // One-shot board inputs (spec 165): template (the layout sheet), then cast, location, props. The style is a sentence in
-  // the prompt (style_sentence), never an image.
+  // One-shot board inputs (Nik 2026-10-28, D-20261028-016): 1 the cell guide (layout sheet / grid input png), 2 location sheet,
+  // 3 cast sheet, 4 prop sheet, 5 style reference sheet (when passed as p.style_ref).
+  const styleRef = p.style_ref ?? null;
+  const styleNode = p.media_style ?? (styleRef ? 'media_style' : null);
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
-    location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_line: p.style_line });
-  // The video's inputs after the director board keep their own order: location → cast → prop.
+    location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_ref: styleRef, style_line: p.style_line });
+  // The video's inputs after the director board keep their own order: location → cast → prop; prepareClipItem adds the style reference sheet (5) and the grounding video (6).
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
+    ...(styleRef ? { style_ref: styleRef } : {}),
     // Keep the media-id list for existing consumers; provider requests require typed input objects.
     generation_inputs, style_sentence,
-    provider_inputs: generation_inputs.map(media_id => ({ media_id, role: 'image_references' })),
+    provider_inputs: generation_inputs.map(media_id => ({
+      media_id,
+      role: 'image_references',
+      ...(styleRef && media_id === styleRef && styleNode ? { node: styleNode } : {}),
+    })),
     video_inputs_after_board: order,
-    layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow })),
+    layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow,
+      ...(tps[c.index]?.grounding_media ? { grounding_media: tps[c.index].grounding_media } : {}) })),
   };
 }
 
@@ -177,8 +196,8 @@ export async function dissectAfterIngest(ctx, job, file) {
   if (d.kind === 'turnaround') {
     // identity.media / state.media: sheet · front · back · icon · eyes · head (profile left · profile right · back of head, or
     // mark), the same lines for states (04). Icon on a graph node = base icon: a state sheet's icon is only its state_icon.
-    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it at dispatch
-    // only, never stored (Nik, round 2; r4). The strip has no piece tag: it stays linked as the director board's source
+    // Each piece carries its tag NAME · <piece> as association_meta.label; the name-tagged copy is stamped from it when it is
+    // linked and stored beside it (store both, EJ 2026-10-26). The strip has no piece tag: it stays linked as the director board's source
     // (internal), and at dispatch it takes the node's own name.
     const state = a.role === 'state';
     const who = a.label || nameOf(a.node);
@@ -187,7 +206,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const id = await storeDerived(ctx, project_id, { bytes: parts[name], filename: name + '.png', kind: 'morpheus.turnaround_crop/v1', of_media_id: file.media_id, details: { crop: name } });
       const { role, slot } = turnaroundLink(name, state, a.slot || job.spec.route);
       const piece = PIECE_TAG[name] ? { label: who + ' · ' + PIECE_TAG[name] } : {};
-      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + name);
+      await link(id, { node: a.node, role, slot, association_meta: { crop: name, sheet_media_id: file.media_id, ...piece } }, 'dissect-' + job.job_id + '-' + CUT.turnaround + '-' + name);
       out.media.push({ crop: name, media_id: id });
     }
   } else if (d.kind === 'prop_grid') {
@@ -199,7 +218,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       out.media.push({ cell_index: i, node: d.cells[i].node, media_id: id });
     }
   } else if (d.kind === 'storyboard') {
-    // Six frames, each linked to its own time point (snap-back), then the director board composed from them.
+    // Four frames, each linked to its own time point (snap-back), then the director board composed from them.
     const tps = d.board.time_points;
     const frames = await dissectStoryboard(file.bytes, tps.length);
     const boardFrames = [];
@@ -209,7 +228,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       const problems = f.problems ?? [];
       const id = await storeDerived(ctx, project_id, { bytes: f.original, filename: 'frame_' + (i + 1) + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: i + 1, time_point: tp.time_point, problems } });
       await link(id, { node: tp.time_point, role: 'frame', slot: 'storyboard_frame', time_point: tp.time_point, association_meta: { cell: i + 1, board_node: a.node ?? null, grid_media_id: file.media_id, problems } },
-        'dissect-' + job.job_id + '-frame-' + (i + 1));
+        'dissect-' + job.job_id + '-' + CUT.storyboard + '-frame-' + (i + 1));
       out.media.push({ time_point: tp.time_point, media_id: id });
       boardFrames.push({ ...tp, media_id: id });
     }

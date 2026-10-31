@@ -1,17 +1,30 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
+import { explorationImportTool, refuseSafetyMark } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
-import { boardInternal, isBoardLink, isInternalMedia } from '../board-policy.js';
+import { GROUNDING_SENTENCE } from '../execution/grounding.js';
+import { GROUNDING_SLOT, boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
+
+// The signed upload address (Supabase createSignedUploadUrl, upsert false) lives two hours and takes one object.
+const UPLOAD_EXPIRES_IN = 7200;
+// The Studio and the inline widget get the capability through _meta only. A host that holds bytes itself (Claude, ChatGPT, the native catalog)
+// also gets it in data.upload, where its model can read it. An inline host counts as such only when hosts.js allows it the tool by name.
+export const hostUpload = (profile, tool) => profile?.host !== 'studio' && (profile?.surface !== 'inline_app' || (profile?.allow_tools || []).includes(tool));
 
 // A ready media item. Only clean copies are delivered or previewed to the person (12 rule 18); tagged copies feed generation.
 // The composed director board and its working sheets are never delivered or previewed (board_internal).
 export async function readyMedia(ctx, project_id, media_id) {
   const media = await gate(ctx, 'media_capability', { project_id, media_id });
   if (isInternalMedia(media)) throw boardInternal();
+  // A whole cast sheet is never delivered as one image: the person gets its pieces (EJ 2026-10-26).
+  if (media.job_id) {
+    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id: media.job_id }).catch(() => null);
+    if (SHEET_ROUTES.has(job?.spec?.route)) throw boardInternal();
+  }
   if (media.status !== 'ready') throw Object.assign(Error('media_not_ready'), { status: 409 });
   if (media.variant !== 'clean') throw Object.assign(Error('not_found'), { status: 404 });
   return media;
@@ -43,6 +56,7 @@ const refuseInternal = async (ctx, project_id, media_ids) => {
 
 export const mediaTools = [
   styleImportTool,
+  explorationImportTool,
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
     description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',
@@ -73,19 +87,24 @@ export const mediaTools = [
   },
   {
     name: 'reserve_media_upload', title: 'Reserve upload', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, openWorld: true, widget: true,
-    description: 'Reserve a private media item. The signed upload capability goes only to the inline widget, never into the chat.',
+    description: 'Reserve a private media item for a picture or file the host holds as bytes. A host that is not the inline widget gets data.upload: ' +
+      '{ method: "PUT", url, headers: { "content-type" }, expires_in }, a short-lived address for this one object that refuses overwriting. ' +
+      'PUT the exact bytes to it with those headers, then call finalize_media_upload with the same media_id; link_node_media attaches it to a node. ' +
+      'size is the byte count and mime_type the content type of what will be sent. Hosts that can pass a file use import_exploration_image or import_style_reference instead.',
     run: async (ctx, p) => {
       const result = await gate(ctx, 'reserve_media_upload', p);
+      const capability = await ctx.repo.upload(result.object_path);
       return {
-        data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size },
-        meta: { upload: await ctx.repo.upload(result.object_path) },
+        data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size,
+          ...(hostUpload(ctx.profile, 'reserve_media_upload') ? { upload: { method: 'PUT', url: capability.signedUrl, headers: { 'content-type': result.mime_type }, expires_in: UPLOAD_EXPIRES_IN } } : {}) },
+        meta: { upload: capability },
         summary: 'Reserved an upload slot for ' + p.filename + '.',
       };
     },
   },
   {
     name: 'finalize_media_upload', title: 'Finish upload', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, widget: true,
-    description: 'Mark an upload ready once the stored object\'s size and type match the reservation. An image must decode and must not be blank; its width and height are read from the stored bytes.',
+    description: 'Mark an upload ready after the bytes were PUT to the address reserve_media_upload returned: the stored object has to match the reserved size and type. An image must decode and must not be blank; its width and height are read from the stored bytes. A refused upload stays pending and can be sent again.',
     run: async (ctx, p) => {
       // The storage size and type check runs in the finalize SQL. An image is read and checked first, so a refused upload stays pending.
       const media = await gate(ctx, 'media_capability', { project_id: p.project_id, media_id: p.media_id });
@@ -127,10 +146,12 @@ export const mediaTools = [
     name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
-      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference is given its name-tagged copy for generation at dispatch, never stored. ' +
-      'The link is handed to Story Atom, or held until it is reachable.',
+      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
+      'The link is handed to Story Atom, or held until it is reachable. ' +
+      'Grounding media (role board, the only board links accepted here): a location takes slots grounding_top_down, grounding_left, grounding_right; a storyboard time point node takes grounding_frame; a clip takes grounding_media on the board node. ' + GROUNDING_SENTENCE,
     run: async (ctx, p) => {
-      if (p.role === 'board') throw boardInternal();
+      if (p.role === 'board' && !GROUNDING_SLOT.test(p.slot ?? '')) throw boardInternal();
+      refuseSafetyMark(ctx, p.association_meta, ...(p.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, [p.media_id]);
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key });
       return {
@@ -149,7 +170,7 @@ export const mediaTools = [
       const data = await gate(ctx, 'node_links', p);
       // Links to internal media are left out too, whatever role they carry.
       const internal = new Set(data.media.filter(isInternalMedia).map(m => m.media_id));
-      const links = data.links.filter(l => !isBoardLink(l) && !internal.has(l.media_id));
+      const links = data.links.filter(l => !isHiddenLink(l) && !internal.has(l.media_id));
       const { media, previews } = await signed(ctx, data.media.filter(m => links.some(l => l.media_id === m.media_id)));
       return { data: { ...data, links, media }, meta: { 'mw/previews': previews, previews }, summary: plural(links.length, 'media link') + ' on ' + p.node + '.' };
     },
@@ -164,7 +185,8 @@ export const mediaTools = [
     batch: ['link_node_media ×N'],
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
-      if (p.links.some(l => l.role === 'board')) throw boardInternal();
+      if (p.links.some(l => l.role === 'board' && !GROUNDING_SLOT.test(l.slot ?? ''))) throw boardInternal();
+      for (const l of p.links) refuseSafetyMark(ctx, l.association_meta, ...(l.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];
       for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i }));
