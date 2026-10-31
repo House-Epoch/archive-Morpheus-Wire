@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT, BOARD_CELLS } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
-import { linkMedia } from '../execution/links.js';
+import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
 import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
@@ -83,15 +83,6 @@ export async function prepareWaveItem(ctx, p) {
 // sheets, each entity at the state covering its time points (MEDIA_LOCKED §3); the cut plan freezes the cells, the sidebar cast and the
 // top-down for the director board. A missing reference refuses the item before anything is stored (references_missing).
 const CAST_CROPS = { front: 'front', back: 'back', icon: 'icon', eyes: 'eyes', back_of_head: 'back_head', mark: 'mark' };
-// A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
-async function currentSlots(ctx, project_id, node, workspace_id = null) {
-  const all = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
-  const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
-  const links = all.filter(l => !l.workspace_id || !workspace_id || mine(l)).sort((a, b) => Number(mine(b)) - Number(mine(a)));
-  const by = new Map();
-  for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
-  return { slot: s => by.get(s)?.media_id, links };
-}
 // A state's pictures, in the shape of its base's: a state sheet is cut at the base sheet's lines and its icon is state_icon; a place
 // state is an edit of the top-down and keeps the base's eye-level icon; a prop state is its grid cell.
 async function stateImages(kind, state, slotsOf, base) {
@@ -206,8 +197,8 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
-// A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
-export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+// beatWindow lives in routes.js (video-prompt.js needs it without a cycle); kept exported here.
+export { beatWindow };
 
 // The ordered inputs of a clip (Nik 2026-10-31, six slots): 1 director board, 2 location sheet, 3 cast sheet, 4 prop sheet, 5 style reference
 // sheet, 6 grounding video (optional, node slot grounding_media; omitted cleanly when absent). Missing slots are skipped, never padded.
@@ -234,6 +225,9 @@ async function prepareClipItem(ctx, p, request) {
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   const { slot } = await currentSlots(ctx, p.project_id, bi.node, request.workspace_id);
   const dirBoard = slot('director_board');
+  // Nik 2026-10-31: the video prompt frozen on the approved item was written from one director board; a changed board refuses it.
+  const frozen = request.video_prompt?.text ? request.video_prompt : null;
+  if (frozen && frozen.director_board !== dirBoard) throw coded('board_changed', 409, { reason: 'director_board_changed', approved: frozen.director_board ?? null, now: dirBoard ?? null });
   for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
     await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
   }
@@ -264,7 +258,8 @@ async function prepareClipItem(ctx, p, request) {
   const refHeader = [...images.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
     ...(hasGrounding ? ['[Video1] is the Grounding Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
-  const beats = (bi.time_points ?? []).map((tp, idx) => {
+  // The frozen video prompt (one model call per board, execution/video-prompt.js) replaces the hand-composed beats; the [ImageN] header and the inputs stay.
+  const beats = frozen ? frozen.text : (bi.time_points ?? []).map((tp, idx) => {
     const [t0, t1] = beatWindow(idx, seconds);
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
@@ -292,6 +287,7 @@ async function prepareClipItem(ctx, p, request) {
     prompt,
     inputs,
     dialogue,
+    ...(frozen ? { video_prompt: { preset: frozen.preset ?? null, basis: frozen.basis ?? null } } : {}),
     arguments: { params },
     association: { node: bi.node, role: 'clip', slot: 'clip', time_point: bi.node, workspace_id: request.workspace_id },
     provider: p.provider,

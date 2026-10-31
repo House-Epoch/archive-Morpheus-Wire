@@ -133,3 +133,13 @@ export async function generationInput(ctx, project_id, media_id, { node = null }
   }
   return media.media_id;
 }
+
+// A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
+export async function currentSlots(ctx, project_id, node, workspace_id = null) {
+  const all = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+  const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
+  const links = all.filter(l => !l.workspace_id || !workspace_id || mine(l)).sort((a, b) => Number(mine(b)) - Number(mine(a)));
+  const by = new Map();
+  for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
+  return { slot: s => by.get(s)?.media_id, links };
+}

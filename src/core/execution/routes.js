@@ -154,3 +154,6 @@ export function providerArguments(name, extra = {}, { fallback = false } = {}) {
   if (fallback && !r.fallback) return null;
   return { tool: r.tool, prompt_field: 'params.prompt', arguments: { params: fallback ? { model: r.fallback, ...r.fallback_args, ...extra } : { model: r.model, ...r.args, ...extra } } };
 }
+
+// A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
+export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { EXTEND_TAIL_SECONDS, notReadyOf, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
+import { currentSlots } from './links.js';
+import { boardVideoPrompt } from './video-prompt.js';
 
 // Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
@@ -121,7 +123,34 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
   // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip.
   if (wave === 'storyboards') for (const it of unique) assertCastSheets(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: it.time_point ?? it.node }));
-  return { items: unique, unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+  return { items: await withVideoPrompts(ctx, project_id, workspace_id, unique), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+}
+
+// The clip's video prompt (Nik 2026-10-31), written once per director board when the wave is frozen and carried on the clip item
+// (item.video_prompt), so the person sees it before approving and prepare uses exactly it. The same basis (preset version, board picture,
+// time points) in an earlier wave of the workspace is reused, newest first: a retry freezes identical items and makes no second call.
+// A failed call never blocks the wave: it is logged with its error and the item keeps the old composition (no video_prompt).
+async function withVideoPrompts(ctx, project_id, workspace_id, items) {
+  if (!items.some(i => i.route === 'clip')) return items;
+  if (!ctx.videoPrompter) { ctx.log?.({ event: 'video_prompt_skipped', reason: 'no_prompter' }); return items; }
+  let earlier = [];
+  try { earlier = (await ctx.repo.wave(ctx.owner, 'list', { project_id, workspace_id }))?.waves ?? []; }
+  catch (error) { ctx.log?.({ event: 'video_prompt_failed', stage: 'list_waves', error: error.message }); }
+  const reuse = basis => earlier.flatMap(w => w.items ?? []).find(i => i.video_prompt?.basis === basis)?.video_prompt ?? null;
+  const out = [];
+  for (const item of items) {
+    if (item.route !== 'clip') { out.push(item); continue; }
+    try {
+      const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
+      const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
+      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
+      out.push(video_prompt ? { ...item, video_prompt } : item);
+    } catch (error) {
+      ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 // MEDIA_LOCKED §2 (row 2.0): make-references only after the story and the style are confirmed. The style reference is the
@@ -170,6 +199,7 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     ...(item.time_point ? { time_point: item.time_point } : {}),
     ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
+    ...(item.video_prompt ? { video_prompt: item.video_prompt } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };
 }

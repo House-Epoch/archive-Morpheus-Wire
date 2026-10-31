@@ -346,6 +346,8 @@ export async function prepareProviderJob(ctx, p) {
       ...(ctx.replicate && p.tool === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+      // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
+      ...(p.video_prompt ? { video_prompt: p.video_prompt } : {}),
       // The board a gated clip was approved under: the automatic extension is gated on the same board later.
       ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
       ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
