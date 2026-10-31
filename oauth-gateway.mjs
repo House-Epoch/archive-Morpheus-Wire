@@ -20,6 +20,8 @@ const safeRedirect = value => {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return null;
     if (url.protocol === 'https:' && providerCallbacks.has(url.href)) return url.href;
+    // Existing ChatGPT connections can retain their connection-specific callback.
+    if (url.origin === 'https://chatgpt.com' && !url.search && /^\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/.test(url.pathname)) return url.href;
     if (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.port) return url.href;
     return null;
   } catch { return null; }
