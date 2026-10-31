@@ -1,34 +1,47 @@
-# Window-tool cleanup: verified scope
+# Window-tool cleanup: verified scope and preparatory migration
 
-Status: inspection only; draft inventory. No cleanup implementation, merge or deployment is claimed. Cleanup must receive the user's review and explicit OK before main.
+Status: draft implementation only. The public MCP window surface is **not sealed yet**. Nothing from this cleanup branch has been merged or deployed. User review and explicit OK are required before main.
 
-Base: merged Story Atom parity PR #62, `8fd5c736ad3d41a7fb5691d696f3a06faf9de002`. Related Studio receipt work is merged at `f34c81f273f5c8a49c4abd39dab74cb5df838fe1`. No shared implementation files change in this draft.
+Base: merged Story Atom parity PR #62, `8fd5c736ad3d41a7fb5691d696f3a06faf9de002`. Related Studio receipt work is merged at `f34c81f273f5c8a49c4abd39dab74cb5df838fe1`.
 
-## Evidence
+## Verified callers and boundaries
 
-- `House-Epoch/story-atom/service/sa/tools.mjs` blob `f5ca4885ad062a2911c9886321cc52dd2e146e8d` still registers and dispatches `story_atom_next` and `story_atom_submit`.
-- The catalog hides those names except for `morpheuswire-studio`; the host guard permits an unknown host. This is host-dependent hiding, not removal.
-- Their underlying operations already exist as `issueJob` and `submitJob` imports from `service/sa/pass.mjs`. The next-handler wrapper also sweeps interrupted runs, waits for active ingestion, and reports ingest recovery. These behaviors must remain in the internal engine interface.
-- `story_atom_start` currently performs source ingestion only. It validates the source, creates/reuses the project and starts ingestion. This is not the retired window driver. Preserve its current source-ingest functionality; do not delete it merely because the pasted cleanup report grouped start with next/submit. Any future naming migration must be justified separately and migrate every live consumer before a callable name is removed.
-- `House-Epoch/cloud-studio/studio/story-atom-build.mjs` blob `7599cd7556a1c89b72fadea5de9dcee77658d0f5` already starts/retries Story Atom background builds and polls `story_atom_run`. It does not call the window tools. It preserves interruption resume, outage handling and canonical saved-graph readback.
-- Story Atom `AGENTS.md` directs hosts to ingest once, start the background pregraph and poll canonical state. It expressly forbids external/manual next/submit windowing.
+- `service/sa/tools.mjs` originally registers and dispatches `story_atom_next` and `story_atom_submit`. Its host policy hides them except for Studio and permits an unknown host. Hiding is not removal.
+- `service/sa/pregraph_runs.mjs` originally looked up every engine operation in public `TOOLS` before calling `callTool`. Its final canonical completion read also used the next-tool adapter. These background dependencies are now migrated to private functions in this draft.
+- `House-Epoch/cloud-studio/studio/story-atom-build.mjs` already uses `story_atom_pregraph_start` / retry and `story_atom_run` polling. It does not call next/submit.
+- `House-Epoch/cloud-studio/studio/pregraph.mjs` still contains a real legacy pregraph body that calls next/submit for reads, form writes, timeout recovery and close-out. The deployed selection conditions for this path remain to be traced before disabling its MCP access.
+- Native MCP dispatch lives at `service/app.mjs`, not `service/sa/app.mjs`. It applies the host-dependent guard and then looks up public `TOOLS`.
+- Current `story_atom_start` is source ingestion, not the retired window driver. It validates/uploads source, creates or reuses the project, and starts ingestion. Preserve that working functionality; do not delete it based on the pasted blanket deletion claim.
 
-## Next exact pointers
+## Implemented in this draft
 
-1. `House-Epoch/story-atom/service/sa/pregraph_runs.mjs`: trace the actual background engine calls and imports.
-2. `House-Epoch/cloud-studio/studio/pregraph.mjs`: trace the legacy/fallback runner and determine supported remaining callers.
-3. `House-Epoch/story-atom/service/sa/app.mjs`: trace native MCP dispatch, host/session behavior and service-authenticated internal boundaries.
+- Extract `readBuildJob` and `submitBuildForms` into `service/sa/graph-engine-access.mjs`. These are plain internal functions with no MCP descriptors.
+- Retain ownership and project-ID normalization, interrupted-run sweeping, ingest failure/recovery, exclusion of the current engine run, the existing validated/idempotent graph writer and the optional proof recorder.
+- The background engine calls those functions directly for cursor/form operations, independent of the public registry. Other operations retain their existing user-scoped tool adapter and transactional write behavior.
+- Final canonical graph-status confirmation calls the internal cursor reader directly.
+- Existing public next/submit handlers delegate to the same extracted functions for now. Their public catalog/host policy is deliberately unchanged while the Studio legacy caller still exists.
+- Keep current source ingestion unchanged. No engine is copied into Studio.
 
-The current three-source-file inspection allowance is exhausted. No broader inventory is claimed.
+## Validation
 
-## Implementation and proof gates
+- Syntax checks pass for all changed JavaScript modules and the new regression test.
+- New tests exercise internal cursor/form access with next/submit descriptors temporarily absent, owner rejection and exclusion of only the current active engine run.
+- Repository contract CI is the full behavior regression gate; record its final result on the PR.
+- No deployed graph build or refreshed-plugin graph run is claimed from this draft. Those are separate proof gates after the caller migration and reviewed deployment.
 
-- This draft branch starts at the merged parity commit. Coordinate shared-file edits with any concurrent Studio or Story Atom work.
-- Preserve source extraction/segmentation, owner checks, interruption and ingest recovery, durable task receipts, normal forms, idempotent writes and canonical graph readback.
-- Migrate live callers to an internal engine interface before deleting registry descriptors and dispatch branches.
-- Remove obsolete host exceptions and aliases, update current instruction sources and remove tests/docs that only preserve the retired MCP surface.
-- Prove each retired name is absent from all supported tool catalogs and rejected on direct invocation even with the Studio client name or no remembered host.
-- Prove supported source ingestion and background graph build still complete in the same project and persist the graph. A metadata check is not graph-build proof.
-- Refresh the plugin's tool registration and execute representative current operations through that actual connection.
-- Present a concrete PR with test results and any genuine blockers. Wait for user approval before merging cleanup to main.
+## Next exact source cohort
 
+1. `House-Epoch/story-atom/pregraph/pregraph.mjs`: the actual canonical engine imported by the background runner; migrate its legacy adapter calls to an explicit internal interface.
+2. `House-Epoch/cloud-studio/studio/server.mjs`: trace when the older `runPregraph` path is selected versus `runStoryAtomBuild`. Coordinate with the owner of the active Studio changes before editing.
+3. `House-Epoch/story-atom/test/sa/host_tools.test.mjs`: current host-exception contract and the tests that must change with universal removal.
+
+The current three-source-file inspection cohort is complete: background runner, Studio legacy pregraph, and native dispatcher. No full caller inventory is claimed.
+
+## Remaining completion gates
+
+- Migrate every supported live caller before removing obsolete MCP descriptors, dispatch branches and host exceptions.
+- Update current instruction sources and retire obsolete window-only docs/tests without removing working engine behavior.
+- Prove retired names are absent from every supported tool catalog and direct invocation is rejected even with Studio identity or an unknown remembered host.
+- Prove source ingestion and graph build complete in the same project with canonical persisted graph readback.
+- Refresh the plugin registration and execute representative current operations through the actual connection.
+- Present the completed implementation, test results and exact remaining limits for user review. Wait for the user's OK before merging or deploying cleanup.
