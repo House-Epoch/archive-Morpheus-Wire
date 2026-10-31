@@ -57,10 +57,12 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
     const map = Object.fromEntries(Object.entries(bindings).map(([name, targets]) => [name,
       { status: targets.every(target => names.has(target)) ? 'available' : 'not_fully_exposed', tools: targets.filter(target => names.has(target)) }]));
     const media = Object.fromEntries(available.filter(name => name.startsWith('morpheus_')).map(name => [name.slice(9), name]));
+    const frameLimit = tools.find(tool => tool.name === 'story_atom_frame_review')?.inputSchema?.properties?.time_points?.maxItems;
     const adaptation = [
       'MCP EXECUTION BINDINGS FOR THIS CONNECTION',
       'The full Studio text below is the actual Studio conversation, opening and final-reply instruction body. Its internal tool names and UI references describe the Studio surface. Preserve its behavior and production order; execute through the current MCP catalog and schemas below, never invented Studio-only calls.',
       'A new approved source uses story_atom_start, then story_atom_pregraph_start and story_atom_run. Never drive the retired next/submit window loop. Read the same saved project back after completion.',
+      'Source segmentation is performed by the service using token boundaries, not word counts. Never equate 25 words with 25 tokens or manually window the source. Read timing from the current workspace and frame/board sizes from the current schemas and planning results. Older skill examples do not override those values.' + (Number.isInteger(frameLimit) ? ' The current frame-review schema accepts at most ' + frameLimit + ' time points.' : ''),
       'Read the project and workspace through the supplied tools for current facts; do not treat the generic export\'s No project is open line as saved project state.',
       'For Studio skills, get_studio_skill reads the exact current steps. Existing connections may instead call get_skill with skill="studio:<name>". Both are read-only; they never run a Studio skill or grant approval. Morpheus skills use their matching morpheus_ catalog names; provider tool names inside arguments stay unchanged.',
       'Do not substitute ordinary graph writes for the Studio graph-edit operations (merge, unlink, rename or retire) unless a current tool explicitly supplies that operation. fill_fields, cover, attachment IDs, card stamps and image approval are Studio facilities, not automatically MCP capabilities. If no equivalent is supplied, explain the exact missing operation; never invent IDs, a press or a completed result.',
@@ -70,7 +72,7 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
       'Studio operation map: ' + JSON.stringify(map),
       'Native media name map: ' + JSON.stringify(media),
     ].join('\n');
-    const legacy = skill.replace(/A chat "yes" is never approval to spend credits\./g,
+    const legacy = skill.replace(/25-word/g, 'service-sliced').replace(/25 words/g, 'the service-defined token slice').replace(/A chat "yes" is never approval to spend credits\./g,
       'An unrelated or blanket chat yes never approves spending; saved-wave approval requires the canonical presented estimate and actual contextual present/confirm evidence.');
     const text = [adaptation, doc ? doc.content : 'The full Studio instructions are unavailable. Report that limit; do not claim Studio parity.',
       'STORY ATOM SERVICE PROCEDURE (MCP bindings above govern tool names and approvals)', legacy,
