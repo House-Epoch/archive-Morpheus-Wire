@@ -17,9 +17,11 @@ test('MCP carries the complete Studio body, current tool bindings and exact read
     urls.push(url);
     return Response.json(url.endsWith('/skills/story-first') ? { name: 'story-first', version: doc.version, source: 'studio/skills', result: { steps: 'Full specialist steps' } } : doc);
   } });
-  const result = await policy.compose({ tools: [...tools, { name: 'private_press', _meta: { ui: { visibility: ['app'] } } }], skill: 'Canonical Story Atom steps.' });
+  const result = await policy.compose({ tools: [...tools, { name: 'story_atom_frame_review', inputSchema: { properties: { time_points: { maxItems: 4 } } } }, { name: 'private_press', _meta: { ui: { visibility: ['app'] } } }], skill: 'Canonical Story Atom steps. Use 25-word slices.' });
   assert.ok(result.text.includes(doc.content));
   assert.ok(result.text.includes('Canonical Story Atom steps.'));
+  assert.match(result.text, /current frame-review schema accepts at most 4 time points/);
+  assert.doesNotMatch(result.text, /25-word/);
   assert.equal(result.studio_policy.sha256, doc.sha256);
   assert.equal(result.studio_policy.status, 'current');
   assert.equal(result.studio_tool_map.build_graph.status, 'available');
