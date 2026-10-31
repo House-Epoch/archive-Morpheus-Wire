@@ -33,7 +33,10 @@ test('otherNames lists every member except the one shown, once each, and nothing
 
 test('the merge confirm names both characters, escapes them, and disables both buttons while busy', () => {
   const idle = mergeConfirmHtml({ label: 'Mei <3' }, lin, false, '');
-  assert.match(idle, /Merge <span class="font-semibold">Mei &lt;3<\/span> into <span class="font-semibold">Lin<\/span>\? They become one person\./);
+  assert.match(idle, /Merge <strong>Mei &lt;3<\/strong> into <strong>Lin<\/strong>\? They become one person\./);
+  // Real buttons in the panel: the panel's own button classes, never the navigator's stripped plain buttons.
+  assert.match(idle, /data-merge-act="confirm" class="mwp-btn is-primary">Merge</);
+  assert.match(idle, /data-merge-act="cancel" class="mwp-btn">Cancel</);
   assert.match(idle, /data-merge-act="confirm" class="[^"]*">Merge</);
   assert.match(idle, /data-merge-act="cancel" class=/);
   assert.doesNotMatch(idle, /" disabled |role="alert"/);
@@ -47,7 +50,8 @@ test('the identities list shows each name with an Unlink keyed by member id, bus
   assert.equal(identitiesHtml([], true, null, ''), '');
   const names = [name('c_mei', 'Mei'), name('c_"x', 'Dr. "X"')];
   const html = identitiesHtml(names, true, null, '');
-  assert.match(html, /Identities · 2/);
+  assert.match(html, /Identities<span class="mwp-n">2<\/span>/);
+  assert.match(html, /aria-label="Unlink Mei" class="mwp-btn">Unlink</);
   assert.match(html, /data-unmerge-act="c_mei" aria-label="Unlink Mei"/);
   assert.match(html, /data-unmerge-act="c_&quot;x" aria-label="Unlink Dr\. &quot;X&quot;"/);
   assert.doesNotMatch(html, /" disabled /);
