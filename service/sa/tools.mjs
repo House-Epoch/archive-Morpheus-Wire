@@ -80,7 +80,7 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
 
 export const TOOLS = [
   { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
-    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
+    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Ingest only: converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} to build the graph.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
       anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
   { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
@@ -189,6 +189,14 @@ export const TOOLS = [
 ];
 export const PERSON_ONLY = new Set(['story_atom_press']);
 
+// The window loop (next/submit) belongs to the graph-build engine and the Studio. Outside hosts build the graph with
+// story_atom_pregraph_start and never window the script themselves, so their tools/list omits these and their calls are refused.
+export const STUDIO_HOST = 'morpheuswire-studio';
+export const HOST_HIDDEN = new Set(['story_atom_next', 'story_atom_submit']);
+export const hostTools = host => host === STUDIO_HOST ? TOOLS : TOOLS.filter(t => !HOST_HIDDEN.has(t.name));
+// A host that is known and is not the Studio may not call a hidden tool; an unknown host (a lost session) passes.
+export const hostRefuses = (host, name) => !!host && host !== STUDIO_HOST && HOST_HIDDEN.has(name);
+
 // one source argument → the ingest input (file object, URL, local path when allowed, or text)
 async function sourceInput(a, { textOnly, readFile }) {
   const given = [a.file, a.text, a.source_path].filter(v => v !== undefined);
@@ -259,12 +267,12 @@ async function callToolCore(ctx, user, name, a = {}) {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
       const run = await ingest(p.id);
-      return withContinuation({ project_id: p.id, ...run, next: 'Poll story_atom_next {project_id} until it returns a job, then fill its forms and story_atom_submit.' });
+      return withContinuation({ project_id: p.id, ...run, next: 'Ingest only. Poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} and poll its run.' }, { then: 'story_atom_pregraph_start' });
     }
     case 'story_atom_add_source': {
       await owned();
       const run = await ingest(a.project_id, a.after_time_point ?? null);
-      return withContinuation({ project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' });
+      return withContinuation({ project_id: a.project_id, ...run, next: 'Ingest only. Poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} (or use story_atom_addsource_build, which adds the source and builds only the new part in one run).' }, { then: 'story_atom_pregraph_start' });
     }
     case 'story_atom_next': {
       await owned();

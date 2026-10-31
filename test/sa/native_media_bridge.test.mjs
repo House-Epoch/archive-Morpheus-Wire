@@ -89,7 +89,7 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   const mk=fetchImpl=>createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl}});
   const bridge=mk(x.fetchImpl),r=(await bridge(headers,{id:1,method:'tools/list'})).body.result;
   assert.ok(r.tools.some(t=>t.name==='morpheus_plan_boards'));
-  assert.ok(r.tools.some(t=>t.name==='story_atom_submit'));
+  assert.ok(r.tools.some(t=>t.name==='story_atom_pregraph_start'));
   const contract=(await bridge(headers,{id:5,method:'tools/call',params:{name:'get_workflow_contract'}})).body.result.structuredContent;
   assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,'morpheus_prepare_provider_job');
   assert.match(contract.media_operations.guidance,/Approval preview is story_atom_approve/);
@@ -100,7 +100,7 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   assert.equal(state.structuredContent.workflow.stage,'waiting_for_source');
   const down=mk(async()=>{throw Error('offline');});
   const fallback=(await down(headers,{id:3,method:'tools/list'})).body.result.tools;
-  assert.ok(fallback.some(t=>t.name==='story_atom_submit'));
+  assert.ok(fallback.some(t=>t.name==='story_atom_pregraph_start'));
   assert.ok(!fallback.some(t=>t.name==='morpheus_plan_boards'));
 });
 

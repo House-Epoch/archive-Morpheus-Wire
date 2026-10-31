@@ -7,7 +7,7 @@
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
-import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
+import { TOOLS, callTool, SKILL, REINFORCEMENT, hostTools, hostRefuses } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
@@ -23,7 +23,7 @@ const ERROR_STAGES = [
   [/^(INVALID_FILE|EMPTY_FILE|UNSUPPORTED_FILE_TYPE|FILE_TYPE_MISMATCH|UNSUPPORTED_FILE_ENCODING|PDF_TOO_MANY_PAGES|DOCUMENT_TEXT_TOO_LARGE|PDF_NO_EXTRACTABLE_TEXT|PDF_PARSE_FAILED|DOCX_PARSE_FAILED|EMPTY_SOURCE)$/, 'extract'],
   [/^NO_SUCH_/, 'lookup'],
   [/^(UNAUTHORIZED|FORBIDDEN_SCOPE)$/, 'auth'],
-  [/^(UNKNOWN_TOOL|UNKNOWN_ACTION)$/, 'dispatch'],
+  [/^(UNKNOWN_TOOL|UNKNOWN_ACTION|WINDOW_FLOW_RETIRED)$/, 'dispatch'],
   [/^MORPHEUS_/, 'handoff'],
   [/^PRESS_/, 'press'],
 ];
@@ -31,6 +31,7 @@ const MESSAGES = {
   NO_SUCH_PROJECT: 'That project was not found among your projects. List them with story_atom_projects.',
   NO_SUCH_WORKSPACE: 'That workspace was not found in this project.', NO_SUCH_NODE: 'That node was not found; search with story_atom_find.',
   NO_SUCH_TIME_POINT: 'That time point does not exist in this project.', NO_SUCH_RUN: 'That run was not found among your runs.',
+  WINDOW_FLOW_RETIRED: 'The window loop (story_atom_next / story_atom_submit) is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.',
   UNAUTHORIZED: 'Sign in to Story Atom first.', FORBIDDEN_SCOPE: 'This connection is not allowed to change projects.',
   MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached. Read the saved outcome before retrying any approval or provider operation.',
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
@@ -93,15 +94,17 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       const c = m.params?.clientInfo;
       if (c?.name) hostOf.set(sid, String(c.name).toLowerCase().slice(0, 40));
       return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.3.0' },
-        instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with story_atom_projects or story_atom_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
+        instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with open_workspace / story_atom_projects; graph with story_atom_pregraph_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
     }
-    if (m.method === 'tools/list') return { tools: TOOLS };
+    if (m.method === 'tools/list') return { tools: hostTools(hostOf.get(sid)) };
     if (m.method === 'ping') return {};
     if (m.method === 'tools/call') {
       const name = m.params?.name, args = m.params?.arguments || {}, t0 = Date.now();
       const base = { tool: name, user_id: who?.user_id, project_id: typeof args.project_id === 'string' ? args.project_id : null, host: hostOf.get(sid) ?? null,
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
+        // The window loop is retired for outside hosts (a known, non-Studio host); an unknown host passes so a lost session never locks the Studio out.
+        if (hostRefuses(hostOf.get(sid), name)) throw new Error('WINDOW_FLOW_RETIRED');
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         // Only an owner's write runs as a transaction (loading the project's copy); anyone else goes straight to run(), which rejects them as before.

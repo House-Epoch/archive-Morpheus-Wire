@@ -4,7 +4,7 @@ import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrl
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
+import { TOOLS, callTool, SKILL, hostTools, HOST_HIDDEN } from '../sa/tools.mjs';
 import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
 import { linkToken } from '../sa/dev-link.mjs';
@@ -246,6 +246,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return {...publicState,_meta:{'story_atom/frame_review':view,'story_atom/press_ticket':ticket}};
   }
   async function invoke(who,name,a) {
+    if(HOST_HIDDEN.has(name)) throw error('WINDOW_FLOW_RETIRED');   // the SDK bridge serves outside hosts only: the graph is built with story_atom_pregraph_start
     if (typeof a?.project_id === 'string') {
       const project = await ownedProject(store, who.user_id, a.project_id);
       a = { ...a, project_id: project.id };
@@ -339,7 +340,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
-          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...hostTools(null),...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){
@@ -355,7 +356,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
+            result({isError:true,...jsonResult({code,message:code==='WINDOW_FLOW_RETIRED'?'The window loop is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.':code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
       }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}

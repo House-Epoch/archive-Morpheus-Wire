@@ -103,7 +103,7 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   const x=await fixture();
   const r=await x.bridge(x.headers,{id:1,method:'tools/list'});
   const names=r.body.result.tools.map(t=>t.name);
-  assert.ok(names.includes('story_atom_submit'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
+  assert.ok(!names.includes('story_atom_submit')&&!names.includes('story_atom_next'),'the SDK bridge serves outside hosts: no window loop');assert.ok(names.includes('story_atom_pregraph_start'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
   assert.ok(names.includes('story_atom_states'),'CONFIRM STATES is served through the SDK');
   assert.ok(names.includes('story_atom_workspace'),'the workspace aspect action is served through the SDK');
   const widget=r.body.result.tools.find(t=>t.name==='open_workspace');

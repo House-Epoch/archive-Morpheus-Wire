@@ -24,7 +24,7 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
   try {
     const list = await sa.mcp(null, 'tools/list', {});
     const names = list.tools.map(t => t.name);
-    for (const n of ['story_atom_start', 'story_atom_submit', 'story_atom_next', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
+    for (const n of ['story_atom_start', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
       'story_atom_add_source', 'story_atom_change', 'story_atom_skill', 'story_atom_states', 'story_atom_workspace']) assert.ok(names.includes(n), n);
     // CONFIRM STATES and the workspace aspect action are served with their actions and shape field
     const states = list.tools.find(t => t.name === 'story_atom_states').inputSchema.properties.action.enum;
@@ -34,6 +34,8 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
     assert.ok(workspace.properties.aspect_ratio, 'aspect_ratio is a served field');
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_start')._meta['openai/fileParams'], ['file']);
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_add_source')._meta['openai/fileParams'], ['file']);
+    assert.ok(names.includes('story_atom_pregraph_start'), 'the one-call graph build is served');
+    assert.ok(!names.includes('story_atom_next') && !names.includes('story_atom_submit'), 'an unknown host is not shown the window loop');
     const r = await sa.mcp(null, 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true });
     assert.equal(r.status, 401);
     assert.equal(r.headers.get('www-authenticate'), 'Bearer resource_metadata="https://storyatom.example/.well-known/oauth-protected-resource"');

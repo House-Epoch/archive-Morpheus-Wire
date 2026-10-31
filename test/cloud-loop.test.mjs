@@ -19,7 +19,7 @@ test('server.mjs boots on the store-backed core and completes the loop over HTTP
       assert.equal(r.status, 200); const b = await r.json(); assert.ok(!b.error); return b.result;
     };
     const call = async (name, args = {}) => { const r = await rpc('tools/call', { name, arguments: args }); return r.isError ? r : JSON.parse(r.content[0].text); };
-    const init = await rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'mechanical-contract-test', version: '1' } });
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'morpheuswire-studio', version: '1' } });
     assert.match(init.instructions, /story_atom_start/);
     const startTool = (await rpc('tools/list', {})).tools.find(t => t.name === 'story_atom_start');
     assert.deepEqual(startTool._meta['openai/fileParams'], ['file']);

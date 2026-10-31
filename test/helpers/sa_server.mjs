@@ -48,7 +48,21 @@ export async function startStoryAtom({ store = createMemoryStore(), env = {}, mw
     const u = await findOrCreateUser(store, { name, auth_subject: 'web_home:' + name });
     return { user: u.id, token: (await issueToken(store, { user_id: u.id })).access_token };
   };
-  return { ...srv, store, logs, mcp, call, tool, internal, signIn };
+  // An MCP session that initializes as a named host (clientInfo.name), so tools/list and tools/call see that host.
+  const session = async (token, host) => {
+    const init = await fetch(srv.url + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: host } } }) });
+    const sid = init.headers.get('mcp-session-id');
+    const rpc = async (method, params) => {
+      const r = await fetch(srv.url + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'mcp-session-id': sid, ...(token ? { authorization: 'Bearer ' + token } : {}) },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+      const b = await r.json();
+      if (b.error) throw Object.assign(new Error(b.error.message), { rpc: b.error, status: r.status });
+      return b.result;
+    };
+    return { sid, mcp: rpc, tool: (name, args = {}) => rpc('tools/call', { name, arguments: args }) };
+  };
+  return { ...srv, store, logs, mcp, call, tool, session, internal, signIn };
 }
 
 // a stand-in for Morpheus Wire's private API (src/core/internal.js): records what Story Atom hands over

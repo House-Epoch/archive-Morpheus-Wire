@@ -141,10 +141,12 @@ test('published loop output schemas match actual HTTP structured results, with e
   assert.match(init.instructions.slice(0,512),/progress report is not completion/i);
   const list=await sa.mcp(null,'tools/list',{});
   const loopNames=['story_atom_start','story_atom_next','story_atom_submit','story_atom_add_source'];
+  const studio=await sa.session(nik.token,'morpheuswire-studio'),studioList=await studio.mcp('tools/list',{});
   for(const name of loopNames){
-   assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+   assert.deepEqual(studioList.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
    assert.equal(TOOLS.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
   }
+  for(const name of ['story_atom_start','story_atom_add_source'])assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
   assert.equal(list.tools.find(t=>t.name==='story_atom_run').outputSchema,undefined);
   const verify=r=>{
    assert.ok(!r.isError);
