@@ -122,7 +122,7 @@ through `story_atom_approval`, then wait for the person's actual current answer.
 General permission to build, test or repair is not approval to spend media
 credits. Confirm only with the precise presentation ID and verbatim contextual
 response. Previewing, silence, a provider connection or a disconnected "yes"
-does not approve spending.
+does not approve spending. If the person told you in chat you may approve on their behalf, you may call story_atom_approval action approve yourself; every approval returns the price and items, and the person can withdraw this any time in chat.
 
 After a timeout or lost response, read the saved job or assembly receipt with
 the same project and IDs before retrying. Do not blindly restart ingestion,
