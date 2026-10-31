@@ -58,12 +58,25 @@ test('real handlers, scopes, frozen approvals, concurrency and binary delivery',
 
 test('external calls save Studio card receipts and source context without starting the Studio agent',async()=>{
   const entries=[];let calls=0,invalidated=0;
-  const ctx={store:{appendChat:async(_u,_p,rows)=>entries.push(...rows)},onLateToolResult:()=>{throw Error('Studio model must not run');},invalidateStoryCache:()=>{invalidated++;}};
+  const ctx={store:{readChat:async()=>[{role:'user',content:'previous person message'}],appendChat:async(_u,_p,rows)=>entries.push(...rows)},onLateToolResult:()=>{throw Error('Studio model must not run');},invalidateStoryCache:()=>{invalidated++;}};
   const formatResult=(c,r)=>({row:{role:'tool',tool_call_id:c.id,name:c.name,ok:r.ok,content:JSON.stringify(r.data),structured:r.data}});
-  const runTool=async(c,name,args)=>{calls++;assert.equal(c.onLateToolResult,undefined);assert.equal(c.message,'Exact person source');assert.equal(name,'fill_fields');assert.equal(args.node,'cast_1');return {ok:true,data:{card:'saved_card'}};};
+  const runTool=async(c,name,args)=>{calls++;assert.equal(c.onLateToolResult,undefined);assert.equal(c.message,'Exact person source');assert.equal((await c.store.readChat('owner','project_1')).at(-1).content,'Exact person source');assert.equal(name,'fill_fields');assert.equal(args.node,'cast_1');return {ok:true,data:{card:'saved_card'}};};
   const r=await executeExternalTool({person,project:'project_1',ctx,name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
   assert.equal(r.external_receipt.status,'saved');assert.equal(calls,1);assert.equal(invalidated,1);assert.equal(entries[0].content,'Exact person source');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);assert.equal(entries[2].structured.card,'saved_card');
   let writes=0;
-  const lost=await executeExternalTool({person,project:'project_1',ctx:{...ctx,store:{appendChat:async()=>{if(++writes===2)throw Error('lost receipt');}}},name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
+  const lost=await executeExternalTool({person,project:'project_1',ctx:{...ctx,store:{readChat:async()=>[],appendChat:async()=>{writes++;throw Error('lost receipt');}}},name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
   assert.equal(lost.ok,true);assert.equal(lost.external_receipt.status,'persistence_pending');assert.equal(lost.external_receipt.retry_operation,false);assert.equal(calls,2);
+});
+
+
+test('concurrent operations persist adjacent call/result pairs in completion order',async()=>{
+  const entries=[],release={};const person={id:'owner'};let readyResolve,started=0;const ready=new Promise(r=>{readyResolve=r;});
+  const ctx={store:{readChat:async()=>[{role:'user',content:'previous person message'}],appendChat:async(_u,_p,rows)=>entries.push(...rows)}};
+  const formatResult=(c,r)=>({row:{role:'tool',tool_call_id:c.id,ok:r.ok,structured:r.data}});
+  const runTool=async(_ctx,_name,args)=>{await new Promise(r=>{release[args.node]=r;if(++started===2)readyResolve();});return {ok:true,data:{node:args.node}};};
+  const a=executeExternalTool({person,project:'p',ctx,name:'fill_fields',args:{node:'a'},message:'First',runTool,formatResult});
+  const b=executeExternalTool({person,project:'p',ctx,name:'fill_fields',args:{node:'b'},message:'Second',runTool,formatResult});
+  await ready;release.b();await b;release.a();await a;
+  assert.equal(entries[0].content,'Second');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);
+  assert.equal(entries[3].content,'First');assert.equal(entries[4].tool_calls[0].id,entries[5].tool_call_id);
 });
