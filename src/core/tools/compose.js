@@ -69,7 +69,7 @@ export const composeTools = [
   },
   {
     ...write, name: 'compose_director_board', title: 'Compose storyboard (internal)',
-    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1088×612 with dialogue, ' +
+    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1568×882 with dialogue, ' +
       'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); never shown to the person.',
     input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(4), cast: z.array(sidebarCast).max(18).default([]),
       location_topdown: mediaId.optional() }).strict(),

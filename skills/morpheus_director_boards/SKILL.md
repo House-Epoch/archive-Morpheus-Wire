@@ -6,7 +6,7 @@ them.
 
 ## What the director board is
 A code-composed image (5040×2160) made from an approved storyboard, never a generation of its own:
-- the four frames (1088×612, 2×2, read 1 → 2 then 3 → 4) at x 656/1800, y 56/1108, each with a 420 px text band (dialogue, the verbatim source
+- the four frames (1568×882, 2×2, read 1 → 2 then 3 → 4) at x 188/1788, y 32/1096, each with a 150 px text band (dialogue, the verbatim source
   text and the time point id);
 - a sidebar from x 3544 to 5023: the cast area (1479×1274; tiers by how many cast appear, billing order left to right,
   top to bottom) and the location top-down (1419×798).
