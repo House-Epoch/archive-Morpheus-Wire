@@ -13,6 +13,7 @@ import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
 import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
 import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
+import { startEnrichment } from '../../skills/sa-enrich/run/enrich.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
@@ -128,6 +129,9 @@ export const TOOLS = [
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps,
       after_time_point: s('Time point id the person confirmed; the new time points land right after it. Omit to append at the end.'),
       context: s('Optional context block for the scoped build: who and where, from the placement the person confirmed.') }, required: ['project_id'] } },
+  { name: 'story_atom_enrich_start', annotations: WRITE,
+    description: 'sa-enrich: enrich a built graph for an owned project, as one background run: looks, wardrobe, condition states, place looks and motion, each tagged provenance evidence or inferred. One live run per project: a call while it runs returns the same run (already_running); once done it returns the finished run (done) until force: true starts a new one. Poll story_atom_run {run}; result.enrichment = {windows, calls, counts_before, counts_after, written}.',
+    inputSchema: obj({ project_id: project, force: { type: 'boolean', description: 'Run again after a finished run.' } }, ['project_id']) },
   { name: 'story_atom_graph_note_write', annotations: WRITE, inputSchema: GRAPH_NOTE_WRITE_INPUT,
     description: 'Graph note, path (a) DIRECT WRITE, for a small, simple note you can already express: give the note (the person’s words) and, when you can, the change as Story Atom forms (story_atom_change shape). The forms are written exactly as given and the note is kept as a notes line on every node in about. You choose this path; for anything moderate, larger or complex use story_atom_graph_note_inbox.' },
   { name: 'story_atom_graph_note_inbox', annotations: WRITE, inputSchema: GRAPH_NOTE_INBOX_INPUT,
@@ -252,6 +256,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before starting
       return { project_id: a.project_id, ...(await startAddSourceBuild(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps })) };
     }
+    case 'story_atom_enrich_start': await owned(); return { project_id: a.project_id, ...(await startEnrichment(store, { project_id: a.project_id, force: a.force === true }, { config: deps.pregraphConfig })) };
     case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
     case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
     case 'story_atom_graph_note_investigate': await owned(); return { project_id: a.project_id, ...(await startInvestigation(store, user, a, { config: deps.pregraphConfig })) };
@@ -274,7 +279,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       let swept = false;
       for (const r of runs) if (r.status === 'running' && !isLive(r.run) && await interruptRun(store, r)) swept = true;
       if (swept) runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_'));   // graph notes run beside the loop
+      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_') && r.kind !== 'enrichment');   // graph notes and enrichment run beside the loop
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
