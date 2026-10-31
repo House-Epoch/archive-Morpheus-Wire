@@ -460,14 +460,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-8 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-8');
+test('PROMPT_VERSION is chat-9 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-9');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-8');
+  assert.equal(rec.prompt_version, 'chat-9');
 });
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {

@@ -82,7 +82,7 @@ const CATALOG = [
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
   ['make-references', 'all pictures in one pass, once look is set.'],
-  ['build-storyboard', 'four frames (the current board layout from the tools), then review-storyboard with the person.'],
+  ['build-storyboard', 'four frames, then review-storyboard with the person.'],
 ];
 
 export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}) {
