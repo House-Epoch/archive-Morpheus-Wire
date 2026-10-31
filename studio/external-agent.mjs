@@ -1,0 +1,210 @@
+// External agents run Studio operations, never Studio's conversation model.
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+export const EXTERNAL_PERSON = Symbol('studio.external.person');
+export const EXTERNAL_BEARER = Symbol('studio.external.bearer');
+const PREFIX = '/studio-api/external';
+const bad = (status, code) => Object.assign(new Error(code), { status });
+const object = v => v && typeof v === 'object' && !Array.isArray(v);
+const hash = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const id = () => randomBytes(32).toString('base64url');
+const READ_TOOLS = new Set(['graph_find', 'graph_node', 'graph_window', 'read_skill', 'build_graph_status']);
+const ROOTS = new Set(['tools','call','source','samples','pregraph','graph-note','story-context','add-source','attachments','conversations','projects','wallet','higgsfield','providers','waves','images','explore','cards','enrich','fill-rest','nodes','chat','comic','comics','editor']);
+const secretRoute = p => /\/(?:connect|disconnect)$/.test(p);
+const confirmedRoute = (method, p) => method !== 'GET' && (
+  /\/(?:approve|resume)$/.test(p) || p === '/studio-api/pregraph' || p === '/studio-api/pregraph/sample'
+  || p === '/studio-api/wallet/request' || p === '/studio-api/cards/approve');
+const sameSecret = (got, wanted) => {
+  if (typeof wanted !== 'string' || wanted.length < 32 || typeof got !== 'string') return false;
+  const a = Buffer.from(got), b = Buffer.from(wanted);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+const serviceAuthorized = (req, secret) => sameSecret(String(req.headers['x-studio-service-authorization'] || '').replace(/^Bearer /i, ''), secret);
+const guardScopes = (person, write = false) => {
+  const required = ['projects:read','media:read', ...(write ? ['projects:write','media:write'] : [])];
+  if (required.some(s => !person.scopes?.includes(s))) throw bad(403, 'insufficient_scope');
+};
+
+// These are the actual registered handlers, including editor/comic routes. No arbitrary URL or filesystem proxy.
+export function apiCatalog(app) {
+  const out = [];
+  for (const layer of (app._router?.stack || app.router?.stack || [])) {
+    const r = layer.route;
+    if (!r || typeof r.path !== 'string' || !r.path.startsWith('/studio-api/')) continue;
+    const root = r.path.slice('/studio-api/'.length).split('/')[0];
+    if (!ROOTS.has(root) || secretRoute(r.path)) continue;
+    for (const [method, yes] of Object.entries(r.methods)) if (yes && ['get','post','put','patch','delete'].includes(method)) {
+      const verb = method.toUpperCase();
+      if (root === 'chat' && verb === 'POST') continue;
+      out.push({ operation: verb + ' ' + r.path, method: verb, path: r.path,
+        path_parameters: [...r.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map(m => m[1]),
+        read_only: verb === 'GET', requires_person_confirmation: confirmedRoute(verb,r.path) });
+    }
+  }
+  return out;
+}
+
+export function resolveOperation(catalog, input) {
+  if (!object(input)) throw bad(400,'invalid_operation');
+  const op = catalog.find(x => x.operation === input.operation);
+  if (!op) throw bad(404,'unknown_studio_operation');
+  const params = input.path_parameters ?? {}, query = input.query ?? {};
+  if (!object(params) || !object(query) || Object.keys(params).some(k => !op.path_parameters.includes(k))) throw bad(400,'invalid_parameters');
+  let url = op.path;
+  for (const name of op.path_parameters) {
+    const value = params[name];
+    if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,240}$/.test(value) || ['.','..'].includes(value)) throw bad(400,'invalid_path_parameter');
+    url = url.replace(':'+name,encodeURIComponent(value));
+  }
+  const qs = new URLSearchParams();
+  for (const [key,value] of Object.entries(query)) {
+    if (key.length > 120 || !['string','number','boolean'].includes(typeof value) || String(value).length > 20000) throw bad(400,'invalid_query');
+    qs.set(key,String(value));
+  }
+  if (qs.size) url += '?' + qs.toString();
+  if (input.body !== undefined && !object(input.body)) throw bad(400,'invalid_body');
+  if (input.content_base64 !== undefined && (typeof input.content_base64 !== 'string' || input.content_base64.length > 35000000 || op.path !== '/studio-api/attachments')) throw bad(400,'invalid_upload');
+  if (input.content_base64 !== undefined && input.body !== undefined) throw bad(400,'invalid_body');
+  if (op.read_only && (input.body !== undefined || input.content_base64 !== undefined)) throw bad(400,'read_body_not_allowed');
+  return { ...op, url, body:input.body, content_base64:input.content_base64, content_type:input.content_type };
+}
+
+/** No caller-supplied identity: both the bearer and its OAuth connection must be verified by the owning services. */
+export function createExternalIdentity({ profileFor, connectionFor, userFor, audiences }) {
+  return async req => {
+    const token = /^Bearer ([A-Za-z0-9._~-]{20,4096})$/i.exec(String(req.headers.authorization || ''))?.[1];
+    if (!token) throw bad(401,'invalid_token');
+    if (!connectionFor || !userFor) throw bad(503,'external_identity_unavailable');
+    const profile = await profileFor(token);
+    const connection = await connectionFor(createHash('sha256').update(token).digest('hex'));
+    if (!profile?.user_id || !connection?.owner_user_id) throw bad(401,'invalid_token');
+    if (!audiences.has(connection.resource)) throw bad(403,'invalid_audience');
+    const user = await userFor(connection.owner_user_id);
+    if (String(user?.id) !== String(connection.owner_user_id) || !user?.email_confirmed_at || (user.banned_until && Date.parse(user.banned_until) > Date.now())) throw bad(401,'invalid_account');
+    return { id:user.id, email:user.email, name:user.user_metadata?.name, scopes:profile.scopes,
+      [EXTERNAL_BEARER]:token };
+  };
+}
+
+export function mountExternalAgent(app, { json, serviceToken, verifyPerson, modelTools, executeTool, publicOrigin, loopbackOrigin, sourceCommit, fetchImpl = fetch, now = Date.now }) {
+  const pending = new Map(), capabilities = new Map(), deliveries = new Map();
+  const expire = map => { for (const [key,v] of map) if (v.until <= now()) map.delete(key); };
+  const boundedSet = (map,key,value) => { expire(map); if (map.size >= 500) throw bad(503,'external_capacity'); map.set(key,value); };
+  const route = fn => async (req,res,next) => { try { await fn(req,res,next); } catch(e) { if (!res.headersSent) res.status(e.status || 502).json({error:e.status ? e.message : 'studio_operation_failed'}); else res.end(); } };
+  const identity = async req => {
+    if (!serviceAuthorized(req,serviceToken)) throw bad(403,'external_service_required');
+    return verifyPerson(req);
+  };
+  const getCatalog = () => ({contract:'studio.external-agent/v1',source_commit:sourceCommit,tools:modelTools(),api_operations:apiCatalog(app),
+    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Load registered skills before use. API path parameters, query and JSON body follow the same Studio API contract; validation and ownership remain in its handlers. For approve/resume/build/sample requests, present the saved canonical review, wait for the person, then confirm the frozen presentation with their exact response. A blanket task request is not paid approval. Never claim a completed workflow from discovery alone.',
+    handoffs:[{capability:'provider_credentials',url:publicOrigin+'/studio',reason:'Account credentials stay in the signed-in provider connection UI.'},{capability:'host_chat',reason:'The external host supplies its own chat agent.'}],
+    delivery:'Binary results return an unguessable, five-minute HTTPS delivery URL; project media also uses the existing get_media_delivery tools.'});
+
+  app.get(PREFIX+'/catalog',route(async(req,res) => { if(!serviceAuthorized(req,serviceToken)) throw bad(403,'external_service_required'); res.json(getCatalog()); }));
+  // Before the normal body parsers: rewrite once, then the original auth/body/validation/ownership handlers run.
+  app.use(route(async(req,res,next) => {
+    if (!req.path.startsWith(PREFIX+'/api/')) return next();
+    const person = await identity(req);
+    const target = '/studio-api/' + req.url.slice((PREFIX+'/api/').length);
+    const pathname = target.split('?')[0];
+    if (/%|\\|\/\.\.?\//.test(pathname)) throw bad(400,'invalid_path');
+    const op = apiCatalog(app).find(x => x.method === req.method && new RegExp('^'+x.path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/:[A-Za-z_][A-Za-z0-9_]*/g,'[A-Za-z0-9_.-]+')+'$').test(pathname));
+    if (!op) throw bad(404,'unknown_studio_operation');
+    guardScopes(person,!op.read_only);
+    if (op.requires_person_confirmation) {
+      const key = req.headers['x-studio-confirmation'];
+      const cap = capabilities.get(key);
+      if (!cap || cap.until <= now() || cap.owner !== person.id || cap.method !== req.method || cap.url !== target) throw bad(409,'person_confirmation_required');
+      capabilities.delete(key); // internal, single request; never supplied as an MCP argument
+    }
+    req[EXTERNAL_PERSON] = person;
+    req.url = target;
+    next();
+  }));
+  const request = async (person,op,confirmation) => {
+    const r = await fetchImpl(loopbackOrigin+PREFIX+'/api/'+op.url.slice('/studio-api/'.length), {
+      method:op.method,redirect:'error',signal:AbortSignal.timeout(120000),
+      headers:{authorization:'Bearer '+person[EXTERNAL_BEARER],'x-studio-service-authorization':'Bearer '+serviceToken,
+        ...(confirmation?{'x-studio-confirmation':confirmation}:{}),
+        'content-type':op.content_base64!==undefined ? String(op.content_type || 'application/octet-stream') : 'application/json'},
+      ...(op.content_base64!==undefined?{body:Buffer.from(op.content_base64,'base64')}:op.body!==undefined?{body:JSON.stringify(op.body)}:{}) });
+    const mime = (r.headers.get('content-type') || '').split(';')[0];
+    if (mime === 'application/json') {
+      const data = await r.json();
+      if (!r.ok) throw Object.assign(bad(r.status,'studio_api_error'),{data});
+      return data;
+    }
+    if (!r.ok) throw bad(r.status,'studio_api_error');
+    if (mime === 'text/event-stream') throw bad(400,'use_status_polling');
+    const chunks = []; let size = 0;
+    for await (const chunk of r.body) { size += chunk.length; if(size>100*1024*1024) throw bad(413,'delivery_too_large'); chunks.push(chunk); }
+    expire(deliveries);
+    if ([...deliveries.values()].reduce((n,v)=>n+v.bytes.length,0)+size>200*1024*1024) throw bad(503,'delivery_capacity');
+    const ticket = id(), until = now()+300000;
+    boundedSet(deliveries,ticket,{bytes:Buffer.concat(chunks),mime,until});
+    return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,mime_type:mime,bytes:size,expires_at:new Date(until).toISOString()};
+  };
+  // Canonical review is read from the same saved object, never supplied by the model.
+  const review = async(person,op) => {
+    let read;
+    const p = op.url.split('?')[0];
+    if (/^\/studio-api\/images\/[^/]+\/approve$/.test(p)) read={method:'GET',url:p.replace(/\/approve$/,'')};
+    else if (/^\/studio-api\/pregraph\/[^/]+\/(approve|resume)$/.test(p)) read={method:'GET',url:p.replace(/\/(approve|resume)$/,'')};
+    else if (p === '/studio-api/waves/approve') read={method:'POST',url:'/studio-api/waves/preview',body:op.body};
+    else if (p === '/studio-api/cards/approve') read={method:'GET',url:'/studio-api/chat?'+new URLSearchParams({project:String(op.body?.project || ''),...(op.body?.conversation_id?{conversation_id:op.body.conversation_id}:{})})};
+    else if (p === '/studio-api/pregraph/resume' && op.body?.project) read={method:'GET',url:'/studio-api/projects/'+encodeURIComponent(op.body.project)};
+    else if (['/studio-api/pregraph','/studio-api/pregraph/sample','/studio-api/wallet/request'].includes(p)) {
+      return {operation:op.operation,request:op.body,charge:'Metered provider use where applicable; the exact final cost is recorded by Studio after completion. No fixed estimate is supplied by this web operation.'};
+    } else throw bad(409,'prepare_with_studio_tool_first');
+    return request(person,read);
+  };
+  app.post(PREFIX+'/tool',json,route(async(req,res) => {
+    const person=await identity(req),body=req.body || {};
+    const tools=modelTools().map(t=>t.function ?? t), tool=tools.find(t=>t.name===body.name);
+    if (!tool || !object(body.arguments)) throw bad(400,'invalid_studio_tool');
+    guardScopes(person,!READ_TOOLS.has(body.name));
+    res.json(await executeTool(person,body));
+  }));
+  app.post(PREFIX+'/invoke',json,route(async(req,res) => {
+    const person=await identity(req), op=resolveOperation(apiCatalog(app),req.body);
+    guardScopes(person,!op.read_only);
+    if (op.requires_person_confirmation) throw bad(409,'person_confirmation_required');
+    res.json(await request(person,op));
+  }));
+  app.post(PREFIX+'/action',json,route(async(req,res) => {
+    const person=await identity(req), b=req.body || {};
+    guardScopes(person,true);expire(pending);
+    if (b.action==='present') {
+      const op=resolveOperation(apiCatalog(app),b.request);
+      if (!op.requires_person_confirmation) throw bad(400,'not_a_person_confirmation');
+      const canonical=await review(person,op), presentation_id=id(), until=now()+600000;
+      boundedSet(pending,presentation_id,{owner:person.id,op,canonical,digest:hash(canonical),until,state:'presented'});
+      return res.json({presentation_id,operation:op.operation,request:{path:op.url,body:op.body},canonical_review:canonical,
+        question:'Approve this exact saved Studio operation? Show its complete canonical review and any cost before asking; wait for the person’s current response.',expires_at:new Date(until).toISOString(),status:'presented'});
+    }
+    const saved=pending.get(b.presentation_id);
+    if (!saved || saved.owner!==person.id) throw bad(404,'presentation_not_found');
+    if (b.action==='status') return res.json({presentation_id:b.presentation_id,status:saved.state,result:saved.result});
+    if (b.action!=='confirm') throw bad(400,'invalid_action');
+    if (saved.state!=='presented') return res.json({presentation_id:b.presentation_id,status:saved.state,result:saved.result});
+    if (!['chat','voice'].includes(b.channel) || typeof b.person_quote!=='string' || !b.person_quote.trim() || b.person_quote.length>2000 || b.in_reply_to_presented_review!==true) throw bad(400,'person_response_required');
+    if (b.decision==='decline') { saved.state='declined'; return res.json({status:'declined',presentation_id:b.presentation_id}); }
+    if (b.decision!=='approve' || !/^(yes\b|approve\b|approved\b|go ahead\b|continue\b|proceed\b)/i.test(b.person_quote.trim()) || /\b(no|not|don['’]t|stop|wait|pause|but|except|unless)\b/i.test(b.person_quote)) throw bad(400,'explicit_current_approval_required');
+    saved.state='checking';
+    let current;
+    try { current=await review(person,saved.op); } catch(e) { saved.state='presented'; throw e; }
+    if (hash(current)!==saved.digest) { saved.state='stale'; throw bad(409,'canonical_review_changed'); }
+    saved.state='delivering'; saved.evidence={channel:b.channel,person_quote:b.person_quote,provenance:'agent_attested_person_response',at:new Date(now()).toISOString()};
+    const cap=id();boundedSet(capabilities,cap,{owner:person.id,method:saved.op.method,url:saved.op.url,until:now()+15000});
+    try { saved.result=await request(person,saved.op,cap); saved.state='delivered'; }
+    catch(e) { saved.state='delivery_uncertain'; throw e; }
+    finally { capabilities.delete(cap); }
+    res.json({presentation_id:b.presentation_id,status:saved.state,result:saved.result});
+  }));
+  app.get(PREFIX+'/delivery/:ticket',route(async(req,res) => {
+    expire(deliveries);const item=deliveries.get(req.params.ticket);
+    if(!item) throw bad(404,'delivery_expired');
+    res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}).send(item.bytes);
+  }));
+  return {catalog:getCatalog};
+}
