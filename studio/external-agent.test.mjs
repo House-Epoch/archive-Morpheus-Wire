@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createHash } from 'node:crypto';
-import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent, resolveOperation, apiCatalog } from './external-agent.mjs';
+import { EXTERNAL_PERSON, EXTERNAL_BEARER, executeExternalTool, createExternalIdentity, mountExternalAgent, resolveOperation, apiCatalog } from './external-agent.mjs';
 const secret='s'.repeat(40),token='t'.repeat(43),scopes=['projects:read','projects:write','media:read','media:write'];
 const person={id:'owner',email:'owner@example.test',scopes,[EXTERNAL_BEARER]:token};
 const auth={authorization:'Bearer '+token,'x-studio-service-authorization':'Bearer '+secret,'content-type':'application/json'};
@@ -53,4 +53,17 @@ test('real handlers, scopes, frozen approvals, concurrency and binary delivery',
   const declined=(await send('action',{action:'present',request})).value;assert.equal((await send('action',{...confirmation,presentation_id:declined.presentation_id,decision:'decline',person_quote:'No.'})).value.status,'declined');assert.equal(ran,1);
   const binary=(await send('invoke',{operation:'GET /studio-api/images/:id/file',path_parameters:{id:'i_1'}})).value;assert.equal(binary.mime_type,'image/png');assert.equal(binary.bytes,4);
   const url=binary.delivery_url.replace('https://studio.test',origin);const delivered=await fetch(url);assert.deepEqual([...new Uint8Array(await delivered.arrayBuffer())],[1,2,3,4]);
+});
+
+
+test('external calls save Studio card receipts and source context without starting the Studio agent',async()=>{
+  const entries=[];let calls=0,invalidated=0;
+  const ctx={store:{appendChat:async(_u,_p,rows)=>entries.push(...rows)},onLateToolResult:()=>{throw Error('Studio model must not run');},invalidateStoryCache:()=>{invalidated++;}};
+  const formatResult=(c,r)=>({row:{role:'tool',tool_call_id:c.id,name:c.name,ok:r.ok,content:JSON.stringify(r.data),structured:r.data}});
+  const runTool=async(c,name,args)=>{calls++;assert.equal(c.onLateToolResult,undefined);assert.equal(c.message,'Exact person source');assert.equal(name,'fill_fields');assert.equal(args.node,'cast_1');return {ok:true,data:{card:'saved_card'}};};
+  const r=await executeExternalTool({person,project:'project_1',ctx,name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
+  assert.equal(r.external_receipt.status,'saved');assert.equal(calls,1);assert.equal(invalidated,1);assert.equal(entries[0].content,'Exact person source');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);assert.equal(entries[2].structured.card,'saved_card');
+  let writes=0;
+  const lost=await executeExternalTool({person,project:'project_1',ctx:{...ctx,store:{appendChat:async()=>{if(++writes===2)throw Error('lost receipt');}}},name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
+  assert.equal(lost.ok,true);assert.equal(lost.external_receipt.status,'persistence_pending');assert.equal(lost.external_receipt.retry_operation,false);assert.equal(calls,2);
 });
