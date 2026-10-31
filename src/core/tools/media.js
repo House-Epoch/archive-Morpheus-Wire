@@ -103,7 +103,7 @@ export const mediaTools = [
   },
   {
     name: 'finalize_media_upload', title: 'Finish upload', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, widget: true,
-    description: 'Mark an upload ready once the stored object\'s size and type match the reservation. An image must decode and must not be blank; its width and height are read from the stored bytes.',
+    description: 'Mark an upload ready after the bytes were PUT to the address reserve_media_upload returned: the stored object has to match the reserved size and type. An image must decode and must not be blank; its width and height are read from the stored bytes. A refused upload stays pending and can be sent again.',
     run: async (ctx, p) => {
       // The storage size and type check runs in the finalize SQL. An image is read and checked first, so a refused upload stays pending.
       const media = await gate(ctx, 'media_capability', { project_id: p.project_id, media_id: p.media_id });
