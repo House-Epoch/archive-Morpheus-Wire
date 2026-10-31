@@ -38,7 +38,7 @@ export function apiCatalog(app) {
       if (root === 'chat' && verb === 'POST') continue;
       out.push({ operation: verb + ' ' + r.path, method: verb, path: r.path,
         path_parameters: [...r.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map(m => m[1]),
-        read_only: verb === 'GET', requires_person_confirmation: confirmedRoute(verb,r.path) });
+        read_only: verb === 'GET', requires_person_confirmation: confirmedRoute(verb,r.path), ...(r.path === '/studio-api/waves/approve' ? {confirmation_tool:'story_atom_approval'} : {}) });
     }
   }
   return out;
@@ -90,13 +90,13 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
   const pending = new Map(), capabilities = new Map(), deliveries = new Map();
   const expire = map => { for (const [key,v] of map) if (v.until <= now()) map.delete(key); };
   const boundedSet = (map,key,value) => { expire(map); if (map.size >= 500) throw bad(503,'external_capacity'); map.set(key,value); };
-  const route = fn => async (req,res,next) => { try { await fn(req,res,next); } catch(e) { if (!res.headersSent) res.status(e.status || 502).json({error:e.status ? e.message : 'studio_operation_failed'}); else res.end(); } };
+  const route = fn => async (req,res,next) => { try { await fn(req,res,next); } catch(e) { if (!res.headersSent) res.status(e.status || 502).json({error:e.status ? e.message : 'studio_operation_failed',...(e.data?{details:e.data}:{})}); else res.end(); } };
   const identity = async req => {
     if (!serviceAuthorized(req,serviceToken)) throw bad(403,'external_service_required');
     return verifyPerson(req);
   };
   const getCatalog = () => ({contract:'studio.external-agent/v1',source_commit:sourceCommit,tools:modelTools(),api_operations:apiCatalog(app),
-    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Load registered skills before use. API path parameters, query and JSON body follow the same Studio API contract; validation and ownership remain in its handlers. For approve/resume/build/sample requests, present the saved canonical review, wait for the person, then confirm the frozen presentation with their exact response. A blanket task request is not paid approval. Never claim a completed workflow from discovery alone.',
+    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Load registered skills before use. API path parameters, query and JSON body follow the same Studio API contract; validation and ownership remain in its handlers. For approve/resume/build/sample requests, present the saved canonical review, wait for the person, then confirm the frozen presentation with their exact response. Interpret the actual contextual response semantically in the host agent. Never classify approval by matching words; ambiguous or unrelated replies do not authorize. A blanket task request is not paid approval. Saved waves use the canonical story_atom_approval present/confirm/status flow instead of Studio wave preview ticket renewal. Never claim a completed workflow from discovery alone.',
     handoffs:[{capability:'provider_credentials',url:publicOrigin+'/studio',reason:'Account credentials stay in the signed-in provider connection UI.'},{capability:'host_chat',reason:'The external host supplies its own chat agent.'}],
     delivery:'Binary results return an unguessable, five-minute HTTPS delivery URL; project media also uses the existing get_media_delivery tools.'});
 
@@ -150,7 +150,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     const p = op.url.split('?')[0];
     if (/^\/studio-api\/images\/[^/]+\/approve$/.test(p)) read={method:'GET',url:p.replace(/\/approve$/,'')};
     else if (/^\/studio-api\/pregraph\/[^/]+\/(approve|resume)$/.test(p)) read={method:'GET',url:p.replace(/\/(approve|resume)$/,'')};
-    else if (p === '/studio-api/waves/approve') read={method:'POST',url:'/studio-api/waves/preview',body:op.body};
+    else if (p === '/studio-api/waves/approve') throw bad(409,'use_story_atom_approval');
     else if (p === '/studio-api/cards/approve') read={method:'GET',url:'/studio-api/chat?'+new URLSearchParams({project:String(op.body?.project || ''),...(op.body?.conversation_id?{conversation_id:op.body.conversation_id}:{})})};
     else if (p === '/studio-api/pregraph/resume' && op.body?.project) read={method:'GET',url:'/studio-api/projects/'+encodeURIComponent(op.body.project)};
     else if (['/studio-api/pregraph','/studio-api/pregraph/sample','/studio-api/wallet/request'].includes(p)) {
@@ -189,7 +189,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     if (saved.state!=='presented') return res.json({presentation_id:b.presentation_id,status:saved.state,result:saved.result});
     if (!['chat','voice'].includes(b.channel) || typeof b.person_quote!=='string' || !b.person_quote.trim() || b.person_quote.length>2000 || b.in_reply_to_presented_review!==true) throw bad(400,'person_response_required');
     if (b.decision==='decline') { saved.state='declined'; return res.json({status:'declined',presentation_id:b.presentation_id}); }
-    if (b.decision!=='approve' || !/^(yes\b|approve\b|approved\b|go ahead\b|continue\b|proceed\b)/i.test(b.person_quote.trim()) || /\b(no|not|don['’]t|stop|wait|pause|but|except|unless)\b/i.test(b.person_quote)) throw bad(400,'explicit_current_approval_required');
+    if (b.decision!=='approve') throw bad(400,'explicit_current_approval_required');
     saved.state='checking';
     let current;
     try { current=await review(person,saved.op); } catch(e) { saved.state='presented'; throw e; }
