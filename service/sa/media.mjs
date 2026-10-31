@@ -197,13 +197,38 @@ const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes
 export async function requiredMedia(store, project_id, workspace_id) {
   const ws = await getWorkspace(store, project_id, workspace_id);
   const inWs = new Set(ws.time_points);
-  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const [rawNodes, rawTps, edges] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id }),
+    store.list('sa_edges', { project_id })]);
   // one item per same_as group (same-as.mjs): a place written twice is made once, on its canonical node
-  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps);
   const byId = new Map(nodes.map(n => [n.id, n]));
+  // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. Graph Binding writes an alias as a born_from edge from one
+  // character to another (the Studio's foldCharacters reads the same): follow it to the root; a cycle folds into its earliest-listed member.
+  const isCast = id => byId.get(id)?.kind === 'characters';
+  const order = new Map(nodes.map((n, i) => [n.id, i]));
+  const aliasOf = new Map();
+  for (const e of edges) {
+    if (e.relation && e.relation !== 'born_from') continue;
+    const child = canonOf(e.child_id), parent = canonOf(e.parent_id);
+    if (child !== parent && isCast(child) && isCast(parent) && !aliasOf.has(child)) aliasOf.set(child, parent);
+  }
+  const rootOf = id => {
+    const path = [], at = new Map();
+    let cur = id;
+    while (cur !== undefined && !at.has(cur)) { at.set(cur, path.length); path.push(cur); cur = aliasOf.get(cur); }
+    if (cur === undefined) return path[path.length - 1];
+    return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
+  };
   const present = new Set();
   for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant on the workspace brings its base identity, whose one sheet covers it
+  // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. An alias on the workspace brings its root identity
+  for (const id of [...present]) {
+    if (!isCast(id)) continue;
+    const base = byId.get(id).fields?.identity_of;
+    present.add(rootOf(isCast(base) ? base : id));
+  }
 
   const items = [];
   const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
@@ -230,19 +255,23 @@ export async function requiredMedia(store, project_id, workspace_id) {
   };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') {
-      // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
-      const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
+      // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant (identity_of another character) gets no item of its own
+      if (byId.get(n.fields?.identity_of)?.kind === 'characters') continue;
+      // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. Only the root asks; an alias's own sheet never fills the root's
+      if (rootOf(n.id) !== n.id) continue;
       // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
       // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
       // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
       // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
       const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
         && (!l.workspace_id || l.workspace_id === workspace_id));
-      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
     }
     else if (n.kind === 'props') propItems(n);
-    else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
-    else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
+    // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
+    else if (n.kind === 'locations' && n.fields?.parent) {
+      // Nik 2026-10-30: places are the top-level 3 steps only; rooms reuse their parent's pictures. A sub-location gets no item
+    }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down
       for (const slot of LOCATION_SLOTS) needSlot(n, slot);

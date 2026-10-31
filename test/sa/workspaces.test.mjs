@@ -100,7 +100,7 @@ test('required_media is scoped to the workspace and lists only what is missing, 
   assert.deepEqual(pairs, [
     'character_evan:cast_turnaround', 'character_julie:cast_turnaround',
     'location_bar:location_draft', 'location_bar:location_icon', 'location_bar:location_final',
-    'location_bar_top:sublocation', 'state_character_julie_1:cast_state',
+    'state_character_julie_1:cast_state',   // location_bar_top is a room: it reuses its parent's pictures (Nik 2026-10-30)
     `${tp(1)}:storyboard`, `${tp(1)}:clip`]);
   assert.ok(!pairs.some(p => p.startsWith('location_street')));   // not on this workspace's time points
   assert.deepEqual(items.at(-1).time_points, [tp(1), tp(2), tp(3)]);

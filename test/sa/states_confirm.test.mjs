@@ -58,14 +58,14 @@ test('a confirmed state is required; a dropped state never is; a dropped state s
   assert.deepEqual((await stateItems(store, project_id)).map(i => i.node).sort(), [arm, wet].sort());
 });
 
-test('an age variant identity requires its own sheet as an edit of its base identity', async () => {
+test('Nik 2026-10-30: an age variant identity gets no sheet of its own; its base identity keeps its one ordinary sheet', async () => {
   const { store, project_id } = await julie();
   await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Julie Older', identity_of: 'character_julie', time_points: [tp(4)] }] });
   const older = (await store.list('sa_nodes', { project_id, kind: 'characters' })).find(n => n.fields?.identity_of === 'character_julie');
   assert.ok(older, 'age variant node exists');
   const items = await requiredMedia(store, project_id, 'workspace_film');
-  assert.deepEqual(items.filter(i => i.node === older.id), [{ node: older.id, slot: 'cast_turnaround', kind: 'reference', route: 'identity_variant', parent: 'character_julie' }]);
-  assert.equal(items.find(i => i.node === 'character_julie').route, undefined);   // the base identity is an ordinary sheet
+  assert.deepEqual(items.filter(i => i.node === older.id), []);
+  assert.deepEqual(items.filter(i => i.node === 'character_julie'), [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'reference' }]);   // the base identity is an ordinary sheet
 });
 
 test('story_atom_states round trip: list, add, confirm, swap, drop, read back, and refuse unknown ids', async () => {

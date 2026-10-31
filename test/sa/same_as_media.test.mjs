@@ -48,7 +48,7 @@ test('same_as fold: members fill the canonical, ids point at it, a self parent i
   assert.ok(['x', 'y'].includes(canonOf('x')) && canonOf('x') === canonOf('y'), 'a loop folds into one node');
 });
 
-test('same_as media reads: the twin a time point names carries the canonical notes; the place is one sub-location, billed once', async () => {
+test('same_as media reads: the twin a time point names carries the canonical notes; the place is one sub-location, which reuses its parent\'s pictures', async () => {
   const { store, P, W, tp } = await seed();
   const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(2) });
   assert.equal(b.time_points[1].location, 'location_loft');
@@ -61,7 +61,7 @@ test('same_as media reads: the twin a time point names carries the canonical not
   assert.equal(twin.location.node, 'location_loft', 'a member asked for reads as its canonical');
 
   const subs = (await requiredMedia(store, P, W)).filter(i => i.slot === 'sublocation');
-  assert.deepEqual(subs.map(i => i.node), ['location_loft']);
+  assert.deepEqual(subs.map(i => i.node), [], 'Nik 2026-10-30: rooms reuse their parent\'s pictures');
   const tops = (await requiredMedia(store, P, W)).filter(i => i.slot === 'location_draft');
   assert.deepEqual(tops.map(i => i.node), ['location_mill'], 'the canonical takes its member parent, so it is never a top-level place');
 });
