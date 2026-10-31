@@ -16,12 +16,12 @@ const bindings = {
   assembly: ['morpheus_start_assembly', 'morpheus_read_assembly'],
 };
 
-export function createHostInstructions({ url, fetchImpl = fetch, now = Date.now, ttl = 60000 } = {}) {
+export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, now = Date.now, ttl = 60000 } = {}) {
   let cached = null, fetchedAt = 0, pending = null;
   const source = url ? new URL(url) : null;
   if (source && (source.protocol !== 'https:' || source.username || source.password || source.search || source.hash)) throw Error('INVALID_STUDIO_INSTRUCTION_URL');
   async function readJson(target) {
-    const response = await fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json' } });
+    const response = await fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json', ...(serviceToken ? { Authorization: 'Bearer ' + serviceToken } : {}) } });
     if (!response.ok) throw Error('STUDIO_INSTRUCTIONS_UNAVAILABLE');
     const text = await response.text();
     if (text.length > 256000) throw Error('INVALID_STUDIO_INSTRUCTIONS');
