@@ -44,8 +44,8 @@ test('real handlers, scopes, frozen approvals, concurrency and binary delivery',
   assert.equal((await send('tool',{name:'fill_fields',arguments:{}},{...auth,authorization:'Bearer '+'r'.repeat(43)})).status,403);
   const request={operation:'POST /studio-api/images/:id/approve',path_parameters:{id:'i_1'},body:{manifest_hash:'hash_1'}};
   const presented=(await send('action',{action:'present',request})).value;assert.equal(presented.canonical_review.cost,5);
-  const confirmation={action:'confirm',presentation_id:presented.presentation_id,decision:'approve',channel:'chat',person_quote:'Yes, approve this image.',in_reply_to_presented_review:true};
-  assert.equal((await send('action',{...confirmation,person_quote:'Yes, but not yet'})).status,400);
+  const confirmation={action:'confirm',presentation_id:presented.presentation_id,decision:'approve',channel:'chat',person_quote:'Sí, apruébala.',in_reply_to_presented_review:true};
+  assert.equal((await send('action',{...confirmation,in_reply_to_presented_review:false})).status,400);
   const both=await Promise.all([send('action',confirmation),send('action',confirmation)]);assert.equal(ran,1);assert.ok(both.some(r=>r.value.status==='delivered'));
   await send('action',confirmation);assert.equal(ran,1);
   const stale=(await send('action',{action:'present',request})).value;snapshot={...snapshot,manifest_hash:'changed'};
