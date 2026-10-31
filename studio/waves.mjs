@@ -56,7 +56,9 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
 
   function view(saved, h) {
     const items = (Array.isArray(saved.items) ? saved.items : []).slice(0, 50)
-      .map(i => ({ label: String(i?.label ?? ''), credits: Number.isFinite(i?.credits) ? i.credits : null }));
+      .map(i => ({ label: String(i?.label ?? ''), credits: Number.isFinite(i?.credits) ? i.credits : null,
+        // The clip's video prompt, frozen on the item by the media service (Nik 2026-10-31): shown before approval, capped.
+        ...(typeof i?.video_prompt?.text === 'string' ? { video_prompt: i.video_prompt.text.slice(0, 2400) } : {}) }));
     const can = pending(saved) && priced(saved) && !!h && !!h.ticket && !expired(h) && !h.submitted
       && h.manifest_hash === saved.manifest_hash && h.expected_version === saved.version;
     return {
