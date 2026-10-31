@@ -23,6 +23,18 @@ test('the grid follows the pictures there are: 1 full, 2 across, 3 in a row, 4 a
   assert.deepEqual(await pixel(two.bytes, 2, 2), [11, 11, 11], 'the gap is the sheet background, no band on the clean sheet');
 });
 
+test('one picture is kept whole: no crop, no gap, its own aspect ratio, shrunk only past 2048 on the long side, never enlarged', async () => {
+  const small = await composeStyleSheet([await solid(300, 200, '#0f0')]);
+  assert.deepEqual([small.width, small.height, small.grid.cols, small.grid.rows], [300, 200, 1, 1]);
+  assert.deepEqual(await pixel(small.bytes, 0, 0), [0, 255, 0], 'no gap border');
+  assert.deepEqual(await pixel(small.bytes, 299, 199), [0, 255, 0]);
+  const big = await composeStyleSheet([await solid(4096, 1024, '#00f')]);
+  const meta = await sharp(big.bytes).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height, big.width, big.height], ['png', 2048, 512, 2048, 512]);
+  const tall = await composeStyleSheet([await solid(1000, 3000, '#f00')]);
+  assert.deepEqual([tall.width, tall.height], [683, 2048]);
+});
+
 test('compose_style_sheet: chosen media and base64 bytes in, a stored clean sheet and its link step out; a board is refused', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);

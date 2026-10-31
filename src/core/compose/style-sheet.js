@@ -8,12 +8,14 @@ import { isInternalMedia } from '../board-policy.js';
 
 // THE STYLE REFERENCE SHEET (EJ Q5, 2026-10-26: style-sheet compositing moves to Morpheus Wire). The Studio sends the pictures the
 // person chose (the first is the chosen one) and gets back the finished sheet: one look across up to six cells of a 16:9 sheet,
-// each picture cropped to its cell around what draws the eye. Ported from the behaviour of cloud-studio studio/style-sheet.mjs
+// (ONE picture is kept whole: no crop, no border) each picture cropped to its cell around what draws the eye. Ported from the behaviour of cloud-studio studio/style-sheet.mjs
 // (read, not imported). One difference, by Morpheus Wire's own rule (tagged and clean copies): the sheet stored and shown is the
 // CLEAN sheet; the STYLE REFERENCE ONLY band goes on its stored tagged copy, stamped when the sheet is linked as the workspace's
 // style_ref (links.js), and only generation reads that copy. Code job, free: nothing is generated or paid here.
 export const SHEET_SIZE = Object.freeze({ width: 1920, height: 1080 });
 const COLS = 3, ROWS = 2, CELLS = COLS * ROWS, GAP = 8, BACKGROUND = '#0b0b0b';
+// ONE picture is kept whole (client spec): no crop, no gap, no sheet grid; its own aspect ratio, shrunk only when its long side exceeds this.
+const SINGLE_MAX_SIDE = 2048;
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
 const MAX_PIXELS = 20_000_000;
 // The grid for the pictures there are, so none is repeated: 1 full, 2 side by side, 3 in a row, 4 as 2x2, 5 or 6 as 3x2
@@ -23,6 +25,11 @@ export const gridFor = n => (n <= 1 ? [1, 1] : n === 2 ? [2, 1] : n === 3 ? [3, 
 export async function composeStyleSheet(pictures, { width = SHEET_SIZE.width, height = SHEET_SIZE.height } = {}) {
   const given = (pictures ?? []).filter(b => b && b.length).slice(0, CELLS);
   if (!given.length) throw Object.assign(Error('invalid_request'), { status: 400, details: { reason: 'no_pictures' } });
+  if (given.length === 1) {
+    const { data, info } = await sharp(given[0]).rotate().resize({ width: SINGLE_MAX_SIDE, height: SINGLE_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .png().toBuffer({ resolveWithObject: true });
+    return { bytes: data, grid: { cols: 1, rows: 1, cell: { width: info.width, height: info.height }, gap: 0 }, width: info.width, height: info.height };
+  }
   const [cols, rows] = gridFor(given.length);
   const cw = Math.floor((width - GAP * (cols + 1)) / cols), ch = Math.floor((height - GAP * (rows + 1)) / rows);
   const cells = await Promise.all(Array.from({ length: cols * rows }, async (_, i) => ({
@@ -97,7 +104,7 @@ export async function makeStyleSheet(ctx, p) {
       linked: false, paid: false,
       next_action: { kind: 'link_media', tool: 'link_node_media', arguments: { project_id: p.project_id, ...(wsId ? { workspace_id: wsId } : {}), node: wsId ?? 'media_style_the_story_look',
         media_id: media.media_id, role: 'style_ref', slot: 'style_reference', idempotency_key: 'style-sheet-link-' + key } } },
-    summary: 'The STYLE REFERENCE sheet is ready (' + p.pictures.length + ' picture' + (p.pictures.length === 1 ? '' : 's') + '). Link it to the workspace, then record the workspace style in Story Atom. No paid job ran.',
+    summary: 'The STYLE REFERENCE ' + (p.pictures.length === 1 ? 'picture is ready (kept whole)' : 'sheet is ready (' + p.pictures.length + ' pictures)') + '. Link it to the workspace, then record the workspace style in Story Atom. No paid job ran.',
   };
 }
 
@@ -105,7 +112,7 @@ export const styleSheetTool = {
   name: 'compose_style_sheet', title: 'Compose the STYLE REFERENCE sheet', bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, openWorld: true,
   render: 'json', input: styleSheetInput,
   description: 'Compose the STYLE REFERENCE sheet from the pictures the person chose (1 to 6, the chosen one first; each a stored media_id, a host file, or base64 bytes): ' +
-    'a 1920x1080 sheet, one picture per cell (1 full, 2 side by side, 3 in a row, 4 as 2x2, 5-6 as 3x2), each cropped around what draws the eye. ' +
+    'ONE picture is kept whole (no crop, no border, its own aspect ratio, shrunk only if its long side exceeds 2048 px); 2 to 6 make a 1920x1080 sheet, one picture per cell (2 side by side, 3 in a row, 4 as 2x2, 5-6 as 3x2), each cropped around what draws the eye. ' +
     'Stores the clean sheet and returns its media id, a five-minute link and the link step; its STYLE REFERENCE ONLY copy for generation is stamped when it is linked. Free; does not generate or approve spending.',
   run: makeStyleSheet,
 };
