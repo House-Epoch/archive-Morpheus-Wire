@@ -271,12 +271,12 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return {...publicState,_meta:{'story_atom/frame_review':view,'story_atom/press_ticket':ticket}};
   }
   async function invoke(who,name,a,token) {
-    if(name.startsWith('studio_')) return studioOperations.invoke(who,name,a,token);
     if(HOST_HIDDEN.has(name)) throw error('WINDOW_FLOW_RETIRED');   // the SDK bridge serves outside hosts only: the graph is built with story_atom_pregraph_start
     if (typeof a?.project_id === 'string') {
       const project = await ownedProject(store, who.user_id, a.project_id);
       a = { ...a, project_id: project.id };
     }
+    if(name.startsWith('studio_')) return studioOperations.invoke(who,name,a,token);
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
