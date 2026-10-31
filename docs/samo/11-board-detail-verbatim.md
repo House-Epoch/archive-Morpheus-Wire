@@ -40,10 +40,10 @@ ONE grid image, one 1:1 cell per state; grid grows with state count: 2 → 2×1 
 CALL make-references (scope: all · by kind · chosen entities; after story + style confirmed) → CONFIRM STATES → DIFF THE GRAPH (needed references per entity minus what's filled: uploads, promoted Explore images) → DEPENDENCY TREE (every image branches from an IDENTITY / base; child waits for parent's passed original) → PRICE (items × route price → total + 25% ceiling, grouped so the person can cut) → [APPROVAL WIDGET] (counts · credits · ceiling; edit list · NO · YES; nothing runs before YES) → IDENTITY SHEET 16:9 → AGE = NEW IDENTITY → STATES (confirmed) → LOCATION 1 DRAFT → 2 ICON → 3 FINAL → SUB-LOC + STATES → PROP ONE STATE GRID → AUTO CHECKS (valid, ratio, not blank; fail → 1 retry → flag) → STORE (unmarked original + short CDN display copy; tags only at generation time) → DISSECT (cut at known lines into role crops) → LINK TO NODE (role + parent, pinned to time point IDs) → [PROJECT NAVIGATOR] (icons + galleries stream in live) → WALK ALL RESULTS (collect edits / retakes / new states, no rendering; one list + one total) → ONE APPROVAL (whole edit batch → back to plan).
 Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → never resubmit, needs-check · BASE CHANGED → descendants marked STALE, kept; re-queue after new approval; never split to slip under · UPLOAD / PROMOTED → enters at STORE as identity/base or state.
 
-## FRAME REVIEW WIDGET (per board, 6 frames)
+## FRAME REVIEW WIDGET (per board, 4 frames)
 1 Frames arrive one by one as WebP, stacked vertically.
 2 Tap ↻ = flag REGENERATE · tap ✎ = flag EDIT · tap again = clear · no flag = keep.
-3 Decide on all six, then CONFIRM DECISIONS (one press).
+3 Decide on all four, then CONFIRM DECISIONS (one press).
 4 Widget → MCP: writes flags to the graph immediately (flag bucket): tp.frame_flag = regenerate | edit | keep.
 5 REGENERATE fires immediately on CONFIRM (the click = approval); the flag delivers the new frame. EDIT → agent asks what to change, may explore (graph media first), then edits. All keep → board approved → queued for video.
 6 New images drop into their cells → board repopulates → widget refreshes.
