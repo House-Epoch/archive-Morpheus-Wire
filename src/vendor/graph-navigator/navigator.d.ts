@@ -37,6 +37,21 @@ export interface NavigatorOptions {
         type: string;
         label: string;
     }, name: string) => Promise<void>;
+    /** Mark two characters as one person: one dragged onto the other in the graph, after the person confirms; a rejection's message shows to them. */
+    onMerge?: (a: {
+        id: string;
+        type: string;
+        label: string;
+    }, into: {
+        id: string;
+        type: string;
+        label: string;
+    }) => Promise<void>;
+    /** Unlink one name from its identity group in the details panel, after the person confirms; a rejection's message shows to them. */
+    onUnmerge?: (member: {
+        id: string;
+        label: string;
+    }) => Promise<void>;
     /** MW patch (panel-lead, 2026-10-28, Nik): the details panel's identity group (every name, areas, disguises). */
     identityOf?: (id: string) => PanelIdentity | null;
     /** MW patch (panel-lead, 2026-10-28, Nik): the verbatim script text per time point id, for the details panel. */
@@ -52,6 +67,8 @@ export interface PanelIdentity {
     names: PanelName[];
     areas: (PanelName & { members: PanelName[]; present: { node: string; timepoints: string[] }[] })[];
     disguises: { node: string; of: string; timepoints: string[] }[];
+    /** The other names joined to this one as the same person (born_from), each of which can be unlinked (onUnmerge). */
+    members: { id: string; label: string }[];
 }
 export declare class GraphNavigator {
     private root;

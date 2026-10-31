@@ -31,6 +31,7 @@ import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { fillRest } from './fill-rest.mjs';
 import { pictureOnNode } from './node-picture.mjs';
 import { renameNode } from './node-rename.mjs';
+import { mergeNodes, unmergeNodes } from './node-merge.mjs';
 import { graphEdit } from './skills/graph-edit/index.mjs';
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
@@ -1689,6 +1690,30 @@ app.post('/studio-api/nodes/rename', route(async (req, res) => {
     throw error;
   }
 }));
+// Two characters marked as one person by dragging one onto the other in the graph, and one unlinked again from the details panel
+// (studio/node-merge.mjs): the graph edit's alias and unalias, run here as the person with no chat turn; the story context the chat
+// reads is dropped so its next turn sees who is who.
+//   POST /studio-api/nodes/merge   { project, conversation_id, node, into } -> { merged: true, node, into, tell }
+//   POST /studio-api/nodes/unmerge { project, conversation_id, node }       -> { unmerged: true, node, tell }
+for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_merge'], ['/studio-api/nodes/unmerge', unmergeNodes, 'node_unmerge']]) {
+  app.post(path, route(async (req, res) => {
+    const person = await personFor(req);
+    const body = req.body || {};
+    const project = await canonicalProjectId(person, String(body.project || ''));
+    const conversation = await conversations.resolve(person, project, body.conversation_id);
+    const runtime = runtimeFor(person, project, conversation);
+    try {
+      const out = await run({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
+      invalidateStoryCache(project);
+      logLine({ kind, project, node: out.node, ...(out.into ? { into: out.into } : {}) });
+      res.json(out);
+    } catch (error) {
+      logLine({ kind: `${kind}_failed`, project, error: error.message, detail: error.detail ?? null });
+      if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+      throw error;
+    }
+  }));
+}
 
 // With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
 // every interface); signed-in it listens as before.

@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropFailure, dropTargetOf, nodeAt, pickPicture, renameFailure } from './node-drop.ts';
+import { dropFailure, dropTargetOf, mergeFailure, nodeAt, pickPicture, renameFailure, unmergeFailure } from './node-drop.ts';
+
+test('mergeFailure / unmergeFailure: plain words for each refusal the merge routes give', () => {
+  const err = (message: string, detail?: string) => Object.assign(Error(message), detail ? { detail } : {});
+  assert.equal(mergeFailure('Madi', 'Madame', err('story_building')), 'The story is still being built. Try this once the build finishes.');
+  assert.equal(mergeFailure('Madi', 'Madame', err('merge_refused', 'Madame already comes from Madi, so Madi can’t also come from Madame.')), 'Madame already comes from Madi, so Madi can’t also come from Madame.');
+  assert.equal(mergeFailure('Madi', 'Madame', err('same_node')), 'Madi is already that person.');
+  assert.equal(mergeFailure('Madi', 'Madame', err('node_not_found')), 'Madi or Madame isn’t in the story any more.');
+  assert.equal(mergeFailure('Madi', 'Madame', err('fetch failed')), 'Madi and Madame couldn’t be marked as one person. Try again in a moment.');
+  assert.equal(unmergeFailure('Madi', err('story_building')), 'The story is still being built. Try this once the build finishes.');
+  assert.equal(unmergeFailure('Madi', err('unmerge_refused', 'Madi is still one person with the others.')), 'Madi is still one person with the others.');
+  assert.equal(unmergeFailure('Madi', err('node_not_found')), 'Madi isn’t in the story any more.');
+  assert.equal(unmergeFailure('Madi', err('fetch failed')), 'Madi couldn’t be unlinked. Try again in a moment.');
+});
 
 test('renameFailure: plain words for each refusal the rename route gives', () => {
   const err = (message: string, detail?: string) => Object.assign(Error(message), detail ? { detail } : {});

@@ -690,3 +690,107 @@ test('nest: a person with the same name as the holding place never makes the hol
   assert.equal(out.ask, undefined);
   assert.deepEqual(g.writes()[0].forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
 });
+
+// alias / unalias: one person under several names (Nik 2026-10-30), a born_from edge from the alias to the canonical character.
+/** The base graph plus a culture and an event node, which a character's born_from may also hold and which must never be dropped. */
+function withLore(parents) {
+  const b = base();
+  b.nodes.culture_guild = { ...b.nodes.location_shop, node: 'culture_guild', kind: 'culture', name: 'The Guild', fields: {}, time_point_ids: [] };
+  b.nodes.event_fire = { ...b.nodes.location_shop, node: 'event_fire', kind: 'events', name: 'The Fire', fields: {}, time_point_ids: [] };
+  return fakeGraph({ nodes: b.nodes, parents });
+}
+const pinned = (op, node, target) => input(op, { node, ...(target ? { target } : {}), pins: { node, ...(target ? { target } : {}) } });
+
+test('alias: the node comes from the target, and its culture and event parents stay', async () => {
+  const g = withLore({ character_julie: ['culture_guild', 'event_fire'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.deepEqual(g.writes().map(w => w.forms), [{ characters: [{ node: 'character_julie', expected_version: 2, born_from: ['culture_guild', 'event_fire', 'character_rosa'] }] }]);
+  assert.deepEqual(out.done, ['Julie and Rosa are now one person.']);
+  assert.deepEqual(out.names, { node: { id: 'character_julie', name: 'Julie' }, target: { id: 'character_rosa', name: 'Rosa' } });
+  assert.equal(g.ctx.calls.filter(c => c.name === 'story_atom_graph').length, 2, 'read before the write and read back after it');
+  assert.equal(await g.ctx.store.readGraphPlan('u1', P), null, 'no plan is stored: the press is the approval');
+});
+
+test('alias: a cycle is refused (the target already comes from the node), and nothing is written', async () => {
+  const g = withLore({ character_rosa: ['event_fire', 'character_julie'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.done, []);
+  assert.deepEqual(out.not_done, ["Rosa already comes from Julie, so Julie can't also come from Rosa."]);
+});
+
+test('alias: a cycle through a middle name is refused too', async () => {
+  const g = withLore({ character_rosa: ['character_adult'], character_adult: ['character_julie'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.equal(g.writes().length, 0);
+  assert.match(out.not_done[0], /Rosa already comes from Julie/);
+});
+
+test('alias: two names already one person (through a shared parent) are left as they are', async () => {
+  const g = withLore({ character_julie: ['character_grant'], character_rosa: ['character_grant'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.done, ['Julie and Rosa are already one person.']);
+});
+
+test('alias: a node that is already a name of someone joins the target through the top of its identity', async () => {
+  const g = withLore({ character_julie: ['event_fire', 'character_grant'], character_grant: ['culture_guild'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.deepEqual(g.writes().map(w => w.forms), [{ characters: [{ node: 'character_grant', expected_version: 3, born_from: ['culture_guild', 'character_rosa'] }] }]);
+  assert.deepEqual(out.done, ['Julie and Rosa are now one person.']);
+});
+
+test('alias: not a character, or the same node, is refused with plain words and nothing is written', async () => {
+  const g = withLore({});
+  const place = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'location_bath') });
+  assert.deepEqual(place.not_done, ['Only two characters can be marked as one person; Bathroom is not a character.']);
+  const self = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_julie') });
+  assert.deepEqual(self.not_done, ['Julie is already that person.']);
+  assert.equal(g.writes().length, 0);
+});
+
+test('alias: a pinned node that is gone is an error, never another node picked by name', async () => {
+  const g = withLore({});
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_gone', 'character_rosa') }), /not found/);
+  g.N.character_rosa.retired = true;
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') }), /node_not_found/);
+  assert.equal(g.writes().length, 0);
+});
+
+test('alias: while the story is building nothing is written', async () => {
+  const g = fakeGraph({ building: { project: P, status: 'running' } });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.equal(out.held, true);
+  assert.equal(g.writes().length, 0);
+});
+
+test('alias: a refused write says why in plain words', async () => {
+  const g = fakeGraph({ refuse: { character_julie: 'write_conflict' } });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('alias', 'character_julie', 'character_rosa') });
+  assert.deepEqual(out.not_done, ['Julie and Rosa are not one person yet: the story changed while I was working.']);
+});
+
+test('unalias: both directions go (its own character parents, and it in other characters\' born_from); culture and events stay', async () => {
+  const g = withLore({
+    character_julie: ['culture_guild', 'character_grant'],
+    character_rosa: ['event_fire', 'character_julie'],
+    character_adult: ['character_julie', 'character_grant'],
+  });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('unalias', 'character_julie') });
+  assert.deepEqual(g.writes().map(w => w.forms), [{ characters: [
+    { node: 'character_julie', expected_version: 2, born_from: ['culture_guild'] },
+    { node: 'character_adult', expected_version: 1, born_from: ['character_grant'] },
+    { node: 'character_rosa', expected_version: 1, born_from: ['event_fire'] },
+  ] }]);
+  assert.deepEqual(out.done, ['Julie is its own person again.']);
+  assert.deepEqual(out.names, { node: { id: 'character_julie', name: 'Julie' } });
+  const after = (await g.ctx.sa('story_atom_graph', {})).structuredContent.parents;
+  assert.deepEqual(after, { character_julie: ['culture_guild'], character_rosa: ['event_fire'], character_adult: ['character_grant'] });
+});
+
+test('unalias: a character with no other names is already its own person, and nothing is written', async () => {
+  const g = withLore({ character_julie: ['culture_guild'] });
+  const out = await graphEdit({ ctx: g.ctx, ...pinned('unalias', 'character_julie') });
+  assert.equal(g.writes().length, 0);
+  assert.deepEqual(out.done, ['Julie is already its own person.']);
+});
