@@ -30,6 +30,7 @@ import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, 
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, SKILLS, modelTools, findMergedProject, listMerged, runTool, unwrap } from './tools.mjs';
 import { mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent } from './external-agent.mjs';
 import { SKILL_NAMES as STUDIO_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
 import { fillRest } from './fill-rest.mjs';
@@ -139,6 +140,7 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
+  if (req[EXTERNAL_PERSON]) return req[EXTERNAL_PERSON];
   if (DEV_NO_AUTH) {
     if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
     // A page on another site can still reach this machine from the person's browser: a request that names an origin must come from a
@@ -155,11 +157,12 @@ async function personFor(req) {
   return { id: data.user.id, email: data.user.email, name: data.user.user_metadata?.name, jwt: freshJwt(data.user.id, jwt) };
 }
 // A run's person: same identity, but jwt always reads the freshest one seen since the run began.
-const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); } });
+const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); }, ...(person[EXTERNAL_BEARER] ? { [EXTERNAL_BEARER]: person[EXTERNAL_BEARER] } : {}) });
 
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
 async function cloudToken(person) {
+  if (person[EXTERNAL_BEARER]) return person[EXTERNAL_BEARER];
   const held = cloudTokens.get(person.id);
   if (held && held.until > Date.now()) return held.token;
   const jwt = person.jwt, exp = jwtExp(jwt);
@@ -227,6 +230,28 @@ const instructionReadOnly = () => { throw fail(403, 'instruction_read_only'); };
 mountStudioInstructionRoutes(app, { tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES,
   sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null, serviceToken: env.SERVICE_TOKEN,
   loadSkill: name => runTool({ sa: instructionReadOnly, morpheus: instructionReadOnly }, 'skill', { action: 'load', name }) });
+// External OAuth sessions use the existing connection owner, never an identity supplied in tool arguments.
+const externalIdentity = createExternalIdentity({
+  profileFor: async token => {
+    const r = await rpc('sdk', token, 'tools/call', { name: 'get_profile', arguments: {} });
+    if (r.result?.isError) throw fail(401, 'invalid_token');
+    return r.result?.structuredContent;
+  },
+  connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
+  userFor: studioDb ? async id => { const { data, error } = await studioDb.auth.admin.getUserById(id); if (error) throw fail(401, 'invalid_account'); return data?.user; } : null,
+  audiences: new Set([...Object.values(SERVICES).map(url => url.replace(/\/+$/, '') + '/mcp'), ...(env.STUDIO_EXTERNAL_AUDIENCES || '').split(',').map(s => s.trim()).filter(Boolean)]),
+});
+mountExternalAgent(app, {
+  json: express.json({ limit: '36mb' }), serviceToken: env.SERVICE_TOKEN, verifyPerson: externalIdentity,
+  modelTools, publicOrigin: HOMEPAGE, loopbackOrigin: 'http://127.0.0.1:' + PORT, sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
+  executeTool: async (person, body) => {
+    const project = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
+    if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && !project) throw fail(400, 'project_required');
+    const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
+    const runtime = conversation ? runtimeFor(person, project, conversation) : null;
+    return runTool(chatCtx(person, project, runtime), body.name, body.arguments);
+  },
+});
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
 app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
 const route = handler => async (req, res) => {
@@ -1768,3 +1793,4 @@ process.on('SIGTERM', () => {
   shuttingDown = true;
   drain.drain().finally(() => { server.close(); server6?.close(); process.exit(0); });
 });
+
