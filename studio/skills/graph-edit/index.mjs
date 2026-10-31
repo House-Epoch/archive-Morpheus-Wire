@@ -4,7 +4,7 @@
 // Only the chat's open project is written (ctx.project), and nothing is written while a build of it runs.
 import { sa } from '../../tool-helpers.mjs';
 
-const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move'];
+const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'alias', 'unalias'];
 const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at'];
 const REF_KINDS = ['characters', 'locations'];
 // A moment's list of who or what is in it. A location is one value (the moment's location), not a list.
@@ -497,7 +497,100 @@ async function move(ctx, project, a) {
   return ok ? outcome([`That part of the story is now with ${B.name}, not ${A.name}.`], []) : outcome([], [`The part of the story did not move from ${A.name} to ${B.name}.`]);
 }
 
-const RUN = { rename, fold, nest, link, unlink, retire, move };
+// One person under several names (Nik 2026-10-30: drag a character onto another to mark them as the same person; unlink them from the
+// details panel). An alias is a born_from edge from the alias character to the canonical one, as Graph Binding writes it
+// (skill/binding.mjs writeCharacterGroups); foldCharacters (tool-helpers.mjs) and the page's shapeIdentities read it. A born_from list
+// REPLACES the node's parents, so every list written here keeps the node's other parents (culture, events) and changes only the
+// character ones. Neither op stores a plan: the person's confirm press in the details panel is the approval, as with rename.
+const charIn = (g, id) => g.nodes.some(n => n.id === id && n.kind === 'characters');
+const charParentsIn = (g, id) => (g.parents?.[id] ?? []).filter(p => charIn(g, p));
+const versionIn = (g, id) => g.nodes.find(n => n.id === id)?.version;
+/** True when `from` comes from `to` through character born_from, by any path. */
+function derives(g, from, to) {
+  const seen = new Set(), stack = [from];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...charParentsIn(g, id));
+  }
+  return false;
+}
+/** True when two characters are already one identity: joined by character born_from in either direction, through any member. */
+function sameIdentity(g, a, b) {
+  const seen = new Set([a]), stack = [a];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === b) return true;
+    const near = [...charParentsIn(g, id), ...g.nodes.filter(n => n.kind === 'characters' && charParentsIn(g, n.id).includes(id)).map(n => n.id)];
+    for (const x of near) if (!seen.has(x)) { seen.add(x); stack.push(x); }
+  }
+  return false;
+}
+/**
+ * The top of a character's identity, following its first character parent as foldCharacters does. A node that is already an alias joins
+ * the target through that top, so foldCharacters (which follows only the first character parent) folds the whole group into the target.
+ */
+function topOf(g, id) {
+  const seen = new Set([id]);
+  let cur = id;
+  for (let up = charParentsIn(g, cur)[0]; up && !seen.has(up); up = charParentsIn(g, cur)[0]) { seen.add(up); cur = up; }
+  return cur;
+}
+/** The node a pin names, live in the graph, or a thrown node_not_found (a retired or folded node is not offered as another). */
+const liveIn = (g, n) => {
+  if (!n || n.retired === true || !g.nodes.some(x => x.id === n.node)) throw new Error('node_not_found');
+  return n;
+};
+
+async function alias(ctx, project, a) {
+  const p = await pair(ctx, project, a, ['characters']);
+  if (p.stop) return p.stop;
+  const g = await graphRead(ctx, project);
+  const c = liveIn(g, p.from), t = liveIn(g, p.to);
+  const names = { node: { id: c.node, name: c.name }, target: { id: t.node, name: t.name } };
+  if (c.node === t.node) return { ...outcome([], [`${c.name} is already that person.`]), names };
+  if (c.kind !== 'characters' || t.kind !== 'characters') return { ...outcome([], [`Only two characters can be marked as one person; ${c.kind !== 'characters' ? c.name : t.name} is not a character.`]), names };
+  if (derives(g, t.node, c.node)) return { ...outcome([], [`${t.name} already comes from ${c.name}, so ${c.name} can't also come from ${t.name}.`]), names };
+  if (sameIdentity(g, c.node, t.node)) return { ...outcome([`${c.name} and ${t.name} are already one person.`], []), names };
+  // Never a cycle from here: the top is in c's identity, and t is not (sameIdentity above), so t cannot come from it.
+  const from = topOf(g, c.node);
+  const had = g.parents?.[from] ?? [];
+  const no = await write(ctx, project, { characters: [{ node: from, expected_version: versionIn(g, from), born_from: unique([...had, t.node]) }] });
+  if (no) return { ...outcome([], [`${c.name} and ${t.name} are not one person yet: ${refusal(no)}`]), names };
+  const g1 = await graphRead(ctx, project);
+  const now = g1.parents?.[from] ?? [];
+  const ok = now.includes(t.node) && had.every(x => now.includes(x));
+  return { ...(ok ? outcome([`${c.name} and ${t.name} are now one person.`], []) : outcome([], [`${c.name} and ${t.name} are not one person yet.`])), names };
+}
+
+async function unalias(ctx, project, a) {
+  const x = await pickIn(ctx, project, a, 'node', ['characters']);
+  if (x.stop) return x.stop;
+  const g = await graphRead(ctx, project);
+  const c = liveIn(g, x.node);
+  const names = { node: { id: c.node, name: c.name } };
+  if (c.kind !== 'characters') return { ...outcome([], [`${c.name} is not a character.`]), names };
+  const own = charParentsIn(g, c.node);
+  const kids = g.nodes.filter(n => n.kind === 'characters' && n.id !== c.node && charParentsIn(g, n.id).includes(c.node));
+  if (!own.length && !kids.length) return { ...outcome([`${c.name} is already its own person.`], []), names };
+  const keep = id => (g.parents?.[id] ?? []).filter(p => !charIn(g, p));
+  const forms = [
+    ...(own.length ? [{ node: c.node, expected_version: versionIn(g, c.node), born_from: keep(c.node) }] : []),
+    ...kids.map(k => ({ node: k.id, expected_version: k.version, born_from: (g.parents?.[k.id] ?? []).filter(p => p !== c.node) })),
+  ];
+  const no = await write(ctx, project, { characters: forms });
+  if (no) return { ...outcome([], [`${c.name} is still one person with the others: ${refusal(no)}`]), names };
+  const g1 = await graphRead(ctx, project);
+  const parentsNow = id => g1.parents?.[id] ?? [];
+  const ok = !charParentsIn(g1, c.node).length
+    && !kids.some(k => parentsNow(k.id).includes(c.node))
+    && keep(c.node).every(p => parentsNow(c.node).includes(p));
+  return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
+}
+
+const RUN = { rename, fold, nest, link, unlink, retire, move, alias, unalias };
 
 /** Whether a build of this project is waiting for approval or running: then nothing is written. */
 async function building(ctx, project) {
@@ -546,6 +639,7 @@ async function askChoice(ctx, project, a, out) {
 /**
  * Runs one graph operation for the chat. input: { op, node, target?, name?, relation?, time_point?, confirm?, reason?, choice? }.
  * Returns { done, not_done, tell } after the read-back, { ask, choices? } when a name is unclear, { plan, ask } before a retire or fold.
+ * alias (node -> target) and unalias (node) also return names: { node: { id, name }, target? }; they are run from the details panel with pins.
  * choice: the person's answer to the last which-one question, as their words or the 0-based index of the option in choices; it continues that op.
  * confirm: true applies a retire or fold only against the plan stored by an earlier message of the person's; otherwise it throws confirm_first.
  */

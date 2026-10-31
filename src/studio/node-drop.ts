@@ -48,6 +48,27 @@ export function renameFailure(name: string, error: unknown): string {
   return `${name} couldn’t be renamed. Try again in a moment.`;
 }
 
+/** The words the person reads when marking two characters as one person did not save (studio/node-merge.mjs answers). */
+export function mergeFailure(name: string, into: string, error: unknown): string {
+  const code = error instanceof Error ? error.message : '';
+  const detail = error instanceof Error ? String((error as Error & { detail?: unknown }).detail ?? '') : '';
+  if (code === 'story_building') return 'The story is still being built. Try this once the build finishes.';
+  if (code === 'merge_refused' && detail) return detail;
+  if (code === 'same_node') return `${name} is already that person.`;
+  if (code === 'node_not_found') return `${name} or ${into} isn’t in the story any more.`;
+  return `${name} and ${into} couldn’t be marked as one person. Try again in a moment.`;
+}
+
+/** The words the person reads when unlinking a name from its person did not save (studio/node-merge.mjs answers). */
+export function unmergeFailure(name: string, error: unknown): string {
+  const code = error instanceof Error ? error.message : '';
+  const detail = error instanceof Error ? String((error as Error & { detail?: unknown }).detail ?? '') : '';
+  if (code === 'story_building') return 'The story is still being built. Try this once the build finishes.';
+  if (code === 'unmerge_refused' && detail) return detail;
+  if (code === 'node_not_found') return `${name} isn’t in the story any more.`;
+  return `${name} couldn’t be unlinked. Try again in a moment.`;
+}
+
 export function dropFailure(name: string, error: unknown): string {
   const code = error instanceof Error ? error.message : '';
   const detail = error instanceof Error ? String((error as Error & { detail?: unknown }).detail ?? '') : '';

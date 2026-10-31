@@ -12,7 +12,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
-import { dropFailure, dropTargetOf, nodeAt, pickPicture, renameFailure, type DropTarget } from './node-drop';
+import { dropFailure, dropTargetOf, mergeFailure, nodeAt, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -67,10 +67,21 @@ type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'savi
  * The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. A picture file dropped
  * on a character, place or prop becomes its identity picture (onDropPicture: upload, then studio/node-picture.mjs).
  */
-function GraphPanel({ token, project, onDropPicture, onRename }: { token: string; project: string; onDropPicture?: (file: File, target: DropTarget) => Promise<void>; onRename?: (node: string, name: string) => Promise<void> }) {
+type GraphPanelProps = {
+  token: string; project: string;
+  onDropPicture?: (file: File, target: DropTarget) => Promise<void>;
+  onRename?: (node: string, name: string) => Promise<void>;
+  onMerge?: (node: string, into: string) => Promise<void>;
+  onUnmerge?: (node: string) => Promise<void>;
+};
+function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge }: GraphPanelProps) {
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
   renameRef.current = onRename;
+  const mergeRef = useRef(onMerge);
+  mergeRef.current = onMerge;
+  const unmergeRef = useRef(onUnmerge);
+  unmergeRef.current = onUnmerge;
   const box = useRef<HTMLDivElement>(null);
   // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
@@ -110,11 +121,23 @@ function GraphPanel({ token, project, onDropPicture, onRename }: { token: string
         if (!renameRef.current) throw Error('Renaming isn’t available here.');
         try { await renameRef.current(n.id, name); } catch (error) { throw Error(renameFailure(n.label, error)); }
       },
+      // A character dragged onto another, then confirmed: the two are one person (studio/node-merge.mjs). A refusal's message shows.
+      onMerge: async (a, into) => {
+        if (!mergeRef.current) throw Error('Marking two characters as one person isn’t available here.');
+        try { await mergeRef.current(a.id, into.id); } catch (error) { throw Error(mergeFailure(a.label, into.label, error)); }
+      },
+      // A name unlinked from its person in the details panel, then confirmed: it is its own person again (studio/node-merge.mjs).
+      onUnmerge: async member => {
+        if (!unmergeRef.current) throw Error('Unlinking isn’t available here.');
+        try { await unmergeRef.current(member.id); } catch (error) { throw Error(unmergeFailure(member.label, error)); }
+      },
       onSelect: sel => {
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
-      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point.
+      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
+      // node's own name first, then each other node joined to it as one person, by id (the navigator lists those under Identities,
+      // each with an Unlink), even one that shares the node's name.
       identityOf: id => {
         const shaped = shapedRef.current, raw = rawRef.current;
         if (!shaped || !raw) return null;
@@ -123,7 +146,7 @@ function GraphPanel({ token, project, onDropPicture, onRename }: { token: string
         const group = shaped.groups.get(id);
         const own = group?.timepoints ?? raw.edges.filter(e => e.kind === 'time_point' && e.source === id).map(e => e.target);
         return {
-          names: [{ id, label: node.label, timepoints: own }, ...(group?.members.filter(m => m.label !== node.label) ?? [])],
+          names: [{ id, label: node.label, timepoints: own }, ...(group?.members ?? [])],
           areas: (shaped.areas.get(id) ?? []).map(a => ({ id: a.id, label: a.label, timepoints: a.timepoints, members: a.members, present: a.present })),
           disguises: shaped.disguises.filter(d => d.node === id || d.of === id),
         };
@@ -704,6 +727,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     await studio(token, '/nodes/rename', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, name }) });
     reconcileNow.current();
   };
+  // A character dragged onto another in the graph, then confirmed: the two are marked as one person at once, with no chat turn
+  // (studio/node-merge.mjs). Unlinking a name in the details panel makes it its own person again. The conversation records both.
+  const mergeNodes = async (node: string, into: string) => {
+    await studio(token, '/nodes/merge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, into }) });
+    reconcileNow.current();
+  };
+  const unmergeNode = async (node: string) => {
+    await studio(token, '/nodes/unmerge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node }) });
+    reconcileNow.current();
+  };
   // "Generate the rest" (studio/fill-rest.mjs): first picture cards for every cast member and place still missing one, then the
   // references wave's card. It runs on the server; the chat is refreshed every few seconds until it ends.
   const [fillRunning, setFillRunning] = useState(false);
@@ -1178,7 +1211,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />
