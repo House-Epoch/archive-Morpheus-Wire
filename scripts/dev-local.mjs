@@ -18,11 +18,13 @@
 //     an OAuth grant. At start, a stored grant for the dev owner is checked (initialize + tools/list, free). Without one,
 //     the script tries HIGGSFIELD_MCP_ACCESS_TOKEN, then HIGGSFIELD_API_KEY as a bearer (Higgsfield's MCP answers 401 to
 //     the platform API key today), then, with HIGGSFIELD_API_KEY set (and DEV_HIGGSFIELD_PLATFORM not 0), the DEV-ONLY
-//     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's image tools (media_import_url, generate_image,
+//     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's tools (media_import_url, generate_image, generate_video,
 //     jobs_wait) at http://127.0.0.1:<PORT>/dev/higgsfield-platform/mcp on top of the platform REST API the Studio uses
 //     (POST marketing-studio/image/flare, GET requests/{id}/status, POST files/generate-upload-url), and Higgsfield
 //     discovery points there. Every image route runs as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY, default
-//     medium); video and audio routes are refused at prepare. The rest of the pipeline is the real one: route table,
+//     medium). Video routes (Seedance 2.5, 480p) go to POST bytedance/seedance-2.5/reference-to-video on the same platform API;
+//     Replicate is used only with DEV_VIDEO_PROVIDER=replicate (needs REPLICATE_API_TOKEN). Audio routes are refused at prepare
+//     unless OPENAI_API_KEY enables the dev voiceover. The rest of the pipeline is the real one: route table,
 //     waves, APPROVE, queue, input bridge, output vetting, dissecting and linking. A real sign-in replaces it: open
 //     http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect once. Grants are sealed with a dev PROVIDER_TOKEN_KEY kept
 //     in .dev-local/provider-token.key.
@@ -206,7 +208,7 @@ async function readInput(url) {
   const row = (await db.query("select metadata->>'mimetype' type from storage.objects where bucket_id=$1 and name=$2", [BUCKET, path])).rows[0];
   return { bytes: await readFile(file), mime: row?.type || 'application/octet-stream' };
 }
-const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
+const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, videoProvider: env.DEV_VIDEO_PROVIDER === 'replicate' ? 'replicate' : 'higgsfield', replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
   quality: env.DEV_HF_FLARE_QUALITY || 'high', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
 const platformGrant = async () => PLATFORM && (await repo.provider('conn_get', { owner: DEV_USER, provider: 'higgsfield' }))?.authorization_server === PLATFORM_AS;
 // Discovery: Higgsfield resolves to the local platform adapter only while the dev owner's grant is the platform one.

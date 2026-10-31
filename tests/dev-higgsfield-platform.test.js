@@ -9,7 +9,7 @@ import { fakeStoryAtom } from './fake-story-atom.js';
 import { sealer } from '../src/core/providers.js';
 import { withProviderSession } from '../src/core/execution/provider-session.js';
 import { verifyOutput } from '../src/core/execution/provider-output.js';
-import { FLARE_ENDPOINT, PLATFORM_AS, PLATFORM_TOOLS, higgsfieldPlatform, memoryMediaStore, platformMcpHandler } from '../scripts/dev-higgsfield-platform.mjs';
+import { FLARE_ENDPOINT, SEEDANCE_ENDPOINT, PLATFORM_AS, PLATFORM_TOOLS, higgsfieldPlatform, memoryMediaStore, platformMcpHandler } from '../scripts/dev-higgsfield-platform.mjs';
 
 // The dev-only Higgsfield platform path (scripts/dev-higgsfield-platform.mjs, served by scripts/dev-local.mjs). Every
 // Higgsfield HTTP call goes to a mocked fetch: nothing here reaches the network and nothing is spent.
@@ -33,7 +33,7 @@ function platformFetch({ submit = () => json(200, { request_id: randomUUID(), st
         content_type: body.content_type, upload_headers: { 'Content-Type': body.content_type, 'x-amz-tagging': 'retention=1d' } });
     }
     if (u.origin === 'https://s3.higgsfield.test' && init.method === 'PUT') return new Response(null, { status: 200 });
-    if (u.origin === BASE && u.pathname === '/' + FLARE_ENDPOINT && init.method === 'POST') return submit(body);
+    if (u.origin === BASE && (u.pathname === '/' + FLARE_ENDPOINT || u.pathname === '/' + SEEDANCE_ENDPOINT) && init.method === 'POST') return submit(body);
     const m = /^\/requests\/([0-9a-f-]{36})\/status$/.exec(u.pathname);
     if (u.origin === BASE && m) { const s = statusOf(m[1]); return s instanceof Response ? s : json(200, { request_id: m[1], ...s }); }
     throw Error('unexpected network call ' + (init.method || 'GET') + ' ' + u.href);
@@ -53,7 +53,7 @@ test('platform adapter: import uploads through a presigned URL (no key on the PU
   const id = randomUUID();
   const mock = platformFetch({ submit: () => json(200, { request_id: id, status: 'queued' }) });
   const { p, logs, bytes } = await adapter(mock);
-  assert.deepEqual(p.tools.map(t => t.name), ['generate_image', 'media_import_url', 'jobs_wait'], 'image tools only: video and audio routes are refused at prepare');
+  assert.deepEqual(p.tools.map(t => t.name), ['generate_image', 'media_import_url', 'jobs_wait', 'generate_video'], 'image tools plus Seedance via Higgsfield (no Replicate key needed); audio is refused at prepare');
 
   const imported = payload(await p.call('media_import_url', { url: 'http://localhost:3217/dev-storage/project_x/media_1/sheet.png', type: 'image' }));
   assert.match(imported.media_id, /^hfp_[0-9a-f]{32}$/);
@@ -82,7 +82,7 @@ test('platform adapter: definite refusals spend nothing; an unknown submit outco
   assert.equal(refusedCode(await p.call('generate_image', { params: { model: 'nano_banana_2_1', prompt: 'x', aspect_ratio: '16:9', medias: [{ role: 'image_references', value: 'hfp_' + 'a'.repeat(32) }] } })), 'input_unavailable');
   assert.equal(refusedCode(await p.call('generate_image', { params: { model: 'nano_banana_2_1', aspect_ratio: '16:9' } })), 'prompt_required');
   assert.equal(refusedCode(await p.call('media_import_url', { url: 'https://evil.test/x.png', type: 'image' })), 'import_source_invalid');
-  assert.equal(refusedCode(await p.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'x' } })), 'unknown_tool');
+  assert.equal(refusedCode(await p.call('generate_audio', { params: { model: 'text2speech_v2', prompt: 'x' } })), 'unknown_tool');
   assert.equal(mock.calls.length, 0, 'nothing reached Higgsfield');
 
   const paid = platformFetch({ submit: () => json(402, { detail: 'Not enough credits' }) });
@@ -112,6 +112,63 @@ test('platform adapter: jobs_wait reads request status (free); an unreadable sta
   assert.deepEqual(mock.calls.at(-1).body.image_urls, ['https://d8j0ntlcm91z4.cloudfront.net/out/1.png'], 'a result made on this path is passed by its URL');
 });
 
+test('platform adapter: generate_video posts Seedance 2.5 to the Higgsfield reference-to-video endpoint, split by media role', async () => {
+  const id = randomUUID();
+  const mock = platformFetch({ submit: () => json(200, { request_id: id, status: 'queued', status_url: 'x', cancel_url: 'y' }) });
+  const { p, logs } = await adapter(mock);
+  const imp = async () => payload(await p.call('media_import_url', { url: 'http://localhost:3217/dev-storage/project_x/media_1/a.png', type: 'image' })).media_id;
+  const [a, b] = [await imp(), await imp()];
+  const r = payload(await p.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'Wong Kar-wai rain. '.repeat(200), duration: 99, aspect_ratio: '5:4',
+    medias: [{ role: 'image_references', value: a }, { role: 'video_references', value: b }, { role: 'audio_references', value: a }, { role: 'start_image', value: b }] } }));
+  assert.deepEqual(r, { job_id: id, status: 'queued' });
+  const sub = mock.calls.filter(c => c.path === '/' + SEEDANCE_ENDPOINT);
+  assert.equal(sub.length, 1);
+  assert.equal(SEEDANCE_ENDPOINT, 'bytedance/seedance-2.5/reference-to-video');
+  const u1 = 'https://cdn.higgsfield.test/uploads/1.png', u2 = 'https://cdn.higgsfield.test/uploads/2.png';
+  const { prompt, ...rest } = sub[0].body;
+  assert.equal(prompt.length, 2000);
+  assert.ok(!/Wong/i.test(prompt), 'the prompt is sanitized');
+  assert.deepEqual(rest, { duration: 30, resolution: '480p', aspect_ratio: '16:9', bitrate_mode: 'standard', generate_audio: true, image_urls: [u1, u2], video_urls: [u2], audio_urls: [u1] });
+  assert.equal(sub[0].headers.authorization, 'Key ' + KEY);
+  assert.match(sub[0].headers['idempotency-key'], /^[0-9a-f-]{36}$/);
+  assert.ok(logs.some(l => l.event === 'dev_hf_seedance_submit' && l.duration === 30 && l.image_urls === 2 && l.video_urls === 1 && l.audio_urls === 1));
+  assert.ok(logs.some(l => l.event === 'dev_hf_seedance_submitted' && l.request_id === id));
+  assert.ok(!JSON.stringify(logs).includes('test-key-secret'), 'the key is never logged');
+  await p.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'x', duration: 1, aspect_ratio: '9:16', medias: [{ role: 'image_references', value: a }] } });
+  assert.deepEqual([mock.calls.at(-1).body.duration, mock.calls.at(-1).body.aspect_ratio], [4, '9:16'], 'duration is clamped up to 4');
+  assert.ok(!mock.calls.some(c => /replicate/.test(c.url)));
+});
+
+test('platform adapter: generate_video refuses without references, maps errors like images; jobs_wait returns video.url', async () => {
+  const mock = platformFetch();
+  const { p } = await adapter(mock);
+  const r = await p.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'x' } });
+  assert.deepEqual([r.isError, payload(r).error], [true, 'references_required']);
+  assert.equal(mock.calls.length, 0, 'nothing reached Higgsfield');
+  const withRef = async (m) => { const { p: q } = await adapter(m); const mid = payload(await q.call('media_import_url', { url: 'http://localhost:3217/dev-storage/p/m/a.png', type: 'image' })).media_id;
+    return q.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'x', medias: [{ role: 'image_references', value: mid }] } }); };
+  assert.equal(payload(await withRef(platformFetch({ submit: () => json(422, { detail: 'bad' }) }))).error, 'higgsfield_422');
+  await assert.rejects(withRef(platformFetch({ submit: () => json(503, {}) })), /higgsfield_unavailable/);
+
+  const done = randomUUID();
+  const m2 = platformFetch({ statusOf: () => ({ status: 'completed', video: { url: 'https://d8j0ntlcm91z4.cloudfront.net/out/clip.mp4' } }) });
+  const { p: q } = await adapter(m2);
+  const w = payload(await q.call('jobs_wait', { jobs: [{ index: 0, job_id: done }], timeout_seconds: 0 }));
+  assert.deepEqual(w.jobs[0].results, [{ url: 'https://d8j0ntlcm91z4.cloudfront.net/out/clip.mp4' }]);
+});
+
+test('platform adapter: Replicate is an explicit opt-in (videoProvider replicate, needs a key)', async () => {
+  assert.throws(() => higgsfieldPlatform({ key: KEY, videoProvider: 'replicate' }), /requires replicateKey/);
+  assert.throws(() => higgsfieldPlatform({ key: KEY, videoProvider: 'other' }), /videoProvider/);
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => { calls.push({ url, init }); return new Response(JSON.stringify({ id: 'pred_1', status: 'starting' }), { status: 201 }); };
+  const { p } = await adapter(platformFetch(), { fetchImpl, videoProvider: 'replicate', replicateKey: 'r8_test' });
+  const out = payload(await p.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'x', duration: 3 } }));
+  assert.equal(out.status, 'queued');
+  assert.equal(calls[0].url, 'https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions');
+  assert.equal(JSON.parse(calls[0].init.body).input.duration, 8);
+});
+
 // The adapter served as an MCP endpoint, as dev-local.mjs mounts it.
 async function serveAdapter(t, platform, token) {
   const app = express();
@@ -130,7 +187,7 @@ test('platform MCP endpoint: only the dev grant bearer may call it; the SDK clie
   assert.equal((await post('Bearer wrong')).status, 401);
   assert.equal((await fetch(url)).status, 405);
   const tools = await withProviderSession({ url, token, version: 'test' }, s => s.tools());
-  assert.deepEqual(tools.map(x => x.name), PLATFORM_TOOLS.map(x => x.name));
+  assert.deepEqual(tools.map(x => x.name), p.tools.map(x => x.name));
 });
 
 // The whole storyboard path through the real app, SQL, queue and compositors, with the adapter as the provider and every
