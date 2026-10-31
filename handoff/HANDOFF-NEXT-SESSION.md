@@ -35,7 +35,7 @@ What "storyboard" means (EJ): one Nano Banana 2.1 generation per board of up to 
 ### EJ's storyboard spec (2026-10-26, newer than the locked file)
 1. Each moment gets one frame, cut from its cell. The 2x2 grid on Figma is the **input** grid, so the cut is clean.
 2. Cast: the cast turnaround sheet is built from the approved base picture (image 3), dissected, and its crops fill the director board and the storyboard's cast sheet. The storyboard's cast sheet stitches every cast member of that board; fewer cast = more detail each; minimum one front full-body per cast member.
-3. Storyboard inputs, in order: **1** the cell guide (each cell: its number, graph details and the verbatim source text), **2** the location sheet (top-down lowest priority), **3** the cast sheet, then the prop sheet. The prompt lists the moments 1–4 in order. The clip (video) inputs, in order: director board, location sheet, cast sheet, prop sheet, style reference sheet, the driving video (only when there is one), then the song slice for a music video.
+3. Storyboard inputs, in order: **1** the cell guide (each cell: its number, graph details and the verbatim source text), **2** the location sheet (top-down lowest priority), **3** the cast sheet, then the prop sheet. The prompt lists the moments 1–4 in order. The clip (video) inputs, in order: director board, location sheet, cast sheet, prop sheet, style reference sheet, the grounding video (only when there is one), then the song slice for a music video.
 4. After the cut, each frame is a single image: regenerate or edit it alone, preferably a cheap low-quality edit in the chat.
 5. Nest: a place inside a place; a state under what it changes (wardrobe or altered appearance under its cast member; prop states under the prop).
 
