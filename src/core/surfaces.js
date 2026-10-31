@@ -65,6 +65,8 @@ export function digest(tool, result) {
   // Text renders keep their whole page: the tool's own paging (offset, limit) bounds it, and cutting it would skip text.
   const body = slim(rest, 0, text ? Infinity : STRING_MAX);
   const out = { kind: 'morpheus.llm_digest/v2', tool: tool.name, summary: result.summary, ...(project_id ? { project: { id: project_id } } : {}), data: body };
+  // The one place a signed address must reach the model: an upload a host PUTs its own bytes to (slim() drops every url).
+  if (data.upload && typeof data.upload.url === 'string') out.data.upload = data.upload;
   return text ? out : shrink(out);
 }
 

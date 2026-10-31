@@ -134,7 +134,9 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal(media._meta['openai/outputTemplate'], uri);
     assert.equal((await s.rpc('resources/list', {}, { client: 'chatgpt' })).body.result.resources[0].uri, uri);
     assert.equal((await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0].uri, uri);
-    assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
+    // ChatGPT and Claude hold bytes themselves: the two upload tools are model-visible for them; the other app-only tools stay widget-only.
+    for (const name of ['reserve_media_upload', 'finalize_media_upload']) assert.equal(list.find(t => t.name === name)._meta.ui?.visibility, undefined, name);
+    for (const name of ['select_media', 'refresh_media_preview']) assert.deepEqual(list.find(t => t.name === name)._meta.ui.visibility, ['app'], name);
     const mark = await fetch(s.url + '/brand/morpheus-mark.svg');
     assert.match(mark.headers.get('content-type'), /^image\/svg\+xml/);
     const init = (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } })).body.result;
@@ -145,6 +147,8 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal((await s.rpc('resources/list', {}, { client: 'gemini' })).body.result.resources.length, 0);
     const reserved = await s.call('reserve_media_upload', { project_id: PROJECT, idempotency_key: 'reserve-0001', filename: 'a.png', mime_type: 'image/png', size: 4 }, { client: 'claude' });
     assert.match(reserved._meta.upload.signedUrl, /^https:\/\/storage\.test\/upload\/project_julie\/media_[0-9a-f]{32}\/a\.png$/);
+    // An outside host's model reads the PUT address in the digest: one object, the reserved type, a stated lifetime.
+    assert.deepEqual(reserved.structuredContent.data.upload, { method: 'PUT', url: reserved._meta.upload.signedUrl, headers: { 'content-type': 'image/png' }, expires_in: 7200 });
     // The person sees clean copies only; the model reads ids, the widget gets the whole payload.
     const listed = await s.call('list_media', { project_id: PROJECT }, { client: 'claude' });
     assert.equal(listed.structuredContent.data.media.length, 1);

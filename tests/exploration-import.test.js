@@ -11,6 +11,7 @@ async function wired(t) {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
+  s.callAs = (client, name, args) => call(name, args, { client });
   sa.state.tokens.set(s.token, { user_id: users[0] });
   return { sa, s, ctx: { owner: users[0], repo: s.repo } };
 }
@@ -31,10 +32,11 @@ test('a picked exploration picture becomes the cast member\'s base and the cast 
 test('someone who may be under eighteen takes the picture only with the Studio\'s safety look "clean"', async t => {
   const { s, ctx } = await wired(t);
   const m = await readyMedia(s.db);
-  await s.call('import_exploration_image', { ...base, node: 'character_kid', media_id: m.media_id, idempotency_key: 'explore-0002' });
+  await s.callAs('studio', 'import_exploration_image', { ...base, node: 'character_kid', media_id: m.media_id, idempotency_key: 'explore-0002' });
   assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), null);
   const clean = await readyMedia(s.db);
-  await s.call('import_exploration_image', { ...base, node: 'character_kid', media_id: clean.media_id, safety: 'clean', idempotency_key: 'explore-0003' });
+  const marked = await s.callAs('studio', 'import_exploration_image', { ...base, node: 'character_kid', media_id: clean.media_id, safety: 'clean', idempotency_key: 'explore-0003' });
+  assert.equal(marked.isError, undefined, marked.content?.[0]?.text);
   assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), clean.media_id);
 });
 
@@ -53,4 +55,35 @@ test('exactly one of file or media_id, and only a person\'s pick', async t => {
   assert.match(refused.content[0].text, /board_internal/);
   const place = await s.call('import_exploration_image', { ...base, node: 'location_kitchen', kind: 'location', media_id: m.media_id, idempotency_key: 'explore-0007' });
   assert.match(place._meta['mw/payload'].uses, /the first location draft \(step 1\) takes it as image 1/);
+});
+
+test('safety is honored from the Studio only: every other caller is refused with safety_studio_only and nothing is linked', async t => {
+  const { sa, s, ctx } = await wired(t);
+  const m = await readyMedia(s.db);
+  for (const client of ['chatgpt', 'claude', 'gemini', 'cli']) {
+    const refused = await s.callAs(client, 'import_exploration_image', { ...base, node: 'character_kid', media_id: m.media_id, safety: 'clean', idempotency_key: 'explore-safety-' + client });
+    assert.equal(refused.isError, true, client);
+    assert.match(refused.content[0].text, /safety_studio_only/, client);
+  }
+  assert.ok(!sa.state.links.some(l => l.node === 'character_kid'), 'a refused call links nothing');
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), null);
+  // The same call without safety still works for an outside host, and the link carries no safety mark.
+  const ok = await s.callAs('claude', 'import_exploration_image', { ...base, node: 'character_kid', media_id: m.media_id, idempotency_key: 'explore-safety-ok' });
+  assert.equal(ok.isError, undefined, ok.content?.[0]?.text);
+  assert.equal(await approvedPortrait(ctx, { project_id: PROJECT, node: 'character_kid' }, { age: 12 }), null, 'unmarked picture is still not a minor base');
+});
+
+test('safety is in the Studio schema only: gone from the claude, chatgpt and native catalogs', async () => {
+  const { negotiate } = await import('../src/core/router.js');
+  const { toolByName, descriptor } = await import('../src/core/tools/index.js');
+  const { nativeMediaCatalog } = await import('../src/core/native-media.js');
+  const { mcpService, sdkService } = await import('./stack.js');
+  const scopes = ['projects:read', 'projects:write', 'media:read', 'media:write'];
+  const tool = toolByName('import_exploration_image');
+  const props = profile => Object.keys(descriptor(tool, profile).inputSchema.properties);
+  assert.ok(props(negotiate({ clientInfo: { name: 'morpheuswire-studio' }, capabilities: {}, scopes, service: mcpService })).includes('safety'));
+  for (const name of ['claude', 'openai-mcp']) assert.ok(!props(negotiate({ clientInfo: { name }, capabilities: {}, scopes, service: sdkService })).includes('safety'), name);
+  const native = nativeMediaCatalog(scopes).tools.find(t => t.name === 'import_exploration_image');
+  assert.ok(native.inputSchema.properties.node && !native.inputSchema.properties.safety);
+  assert.doesNotMatch(descriptor(tool, negotiate({ clientInfo: { name: 'claude' }, capabilities: {}, scopes, service: sdkService })).description, /safety/i);
 });

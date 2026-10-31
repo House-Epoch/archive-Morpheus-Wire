@@ -63,13 +63,13 @@ export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {
     }
     if (t.ui && t.entrypoints) { meta['openai/ui'] = { entrypoints: t.entrypoints.map(type => ({ type })) }; entry = true; }
     if (t.ui || t.widget) meta['openai/widgetAccessible'] = true;
-    if (APP_ONLY.has(t.name)) meta.ui = { ...meta.ui, visibility: ['app'] };
+    if (APP_ONLY.has(t.name) && !(profile.allow_tools || []).includes(t.name)) meta.ui = { ...meta.ui, visibility: ['app'] };
   }
   return {
     name: t.name,
     title: t.title,
     description: describe(t),
-    inputSchema: z.toJSONSchema(t.input, { target: 'draft-7', io: 'input' }),
+    inputSchema: z.toJSONSchema(t.inputFor ? t.inputFor(profile) : t.input, { target: 'draft-7', io: 'input' }),
     annotations: { title: t.title, readOnlyHint: Boolean(t.readOnly), destructiveHint: Boolean(t.destructive), idempotentHint: !t.mutation || t.name !== 'reserve_media_upload', openWorldHint: Boolean(t.openWorld) },
     securitySchemes,
     ...(entry && icon ? { icons: [icon] } : {}),

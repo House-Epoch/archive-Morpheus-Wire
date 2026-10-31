@@ -8,6 +8,12 @@ import { boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../b
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
 
+// The signed upload address (Supabase createSignedUploadUrl, upsert false) lives two hours and takes one object.
+const UPLOAD_EXPIRES_IN = 7200;
+// The Studio and the inline widget get the capability through _meta only. A host that holds bytes itself (Claude, ChatGPT, the native catalog)
+// also gets it in data.upload, where its model can read it. An inline host counts as such only when hosts.js allows it the tool by name.
+export const hostUpload = (profile, tool) => profile?.host !== 'studio' && (profile?.surface !== 'inline_app' || (profile?.allow_tools || []).includes(tool));
+
 // A ready media item. Only clean copies are delivered or previewed to the person (12 rule 18); tagged copies feed generation.
 // The composed director board and its working sheets are never delivered or previewed (board_internal).
 export async function readyMedia(ctx, project_id, media_id) {
@@ -80,12 +86,17 @@ export const mediaTools = [
   },
   {
     name: 'reserve_media_upload', title: 'Reserve upload', bucket: 'media_drive', scope: 'media:write', render: 'receipt', mutation: true, openWorld: true, widget: true,
-    description: 'Reserve a private media item. The signed upload capability goes only to the inline widget, never into the chat.',
+    description: 'Reserve a private media item for a picture or file the host holds as bytes. A host that is not the inline widget gets data.upload: ' +
+      '{ method: "PUT", url, headers: { "content-type" }, expires_in }, a short-lived address for this one object that refuses overwriting. ' +
+      'PUT the exact bytes to it with those headers, then call finalize_media_upload with the same media_id; link_node_media attaches it to a node. ' +
+      'size is the byte count and mime_type the content type of what will be sent. Hosts that can pass a file use import_exploration_image or import_style_reference instead.',
     run: async (ctx, p) => {
       const result = await gate(ctx, 'reserve_media_upload', p);
+      const capability = await ctx.repo.upload(result.object_path);
       return {
-        data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size },
-        meta: { upload: await ctx.repo.upload(result.object_path) },
+        data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size,
+          ...(hostUpload(ctx.profile, 'reserve_media_upload') ? { upload: { method: 'PUT', url: capability.signedUrl, headers: { 'content-type': result.mime_type }, expires_in: UPLOAD_EXPIRES_IN } } : {}) },
+        meta: { upload: capability },
         summary: 'Reserved an upload slot for ' + p.filename + '.',
       };
     },

@@ -12,15 +12,19 @@ import { SHEET_ROUTES, boardInternal, isInternalMedia } from '../board-policy.js
 // person picture (cast_cells image 2 and cast_turnaround image 3, jobs.js approvedPortrait) instead of drawing from words alone.
 // The link is handed to Story Atom like every link. Nothing is generated or paid here, and the graph is never written.
 export const EXPLORATION_SLOT = 'exploration_base';
-export const importExplorationInput = z.object({
+const baseShape = {
   project_id: projectId, workspace_id: workspaceId.optional(), node: nodeId, kind: z.enum(['cast', 'location']),
   // The picture: the host's file capability (as import_style_reference takes it), or a media item already stored here.
   file: hostFile.optional(), media_id: mediaId.optional(),
   selected_by_person: z.literal(true),
-  // The Studio's own safety look of the picture. A cast member who may be under eighteen takes the picture only when it is 'clean'.
-  safety: z.enum(['clean']).optional(),
   idempotency_key: z.string().min(8).max(100),
-}).strict().refine(p => Boolean(p.file) !== Boolean(p.media_id), { message: 'send exactly one of file or media_id', path: ['file'] });
+};
+const oneOfFileOrMedia = [p => Boolean(p.file) !== Boolean(p.media_id), { message: 'send exactly one of file or media_id', path: ['file'] }];
+// What the Studio sends: its own safety look of the picture. A cast member who may be under eighteen takes the picture only when it is 'clean'.
+export const importExplorationInput = z.object({ ...baseShape, safety: z.enum(['clean']).optional() }).strict().refine(...oneOfFileOrMedia);
+// What every other caller (Claude, ChatGPT, the native catalog) is shown: the same input without safety. A call that still sends it is refused in the handler.
+export const importExplorationHostInput = z.object(baseShape).strict().refine(...oneOfFileOrMedia);
+export const isStudio = ctx => ctx.profile?.host === 'studio';
 
 const fail = (message, status = 400, details) => Object.assign(Error(message), { status, category: 'invalid_input', ...(details ? { details } : {}) });
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -42,6 +46,8 @@ async function storeFile(ctx, p, key) {
 }
 
 export async function importExplorationImage(ctx, p) {
+  // The safety look is the Studio's own check. A mark from any other caller would let an unchecked picture stand for a minor, so it is refused, not ignored.
+  if (p.safety !== undefined && !isStudio(ctx)) throw fail('safety_studio_only', 400);
   const key = hash(JSON.stringify([ctx.owner, p.project_id, p.node, p.idempotency_key]));
   const media = p.file ? await storeFile(ctx, p, key) : await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: p.media_id });
   // The internal board, a working sheet or a whole cast sheet is never a person's pick (the same refusal as link_node_media).
@@ -67,9 +73,9 @@ export async function importExplorationImage(ctx, p) {
 
 export const explorationImportTool = {
   name: 'import_exploration_image', title: 'Use a chosen exploration picture as a base', bucket: 'media_drive',
-  scope: ['projects:write', 'media:write'], mutation: true, openWorld: true, render: 'json', fileParams: ['file'], input: importExplorationInput,
+  scope: ['projects:write', 'media:write'], mutation: true, openWorld: true, render: 'json', fileParams: ['file'], input: importExplorationInput, inputFor: profile => (profile?.host === 'studio' ? importExplorationInput : importExplorationHostInput),
   description: 'Take the exploration picture the person picked for one cast member or place (a host file, or a media_id already stored) and make it that node\'s base: ' +
     'a stored clean original linked as its reference with rebase true, handed to Story Atom. A cast member\'s sheet is then drawn from that picture. ' +
-    'Optional safety "clean" records the Studio\'s safety look (needed for anyone who may be under eighteen). Does not generate, approve spending or write the graph.',
+    'Does not generate, approve spending or write the graph.',
   run: importExplorationImage,
 };
