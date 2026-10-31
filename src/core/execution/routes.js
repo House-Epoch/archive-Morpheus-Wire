@@ -1,7 +1,8 @@
 // The route table (docs/samo 04 + 12 MEDIA WIRING, DECIDED · MODEL ROUTES): which model makes which generation, at what
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
-//   Nano Banana 2.1       EVERY image (Nik 2026-10-29 22:45 MST: everything except exploration), thinking_level high: cast turnaround
+//   Nano Banana 2.1       EVERY image (Nik 2026-10-29 22:45 MST: everything except exploration), made on Replicate google/nano-banana-2.1
+//                         with Google web and image search grounding (Nik 2026-10-31, replicate-images.js), thinking_level high: cast turnaround
 //                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
 //                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
 //                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
@@ -25,13 +26,18 @@ const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 const aspectArgs = ratio => (ratio === 'workspace' ? {} : { aspect_ratio: ratio });
 // Nik 2026-10-29 22:45 MST: Nano Banana 2.1, high thinking, medium quality; 2026-10-30: "1k high thinking". Higgsfield's
 // nano_banana_2_1 takes thinking_level (minimal | medium | high, default medium) and resolution (1k | 2k | 4k, default 1k); it has
-// NO quality field and no `thinking` field (Higgsfield models_explore, checked 2026-10-29). Every Nano route is 1k, high.
+// NO quality field and no `thinking` field (Higgsfield models_explore, checked 2026-10-29). Replicate's google/nano-banana-2.1 (Nik
+// 2026-10-31, replicate-images.js) takes resolution 1K | 2K | 4K and no thinking level.
+// Nik 2026-10-31 RESOLUTION: 1k for every image route by default; character reference sheets (the cast turnaround and its edits) 2k;
+// storyboards 2k.
 export const NANO_ARGS = Object.freeze({ thinking_level: 'high', resolution: '1k' });
+const SHEET = { resolution: '2k' };
 const nanoArgs = (ratio, extra = {}) => ({ ...NANO_ARGS, ...aspectArgs(ratio), ...extra });
 // A text-only (or single-input) Nano Banana 2.1 image with no fallback: the routes that were Seedream 5 Flash until 2026-10-29.
-const text = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio), fallback: null, ...extra });
+// args: route arguments over the Nano defaults (a 2k sheet).
+const text = (ratio, extra = {}, args = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio, args), fallback: null, ...extra });
 // Nik 2026-10-18: Nano Banana 2.1 for every edit / multi-ingredient image, even at 1.5 vs GPT medium.
-const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio), fallback: GPT, fallback_args: { variant: 'flare', quality: 'high', ...aspectArgs(ratio) },
+const edit = (ratio, extra = {}, args = {}) => ({ ...IMAGE, model: NANO, args: nanoArgs(ratio, args), fallback: GPT, fallback_args: { variant: 'flare', quality: 'high', ...aspectArgs(ratio) },
   ...(ratio === 'workspace' ? { aspect: 'workspace' } : {}), ...extra });
 // Source sizes (Figma 413:2401): cast/location views 16:9 2048×1152, icon and prop 1:1 2048×2048. Recorded as `size` on the
 // route; the provider tool takes aspect_ratio, not a pixel size, so `size` is not sent with the job.
@@ -42,7 +48,7 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 // the clip's one automatic dialogue extension remains (03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
   // Round 2 (Nik): an EDIT call on the service template; the inputs are set in prepareProviderJob (orderPresetInputs).
-  cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
+  cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }, SHEET),
   // CAST SHEET BY CELLS (EJ 2026-10-26): seven low-quality OpenAI pictures, one per cell of the cast guide, run by code
   // (compose/cast-cells.js), not a provider job; priced per picture (cells x the table price, EJ: 0.1 credit each). Since Nik's
   // 2026-10-29 Nano Banana rule a wave no longer picks it (waves.js): the cast sheet is cast_turnaround again. Kept for its history.
@@ -52,11 +58,11 @@ export const ROUTES = Object.freeze({
   // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input.
   // aspect 'grid': the canvas is the ratio of cols × rows for the cell count (propGridShape), set at prepare.
   prop_grid: text('workspace', { aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 }),
-  identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }, SHEET),
+  cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }, SHEET),
+  person_age: edit('16:9', { wave: 'references', max_jobs: 2 }, SHEET),
+  wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }, SHEET),
+  condition: edit('16:9', { wave: 'references', max_jobs: 2 }, SHEET),
   // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid). A single per-state
   // job is refused by routeOf (prop_state_via_grid); the entry stays so the table names the refused route.
   prop_mode: { ...edit('1:1', { wave: null, size: SQUARE, max_jobs: 2 }), refused: 'prop_state_via_grid' },
@@ -83,7 +89,7 @@ export const ROUTES = Object.freeze({
   // The card's "Make this change" press is its approval (POST /internal/job_approve). Never in a wave; no fallback, so 1.5 credits is the price.
   cast_edit: text('1:1', { wave: null, size: SQUARE, max_jobs: 1 }),
   // One 16:9 generation per board, 2016×1134 (2×2 cells of 1008×567), then dissected into four frames (04 Storyboard; Nik 2026-10-31).
-  storyboard: edit('16:9', { wave: 'storyboards', size: '2016x1134', max_jobs: 2 }),
+  storyboard: edit('16:9', { wave: 'storyboards', size: '2016x1134', max_jobs: 2 }, SHEET),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 16:9 2×2 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
@@ -147,17 +153,4 @@ export function providerArguments(name, extra = {}, { fallback = false } = {}) {
   if (!r) return null;
   if (fallback && !r.fallback) return null;
   return { tool: r.tool, prompt_field: 'params.prompt', arguments: { params: fallback ? { model: r.fallback, ...r.fallback_args, ...extra } : { model: r.model, ...r.args, ...extra } } };
-}
-
-// Cheaper Nano Banana 2.1 provider selector (Nik 2026-10-27, D-20261027-046 & D-20261027-049):
-// - 4K grids ($0.099 / 3.0 credits vs Replicate $0.136+): Higgsfield API nano_banana_2_1
-// - 2K resolution ($0.066 / 2.0 credits tie): Higgsfield API nano_banana_2_1
-// - 1K multi-image edits (with image_references): Higgsfield API nano_banana_2_1 ($0.0495 / 1.5 credits)
-// - 1K single-image text-only upgrade (no reference images): Replicate google/nano-banana-2.1 ($0.034 vs $0.0495)
-export function selectNanoBananaProvider({ resolution = '1k', hasReferenceImages = false } = {}) {
-  const res = String(resolution || '1k').toLowerCase();
-  if (res === '4k' || res === '2k' || hasReferenceImages) {
-    return { provider: 'higgsfield', model: NANO, resolution: res };
-  }
-  return { provider: 'replicate', model: 'google/nano-banana-2.1', resolution: '1k' };
 }

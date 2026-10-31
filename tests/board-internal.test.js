@@ -144,7 +144,7 @@ test('a storyboard is priced as its frames: count and price per frame, never as 
   const item = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six });
   assert.equal(item.frames, 4);
   assert.equal(item.credits_per_frame, round2(item.credits / 4));
-  assert.equal(item.credits, 1.5, 'one 16:9 generation per board');
+  assert.equal(item.credits, 2, 'one 16:9 2k generation per board (Nik 2026-10-31: storyboards 2k)');
   assert.match(item.label, / · storyboard/, 'the label names a storyboard');
   const unknown = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board' });
   assert.equal(unknown.frames, undefined, 'no frame count is invented when the board does not say');

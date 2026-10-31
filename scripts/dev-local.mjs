@@ -21,8 +21,10 @@
 //     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's tools (media_import_url, generate_image, generate_video,
 //     jobs_wait) at http://127.0.0.1:<PORT>/dev/higgsfield-platform/mcp on top of the platform REST API the Studio uses
 //     (POST marketing-studio/image/flare, GET requests/{id}/status, POST files/generate-upload-url), and Higgsfield
-//     discovery points there. Every image route runs as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY, default
-//     medium). Video routes (Seedance 2.5, 480p) go to POST bytedance/seedance-2.5/reference-to-video on the same platform API;
+//     discovery points there. With REPLICATE_API_TOKEN set, every Nano Banana 2.1 image route is made on Replicate
+//     google/nano-banana-2.1 by the app itself (src/core/execution/replicate-images.js, both search groundings on), as in production;
+//     the other image routes, and nano routes without that token, run as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY,
+//     default high). Video routes (Seedance 2.5, 480p) go to POST bytedance/seedance-2.5/reference-to-video on the same platform API;
 //     Replicate is used only with DEV_VIDEO_PROVIDER=replicate (needs REPLICATE_API_TOKEN). Audio routes are refused at prepare
 //     unless OPENAI_API_KEY enables the dev voiceover. The rest of the pipeline is the real one: route table,
 //     waves, APPROVE, queue, input bridge, output vetting, dissecting and linking. A real sign-in replaces it: open
@@ -190,6 +192,8 @@ const appEnv = {
   QUEUE_RUNNER_ENABLED: 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
   ...(keys.service ? { SERVICE_TOKEN: keys.service } : {}),
   ...(keys.openai ? { OPENAI_API_KEY: keys.openai, ...(env.OPENAI_IMAGE_MODEL ? { OPENAI_IMAGE_MODEL: env.OPENAI_IMAGE_MODEL } : {}) } : {}),
+  // Nano Banana 2.1 image routes on Replicate (the app's own path, the same as production).
+  ...(keys.replicate ? { REPLICATE_API_TOKEN: keys.replicate } : {}),
   ...(keys.openai ? { WHISPER_URL: 'https://api.openai.com/v1/audio/transcriptions', WHISPER_API_KEY: keys.openai, WHISPER_MODEL: env.WHISPER_MODEL || 'whisper-1' } : {}),
   ...(env.FFMPEG_PATH ? { FFMPEG_PATH: env.FFMPEG_PATH } : {}),
   ...(env.FFPROBE_PATH ? { FFPROBE_PATH: env.FFPROBE_PATH } : {}),

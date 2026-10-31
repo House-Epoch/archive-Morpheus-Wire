@@ -1,8 +1,9 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
-import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
+import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
+import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
+import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
@@ -341,6 +342,8 @@ export async function prepareProviderJob(ctx, p) {
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
       kind: 'morpheus.provider_request/v2', provider: p.provider, route: p.route, tool: p.tool, tool_description: tool.description || '',
       arguments: args, schema_hash: toolContractHash(tool),
+      // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
+      ...(ctx.replicate && p.tool === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
       // The board a gated clip was approved under: the automatic extension is gated on the same board later.
@@ -369,13 +372,16 @@ export async function executeProviderJob(ctx, p) {
     if (!tool || toolContractHash(tool) !== existing.spec.schema_hash) throw fail('provider_contract_changed', 409);
     validateProviderArguments(tool, existing.spec.arguments);
     // Inputs reach the provider only now, for an approved job, seconds before dispatch (signed URLs last five minutes).
-    const bindings = await bridgeInputs(ctx, session, tools, existing, execute);
+    const replicate = viaReplicate(ctx, existing.spec);
+    const bindings = await bridgeInputs(ctx, session, tools, existing, execute, replicate ? { upload: url => ctx.replicate.upload(url) } : {});
     const args = dispatchArguments(existing.spec, bindings);
     validateProviderArguments(tool, args);
+    // The Replicate input is checked here too (ratio, resolution, input count), so a refused shape never reaches the claim.
+    if (replicate) nanoBananaInput(args.params, inputUrls(args.params));
     // Credentials, tool discovery, input binding and argument checks all happen BEFORE claiming.
     const claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
     try {
-      const response = await session.call(claimed.spec.tool, args);
+      const response = replicate ? await ctx.replicate.submit(args.params) : await session.call(claimed.spec.tool, args);
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response }));
     } catch {
       // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
@@ -517,12 +523,15 @@ export async function collectProviderJob(ctx, p) {
   if (job.state === 'provider_failed' || job.state === 'ingested') return jobResult(job);
   if (job.state !== 'response_received') throw fail('invalid_state', 409);
   const io = ioFor(job.spec.provider);
-  const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
+  const replicate = viaReplicate(ctx, job.spec);
+  const receipt = replicate ? payloadOf(job.response) : null;
+  const ids = replicate ? (isPredictionId(receipt?.job_id) ? [receipt.job_id] : []) : receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
     if (job.response?.isError) return failedAtProvider(ctx, p, job, 'provider_reported_error');
     throw fail('provider_receipt_unrecognized', 502);
   }
-  const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
+  // A Replicate prediction is read with GET /v1/predictions/{id} (reads only); everything else with the provider's own status tool.
+  const statuses = replicate ? await ctx.replicate.statuses(ids) : await ctx.providers.session(providerFor(job.spec.provider), ctx.owner, async session => {
     const poll = (await session.tools()).find(t => t.name === io.pollTool);
     if (!poll) throw fail('provider_tool_not_found', 404);
     const args = { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: Math.min(p.wait_seconds ?? 0, io.maxWaitSeconds) };

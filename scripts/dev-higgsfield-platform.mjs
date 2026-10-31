@@ -12,8 +12,10 @@
 //                                 (no Higgsfield credentials on that PUT). Returns { media_id: hfp_<32 hex> } for its public_url.
 //                                 Runs only inside execute_provider_job for an approved job, as with Higgsfield's MCP.
 //   generate_image {params}       POST {base}/marketing-studio/image/flare {prompt, aspect_ratio, resolution, quality, image_urls}
-//                                 (THE PAID CALL). Every image route goes to this one endpoint (GPT Image 2.5 Flare): the route's
-//                                 model is not available on this path and is logged as substituted. resolution 4k/2k -> 2k,
+//                                 (THE PAID CALL). Every image route that reaches this adapter goes to this one endpoint (GPT Image
+//                                 2.5 Flare): the route's model is not available on this path and is logged as substituted. Nano Banana
+//                                 2.1 jobs do not reach it when REPLICATE_API_TOKEN is set: the app sends them to Replicate
+//                                 google/nano-banana-2.1 (src/core/execution/replicate-images.js, Nik 2026-10-31). resolution 4k/2k -> 2k,
 //                                 1k -> 1k; quality from params, else DEV_HF_FLARE_QUALITY (default high). Returns
 //                                 { job_id: <request_id> }, the receipt Morpheus records.
 //   jobs_wait {jobs, timeout_seconds}  GET {base}/requests/{request_id}/status (free), mapped to Higgsfield's jobs_wait shape.

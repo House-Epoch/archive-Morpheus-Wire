@@ -38,16 +38,16 @@ MCP catalog ids.
 
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
-| `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | — | — |
+| `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | — | — |
 | `prop_base` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
 | `prop_grid` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 
 `prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
-| `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `cast_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `person_age` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `wardrobe` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `condition` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `cast_state` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `condition` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `prop_mode` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `location_draft` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | — | — |
 | `location_icon` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
@@ -57,7 +57,7 @@ MCP catalog ids.
 | `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
@@ -73,8 +73,11 @@ Notes that change what you tell the person:
   one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
   can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
-- Every image route is Nano Banana 2.1 at `resolution=1k` with `thinking_level=high` (owner rule, 2026-10-29: every image except
-  exploration; 2026-10-30: "1k high thinking"). Higgsfield's `nano_banana_2_1` has no `quality` field.
+- Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration), at
+  `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) and storyboards at `resolution=2k`
+  (owner rule, 2026-10-31). Higgsfield's `nano_banana_2_1` has no `quality` field. With the service's Replicate key set, every
+  Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on
+  (owner rule, 2026-10-31); the job, its approval and its price are the same.
 - A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
   reference as image 2 and the person's approved portrait as image 3 when there is one. The `cast_cells` code route (seven OpenAI
   pictures) stays in the code for its history; a wave no longer picks it.

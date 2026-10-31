@@ -20,6 +20,7 @@ import { internalRoutes } from './internal.js';
 import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { openaiImages } from './execution/openai-images.js';
+import { replicateImages } from './execution/replicate-images.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 import { withWorkspace } from './intake.js';
@@ -71,7 +72,7 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images } = {}) {
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
@@ -79,6 +80,8 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   transcribe ??= whisperTranscriber(env);
   // OpenAI Images for the cast sheet cells (execution/openai-images.js); null when OPENAI_API_KEY is not set.
   images ??= openaiImages(env);
+  // Nano Banana 2.1 on Replicate for every nano image route (execution/replicate-images.js); null when REPLICATE_API_TOKEN is not set.
+  replicate ??= replicateImages(env, globalThis.fetch, log);
   trimTail ??= ffmpegTail(env);
   runFfmpeg ??= ffmpegRunner(env);
   // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
@@ -131,7 +134,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, log };
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

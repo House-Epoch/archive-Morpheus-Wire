@@ -78,7 +78,7 @@ test('fC: waveItems prices the references wave without the reused state (no job,
   const ctx = { owner: OWNER, storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
   const out = await waveItems(ctx, PROJECT, WS, 'references');
   assert.deepEqual(out.items.map(i => i.node), ['state_red']);
-  assert.equal(out.items[0].credits, 1.5, 'the one state still left is priced');
+  assert.equal(out.items[0].credits, 2, 'the one state still left is priced (a 2k character sheet edit)');
   assert.deepEqual(out.reused, [{ node: 'state_wet', source: 'state_wet_twin' }, { node: 'state_wet_twin', source: 'state_wet_twin' }]);
 });
 
@@ -86,10 +86,10 @@ test('fC: waveItems prices the references wave without the reused state (no job,
 test('fE: a required item with a route prices by that route (identity variant on a cast slot); without one, by its slot', async () => {
   const variant = priceSlot(WS, { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' });
   assert.equal(variant.route, 'identity_variant');
-  assert.equal(variant.credits, 1.5);
+  assert.equal(variant.credits, 2);
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'reference' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1.5);
+  assert.equal(base.credits, 2);
   const required = [
     { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' },
     { node: 'prop_locket', slot: 'prop_base', route: 'prop_base', kind: 'reference' },
@@ -98,7 +98,7 @@ test('fE: a required item with a route prices by that route (identity variant on
   const ctx = { owner: OWNER, storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
   const out = await waveItems(ctx, PROJECT, WS, 'references');
   assert.deepEqual(out.items.map(i => i.route), ['identity_variant', 'prop_base', 'prop_grid']);
-  assert.equal(out.items[0].credits, 1.5);
+  assert.equal(out.items[0].credits, 2, 'a 2k character sheet edit (Nik 2026-10-31)');
 });
 
 // ---------------------------------------------------------------- fB: the prop slice fills the prop routes (presetFields)

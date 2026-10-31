@@ -224,11 +224,11 @@ test('item 6: an identity variant is priced as its own edit route, with its pare
   const variant = priceSlot(WS, { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' });
   assert.equal(variant.route, 'identity_variant');
   assert.equal(variant.model, 'nano_banana_2_1');
-  assert.equal(variant.credits, 1.5);
+  assert.equal(variant.credits, 2);
   assert.equal(variant.parent, 'character_julie');
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1.5);
+  assert.equal(base.credits, 2);
   assert.equal(base.parent, undefined);
 });
 
