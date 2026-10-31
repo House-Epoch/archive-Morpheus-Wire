@@ -512,9 +512,9 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids. ground: attach grounding media to a slot. Grounding media, e.g. from SpatialLang, if applicable.',
+    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids. ground: grounding media to a slot. Grounding media, e.g. from SpatialLang, if applicable.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'ground'] },
-      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'For ground. Place: top_down, left, right. Time point: frame; media: a video on the first time point of the clips. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'For ground. Place: top_down, left, right. Time point: frame; media: a video on the first clip time point. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
