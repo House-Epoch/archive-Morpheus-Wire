@@ -960,7 +960,7 @@ Enters at STORE as identity/base or state.
 **[TEXT]** Input 1 = template · then tagged references (cast, location, props) · style sentence.  
 Preset prompt + agent's form → all six scenes painted into the cells in ONE image.
 
-**[TEXT]** Program cuts at the known lines → 6 frames. Agent + person review each.  
+**[TEXT]** Program cuts at the known lines → 4 frames. Agent + person review each.  
 Rejected frame → sent alone to edit (with its references) → back. Approved frames wait.
 
 **[TEXT]** ICON
@@ -1046,8 +1046,8 @@ Rejected frame → sent alone to edit (with its references) → back. Approved f
 **[TEXT]** scene 6
 
 **[STICKY GREEN]** DECISION · DETERMINISTIC BOARD FILL  
-1 time point = 1 frame = 5 seconds.  
-Each board = up to 6 consecutive time points in story order → one clip ≤ 30 s.  
+1 time point = 1 frame = 8 seconds.  
+Each board = up to 4 consecutive time points in story order → one clip ≤ 30 s (last time point 6 s).  
 Every frame shows its time point as an image = the reference board.  
 (Beat recognition parked.)
 
@@ -1148,7 +1148,7 @@ Cast slots ×18: 234 × 416 = 9:16 · 3 px gaps · 6 across × 3 down
 Location top-down: 1419 × 798 = 16:9 (± 0.1 px)  
   
 GENERATION TEMREFERENCE (input to one-shot edit)  
-Canvas 3024 × 1296 = 21:9 · 3×2 cells of 1008 × 648  
+Canvas 2016 × 1134 = 16:9 · 2×2 cells of 1008 × 567  
 Program trims 40 px top + 41 px bottom of each → 1008 × 567 = 16:9  
 then upscales to 1088 × 612 for the board  
   
@@ -1272,7 +1272,7 @@ Prop 1:1 · 2048 × 2048
 
 **[TEXT]** EVAN · BAR TOP
 
-**[TEXT]** cut at known cell boxes → 6 frames + auto checks
+**[TEXT]** cut at known cell boxes → 4 frames + auto checks
 
 **[TEXT]** 6 Review with person
 
@@ -1304,7 +1304,7 @@ Prop 1:1 · 2048 × 2048
 
 **[TEXT]** 8 Board = final checkpoint
 
-**[TEXT]** READ ORDER  1 → 2 → 3  then  4 → 5 → 6  (left to right, top row first)
+**[TEXT]** READ ORDER  1 → 2  then  3 → 4  (left to right, top row first)
 
 **[TEXT]** last place to change anything before video. Approved board → clip.
 
@@ -1327,7 +1327,7 @@ Prop 1:1 · 2048 × 2048
 
 **[TEXT]** D2 · DIRECTOR BOARD SPEC v1 (replaces D)
 
-**[TEXT]** Template canvas 21:9 (e.g. 3024×1296) · 3×2 cells ≈14:9 → program trims each to 16:9 on dissect · Board = 21:9 frames area + right sidebar
+**[TEXT]** Template canvas 16:9 (2016×1134) · 2×2 cells of 16:9 → the frame is the whole cell inside the guide lines · Board = 21:9 frames area + right sidebar
 
 **[TEXT]** CAST 1 · A
 
@@ -1429,11 +1429,11 @@ Prop 1:1 · 2048 × 2048
 
 **[TEXT]** SOURCE (verbatim, this time point): Evan slides the glass down the bar top, eyes on the door, as rain hammers the window behind Mara…
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
 **[TEXT]** CAST 7 · A
 
@@ -1547,11 +1547,11 @@ Prop 1:1 · 2048 × 2048
 
 **[TEXT]** SOURCE (verbatim, this time point): Evan slides the glass down the bar top, eyes on the door, as rain hammers the window behind Mara…
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
-**[TEXT]** time point time_point_00xx · 5 s
+**[TEXT]** time point time_point_00xx · 8 s
 
 **[TEXT]** 1 CAST — rearranged pieces in 1479 × 1274
 
@@ -2088,8 +2088,8 @@ flags ≥50% read out; user confirms in navigator
 - ARROW: APPROVED? → LOCATION · 3 gens draft top-down → perspective icon → final  [label: yes]
 - ARROW: APPROVED? → PROP GRID 1:1 cell per state → crop cells [label: yes]
 - ARROW: FIX ANY? → PLAN + PRICE = code provider execution is not a prompt; coun [label: yes]
-- ARROW: FIX ANY? → DETERMINISTIC BOARD FILL 1 time point = 1 frame = 5 s · 6 pe [label: no]
-- ARROW: STORYBOARD APPROVED? (user never sees 'director board') → DETERMINISTIC BOARD FILL 1 time point = 1 frame = 5 s · 6 pe [label: no]
+- ARROW: FIX ANY? → DETERMINISTIC BOARD FILL 1 time point = 1 frame = 8 s · 4 pe [label: no]
+- ARROW: STORYBOARD APPROVED? (user never sees 'director board') → DETERMINISTIC BOARD FILL 1 time point = 1 frame = 8 s · 4 pe [label: no]
 - ARROW: STORYBOARD APPROVED? (user never sees 'director board') → VIDEO CLIP ≤ 30 s [18] inputs: director board → location → c [label: yes]
 
 
@@ -2250,7 +2250,7 @@ flag before the person sees it
 cast · location · prop · cap 9 · priority-drop
 
 **[BOX]** DETERMINISTIC BOARD FILL  
-1 time point = 1 frame = 5 s · 6 per board
+1 time point = 1 frame = 8 s · 4 per board
 
 **[BOX YELLOW]** VIDEO CLIP ≤ 30 s [18]  
 inputs: director board → location → cast → prop · NO style ref
@@ -2264,9 +2264,9 @@ deterministic crop tool
 **[BOX GREEN]** link_node_media  
 icon · reference · state · board
 
-**[BOX YELLOW]** ONE-SHOT 3×2 GRID 3024×1296  
+**[BOX YELLOW]** ONE-SHOT 2×2 GRID 2016×1134  
 inputs: layout sheet → location → cast → prop → style ref  
-6 frames in one pass
+4 frames in one pass
 
 **[BOX GREEN]** CLIP EDIT  
 plan_clip_edit
@@ -2310,13 +2310,13 @@ physical only · edit of top-down
 - ARROW: DISSECT at known lines deterministic crop tool → CAST STATES edit from own identity
 - ARROW: LOCATION · 3 gens draft top-down → perspective icon → final  → LOCATION STATES physical only · edit of top-down
 - ARROW: link_node_media icon · reference · state · board → TAGS stamped on the fly at generation only
-- ARROW: DETERMINISTIC BOARD FILL 1 time point = 1 frame = 5 s · 6 pe → ONE-SHOT 3×2 GRID 3024×1296 inputs: layout sheet → location 
-- ARROW: ONE-SHOT 3×2 GRID 3024×1296 inputs: layout sheet → location  → COMPOSE BOARD 5040×2160 (program) dialogue + verbatim · cast
+- ARROW: DETERMINISTIC BOARD FILL 1 time point = 1 frame = 8 s · 4 pe → ONE-SHOT 2×2 GRID 2016×1134 inputs: layout sheet → location 
+- ARROW: ONE-SHOT 2×2 GRID 2016×1134 inputs: layout sheet → location  → COMPOSE BOARD 5040×2160 (program) dialogue + verbatim · cast
 - ARROW: CLIP EDIT plan_clip_edit → COMIC PAGES [19] list six time points + treatment preset; fe
 - ARROW: COMIC PAGES [19] list six time points + treatment preset; fe → AUDIO [20] song A1 · clip mute · voiceover via APPROVE
 - ARROW: AUDIO [20] song A1 · clip mute · voiceover via APPROVE → ASSEMBLY = Morpheus job (code) clips in cut order · A1 · VO
 - ARROW: RE-EXECUTION + TIMELINE FFmpeg/Whisper · cost estimate (no c → CAST TURNAROUND 2048×1152 front · back · icon · eyes · trio  [label: rebuild]
-- ARROW: SHEET STITCH (code) cast · location · prop · cap 9 · priorit → ONE-SHOT 3×2 GRID 3024×1296 inputs: layout sheet → location 
+- ARROW: SHEET STITCH (code) cast · location · prop · cap 9 · priorit → ONE-SHOT 2×2 GRID 2016×1134 inputs: layout sheet → location 
 - ARROW: STYLE TRANSFER (code) core reference + workspace style ref → → SHEET STITCH (code) cast · location · prop · cap 9 · priorit
 - ARROW: AGENT REVIEW vs graph node + auto check + 1 retry flag befor → FLAG BUCKET (per project) system + user flags · every failur [label: flag]
 - ARROW: PLAN + PRICE = code provider execution is not a prompt; coun → APPROVE WIDGET (SDK) NOT YET · APPROVE · deterministic credi
@@ -2702,13 +2702,13 @@ CANONICAL: use only the SHARED CONTRACT glossary terms. WRITES: frame_flag (rege
 Use when the references are done and the person wants to see the story as frames.  
   
 1. PRESENT THE WIDGET  
-Show the storyboard widget: how many storyboards (one per 6 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.  
+Show the storyboard widget: how many storyboards (one per 4 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.  
   
 2. LET IT RUN  
-On APPROVE, everything runs on its own: each storyboard's six frames are generated in one pass, cut into six, and stored on their time points. Failures raise flags.  
+On APPROVE, everything runs on its own: each storyboard's four frames are generated in one pass, cut into four, and stored on their time points. Failures raise flags.  
   
 3. PRESENT EACH ONE  
-As each storyboard finishes, present it in its own frame review widget: six frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.  
+As each storyboard finishes, present it in its own frame review widget: four frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.  
   
 Never call them director boards to the person; those are built internally.  
   
@@ -2808,7 +2808,7 @@ No approval form in the editor: tell the person the approximate cost, then do it
 4 Hand off to RE-EXECUTION: Morpheus regenerates the stale items in order (references → storyboards → video / comic) through the same generate skills. Failures raise flags.  
   
 COST — "about X, at most Y"  
-• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — six frames in one edit — never six separate edits.  
+• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — four frames in one edit — never six separate edits.  
 • Video ESTIMATE (X, agent): before editing, sample the actual clips to find where the change really appears on screen; price only those spans.  
 • Budget ceiling is a hard stop: if spend reaches Y, pause and raise a flag.  
 • When done, show the savings: "Morpheus saved you N credits" (cost of regenerating every affected clip in full, minus what was actually spent by editing only the spans).  
@@ -3061,21 +3061,21 @@ state at T replaces base
 resolved state cell per prop at T  
 ordered by connection count, cut lowest first
 
-**[TEXT]** BOARD · 6 TIME POINTS
+**[TEXT]** BOARD · 4 TIME POINTS
 
 **[BOX]** board k = time points 6k+1 … 6k+6 (story order)  
 resolved image sets · verbatim · dialogue · style
 
 **[BOX]** TEXT PROMPT = SOURCE ONLY:  
-[STYLE LINE] Six film frames, one per cell of image 1, in order:  
-1 [verbatim source T1] … 6 [verbatim source T6]  
+[STYLE LINE] Four film frames, one per cell of image 1, in order:  
+1 [verbatim source T1] … 4 [verbatim source T4]  
   
-IMAGE 1 = SHOT LAYOUT SHEET (program-built, 3×2, 3024×1296): each cell holds ONLY that time point's GRAPH DETAILS (no source text), centered, auto-fit to the cell — less text = bigger print, more text = smaller, floor 6 px
+IMAGE 1 = SHOT LAYOUT SHEET (program-built, 2×2, 2016×1134): each cell holds ONLY that time point's GRAPH DETAILS (no source text), centered, auto-fit to the cell — less text = bigger print, more text = smaller, floor 6 px
 
 **[BOX GREEN]** GENERATED: the 6 time point SHOTS only (one bundle)  
-nano_banana_2_1 · 21:9 · 3024×1296  
+nano_banana_2_1 · 16:9 · 2016×1134  
 INPUT IMAGES: 1 SHOT LAYOUT SHEET · CAST SHEET · LOCATION SHEET · PROP SHEET · STYLE REF  
-sheets hold ONLY entities present in these 6 time points · cast cap 9
+sheets hold ONLY entities present in these 4 time points · cast cap 9
 
 **[BOX]** trim 40/41 → 6 shots 1008×567 → upscale  
 DETERMINISTIC: program builds the full DIRECTOR BOARD 5040×2160 — 6 shots + dialogue + verbatim, empty space filled with cast sidebar + location
@@ -3096,9 +3096,9 @@ REDO WHOLE SCENE: rerun the single 6-shot grid generation (one quick gen) → re
 
 **[BOX YELLOW]** VIDEO PROMPT:  
 GENRE: [genre] — [genre description]   (from graph L1)  
-One continuous shot sequence following the director board, frames 1→6.  
-0–5 s: [verbatim source T1]  5–10 s: [T2]  10–15 s: [T3]  
-15–20 s: [T4]  20–25 s: [T5]  25–30 s: [T6]  
+One continuous shot sequence following the director board, frames 1→4.  
+0–8 s: [verbatim source T1]  8–16 s: [T2]  
+16–24 s: [T3]  24–30 s: [T4] (last time point 6 s)  
 (no media style — the board carries the look · dialogue rides inside the source)
 
 **[BOX GREEN]** QUEUE: every approved DIRECTOR BOARD is queued for video  
@@ -3115,7 +3115,7 @@ REDO: same board + same prompt (one gen) · flag bucket delivers it
 
 **[TEXT]** COMIC PAGE
 
-**[BOX]** the same 6 time points as a board: graph fields · verbatim source (dialogue inside) · resolved entities
+**[BOX]** the same 4 time points as a board: graph fields · verbatim source (dialogue inside) · resolved entities
 
 **[BOX]** PRESET (declarative, BYPASSES the board):  
 GENRE: [genre] — [genre description]  
@@ -3169,8 +3169,8 @@ redo = whole page (one gen) · flag bucket
 - ARROW: image set for T (cast crops · location icon · prop cells) → tp.refs[ ] (resolved, not stored as media)
 - ARROW: L6 EXPRESSION node: media_style (preset words + description) → board k = time points 6k+1 … 6k+6 (story order) resolved ima [label: style]
 - ARROW: tp.refs[ ] (resolved, not stored as media) → board k = time points 6k+1 … 6k+6 (story order) resolved ima [label: 6 resolved sets]
-- ARROW: board k = time points 6k+1 … 6k+6 (story order) resolved ima → TEXT PROMPT = SOURCE ONLY: [STYLE LINE] Six film frames, one
-- ARROW: TEXT PROMPT = SOURCE ONLY: [STYLE LINE] Six film frames, one → GENERATED: the 6 time point SHOTS only (one bundle) nano_ban
+- ARROW: board k = time points 4k+1 … 4k+4 (story order) resolved ima → TEXT PROMPT = SOURCE ONLY: [STYLE LINE] Four film frames, one
+- ARROW: TEXT PROMPT = SOURCE ONLY: [STYLE LINE] Four film frames, one → GENERATED: the 4 time point SHOTS only (one bundle) nano_ban
 - ARROW: GENERATED: the 6 time point SHOTS only (one bundle) nano_ban → trim 40/41 → 6 shots 1008×567 → upscale DETERMINISTIC: progr
 - ARROW: trim 40/41 → 6 shots 1008×567 → upscale DETERMINISTIC: progr → tp.frame (each T): ORIGINAL stored → ported into the DIRECTO
 - ARROW: tp.frame (each T): ORIGINAL stored → ported into the DIRECTO → approved board · 6 verbatim · dialogue [label: approved board]
@@ -3183,7 +3183,7 @@ redo = whole page (one gen) · flag bucket
 - ARROW: LOCATION SHEET 1 dollhouse top-down (main location) — always → GENERATED: the 6 time point SHOTS only (one bundle) nano_ban
 - ARROW: PROP SHEET resolved state cell per prop at T ordered by conn → GENERATED: the 6 time point SHOTS only (one bundle) nano_ban
 - ARROW: STYLE REFERENCE SHEET L6 style ref (unchanged) → GENERATED: the 6 time point SHOTS only (one bundle) nano_ban
-- ARROW: the same 6 time points as a board: graph fields · verbatim s → PRESET (declarative, BYPASSES the board): GENRE: [genre] — [
+- ARROW: the same 4 time points as a board: graph fields · verbatim s → PRESET (declarative, BYPASSES the board): GENRE: [genre] — [
 - ARROW: PRESET (declarative, BYPASSES the board): GENRE: [genre] — [ → gpt_image_2_5 (flare, high) · fallback nano_banana_2_1 · 2:3
 - ARROW: gpt_image_2_5 (flare, high) · fallback nano_banana_2_1 · 2:3 → one finished comic page (not dissected)
 - ARROW: one finished comic page (not dissected) → page.media (original) · WebP preview to user redo = whole pa
@@ -3238,7 +3238,7 @@ OPEN PLANNING GAPS
 
 **[BOX YELLOW]** time of day → L2 node (active at T)
 
-**[BOX RED]** board slot (6 × 5 s)
+**[BOX RED]** board slot (4 × 8 s)
 
 **[BOX GREEN]** CAST
 
@@ -3369,7 +3369,7 @@ preset trial across generic scenes → person picks
 - ARROW: TIME POINT → location →
 - ARROW: TIME POINT → cast present →
 - ARROW: TIME POINT → time of day → L2 node (active at T)
-- ARROW: TIME POINT → board slot (6 × 5 s)
+- ARROW: TIME POINT → board slot (4 × 8 s)
 - ARROW: PROJECT → CAST
 - ARROW: CAST → id · NAME
 - ARROW: CAST → billing_order
@@ -3425,7 +3425,7 @@ preset trial across generic scenes → person picks
 
 ---
 
-## FRAME REVIEW WIDGET (SDK) — per board, 6 frames
+## FRAME REVIEW WIDGET (SDK) — per board, 4 frames
 
 **[TEXT]** FRAME REVIEW WIDGET — status: RED (to build)
 
@@ -3547,10 +3547,10 @@ only this output affected
 
 **[BOX]** IMAGE EDIT ROUTE  
 frame/panel as image 1 + change  
-storyboards edited 6 frames per board
+storyboards edited 4 frames per board
 
 **[BOX]** COST CALCULATOR  
-images exact · video estimate from linked 5 s windows
+images exact · video estimate from linked 8 s windows
 
 **[BOX]** REMOVED (Oct 19)  
 no budget ceiling
@@ -3741,7 +3741,7 @@ auto checks · 1 retry
 **[BOX RED]** SHEET STITCH (code)  
 cast · location · prop · cap 9 · priority-drop
 
-**[BOX RED]** Shot layout sheet → nano 21:9  
+**[BOX RED]** Shot layout sheet → nano 16:9  
 inputs: layout · loc · cast · prop · style ref  
 cut 6 · director board (internal)
 
@@ -3792,13 +3792,13 @@ linked to graph nodes
 - ARROW: Reference batch: route table turnaround · 3-step location ·  → FLAG BUCKET {id, source, kind, target, status}
 - ARROW: STORAGE: full-res originals + CDN WebP linked to graph nodes → SHEET STITCH (code) cast · location · prop · cap 9 · priorit
 - ARROW: GENERATE STORYBOARDS [12] → APPROVE widget
-- ARROW: APPROVE widget → Shot layout sheet → nano 21:9 inputs: layout · loc · cast · 
-- ARROW: SHEET STITCH (code) cast · location · prop · cap 9 · priorit → Shot layout sheet → nano 21:9 inputs: layout · loc · cast · 
-- ARROW: L6 MEDIA STYLE node media_style + style_ref → per workspace; → Shot layout sheet → nano 21:9 inputs: layout · loc · cast · 
-- ARROW: Shot layout sheet → nano 21:9 inputs: layout · loc · cast ·  → FRAME REVIEW widget ↻ regenerate (= approval) · ✎ edit · kee
+- ARROW: APPROVE widget → Shot layout sheet → nano 16:9 inputs: layout · loc · cast · 
+- ARROW: SHEET STITCH (code) cast · location · prop · cap 9 · priorit → Shot layout sheet → nano 16:9 inputs: layout · loc · cast · 
+- ARROW: L6 MEDIA STYLE node media_style + style_ref → per workspace; → Shot layout sheet → nano 16:9 inputs: layout · loc · cast · 
+- ARROW: Shot layout sheet → nano 16:9 inputs: layout · loc · cast ·  → FRAME REVIEW widget ↻ regenerate (= approval) · ✎ edit · kee
 - ARROW: FRAME REVIEW widget ↻ regenerate (= approval) · ✎ edit · kee → Review frames
 - ARROW: Review frames → FRAME EDIT [10]
-- ARROW: FRAME EDIT [10] → Shot layout sheet → nano 21:9 inputs: layout · loc · cast · 
+- ARROW: FRAME EDIT [10] → Shot layout sheet → nano 16:9 inputs: layout · loc · cast · 
 - ARROW: GENERATE VIDEO [18] · COMIC [19] · AUDIO [20] → APPROVE widget · KEEP / REDO per output
 - ARROW: APPROVE widget · KEEP / REDO per output → Seedance clips (dir board · loc · cast · prop) comic gpt_ima
 - ARROW: Seedance clips (dir board · loc · cast · prop) comic gpt_ima → Seedance · GPT Image · ElevenLabs
@@ -3811,7 +3811,7 @@ linked to graph nodes
 - ARROW: EDITOR [24] scope → A local / B slice → STALE marks + version history
 - ARROW: STALE marks + version history → RE-EXECUTION · timeline (FFmpeg/Whisper) cost estimate
 - ARROW: RE-EXECUTION · timeline (FFmpeg/Whisper) cost estimate → Reference batch: route table turnaround · 3-step location · 
-- ARROW: RE-EXECUTION · timeline (FFmpeg/Whisper) cost estimate → Shot layout sheet → nano 21:9 inputs: layout · loc · cast · 
+- ARROW: RE-EXECUTION · timeline (FFmpeg/Whisper) cost estimate → Shot layout sheet → nano 16:9 inputs: layout · loc · cast · 
 - ARROW: RE-EXECUTION · timeline (FFmpeg/Whisper) cost estimate → Seedance clips (dir board · loc · cast · prop) comic gpt_ima
 - ARROW: STALE marks + version history → GRAPH L1–L6 cast · location · prop · time point · dialogue ·
 - ARROW: PROJECT NAVIGATOR states + flags visible → Talk / answer questions
@@ -3868,7 +3868,7 @@ SHARED CONTRACT v0.1 → see contract section
 project — container: one core, many workspaces  
 core — graph + all references + all media; only place truth lives  
 workspace — ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale  
-time point (time_point_0001) — one moment = one frame = 5 s  
+time point (time_point_0001) — one moment = one frame = 8 s  
 board — 6 consecutive time points. User says "storyboard"; code says director-boards  
 identity — base look of a cast member; age variant = new identity  
 state — differences only, pinned to time point IDs  
@@ -3910,7 +3910,7 @@ MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
 14. USURPER (media jobs only): the newest request for the same output wins; an older one still queued is cancelled; one already running finishes and is kept in version history.  
 15. born_from may be PENDING until the living stage; validator enforces it after.  
 16. One location per board (split at location change; sublocations stay on parent board). Cast sheet = only that board's cast, cap 9, drop lowest billing.  
-17. 25 words = 1 time point = 5 s (hard). Whisper checks dialogue; one automatic extend (last 2–3 s as input, prefix "Finish scene dialogue.") covered by the clip's APPROVE; still missing → flag, wait for approval.  
+17. 25 words = 1 time point = 8 s (hard). Whisper checks dialogue; one automatic extend (last 2–3 s as input, prefix "Finish scene dialogue.") covered by the clip's APPROVE; still missing → flag, wait for approval.  
 18. Tagged image (label burned in) feeds generation; clean copy is what the person sees + downloads. Store both.
 
 **[BOX]** CAST FORM: id character_<name> · name · appearance · marks[] · identity_of(character id|null)   (billing = counted by code)  
@@ -4285,7 +4285,7 @@ CLAUDE · OCT 19 — review holes closed (specs pushed on samo, both repos)
 • born_from pending until living stage  
 • no ceiling / savings / credit tracking  
 • one location per board; cast sheet cap 9  
-• 25 words = 5 s; Whisper check + one auto extend, then flag  
+• 25 words = 8 s; Whisper check + one auto extend, then flag  
 • first-write-wins nodes / newest-wins media jobs  
 • Story Atom owns projects + users; two connectors; web-home = gateway + OAuth  
 • Story Atom down → hold + reconnecting + flag  

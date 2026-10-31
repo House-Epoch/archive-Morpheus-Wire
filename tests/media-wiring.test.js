@@ -198,7 +198,7 @@ test('item 4: the storyboard prompt is the style sentence, then the scene edit b
   await prepareProviderJob(h.ctx, prep('storyboard', { dissect, graph: { style_line: 'Hand-inked noir.' } }));
   assert.equal(h.spec().arguments.params.prompt, 'Hand-inked noir. ' + boardEditPrompt({ frames: [
     { action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
-  assert.equal(h.spec().arguments.params.aspect_ratio, '21:9');
+  assert.equal(h.spec().arguments.params.aspect_ratio, '16:9');
   assert.equal(h.spec().inputs, undefined, 'the inputs come from compose_board_sheets, not the prompt');
   assert.equal(boardEditPrompt({ frames: [{ action: 'Evan waits', speaker: 'EVAN', line: 'Hi.' }] }),
     'Edit image, maintain guided cells, paint all 1 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1: Evan waits. ' + P_BOARD_TAIL);
@@ -290,4 +290,32 @@ test('item 7: the three skills that paraphrased these prompts say the service bu
     const text = await readFile(new URL('../skills/' + name + '/SKILL.md', import.meta.url), 'utf8');
     assert.match(text, /service builds the prompt/i, name);
   }
+});
+
+// Video clip inputs (Nik 2026-10-31): six slots in a fixed order; the driving video is reserved and omitted cleanly when absent.
+test('timed prompt windows: 8 s per time point, the last end clamped to the 30 s clip (4 frames end 24–30)', async () => {
+  const { beatWindow } = await import('../src/core/tools/execution.js');
+  const { clipSeconds } = await import('../src/core/execution/routes.js');
+  assert.deepEqual([0, 1, 2, 3].map(i => beatWindow(i, clipSeconds(4))), [[0, 8], [8, 16], [16, 24], [24, 30]]);
+  assert.deepEqual([0, 1, 2].map(i => beatWindow(i, clipSeconds(3))), [[0, 8], [8, 16], [16, 24]], '3 frames are 24 s, no clamp');
+});
+
+test('clip inputs: director board, location, cast, prop, style reference, then the driving video (video_references) when linked', async () => {
+  const { clipInputOrder } = await import('../src/core/tools/execution.js');
+  const sheets = { location: 'media_loc', cast: 'media_cast', prop: 'media_prop' };
+  const base = { dirBoard: 'media_board', sheets, styleRef: 'media_style_ref', styleNode: 'media_style', bi: { location: { name: 'Diner' }, cast: [{ name: 'Julie' }], props: [{ name: 'Locket' }] } };
+  const six = clipInputOrder({ ...base, driving: 'media_drive' });
+  assert.deepEqual(six.inputs.map(i => [i.media_id, i.role]), [['media_board', 'image_references'], ['media_loc', 'image_references'], ['media_cast', 'image_references'],
+    ['media_prop', 'image_references'], ['media_style_ref', 'image_references'], ['media_drive', 'video_references']]);
+  assert.equal(six.inputs[4].node, 'media_style');
+  assert.deepEqual(six.orderedInputs.map(i => i.label).slice(0, 1).concat(six.orderedInputs.at(-1).label), ['Director Board', 'Driving Video']);
+  assert.ok(six.inputs.every(i => !('label' in i)), 'labels stay out of the provider inputs');
+  const five = clipInputOrder(base);
+  assert.deepEqual(five.inputs.map(i => i.media_id), ['media_board', 'media_loc', 'media_cast', 'media_prop', 'media_style_ref']);
+  assert.ok(!five.inputs.some(i => i.role === 'video_references'), 'no driving video, no placeholder');
+  const sparse = clipInputOrder({ dirBoard: 'media_board', sheets: { cast: 'media_cast' }, driving: 'media_drive' });
+  assert.deepEqual(sparse.inputs.map(i => i.media_id), ['media_board', 'media_cast', 'media_drive'], 'missing slots are skipped, never padded');
+  // The clip route accepts a video_references input (enforced by prepare through the route's video_role).
+  const { ROUTES } = await import('../src/core/execution/routes.js');
+  assert.deepEqual([ROUTES.clip.media_role, ROUTES.clip.video_role], ['image_references', 'video_references']);
 });

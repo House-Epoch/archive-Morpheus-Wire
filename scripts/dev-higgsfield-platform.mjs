@@ -26,6 +26,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { SEEDANCE_MAX_SECONDS } from '../src/core/execution/routes.js';
 
 export const PLATFORM_AS = 'dev-local:higgsfield_platform';
 export const PLATFORM_PATH = '/dev/higgsfield-platform/mcp';
@@ -177,7 +178,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
       if (m.role === 'video_references') video_urls.push(url);
       else image_urls.push(url);
     }
-    const duration = Math.min(30, Math.max(5, Math.round(Number(p.duration) || 15)));
+    const duration = Math.min(SEEDANCE_MAX_SECONDS, Math.max(8, Math.round(Number(p.duration) || 16)));
     const aspect_ratio = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'].includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
     const sanitizeSeedancePrompt = s => String(s || '')
       .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')

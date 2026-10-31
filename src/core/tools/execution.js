@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, clipSeconds, routeOf } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
@@ -49,11 +49,11 @@ const dissect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
   z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
     time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
-      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(6),
+      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(BOARD_CELLS),
     cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
     location_topdown: crop }).strict() }).strict(),
 ]);
-const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
+const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(BOARD_CELLS);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 // The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
@@ -192,6 +192,25 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
+// A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
+export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+
+// The ordered inputs of a clip (Nik 2026-10-31, six slots): 1 director board, 2 location sheet, 3 cast sheet, 4 prop sheet, 5 style reference
+// sheet, 6 driving video (reserved: SpatialLang supplies it later; omitted cleanly when absent). Missing slots are skipped, never padded.
+// orderedInputs carry the labels (the prompt's [ImageN] / [Video1] header); inputs are the provider's { media_id, role } list.
+export function clipInputOrder({ dirBoard, sheets = {}, bi = {}, styleRef = null, styleNode = null, driving = null }) {
+  const orderedInputs = [
+    ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
+    ...(sheets.location ? [{ media_id: sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
+    ...(sheets.cast ? [{ media_id: sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
+    ...(sheets.prop ? [{ media_id: sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
+    ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
+    ...(driving ? [{ media_id: driving, role: 'video_references', label: 'Driving Video' }] : []),
+  ];
+  const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
+  return { orderedInputs, inputs };
+}
+
 async function prepareClipItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const now = (bi.time_points ?? []).map(t => t.time_point);
@@ -210,17 +229,11 @@ async function prepareClipItem(ctx, p, request) {
     styleRef = gf?.style_ref ?? null;
     styleNode = gf?.media_style ?? 'media_style';
   }
-  const orderedInputs = [
-    ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
-    ...(sheets.sheets?.location ? [{ media_id: sheets.sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
-    ...(sheets.sheets?.cast ? [{ media_id: sheets.sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
-    ...(sheets.sheets?.prop ? [{ media_id: sheets.sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
-    ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
-  ];
-  const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
+  const { orderedInputs, inputs } = clipInputOrder({ dirBoard, sheets: sheets.sheets, bi, styleRef, styleNode, driving: slot('driving_video') });
+  const images = orderedInputs.filter(i => i.role === 'image_references'), driving = orderedInputs.some(i => i.role === 'video_references');
   const seconds = clipSeconds(bi.time_points?.length);
   // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
-  // five images, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
+  // five images and the driving video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
   let song = null;
   const a1 = (await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: request.workspace_id }).catch(() => null))?.a1;
   const window = a1?.media_id && typeof ctx.runFfmpeg === 'function' ? audioWindow({ offset: bi.workspace_offset, seconds, song_seconds: a1.duration_sec ?? null }) : null;
@@ -233,10 +246,11 @@ async function prepareClipItem(ctx, p, request) {
       inputs.push({ media_id, role: 'audio_references' });
     }
   }
-  const refHeader = [...orderedInputs.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
+  const refHeader = [...images.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
+    ...(driving ? ['[Video1] is the Driving Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
-    const t0 = idx * 5, t1 = (idx + 1) * 5;
+    const [t0, t1] = beatWindow(idx, seconds);
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';

@@ -125,14 +125,14 @@ payload shapes in `src/core/story-atom.js` are unchanged.
    reports only.
 3. **Compositors** (3e518e9 library, 8b50f82 wiring), `src/core/compose/`:
    - `text.js`: monospace auto-fit (largest size that fits; floor 6 px; ellipsis + `overflow` when it cannot fit).
-   - `layout-sheet.js`: shot layout sheet 3×2 at 3024×1296, each cell its time point's graph details and, last, its verbatim source (EJ 2026-10-26) (number + id,
+   - `layout-sheet.js`: shot layout sheet 2×2 at 2016×1134, each cell its time point's graph details and, last, its verbatim source (EJ 2026-10-26) (number + id,
      location, time of day, cast, props, action; never verbatim or dialogue); 1-cell 1008×567 sheet for B REGENERATE;
      2:3 panel layout sheet (1024×1536, 2 columns) for comic pages.
    - `reference-sheets.js`: time point resolve; priority-drop packer; cast sheet (only cast in the board's time points,
      cap 9 by billing, priority = crop rank across people then billing); location sheet (icon, sub-locations, top-down last
      by connection count); prop sheet (resolved cell by connection count). PNG 2048×1152.
    - `dissect.js`: turnaround A 648×1152 · B · C 752² · D/E 752×197; prop grid `ceil(√N)` × `ceil(N/cols)` at the nearest
-     supported ratio; storyboard six 1008×648 cells → trim 40/41 → 1008×567 original → 1088×612 for the board.
+     supported ratio; storyboard four 1008×567 cells → 1008×567 original → 1088×612 for the board.
    - `director-board.js`: 5040×2160 with the exact frame/band/sidebar geometry and every cast tier (1 = OPTION 2;
      2 stacked 1132×637; 3–5 column cards 491/367/293; 6 = 2×3 738×415; 7–9 front+back 234×416; 10–18 front only).
    - Wiring: `prepare_provider_job` freezes `dissect` (turnaround by default for cast_turnaround / identity_variant /
@@ -177,7 +177,7 @@ through its exact command plan and an injected runner; the real render is unveri
 5. Sheets canvas 2048×1152; usable floor = row height 288 px; images keep their ratio (letterboxed white). Sheets, layout
    sheets and the director board are internal working files (generation inputs, never listed, never tagged again).
 6. Director board placement: cast area y 56–1330; location top-down 1419×798 at (3574, 1346); frame numbers in a black
-   64 px badge; text band = dialogue, `SOURCE (verbatim, this time point)`, `time point … · 5 s`. Pieces are fit
+   64 px badge; text band = dialogue, `SOURCE (verbatim, this time point)`, `time point … · 8 s`. Pieces are fit
    (contain), never cropped; E1·E2·E3 are the head-trio strip cut in thirds.
 7. Turnaround crop placement: A and B side by side; C, D, E stacked in the right 752 px column (6 px spare at the bottom).
    A result at another size but the same ratio (±4 %) is resized first; another ratio is refused (flag).

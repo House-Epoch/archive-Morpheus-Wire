@@ -11,6 +11,7 @@ const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), story
 import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
 import { GUIDES } from './guides.js';
+import { BOARD_CELLS } from '../execution/routes.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -44,14 +45,14 @@ export async function storeDerived(ctx, project_id, { bytes, mime_type = 'image/
   return slot.media_id;
 }
 
-// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to 6 consecutive workspace time points, split where the
+// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to 4 consecutive (2×2 cells, Nik 2026-10-31) workspace time points, split where the
 // location changes. A sublocation stays on its parent location's board (parent_location names the parent).
 export function splitBoards(timePoints) {
   const boards = [];
   let current = null;
   for (const tp of timePoints) {
     const where = tp.parent_location || tp.location || null;
-    if (!current || current.time_points.length === 6 || current.location !== where) boards.push(current = { location: where, time_points: [] });
+    if (!current || current.time_points.length === BOARD_CELLS || current.location !== where) boards.push(current = { location: where, time_points: [] });
     current.time_points.push(tp.time_point);
   }
   return boards.map((b, i) => ({ board: i + 1, ...b }));
@@ -73,7 +74,7 @@ async function loadImages(ctx, project_id, images, node) {
 // The inputs of one storyboard (or one regenerated frame, or one comic page), built from the graph details the caller
 // read from Story Atom: the layout sheet, and the location, cast and prop sheets holding ONLY what appears in these time
 // points, each entity resolved to its state at the time point (04 Time point resolve). Input orders (OPEN PLANNING GAPS 4):
-// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref (execution.js prepareClipItem).
+// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref → driving video (reserved slot 6; execution.js prepareClipItem).
 // THE GRAPH IS THE SOURCE: every entity is resolved here from its graph images at its time points, and the whole board is
 // refused (references_missing) before anything is stored when one of them lacks the reference images its sheet needs.
 export async function composeBoardSheets(ctx, p) {
@@ -136,7 +137,7 @@ export async function composeBoardSheets(ctx, p) {
   const styleNode = p.media_style ?? (styleRef ? 'media_style' : null);
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
     location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_ref: styleRef, style_line: p.style_line });
-  // The video's inputs after the director board keep their own order: location → cast → prop.
+  // The video's inputs after the director board keep their own order: location → cast → prop; prepareClipItem adds the style reference sheet (5) and the driving video (6).
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
@@ -209,7 +210,7 @@ export async function dissectAfterIngest(ctx, job, file) {
       out.media.push({ cell_index: i, node: d.cells[i].node, media_id: id });
     }
   } else if (d.kind === 'storyboard') {
-    // Six frames, each linked to its own time point (snap-back), then the director board composed from them.
+    // Four frames, each linked to its own time point (snap-back), then the director board composed from them.
     const tps = d.board.time_points;
     const frames = await dissectStoryboard(file.bytes, tps.length);
     const boardFrames = [];

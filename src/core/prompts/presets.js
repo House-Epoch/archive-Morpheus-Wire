@@ -240,9 +240,9 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
 }
 
 // Spec 168:2773, line 165: "Input 1 = template · then tagged references (cast, location, props) · style sentence.
-// Preset prompt + agent's form → all six scenes painted into the cells in ONE image." Frame fields: spec line 276
+// Preset prompt + agent's form → all four scenes painted into the cells in ONE image." Frame fields: spec line 276
 // "block · seconds · per frame: action, shot, line+speaker"; dialogue format line 185 'EVAN: "Dialogue line for this beat."'.
-// INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 6 frames.
+// INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 4 frames.
 // A frame's dialogue is a list of { speaker, line } (a storyboard's text bands), or the single speaker/line pair.
 export const BOARD_TAIL = 'Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
 export function subtractDialogue(excerpt = '', dialogue = []) {
@@ -265,7 +265,7 @@ export function subtractDialogue(excerpt = '', dialogue = []) {
   );
 }
 export function boardEditPrompt({ frames = [] }) {
-  if (frames.length < 1 || frames.length > 6) throw new Error('board_frames_out_of_range');
+  if (frames.length < 1 || frames.length > 4) throw new Error('board_frames_out_of_range');
   const scenes = frames.map((f, i) => {
     const act = clean(f.action);
     const vrb = subtractDialogue(f.verbatim, f.dialogue);

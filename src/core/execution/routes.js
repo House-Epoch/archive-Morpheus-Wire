@@ -5,7 +5,7 @@
 //                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
 //                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
 //                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
-//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
+//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s (4 time points x 8 s = 32 s, capped at Seedance's 30 s)
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
 import { coded } from '../prompts/route-prompts.js';
 
@@ -13,7 +13,12 @@ export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt
 // GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
 export const OPENAI_GPT = 'gpt_image_2_5_openai';
 export const VIDEO_RESOLUTION = '480p';
-export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
+// 1 time point (25-token window) = 8 s; a board is 4 cells (2x2), so a clip is at most 4 x 8 = 32 s (Nik 2026-10-31).
+export const SECONDS_PER_TIME_POINT = 8, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 3;
+// Seedance's documented provider limit is 30 s; raise to 32 when Seedance is verified to accept it. Until then a 4-point board (32 s of story)
+// is a clip of 30 s and its last time point gets 6 s; boards are never split (Nik 2026-10-31).
+export const SEEDANCE_MAX_SECONDS = 30;
+export const CLIP_MAX_SECONDS = Math.min(BOARD_CELLS * SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS);
 
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 // ratio 'workspace' = the person's chosen shape for the workspace: no aspect_ratio is written here, prepare fills it in.
@@ -77,22 +82,23 @@ export const ROUTES = Object.freeze({
   // thinking on the person's own Higgsfield account, image 1 the character's current picture and image 2 the style reference sheet.
   // The card's "Make this change" press is its approval (POST /internal/job_approve). Never in a wave; no fallback, so 1.5 credits is the price.
   cast_edit: text('1:1', { wave: null, size: SQUARE, max_jobs: 1 }),
-  // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
-  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', max_jobs: 2 }),
+  // One 16:9 generation per board, 2016×1134 (2×2 cells of 1008×567), then dissected into four frames (04 Storyboard; Nik 2026-10-31).
+  storyboard: edit('16:9', { wave: 'storyboards', size: '2016x1134', max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
-  // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 21:9 template.
+  // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 16:9 2×2 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
   frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
-  clip: { tool: 'generate_video', media_role: 'image_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
+  // video_role: the reserved driving-video slot (slot 6 of the clip inputs; SpatialLang supplies it later, Nik 2026-10-31).
+  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
     args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
 // NOT READY YET (EJ 2026-10-27): routes with no built-in prompt that the first end-to-end test (graph, style, cast, one location,
-// six storyboard frames) does not use. They stay in the table (prices, history), but the agent cannot start them: a wave leaves
+// four storyboard frames) does not use. They stay in the table (prices, history), but the agent cannot start them: a wave leaves
 // them out (unrouted, route_not_ready), prepare_provider_job refuses them, and a frame redo is refused. Their prompts come later.
 // The list is the server's setting (config.js routesNotReady, env ROUTES_NOT_READY): this default unless the env names others; the
 // test stack sets it empty so the job machinery these routes share stays tested.
@@ -132,7 +138,7 @@ export function tablePrice(params, seconds = null) {
   if (!e) return null;
   return e.per_second ? (seconds ? round2(e.per_second * seconds) : null) : e.credits;
 }
-// A clip lasts 5 s per time point (25 words = 1 time point = 5 s, hard rule), at most 30 s. Unknown length prices the maximum.
+// A clip lasts 8 s per time point (25 words = 1 time point = 8 s, hard rule), at most 30 s. Unknown length prices the maximum.
 export const clipSeconds = timePoints => Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS));
 
 // The provider arguments for a route: { params: { model, ...route args } }, the prompt at params.prompt.

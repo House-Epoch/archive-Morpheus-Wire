@@ -57,20 +57,17 @@ export async function dissectPropGrid(bytes, n) {
   return cells;
 }
 
-// Storyboard grid 3024×1296 (21:9): 3×2 cells of 1008×648, read left to right, top row first, cut inside the storyboard guide's own
-// lines (guides.js gridCells): each cell's clear inside is 1002×642; the frame is the 16:9 band centered in it (1002×564), stored
+// Storyboard grid 2016×1134 (16:9): 2×2 cells of 1008×567 (Nik 2026-10-31), read left to right, top row first, cut inside the storyboard
+// guide's own lines (guides.js gridCells): each cell's clear inside is 1002×561 and IS the frame (the cell is already 16:9), stored
 // as the 1008×567 ORIGINAL frame, then upscaled to 1088×612 for the director board.
-export const STORYBOARD = Object.freeze({ width: 3024, height: 1296, cols: 3, rows: 2, cell: { w: 1008, h: 648 },
+export const STORYBOARD = Object.freeze({ width: 2016, height: 1134, cols: 2, rows: 2, cell: { w: 1008, h: 567 },
   frame: { w: 1008, h: 567 }, board_frame: { w: 1088, h: 612 } });
 const STORYBOARD_CELLS = gridCells(STORYBOARD);
-export const frameBox = i => {
-  const c = STORYBOARD_CELLS[i], h = Math.round(c.w * STORYBOARD.frame.h / STORYBOARD.frame.w);
-  return { x: c.x, y: c.y + Math.floor((c.h - h) / 2), w: c.w, h };
-};
+export const frameBox = i => { const { x, y, w, h } = STORYBOARD_CELLS[i]; return { x, y, w, h }; };
 // Each cut frame gets the basic checks on its own: it decodes, is 16:9 after the trim, and is not blank (checkImage). A frame
 // that fails is kept and marked in problems (ok false) so the review shows it; the other frames continue as cut.
-export async function dissectStoryboard(bytes, count = 6) {
-  if (!Number.isInteger(count) || count < 1 || count > 6) throw Object.assign(Error('invalid_request'), { status: 400 });
+export async function dissectStoryboard(bytes, count = 4) {
+  if (!Number.isInteger(count) || count < 1 || count > 4) throw Object.assign(Error('invalid_request'), { status: 400 });
   const grid = await canvas(bytes, STORYBOARD.width, STORYBOARD.height);
   const frames = [];
   for (let i = 0; i < count; i++) {

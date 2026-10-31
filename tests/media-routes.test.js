@@ -41,7 +41,7 @@ test('source sizes per Figma: landscape views 2048x1152, icon and prop 2048x2048
   assert.equal(ROUTES.prop_grid.aspect, 'grid');
 });
 
-test('time-point frame routes take the workspace aspect; storyboard keeps its 21:9 template', () => {
+test('time-point frame routes take the workspace aspect; storyboard keeps its 16:9 2×2 template', () => {
   for (const name of ['frame_edit', 'frame_regenerate']) {
     const r = ROUTES[name];
     assert.equal(r.aspect, 'workspace', name);
@@ -53,7 +53,8 @@ test('time-point frame routes take the workspace aspect; storyboard keeps its 21
     assert.equal(priceSlot(WS, { node: 'time_point_0001', slot: name, time_point: 'time_point_0001' }).credits, 1.5, name);
   }
   assert.equal(ROUTES.storyboard.aspect, undefined);
-  assert.equal(ROUTES.storyboard.args.aspect_ratio, '21:9');
+  assert.equal(ROUTES.storyboard.args.aspect_ratio, '16:9');
+  assert.equal(ROUTES.storyboard.size, '2016x1134');
   assert.equal(ROUTES.cover_edit, undefined, 'the project cover belongs to Story Atom');
 });
 

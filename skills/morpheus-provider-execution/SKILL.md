@@ -57,7 +57,7 @@ MCP catalog ids.
 | `sublocation` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
-| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
+| `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
@@ -88,9 +88,9 @@ Notes that change what you tell the person:
   approves it (never a chat yes, never a wave). Do not prepare it from chat.
 - `cast_edit` is the Studio's character picture edit (1:1, image 1 the character's picture, image 2 the style reference sheet):
   only the person's "Make this change" press on the card approves it. Do not prepare it from chat.
-- A storyboard is one 21:9 generation of six frames (3024×1296 recorded as its source size; generated at 1k), dissected by code;
+- A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 1k), dissected by code;
   comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
-- A clip is 5 seconds per time point (25 words), at most 30 seconds, with native audio. Its APPROVE also covers its one
+- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its APPROVE also covers its one
   automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
@@ -107,7 +107,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
 | `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
-| `storyboards` | one board per six time points of one location | `storyboard` |
+| `storyboards` | one board per four time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 

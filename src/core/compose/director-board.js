@@ -2,18 +2,18 @@ import sharp from 'sharp';
 import { fitText, svgText } from './text.js';
 
 // DIRECTOR BOARD (04, 12 D3 · DIRECTOR BOARD TEMPLATE 5040×2160, exact px, 21:9). Composed by the program, never generated,
-// so its text is always exact. Internal only: the person sees the six frames, never this board; it is the first input of the
-// board's video clip. Read order 1 → 2 → 3, then 4 → 5 → 6.
+// so its text is always exact. Internal only: the person sees the four frames, never this board; it is the first input of the
+// board's video clip. Read order 1 → 2, then 3 → 4 (2×2; Nik 2026-10-31). The two columns are centered in the left area (0..3544) with a 56 px gap.
 export const BOARD = Object.freeze({
   width: 5040, height: 2160,
-  frame: { w: 1088, h: 612 }, frame_x: [56, 1200, 2344], frame_y: [56, 1108], band: 420,
+  frame: { w: 1088, h: 612 }, frame_x: [656, 1800], frame_y: [56, 1108], band: 420,
   sidebar: { x: 3544, w: 1479 },
   // Cast area 1479 × 1274 at the top of the sidebar; the location top-down 1419 × 798 (16:9) under it, centered.
   cast: { x: 3544, y: 56, w: 1479, h: 1274 },
   location: { x: 3574, y: 1346, w: 1419, h: 798 },
   max_cast: 18,
 });
-export const frameRect = i => ({ x: BOARD.frame_x[i % 3], y: BOARD.frame_y[Math.floor(i / 3)], width: BOARD.frame.w, height: BOARD.frame.h });
+export const frameRect = i => ({ x: BOARD.frame_x[i % 2], y: BOARD.frame_y[Math.floor(i / 2)], width: BOARD.frame.w, height: BOARD.frame.h });
 export const bandRect = i => { const f = frameRect(i); return { x: f.x, y: f.y + f.height, width: f.width, height: BOARD.band }; };
 
 const r = (x, y, width, height) => ({ x, y, width, height });
@@ -75,10 +75,10 @@ const piece = async (cast, name) => {
 };
 const fitInto = (bytes, w, h) => sharp(bytes).resize(w, h, { fit: 'contain', background: '#fff' }).png().toBuffer();
 
-// frames: up to six { image (any size, upscaled to 1088×612), time_point, verbatim, dialogue:[{speaker, line}] } in board
+// frames: up to four { image (any size, upscaled to 1088×612), time_point, verbatim, dialogue:[{speaker, line}] } in board
 // order. cast: [{ node, name, images: { front, back, icon, eyes, strip, sheet } }] in billing order. location: top-down bytes.
 export async function composeDirectorBoard({ frames, cast = [], location = null }) {
-  if (!Array.isArray(frames) || !frames.length || frames.length > 6) throw Object.assign(Error('invalid_board'), { status: 400 });
+  if (!Array.isArray(frames) || !frames.length || frames.length > 4) throw Object.assign(Error('invalid_board'), { status: 400 });
   const layers = [];
   let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + BOARD.width + '" height="' + BOARD.height + '">';
   for (const [i, f] of frames.entries()) {

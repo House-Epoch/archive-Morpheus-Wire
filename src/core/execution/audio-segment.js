@@ -1,11 +1,12 @@
 // The board's piece of the workspace song (A1), the ChatWrite cut_audio_segment step (Nik D-20261028-023): a music video clip is made
 // with its own slice of the song as an audio reference and the "maintain original audio from sample audio" preset, so the picture
-// moves to the real track. The slice sits where the board sits in the running order: 5 s per time point.
+// moves to the real track. The slice sits where the board sits in the running order: 8 s per time point.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export const SECONDS_PER_TIME_POINT = 5;
+import { SECONDS_PER_TIME_POINT } from './routes.js';
+export { SECONDS_PER_TIME_POINT };
 
 /** { start_sec, duration_sec } of a board on the song, or null when it falls outside it (or the offset is unknown). */
 export function audioWindow({ offset, seconds, song_seconds = null }) {

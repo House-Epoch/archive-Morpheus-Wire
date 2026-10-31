@@ -41,14 +41,14 @@ async function wired(t, extra = {}) {
   return { sa, s, ctx, put, bytes, call };
 }
 
-test('plan_boards: six time points per board, split at a location change, never at a sublocation', async t => {
+test('plan_boards: four time points per board, split at a location change, never at a sublocation', async t => {
   const tp = (n, location, parent_location) => ({ time_point: 'time_point_' + String(n).padStart(4, '0'), location, ...(parent_location ? { parent_location } : {}) });
   const tps = [tp(1, 'location_diner'), tp(2, 'sublocation_booth', 'location_diner'), tp(3, 'location_diner'), tp(4, 'location_street'), tp(5, 'location_street'),
     ...Array.from({ length: 8 }, (_, i) => tp(6 + i, 'location_street'))];
-  assert.deepEqual(splitBoards(tps).map(b => [b.location, b.time_points.length]), [['location_diner', 3], ['location_street', 6], ['location_street', 4]]);
+  assert.deepEqual(splitBoards(tps).map(b => [b.location, b.time_points.length]), [['location_diner', 3], ['location_street', 4], ['location_street', 4], ['location_street', 2]]);
   const { call } = await wired(t);
   const r = ok(await call('plan_boards', { project_id: PROJECT, workspace_id: WS, time_points: tps }));
-  assert.equal(r.boards.length, 3);
+  assert.equal(r.boards.length, 4);
 });
 
 test('compose_board_sheets: layout + location + cast + prop sheets of only what is in the board, states resolved, working files', async t => {
@@ -88,8 +88,8 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop]);
   assert.ok(parsed.inputs.every(input => input.role === 'image_references'));
   assert.equal(prepare.input.safeParse({ ...request, inputs: r.generation_inputs }).success, false, 'legacy bare ids are not provider input objects');
-  assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'no style ref for video');
-  assert.deepEqual(await dims(await bytes(r.sheets.layout)), [3024, 1296]);
+  assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'the style reference sheet (slot 5) and the driving video (slot 6) are added by prepareClipItem');
+  assert.deepEqual(await dims(await bytes(r.sheets.layout)), [2016, 1134]);
   for (const k of ['location', 'cast', 'prop']) assert.deepEqual(await dims(await bytes(r.sheets[k])), [2048, 1152]);
   // Julie is resolved to her wet state (time_point_0001); the absent cast member is not on the sheet.
   const castRow = (await s.db.query("select metadata from public.mwcp_media where media_id=$1", [r.sheets.cast])).rows[0].metadata;
@@ -138,15 +138,15 @@ test('references_missing: a board whose cast member or location lacks its refere
   assert.equal(await count(), before, 'nothing stored by a refused board');
 });
 
-test('after a storyboard is stored: six frames linked to their time points (snap-back) and the director board composed', async t => {
+test('after a storyboard is stored: four frames linked to their time points (snap-back) and the director board composed', async t => {
   const { s, ctx, put, bytes } = await wired(t);
-  const grid = await put(await solid(3024, 1296, '#345'));
+  const grid = await put(await solid(2016, 1134, '#345'));
   const front = await put(await solid(648, 1152, '#0a0')), topdown = await put(await solid(2048, 1152, '#ccc'));
-  const tps = [1, 2, 3, 4, 5, 6].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [{ speaker: 'Julie', line: 'Line ' + n }] }));
+  const tps = [1, 2, 3, 4].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [{ speaker: 'Julie', line: 'Line ' + n }] }));
   const job = { job_id: 'job_' + 'a'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'storyboard', association: { node: 'board_0001', role: 'board', workspace_id: WS },
     dissect: { kind: 'storyboard', board: { time_points: tps, cast: [{ node: 'character_julie', front }], location_topdown: topdown } } } };
   const out = await dissectAfterIngest(ctx, job, { media_id: grid, bytes: await bytes(grid), mime: 'image/png' });
-  assert.equal(out.media.length, 6);
+  assert.equal(out.media.length, 4);
   for (const [i, f] of out.media.entries()) {
     assert.deepEqual(await dims(await bytes(f.media_id)), [1008, 567]);
     const links = await media(s.db, 'node_links', { project_id: PROJECT, node: tps[i].time_point });
@@ -157,7 +157,7 @@ test('after a storyboard is stored: six frames linked to their time points (snap
   assert.deepEqual(await dims(await bytes(out.director_board.media_id)), [5040, 2160]);
   const meta = (await s.db.query('select metadata from public.mwcp_media where media_id=$1', [out.director_board.media_id])).rows[0].metadata;
   assert.equal(meta.internal, true, 'the person never sees the director board');
-  assert.equal(meta.details.frames.length, 6);
+  assert.equal(meta.details.frames.length, 4);
 });
 
 test('after a turnaround or a prop grid is stored: crops and cells linked to their nodes, clean copies only', async t => {

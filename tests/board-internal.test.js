@@ -36,12 +36,12 @@ async function wired(t) {
   return { s, ctx, put, call, handed };
 }
 
-// One stored storyboard grid cut into six frames: the frames link to their time points, the board is composed internally.
+// One stored storyboard grid cut into four frames: the frames link to their time points, the board is composed internally.
 async function storedBoard(t) {
   const h = await wired(t);
-  const grid = await h.put(await solid(3024, 1296, '#345'));
+  const grid = await h.put(await solid(2016, 1134, '#345'));
   const front = await h.put(await solid(648, 1152, '#0a0')), topdown = await h.put(await solid(2048, 1152, '#ccc'));
-  const tps = [1, 2, 3, 4, 5, 6].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [{ speaker: 'Julie', line: 'Line ' + n }] }));
+  const tps = [1, 2, 3, 4].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [{ speaker: 'Julie', line: 'Line ' + n }] }));
   const job = { job_id: 'job_' + 'b'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'storyboard', association: { node: BOARD_NODE, role: 'board', workspace_id: WS },
     dissect: { kind: 'storyboard', board: { time_points: tps, cast: [{ node: 'character_julie', front }], location_topdown: topdown } } } };
   const bytes = async id => h.s.repo.download((await h.s.repo.media(users[0], 'media_capability', { project_id: PROJECT, media_id: id })).object_path);
@@ -64,7 +64,7 @@ test('the composed board is never listed: list_node_media, list_media and the po
   const portal = await s.repo.portal(users[0], PROJECT);
   assert.ok(!portal.links.some(isBoardLink), 'the portal snapshot drops board links');
   assert.ok(!(boardId in portal.previews));
-  assert.equal(out.media.length, 6);
+  assert.equal(out.media.length, 4);
 });
 
 test('asked for directly, the board is refused with board_internal: list, delivery, preview and link', async t => {
@@ -112,13 +112,13 @@ test('compose_director_board returns ids only, and the video still reads the boa
 
 test('a location top-down linked as a reference still composes the board: it is read clean, with no node to tag under', async t => {
   const h = await wired(t);
-  const grid = await h.put(await solid(3024, 1296, '#345'));
+  const grid = await h.put(await solid(2016, 1134, '#345'));
   const front = await h.put(await solid(648, 1152, '#0a0')), topdown = await h.put(await solid(2048, 1152, '#ccc'));
   await linkMedia(h.ctx, PROJECT, { media_id: topdown, node: 'location_0001', role: 'reference', slot: 'location_topdown' }, { idempotency_key: 'loc-topdown-1' });
-  const tps = [1, 2, 3, 4, 5, 6].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [] }));
+  const tps = [1, 2, 3, 4].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [] }));
   const job = { job_id: 'job_' + 'c'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'storyboard', association: { node: BOARD_NODE, role: 'board', workspace_id: WS },
     dissect: { kind: 'storyboard', board: { time_points: tps, cast: [{ node: 'character_julie', front }], location_topdown: topdown } } } };
-  const out = await dissectAfterIngest(h.ctx, job, { media_id: grid, bytes: await solid(3024, 1296, '#345'), mime: 'image/png' });
+  const out = await dissectAfterIngest(h.ctx, job, { media_id: grid, bytes: await solid(2016, 1134, '#345'), mime: 'image/png' });
   const board = await bytesOf(h.ctx, PROJECT, out.director_board.media_id, { tagged: false });
   assert.deepEqual(await dims(board), [5040, 2160]);
 });
@@ -140,11 +140,11 @@ test('a storyboard frame that fails its checks keeps its problems on its frame l
 });
 
 test('a storyboard is priced as its frames: count and price per frame, never as a board', () => {
-  const six = ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004', 'time_point_0005', 'time_point_0006'];
+  const six = ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004'];
   const item = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six });
-  assert.equal(item.frames, 6);
-  assert.equal(item.credits_per_frame, round2(item.credits / 6));
-  assert.equal(item.credits, 1.5, 'one 21:9 generation per board');
+  assert.equal(item.frames, 4);
+  assert.equal(item.credits_per_frame, round2(item.credits / 4));
+  assert.equal(item.credits, 1.5, 'one 16:9 generation per board');
   assert.match(item.label, / · storyboard/, 'the label names a storyboard');
   const unknown = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board' });
   assert.equal(unknown.frames, undefined, 'no frame count is invented when the board does not say');

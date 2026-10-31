@@ -1,19 +1,19 @@
 ---
 name: morpheus-director-boards
-description: Generate the storyboards of a workspace - one board per six consecutive time points of one location, made in one 21:9 generation from the shot layout sheet, the reference sheets and the STYLE LINE sentence - review each frame, and act on the FRAME REVIEW decisions.
+description: Generate the storyboards of a workspace - one board per four consecutive time points of one location, made in one 16:9 generation from the shot layout sheet, the reference sheets and the STYLE LINE sentence - review each frame, and act on the FRAME REVIEW decisions.
 ---
 
 # Storyboards
 
-A storyboard is six film frames for six consecutive time points of the workspace (one time point = one frame = 5
+A storyboard is four film frames (a 2×2 grid) for four consecutive time points of the workspace (one time point = one frame = 8
 seconds). The person says "storyboard"; never say "director board" to them. Code composes the internal director board
-(5040×2160) from the six frames for the video stage; the person only ever sees the six frames.
+(5040×2160) from the four frames for the video stage; the person only ever sees the four frames.
 
 ## Boards (deterministic, code)
 
-- One board per six workspace time points, in the workspace's own running order.
-- ONE LOCATION PER BOARD: when the six time points cross a location change, the board is split at the change, so a board
-  may hold fewer than six time points. Sublocations do not split a board; they stay on their parent location's board.
+- One board per four workspace time points, in the workspace's own running order.
+- ONE LOCATION PER BOARD: when the four time points cross a location change, the board is split at the change, so a board
+  may hold fewer than four time points. Sublocations do not split a board; they stay on their parent location's board.
 - The cast sheet of a board holds only the cast appearing in that board's time points, at most nine, dropping the lowest
   billing first.
 
@@ -22,7 +22,7 @@ free) groups the workspace's time points into boards by these rules; use it, nev
 
 ## Inputs, in order (04 media wiring)
 
-1. The CELL GUIDE / grid input PNG (code-built 3×2, 3024×1296): each cell holds its number, that time point's graph details and its verbatim source text (last).
+1. The CELL GUIDE / grid input PNG (code-built 2×2, 2016×1134): each cell holds its number, that time point's graph details and its verbatim source text (last).
 2. The location sheet (the perspective icon first, then sub-locations; the dollhouse top-down last, cut first when crowded).
 3. The cast sheet (billing order; a state at the time point replaces its identity crops).
 4. The prop sheet (each prop's cell at the time point).
@@ -32,8 +32,8 @@ The STYLE LINE sentence is also included in the prompt.
 
 **The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
 frame's verbatim text and dialogue, one per cell, in order). Send `graph: {style_line}` and the frames in `dissect`; a
-prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 21:9, resolution 4k, quality high, thinking high
-(3024×1296), dissected by code into six frames (1008×648, trimmed to 1008×567, upscaled to 1088×612). Reference sheets
+prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 16:9, resolution 4k, quality high, thinking high
+(2016×1134), dissected by code into four frames (1008×567, cut inside the guide lines, upscaled to 1088×612). Reference sheets
 are stitched from the TAGGED copies of the references.
 
 ## Run
@@ -49,11 +49,11 @@ are stitched from the TAGGED copies of the references.
    `provider_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
    `{kind: "storyboard", board: {node, time_points: [{time_point, verbatim, dialogue: [{speaker, line}]}], cast: [the sidebar
    crops in billing order], location_topdown}}`. Follow `morpheus_provider_execution`.
-4. Collect each board until it is `ingested`. Code then cuts the six frames, links each to its own time point
+4. Collect each board until it is `ingested`. Code then cuts the four frames, links each to its own time point
    (snap-back) and composes the internal director board (linked to the board node, slot `director_board`). Review every frame against its time point's graph details before the
    person sees it (`morpheus_visual_review_and_refinement`); raise a flag with `raise_flag` for anything that contradicts
    the graph.
-5. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
+5. FRAME REVIEW shows the four frames (WebP) as they arrive. Per frame the person chooses:
    - **↻ regenerate**: fires when they press CONFIRM DECISIONS; that press is the approval. The frame's regenerate job
      (`route: "frame_regenerate"`, `inputs` = `provider_inputs` from `compose_board_sheets` with `layout: "single"` and that one time point) is
      approved by the press itself, which reaches Morpheus Wire through Story Atom. When the new frame is stored,
