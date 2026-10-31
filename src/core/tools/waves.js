@@ -15,7 +15,7 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const fmt = n => (Math.round(n * 100) / 100).toString();
 
 async function count(ctx, p) {
-  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds });
+  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
   const chosen = selected(items, p);
   return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
 }

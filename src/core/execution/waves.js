@@ -79,7 +79,7 @@ export function assertCastSheets(bi) {
   if (missing.length) throw coded('CAST_SHEET_MISSING', 409, { cast: missing, board: bi.node ?? null });
 }
 
-export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [] } = {}) {
+export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [], include = [], exclude = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
@@ -119,7 +119,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // Kind scope: an item with no kind (a stale item Story Atom did not kind) is outside any kind scope.
   const scoped = kinds.length ? reuse.items.filter(i => kinds.includes(i.kind)) : reuse.items;
   // One item per output: the same node and slot asked twice is priced once.
-  const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
+  // The caller's include / exclude is applied here, before the video prompts: a clip the person did not select costs no model call.
+  const unique = selected([...new Map(scoped.map(i => [i.key, i])).values()], { include, exclude });
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
   // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip.
   if (wave === 'storyboards') for (const it of unique) assertCastSheets(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: it.time_point ?? it.node }));

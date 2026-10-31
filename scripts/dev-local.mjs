@@ -188,8 +188,9 @@ const appEnv = {
   NODE_ENV: 'development',
   PUBLIC_ORIGIN: 'https://localhost', // loadConfig accepts only https origins; nothing listens there.
   PROVIDER_TOKEN_KEY: providerTokenKey,
-  PROVIDER_DISPATCH_ENABLED: 'true',
-  QUEUE_RUNNER_ENABLED: 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
+  // MW_DEV_NO_DISPATCH=1 turns the queue runner and provider dispatch off (proof runs that must never submit paid work).
+  PROVIDER_DISPATCH_ENABLED: env.MW_DEV_NO_DISPATCH === '1' ? 'false' : 'true',
+  QUEUE_RUNNER_ENABLED: env.MW_DEV_NO_DISPATCH === '1' ? 'false' : 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
   ...(keys.service ? { SERVICE_TOKEN: keys.service } : {}),
   ...(keys.openai ? { OPENAI_API_KEY: keys.openai, ...(env.OPENAI_IMAGE_MODEL ? { OPENAI_IMAGE_MODEL: env.OPENAI_IMAGE_MODEL } : {}) } : {}),
   // Nano Banana 2.1 image routes on Replicate (the app's own path, the same as production).

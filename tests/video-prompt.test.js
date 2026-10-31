@@ -161,6 +161,19 @@ test('a second freeze with a wave already holding the same basis makes zero call
   assert.equal(vp.calls.length, 1);
 });
 
+test('an item the caller did not include (or excluded) costs no model call', async () => {
+  const vp = prompter(), h = harness({ videoPrompter: vp });
+  const key = (await output(h)).items.find(i => i.route === 'clip').key;
+  vp.calls.length = 0;
+  const other = await waveItems(h.ctx, PROJECT, WS, 'output', { include: ['some_other_node:clip:some_other_node'] });
+  assert.equal(other.items.length, 0);
+  assert.equal(vp.calls.length, 0);
+  assert.equal((await waveItems(h.ctx, PROJECT, WS, 'output', { exclude: [key] })).items.length, 0);
+  assert.equal(vp.calls.length, 0);
+  assert.equal((await waveItems(h.ctx, PROJECT, WS, 'output', { include: [key] })).items.length, 1);
+  assert.equal(vp.calls.length, 1);
+});
+
 test('a failed call leaves the item without video_prompt, logs the error, and the wave still comes back', async () => {
   const boom = async () => { throw Object.assign(Error('video_prompt_failed'), { status: 502, details: { status: 500, code: 'server_error' } }); };
   const h = harness({ videoPrompter: boom });
