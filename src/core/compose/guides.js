@@ -7,6 +7,7 @@ import sharp from 'sharp';
 // a guide is checked before each use and never redrawn at run time, so its lines and cells, and the cut that follows, are
 // the same for every sheet and every storyboard. Black lines are 3 px thick (EJ: "worst case 3 px").
 //   cast_turnaround   image 1 of every cast turnaround (the Story House cast frame 168:2247, its cells and labels)
+//   cast_mannequin    image 1 of every cast turnaround generation: the same lines with a grey mannequin stand-in in every cell, no text
 //   storyboard_grid   the 2×2 grid every storyboard's cell guide is written on (2016×1134, cells 1008×567)
 //   storyboard_single the one-cell grid of a frame redo (1008×567)
 //   comic_page_<n>    a comic page's panel grid, 2:3 (1024×1536), for 1, 2, 4 or 6 panels (layout-sheet.js panelGrid)
@@ -49,6 +50,7 @@ export const STORYBOARD_GRIDS = Object.freeze({
 });
 export const GUIDES = Object.freeze({
   cast_turnaround: Object.freeze({ file: 'cast-guide-2048x1152.png', width: 2048, height: 1152, bytes: 42207, sha256: '4975d15851bde8794242cfec796010ec01cb3d1876e2c9ef7b8f243148dd1dfd' }),
+  cast_mannequin: Object.freeze({ file: 'cast-mannequin-2048x1152.png', width: 2048, height: 1152, bytes: 1484196, sha256: 'fd8121db5cf948c30e09d81a1194df3fef8f27a0b49010880158395dfd110ece' }),
   storyboard_grid: Object.freeze({ file: STORYBOARD_GRIDS.storyboard_grid.file, width: 2016, height: 1134, bytes: 12849, sha256: 'e8dbd81e5cbcef09078e228b9057ebe41b20af3316077e5ef31ae66856ee6852' }),
   storyboard_single: Object.freeze({ file: STORYBOARD_GRIDS.storyboard_single.file, width: 1008, height: 567, bytes: 3199, sha256: 'f5372f9b0446d0b333080deacd3546c1766c619edea0a69a2c64dfae1cd2157f' }),
   comic_page_1: Object.freeze({ file: STORYBOARD_GRIDS.comic_page_1.file, width: 1024, height: 1536, bytes: 8775, sha256: '8a12e0e79e8acf64ae7193596f2ed16f8f7cab3227a8f5267198ca60efb81ead' }),

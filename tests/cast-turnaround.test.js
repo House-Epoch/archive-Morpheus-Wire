@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
+import { guideBytes } from '../src/core/compose/guides.js';
 import { CAST_TEMPLATE, castTemplateBytes, castTemplateMediaId } from '../src/core/compose/cast-template.js';
 import { expectedRatio, prepareProviderJob } from '../src/core/execution/jobs.js';
 import { ROUTES } from '../src/core/execution/routes.js';
@@ -23,7 +24,7 @@ const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'ob
 const castFields = { name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit', style_line: 'Graphic noir, muted teal.' };
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-test('the template is the shared 2048×1152 cast guide, pinned by size and sha256 and never redrawn', async () => {
+test('the template is the shared 2048×1152 cast mannequin template, pinned by size and sha256 and never redrawn', async () => {
   const bytes = await readFile(new URL('../' + CAST_TEMPLATE.path, import.meta.url));
   assert.equal(bytes.length, CAST_TEMPLATE.bytes);
   assert.equal(sha(bytes), CAST_TEMPLATE.sha256);
@@ -51,7 +52,7 @@ test('cast inputs: image 2 is the style reference (required), image 3 the photo 
 
 test('the prompt is the verbatim CAST STEP 1 text built from the fields; the photo line and mark sentence are conditional', () => {
   const plain = castTurnaroundPrompt(castFields);
-  assert.ok(plain.startsWith('Edit image, maintain guided cells, paint ONE character'));
+  assert.ok(plain.startsWith('Image 1 is the template: follow its lines and panel borders exactly;'));
   assert.ok(plain.endsWith('Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'));
   assert.ok(!plain.includes('image 3'));
   assert.ok(!plain.includes('Replace the bottom-right strip'));
@@ -124,13 +125,13 @@ test('castTemplateMediaId imports the template once per project: hidden from the
   assert.ok((await s.repo.download(row.object_path)).equals(await castTemplateBytes()), 'stored bytes are the shipped file');
   const listed = await s.repo.media(OWNER, 'list_media', { project_id: PROJECT });
   assert.ok(!listed.media.some(m => m.media_id === first), 'the template is not in the person\'s media list');
-  const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_turnaround'", [PROJECT]);
+  const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_mannequin'", [PROJECT]);
   assert.equal(count.rows[0].n, 1, 'one template per project');
 });
 
-test('the guide lines are 3 px, centered in the gaps the dissect boxes leave: x 647, 1295, 1548, 1799 and y 199, 951', async () => {
+test('the blank guide lines are 3 px, centered in the gaps the dissect boxes leave: x 647, 1295, 1548, 1799 and y 199, 951', async () => {
   // Probe of the shipped guide (EJ 2026-10-26: 3 px lines): a grid line is a run of dark pixels across the band it divides.
-  const { data, info } = await sharp(await castTemplateBytes()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(await guideBytes('cast_turnaround')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const dark = (x, y) => { const i = (y * info.width + x) * info.channels; return data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80; };
   const runs = a => a.reduce((acc, v) => { const l = acc[acc.length - 1]; if (l && v === l[1] + 1) l[1] = v; else acc.push([v, v]); return acc; }, []);
   const vertical = [];

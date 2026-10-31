@@ -109,18 +109,24 @@ test('prop state grid with an odd cell count adds white padding and says so; no 
 });
 
 // CAST STEP 1 (Story House 420:2381), verbatim: the sentences are the spec's, the [FIELDS] are filled, one spec line per line.
-const CAST_HEAD = 'Edit image, maintain guided cells, paint ONE character, EVAN MERCER, into the labeled cells of image 1, each cell filled edge to edge.';
+const CAST_HEAD = 'Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, EVAN MERCER, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.';
+const CAST_PANELS = [
+  "Panel A (left): full-body FRONT view, the whole figure from head to feet, in the mannequin's pose and scale.",
+  'Panel B (middle): full-body BACK view, the same pose and scale as A.',
+  "Panel C (right, large): three-quarter bust icon, head and shoulders, in the mannequin's angle and framing.",
+  "Panel D (top-right strip): close-up of both eyes, framed as the mannequin's eyes.",
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head (the mirror of E1), E3 back of the head.'];
 const CAST_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
   'Cell B (middle): full-body BACK view, same pose and same scale as A.',
-  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders.',
   'Cell D (top-right strip): close-up of both eyes.',
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.'];
-const CAST_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const CAST_TAIL = "Same person, same face, same proportions and same wardrobe in every cell. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.";
 const castFields = { style_line: 'Graphic noir, muted teal.', name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit' };
 
 test('cast turnaround is the verbatim CAST STEP 1 prompt with the graph fields filled (no mark, no photo)',()=>{
-  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_CELLS, CAST_TAIL,
+  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_PANELS, CAST_TAIL,
     'Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'].join('\n'));
 });
 

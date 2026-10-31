@@ -180,21 +180,29 @@ const CAST_PHOTO_LINE = 'Match the person in image 3 exactly.';
 const SHEET_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
   'Cell B (middle): full-body BACK view, same pose and same scale as A.',
-  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders.',
   'Cell D (top-right strip): close-up of both eyes.',
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.',
 ];
-const SHEET_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const SHEET_TAIL = "Same person, same face, same proportions and same wardrobe in every cell. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.";
+// The cast sheet's own panel lines (client spec, mannequin template): each panel names the mannequin pose it takes over.
+const CAST_PANELS = [
+  "Panel A (left): full-body FRONT view, the whole figure from head to feet, in the mannequin's pose and scale.",
+  'Panel B (middle): full-body BACK view, the same pose and scale as A.',
+  "Panel C (right, large): three-quarter bust icon, head and shoulders, in the mannequin's angle and framing.",
+  "Panel D (top-right strip): close-up of both eyes, framed as the mannequin's eyes.",
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head (the mirror of E1), E3 back of the head.',
+];
 // A field as one sentence: its own closing stop kept, never doubled (a description that ends in a period read "..").
 const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
   const notable = notableMark(mark);
   return [
-    `${GUIDE_EDIT} paint ONE character, ${clean(name)}, into the labeled cells of image 1, each cell filled edge to edge.`,
+    `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, ${clean(name)}, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.`,
     `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
     photo && CAST_PHOTO_LINE,
-    ...SHEET_CELLS,
+    ...CAST_PANELS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
     `Match the art style, palette and rendering of image 2 exactly. ${clean(style_line)}`,

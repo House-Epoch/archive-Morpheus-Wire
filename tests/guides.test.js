@@ -31,3 +31,18 @@ test('every storyboard frame lies inside its cell\'s lines, touching the side li
     assert.ok(Math.abs(b.w / b.h - 16 / 9) < 0.01, JSON.stringify(b));
   }
 });
+
+test('the cast mannequin template carries the blank cast guide lines exactly and holds a stand-in in every cell, no label text', async () => {
+  const blank = await raw('cast_turnaround'), m = await raw('cast_mannequin');
+  assert.deepEqual([m.info.width, m.info.height], [2048, 1152]);
+  // every black pixel of the blank guide (lines; labels are grey) is black in the template too
+  let lines = 0;
+  for (let y = 0; y < 1152; y++) for (let x = 0; x < 2048; x++) if (black(blank, x, y)) { lines++; assert.ok(black(m, x, y), `line pixel ${x},${y} is not black in the template`); }
+  assert.ok(lines > 10000);
+  for (const [name, b] of [...Object.entries(TURNAROUND.crops), ...Object.entries(HEAD_BOXES)]) {
+    if (name === 'strip') continue;
+    let off = 0, n = 0;
+    for (let y = b.y; y < b.y + b.h; y += 4) for (let x = b.x; x < b.x + b.w; x += 4) { n++; const i = (y * 2048 + x) * 3; if (m.data[i] < 250 || m.data[i + 1] < 250 || m.data[i + 2] < 250) off++; }
+    assert.ok(off / n > 0.8, name + ' is filled with its stand-in');
+  }
+});
