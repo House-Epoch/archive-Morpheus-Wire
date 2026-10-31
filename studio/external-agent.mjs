@@ -14,8 +14,16 @@ export async function executeExternalTool({person,project,ctx,name,args,message,
     ...(message ? [{role:'user',content:message,external:true,at}] : []),
     {id:call.id,role:'assistant',content:'External agent operation.',external:true,tool_calls:[{id:call.id,type:'function',function:{name,arguments:call.args}}],at},
   ];
+  let turnStore=ctx.store;
+  if(project && message){
+    const snapshot=await ctx.store.readChat(person.id,project),current=before[0];
+    turnStore=new Proxy(ctx.store,{get(target,key){
+      if(key==='readChat')return async(...keys)=>keys[0]===person.id&&keys[1]===project?structuredClone([...snapshot,current]):target.readChat(...keys);
+      const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;
+    }});
+  }
   let result;
-  try { result=await runTool({...ctx,message,onLateToolResult:undefined},name,args); }
+  try { result=await runTool({...ctx,store:turnStore,message,onLateToolResult:undefined},name,args); }
   catch(error) { if(project)await log([...before,formatResult(call,{ok:false,data:{error:'studio_tool_failed'}}).row]).catch(()=>{});throw error; }
   let saved=!project;
   // One append keeps call/result pairs adjacent even when other hosts execute concurrently.
