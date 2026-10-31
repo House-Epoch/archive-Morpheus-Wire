@@ -14,7 +14,7 @@ const isDialogue = (t) => /(^|\.)dialogue$/i.test(t || "");
 const isCast = (t) => /(^|\.)(cast|character)$/i.test(t || "");
 const isPlace = (t) => /(^|\.)(location|place|setting)$/i.test(t || "");
 // Props that are build notes, ids, media or links already shown elsewhere.
-const QUIET = /^(notes?|unresolved|source_span|confidence|binding.*|evidence|version|stale|cast|props|location|action|dialogue|time_of_day|also known as|identities|parent)$/i;
+const QUIET = /^(notes?|unresolved|source_span|confidence|binding.*|evidence|provenance|version|stale|cast|props|location|action|dialogue|time_of_day|also known as|identities|parent)$/i;
 const ID_LIKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/;
 const hiddenProp = (k, v) => /(^|_)(media|ids?)($|_)/i.test(k) || JSON.stringify(v ?? null).includes("media_id");
 
@@ -182,6 +182,12 @@ function details(e) {
   return out.length ? section("Details", null, `<dl class="mwp-dl">${out.join("")}</dl>`) : "";
 }
 
+/** The provenance badge next to the kind: evidence (stated in the source) or inferred (a reading the model made). Empty when the node has none. */
+const provenanceTag = (e) => {
+  const p = e.props?.provenance;
+  return p === "evidence" || p === "inferred" ? ` <span class="mwp-tag" data-provenance="${p}">${p === "evidence" ? "Evidence" : "Inferred"}</span>` : "";
+};
+
 /** The panel for one node. kit: { typeHue, looks } from the navigator. */
 export function detailHtml(nav, e, kit) {
   if (nav.mwpNode !== e.id) { nav.mwpNode = e.id; nav.mwpOpen = new Set(); }
@@ -206,7 +212,7 @@ export function detailHtml(nav, e, kit) {
   // (2) identity
   const stat = (n, one, many) => `<div class="mwp-stat"><b>${n}</b><span>${n === 1 ? one : many}</span></div>`;
   const identity = `<header class="mwp-id">
-      <p class="mwp-kind">${isTp ? "Time point " + tpNo(e) : esc(kind)}</p>
+      <p class="mwp-kind">${isTp ? "Time point " + tpNo(e) : esc(kind)}${provenanceTag(e)}</p>
       ${nameOf(e) ? `<h3 class="mwp-title${nameOf(e).length > 64 ? " is-long" : ""}">${esc(nameOf(e))}</h3>` : ""}
       ${aka.length ? `<p class="mwp-aka">Also known as ${esc(aka.join(" · "))}</p>` : ""}
       <div class="mwp-stats">${stat(connections, "connection", "connections")}${isTp ? "" : stat(tps.length, "time point", "time points")}</div>
