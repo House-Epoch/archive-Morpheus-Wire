@@ -38,6 +38,11 @@ export interface NavigatorOptions {
   onWindow?: (lo: number, hi: number) => void;
   onSelect?: (n: { id: string; type: string; index?: number } | null) => void;
   onViewChange?: () => void;
+  /**
+   * Rename a node from its details panel (a pencil beside the name). The host writes the name and resolves once it is saved; a
+   * rejection's message is shown under the name and the field stays open. Without this option no pencil is shown.
+   */
+  onRename?: (n: { id: string; type: string; label: string }, name: string) => Promise<void>;
 }
 
 const hsl = (h: number, s: number, l: number) => {
@@ -890,7 +895,8 @@ export class GraphNavigator {
       if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
       if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
       if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
-      if (ev.key === 'Escape') this.select(null);
+      // Escape while a rename is saving never closes the panel: its outcome (or refusal) shows there.
+      if (ev.key === 'Escape' && !this.renameBusy) this.select(null);
     });
     this.el.vis.addEventListener('click', ev => {
       const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
@@ -906,7 +912,21 @@ export class GraphNavigator {
       if (act === 'reset') { this.hiddenLevels.clear(); this.hiddenTypes.clear(); this.hiddenNodes.clear(); this.solo.clear(); this.anchored = true; }
       this.userLayoutChange();this.commit(0.5);this.opts.onViewChange?.();
     });
+    this.el.detail.addEventListener('submit', ev => {
+      if (!(ev.target as HTMLElement).matches('[data-rename-form]')) return;
+      ev.preventDefault(); void this.saveRename();
+    });
+    this.el.detail.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape' || !(ev.target as HTMLElement).matches('[data-rename-input]')) return;
+      ev.stopPropagation(); if (!this.renameBusy) this.endRename();
+    });
     this.el.detail.addEventListener('click', ev => {
+      const r = (ev.target as HTMLElement).closest('[data-rename-act]') as HTMLElement | null;
+      if (r) {
+        if (r.dataset.renameAct === 'edit' && this.selected && !this.renameBusy) this.startRename();
+        if (r.dataset.renameAct === 'cancel' && !this.renameBusy) this.endRename();
+        return;
+      }
       const b = (ev.target as HTMLElement).closest('[data-node]') as HTMLElement | null; if (!b) return;
       const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.timeIndex!); this.select(n ?? null);
     });
@@ -1122,8 +1142,51 @@ export class GraphNavigator {
       }).join('')}</div>`;
     this.replacePanel(this.el.vis,html);
   }
+  // Rename from the details panel (opts.onRename): the node being renamed, a save in flight, and the last refusal shown under the name.
+  private renaming: string | null = null;
+  private renameBusy = false;
+  private renameError = '';
+  private titleHtml(n: N) {
+    const name = `<div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>`;
+    if (!this.opts.onRename || n.type === TP) return name;
+    if (this.renaming !== n.id) {
+      return `<div class="mt-1 flex items-start gap-1.5"><div class="min-w-0 flex-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
+        <button type="button" data-rename-act="edit" aria-label="Rename ${esc(n.label)}" title="Rename" class="mt-0.5 shrink-0 rounded p-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
+    }
+    const off = this.renameBusy ? ' disabled' : '';
+    return `<form data-rename-form class="mt-1" novalidate>
+        <input data-rename-input aria-label="New name" maxlength="120" value="${esc(n.label)}"${this.renameBusy ? ' readonly' : ''} class="w-full rounded border border-ink-500 bg-ink-900 px-2 py-1 text-[15px] font-semibold text-ink-100 outline-none focus:border-ink-100">
+        <div class="mt-1.5 flex items-center gap-1.5">
+          <button type="submit" data-rename-act="save"${off} class="rounded bg-ink-100 px-2.5 py-0.5 text-[12px] font-semibold text-ink-900 disabled:opacity-60">${this.renameBusy ? 'Saving…' : 'Save'}</button>
+          <button type="button" data-rename-act="cancel"${off} class="rounded border border-ink-700 px-2.5 py-0.5 text-[12px] text-ink-300 hover:border-ink-300">Cancel</button>
+        </div>
+        ${this.renameError ? `<div role="alert" class="mt-1 text-[12px] text-red-300">${esc(this.renameError)}</div>` : ''}
+      </form>`;
+  }
+  private startRename() {
+    this.renaming = this.selected!.id; this.renameError = ''; this.renderDetail();
+    const input = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'); input?.focus(); input?.select();
+  }
+  private endRename() { this.renaming = null; this.renameError = ''; this.renderDetail(); }
+  private async saveRename() {
+    const n = this.selected, input = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]');
+    if (!n || !input || this.renameBusy || !this.opts.onRename) return;
+    const name = input.value.replace(/\s+/g, ' ').trim();
+    if (!name || name === n.label) return this.endRename();
+    this.renameBusy = true; this.renameError = ''; this.renderDetail();
+    try {
+      await this.opts.onRename({ id: n.id, type: n.type, label: n.label }, name);
+      // The live feed sends the new name too; it shows at once here, on the panel and the graph.
+      n.label = name; this.renaming = null; this.renameBusy = false; this.renderDetail(); this.renderVis(); this.opts.onViewChange?.();
+    } catch (error) {
+      this.renameBusy = false; this.renameError = (error as Error)?.message || 'The name could not be saved.'; this.renderDetail();
+      const again = this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'); if (again) { again.value = name; again.focus(); }
+    }
+  }
   private renderDetail() {
     if(this.pendingDetailScroll?.node!==this.selected)this.clearDetailScrollRestore();
+    // Another node opened: a rename in progress on the old one is dropped (never applied to the new one).
+    if (this.renaming && this.renaming !== this.selected?.id && !this.renameBusy) { this.renaming = null; this.renameError = ''; }
     this.updatePanelMode();
     const n = this.selected;
     if (!n) { this.replacePanel(this.el.detail,'',false);this.detailNode=undefined; return; }
@@ -1147,14 +1210,19 @@ export class GraphNavigator {
           </div>
         </section>` : ''}
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
-      <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
+      ${this.titleHtml(n)}
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
       ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${esc(detailValue(v))}</span></div>`).join('')}</div>` : ''}
       ${castLooksHtml(n.props?.identities, n.media, id => { const t = this.nodes.get(id)?.timeIndex; return t == null ? null : t + 1; })}
       ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.timeIndex!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.timeIndex! + 1}</button>`).join('')}</div>` : ''}
       ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
         ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
+    // A live update while the name is being typed keeps the typed text and the caret.
+    const typing=this.renaming===n.id?this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'):null;
+    const draft=typing&&{value:typing.value,focused:document.activeElement===typing,from:typing.selectionStart,to:typing.selectionEnd};
     const changed=this.replacePanel(this.el.detail,html,this.detailNode===n.id);this.detailNode=n.id;
+    const field=draft&&changed?this.el.detail.querySelector<HTMLInputElement>('[data-rename-input]'):null;
+    if(field&&draft){field.value=draft.value;if(draft.focused){field.focus();field.setSelectionRange(draft.from,draft.to);}}
     if(changed){const preview=this.el.detail.querySelector<HTMLImageElement>('[data-preview]');preview?.addEventListener('error',()=>preview.remove(),{once:true});}
   }
 }
