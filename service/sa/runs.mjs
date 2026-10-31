@@ -48,6 +48,7 @@ export function view(row) {
       ...(row.result?.graph_readback ? { graph_readback: row.result.graph_readback } : {}),
     } : {}),
     ...(row.kind.startsWith('graph_note_') ? { completion_scope: 'graph_note' } : {}),
+    ...(row.kind === 'enrichment' ? { completion_scope: 'enrichment' } : {}),
     ...(row.kind === 'ingest_source' ? { completion_scope: 'ingestion', graph_status: 'not_checked',
       ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };
 }

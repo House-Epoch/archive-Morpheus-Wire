@@ -16,7 +16,7 @@ const PLURAL: Record<string, string> = { Character: 'Characters', Location: 'Loc
 /** How many of each list show before "Show all". */
 export const LIMITS = { tiles: 6, scripts: 3, links: 12, chips: 16, source: 3, media: 6 } as const;
 // Props that are build notes, ids, media or links already shown elsewhere.
-const QUIET = /^(notes?|unresolved|source_span|confidence|binding.*|evidence|version|stale|cast|props|location|action|dialogue|time_of_day|also known as|identities|parent)$/i;
+const QUIET = /^(notes?|unresolved|source_span|confidence|binding.*|evidence|provenance|version|stale|cast|props|location|action|dialogue|time_of_day|also known as|identities|parent)$/i;
 const ID_LIKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/;
 const LEGEND = '<span class="mwp-legend"><i></i>In view</span>';
 
@@ -238,6 +238,12 @@ function titleHtml(e: PanelNode, name: string, rename: RenameState | null) {
     </form>`;
 }
 
+/** The provenance badge next to the kind: evidence (stated in the source) or inferred (a reading the model made). Empty when the node has none. */
+const provenanceTag = (e: PanelNode): string => {
+  const p = e.props?.provenance;
+  return p === 'evidence' || p === 'inferred' ? ` <span class="mwp-tag" data-provenance="${p}">${p === 'evidence' ? 'Evidence' : 'Inferred'}</span>` : '';
+};
+
 /** The panel for one node. */
 export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): string {
   const isTp = e.type === TP, kind = kindOf(e.type), hue = isTp ? 200 : typeHue(e.type), name = nameOf(e);
@@ -257,7 +263,7 @@ export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): strin
   // (2) identity: kind, name (with the rename pencil), other names, connections and time points
   const stat = (n: number, one: string, many: string) => `<div class="mwp-stat"><b>${n}</b><span>${n === 1 ? one : many}</span></div>`;
   const identity = `<header class="mwp-id">
-      <p class="mwp-kind">${isTp ? 'Time point ' + tpNo(e) : esc(kind)}</p>
+      <p class="mwp-kind">${isTp ? 'Time point ' + tpNo(e) : esc(kind)}${provenanceTag(e)}</p>
       ${titleHtml(e, name, parts.rename)}
       ${aka.length ? `<p class="mwp-aka">Also known as ${esc(aka.join(' · '))}</p>` : ''}
       <div class="mwp-stats">${stat(connections, 'connection', 'connections')}${isTp ? '' : stat(tps.length, 'time point', 'time points')}</div>

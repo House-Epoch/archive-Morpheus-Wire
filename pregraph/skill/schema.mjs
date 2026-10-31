@@ -47,7 +47,8 @@ export function loadDefs(root = process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT) {
 
 // Fields every kind shares (Story Atom LEVEL FORM); the rest of fieldsOf(kind) are the kind's own.
 export const LEVEL_FIELD_NAMES = ['name', 'description', 'born_from', 'time_points', 'confidence', 'notes'];   // notes: free text, appended on update (Story Atom LEVEL FORM)
-export const kindFieldNames = (defs, kind) => Object.keys(defs.fieldsOf(kind)).filter(f => !LEVEL_FIELD_NAMES.includes(f));
+// enrichment fields (service/sa/forms.mjs) are filled by the enrichment run, never asked of the extraction calls
+export const kindFieldNames = (defs, kind) => Object.keys(defs.fieldsOf(kind)).filter(f => !LEVEL_FIELD_NAMES.includes(f) && !defs.fieldsOf(kind)[f].enrichment);
 
 // ---------------------------------------------------------------- Tier 1: the schema block
 const fieldText = (name, f) => {

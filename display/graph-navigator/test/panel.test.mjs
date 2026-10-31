@@ -155,3 +155,12 @@ test('script text: hidden until asked, then fetched, grouped, and failures said 
   assert.match(failed, /role="alert">The script could not be loaded\./);
   assert.equal(passage(['the end']), '…the end…');
 });
+
+test('provenance shows as a badge next to the kind, and not again as a property', () => {
+  for (const [provenance, label] of [['evidence', 'Evidence'], ['inferred', 'Inferred']]) {
+    const html = detailHtml(view(), { id: 'wardrobe_coat', type: 'L6.WARDROBE', label: 'Red raincoat', props: { provenance, appearance: 'red' } }, parts());
+    assert.match(html, new RegExp(`<p class="mwp-kind">Wardrobe <span class="mwp-tag" data-provenance="${provenance}">${label}</span></p>`));
+    assert.ok(!/provenance/i.test(text(html)), 'the badge is the only place provenance shows');
+  }
+  assert.ok(!/data-provenance/.test(detailHtml(view(), node('cast_jun'), parts())), 'no badge without provenance');
+});

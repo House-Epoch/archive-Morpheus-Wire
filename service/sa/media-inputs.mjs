@@ -22,6 +22,17 @@ const PROP = 'props';
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+// A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
+const sceneLooks = (n, text = v => v) => (Array.isArray(n.fields?.scene_looks) ? n.fields.scene_looks : []).filter(l => l && typeof l === 'object')
+  .map(l => ({ time_points: asIds(l.time_points), lighting: text(l.lighting), weather: text(l.weather), look: text(l.look) }));
+// Motion (enrichment): the action nodes born_from a character, read from the born_from edges.
+const MOTION = 'action';
+async function motionOf(store, project_id, nodes, owners) {
+  const edges = (await Promise.all(owners.map(id => store.list('sa_edges', { project_id, parent_id: id })))).flat();
+  const ids = new Set(edges.map(e => e.child_id));
+  return nodes.filter(n => n.kind === MOTION && ids.has(n.id) && n.fields?.intensity !== undefined);
+}
+const motionLine = a => [clean(a.name), clean(a.fields?.movement), a.fields?.intensity && `${a.fields.intensity} intensity`].filter(Boolean).join(': ');
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -84,6 +95,8 @@ export async function locationSlice(store, project_id, nodeId) {
     node: n.id, name: clean(n.name), interior_exterior: n.fields?.interior_exterior ?? null,
     description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(n.fields?.notes),
     fixtures: asStrings(n.fields?.contents).map(text).filter(Boolean),
+    architecture: text(n.fields?.architecture), era: text(n.fields?.era), weather: text(n.fields?.weather),
+    scene_looks: sceneLooks(n, text),
   });
   const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
   const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
@@ -117,6 +130,8 @@ export async function locationSlice(store, project_id, nodeId) {
   const slice = { ...place(loc), sub_locations: subs.map(place), props, ...(parent_slice ? { parent_slice } : {}) };
   const tags = [
     slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
+    slice.architecture && `Architecture: ${slice.architecture}`, slice.era && `Era: ${slice.era}`, slice.weather && `Weather: ${slice.weather}`,
+    ...slice.scene_looks.map(l => `Scene look: ${[l.look, l.lighting && `lit ${l.lighting}`, l.weather].filter(Boolean).join(', ')}`),
     ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
@@ -165,7 +180,11 @@ export async function identityFields(store, project_id, nodeId) {
     .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
   const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? (hasImage ? 'as shown in the reference portrait' : null);
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
-  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark };
+  // look fields (enrichment): the identity's own, else its base's
+  const look = key => clean(n.fields?.[key]) ?? clean(base?.fields?.[key]);
+  const motion = (await motionOf(store, project_id, nodes, [...owners])).map(motionLine).filter(Boolean).join('; ') || null;
+  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark,
+    ...Object.fromEntries(['species', 'skin', 'hair_color', 'eyes'].map(k => [k, look(k)]).filter(([, v]) => v)), ...(motion ? { motion } : {}) };
 }
 
 /**
@@ -249,12 +268,23 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const statesOf = owners => nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && owners.includes(s.fields?.of_node))
     .map(s => ({ node: s.id, time_points: (s.time_points || []).filter(t => inBoard.has(t)), differences: s.fields?.differences ?? null })).filter(s => s.time_points.length);
   const worn = id => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).includes(id)).map(w => w.id);
+  const edges = await store.list('sa_edges', { project_id });
+  const motionIds = new Map();
+  for (const e of edges) { if (!motionIds.has(e.parent_id)) motionIds.set(e.parent_id, new Set()); motionIds.get(e.parent_id).add(e.child_id); }
+  const motionFor = id => nodes.filter(a => a.kind === MOTION && a.fields?.intensity !== undefined && motionIds.get(id)?.has(a.id))
+    .map(a => ({ node: a.id, name: clean(a.name), intensity: a.fields.intensity ?? null, movement: clean(a.fields?.movement), time_points: (a.time_points || []).filter(t => inBoard.has(t)),
+      per_time_point: (Array.isArray(a.fields?.per_time_point) ? a.fields.per_time_point : []).filter(p => p && inBoard.has(p.time_point)) }))
+    .filter(m => m.time_points.length || m.per_time_point.length);
+  const withMotion = (e, id) => { const m = motionFor(id); return m.length ? { ...e, motion: m } : e; };
   const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
-  const cast = billed.map((id, i) => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)) }, [id, ...worn(id)]));
+  const cast = billed.map((id, i) => withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)) }, id), [id, ...worn(id)]));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
-  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, sublocations: subs }, [place]) : null;
+  const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),
+    ...(clean(n.fields?.architecture) ? { architecture: clean(n.fields.architecture) } : {}), ...(clean(n.fields?.era) ? { era: clean(n.fields.era) } : {}),
+    ...(sceneLooks(n).filter(l => l.time_points.some(t => inBoard.has(t))).length ? { scene_looks: sceneLooks(n).filter(l => l.time_points.some(t => inBoard.has(t))) } : {}) });
+  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, ...placeLook(byId.get(place) ?? {}), sublocations: subs }, [place]) : null;
   const style = await styleReference(store, project_id, workspace_id);
   // workspace_offset: the board's first time point's index in the running order (x 5 s = where it sits on the workspace song, A1).
   return { project_id, workspace_id, node: board[0], workspace_offset: ws.time_points.indexOf(board[0]), time_points, cast, props, location,

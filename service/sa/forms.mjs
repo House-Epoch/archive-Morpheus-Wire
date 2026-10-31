@@ -15,6 +15,16 @@ const text = description => ({ type: 'text', description });
 const texts = description => ({ type: 'text[]', description });
 const ref = (kinds, description) => ({ type: 'ref', kinds, description });
 const refs = (kinds, description) => ({ type: 'ref[]', kinds, description });
+// object[]: a list of plain objects stored exactly as given (per-scene looks, per-time-point motion); no inner schema is enforced.
+const objects = description => ({ type: 'object[]', description });
+// ENRICHMENT FIELDS (skills/sa-enrich): real fields on the node, filled by the enrichment run. Marked `enrichment` so the extraction
+// schema block does not ask for them and an empty one never raises an empty-optional-field notice.
+const enrich = spec => ({ ...spec, enrichment: true });
+export const PROVENANCE = Object.freeze(['evidence', 'inferred']);
+export const PROVENANCE_FIELDS = {
+  provenance: enrich({ type: 'enum', enum: [...PROVENANCE], description: 'evidence when the source text states it; inferred when it is a reading the source only suggests.' }),
+  evidence: enrich(text('A short verbatim quote from the source that supports it; empty when inferred.')),
+};
 
 // LEVEL FORM fields, shared by every kind
 const LEVEL_FIELDS = {
@@ -24,6 +34,7 @@ const LEVEL_FIELDS = {
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'Every time point where it appears.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
   notes: text(NOTES_DESCRIPTION),
+  ...PROVENANCE_FIELDS,
 };
 // kind-specific fields from the contract node forms (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP)
 const KIND_FIELDS = {
@@ -31,6 +42,11 @@ const KIND_FIELDS = {
     appearance: text('How they look as stated: age, hair, clothing, face, condition, marks.'),
     marks: texts('Lasting marks stated in the source (scar over left eye, tattoo).'),
     identity_of: ref(['characters'], 'The base identity this one is an age variant of; empty if none.'),
+    species: enrich(text('Species or kind of being (human, android, fox spirit).')),
+    skin: enrich(text('Skin tone and surface as stated or implied.')),
+    hair_color: enrich(text('Hair color and style.')),
+    eyes: enrich(text('Eye color and shape.')),
+    age: enrich(text('Age as stated or read from the story ("40", "mid-twenties"). Age changes inside the story are state nodes.')),
     // THE SHEET FIELD (EJ 2026-10-26): filled by the system when the cast sheet is made; "skip" only when the person says so.
     sheet: { ...text('The cast sheet: filled by the system when it is made. Write "skip" only when the person says this character needs no sheet; otherwise leave it.'), system: true },
   },
@@ -39,6 +55,11 @@ const KIND_FIELDS = {
     appearance: text('How the place looks as stated.'),
     contents: texts('Fixed things the text says are in this place.'),
     parent: ref(['locations'], 'The location this one sits inside; empty for a top-level place.'),
+    architecture: enrich(text('Architecture and build of the place (brutalist concrete block, timber cabin).')),
+    era: enrich(text('Era or period the place belongs to.')),
+    lighting: enrich(text('Dominant lighting of the place.')),
+    weather: enrich(text('Dominant weather at the place; empty for a place without weather.')),
+    scene_looks: enrich(objects('How the place looks per scene: a list of {time_points: [ids], lighting, weather, look}.')),
   },
   props: {
     appearance: text('How the object looks as stated.'),
@@ -51,6 +72,12 @@ const KIND_FIELDS = {
   wardrobe: {
     appearance: text('The outfit as stated.'),
     worn_by: refs(['characters'], 'Cast members wearing it; same outfit on two people = two links, one node.'),
+    cause: enrich(text('Why the outfit starts or changes (changes for the gala, soaked by the storm).')),
+  },
+  action: {
+    intensity: enrich({ type: 'enum', enum: ['still', 'low', 'medium', 'high', 'extreme'], description: 'How physically intense the movement is over this span.' }),
+    movement: enrich(text('How the character moves in this span, in plain words.')),
+    per_time_point: enrich(objects('Motion per time point: a list of {time_point, intensity, movement}.')),
   },
   // the project STYLE LINE lives here (no field existed before): the style every media prompt carries verbatim
   media_style: {
@@ -72,6 +99,7 @@ export function buildForm(kind, graph = null) {
   const byKind = kinds => graph ? [...graph.nodes.values()].filter(n => kinds.includes(n.kind)).map(n => n.id).sort() : undefined;
   const fields = {};
   for (const [name, f] of Object.entries(fieldsOf(kind))) {
+    if (f.enrichment) continue;   // filled by the enrichment run (skills/sa-enrich), not asked of the job loop; still accepted and stored as real fields
     const out = { ...f };
     if (name === 'time_points') { out.required = needsTimePoints(kind); delete out.kinds; if (graph) out.options = [...graph.timePoints].sort(); }
     else if (name === 'born_from') { out.parent_kinds = allowedParents(kind); delete out.kinds; if (graph) out.options = byKind(allowedParents(kind)); }
@@ -113,7 +141,7 @@ function resolveRefs(entry, fields, graph, kind) {
   return { entry: out, ambiguous };
 }
 
-const KIND_FIELD_NAMES = kind => Object.keys(KIND_FIELDS[kind] || {});
+const KIND_FIELD_NAMES = kind => [...Object.keys(KIND_FIELDS[kind] || {}), ...Object.keys(PROVENANCE_FIELDS)];
 
 // The generic free-text kind for anything that fits no other kind (unknown form kinds, loose notes, relations on a
 // source that does not exist yet).
@@ -155,6 +183,14 @@ export function splitEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { ski
     else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'enum') { if (f.enum.includes(v)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'ref') { if (refOk(v, f.kinds)) values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'object[]') {
+      const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+      const items = Array.isArray(v) ? v : isObj(v) ? [v] : null;
+      if (!items) { lines.push(noteLine(key, v)); continue; }
+      const ok = items.filter(isObj), bad = items.filter(x => !isObj(x));
+      if (ok.length) values[key] = ok;
+      if (bad.length) lines.push(noteLine(key, bad));
+    }
     else if (f.type === 'text[]' || f.type === 'ref[]') {
       const items = Array.isArray(v) ? v : typeof v === 'string' ? [v] : null;
       if (!items) { lines.push(noteLine(key, v)); continue; }
@@ -252,7 +288,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     graph.nodes.set(id, node);
     if (parents || created) graph.parents.set(id, edges.map(e => e.parent_id));
     // rule 7: empty optional field = notice, never a failed write (born_from is pending, not empty, before the living stage)
-    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && !spec.system && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
+    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && !spec.system && !spec.enrichment && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
     const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
     const empty = optional.filter(f => isEmpty(merged[f]));
     if (empty.length) {

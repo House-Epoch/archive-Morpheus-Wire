@@ -27,7 +27,7 @@ const runOf = async (ctx, user, started) => { await settled(started.run); return
 
 test('every sa-* skill has its own SKILL.md and execution folder, and runs behind a Story Atom tool', () => {
   const tools = { 'sa-timegraph': 'story_atom_timegraph_start', 'sa-graphbinding': 'story_atom_graphbinding_start',
-    'sa-graphnote': 'story_atom_graph_note_inbox', 'sa-addsource': 'story_atom_addsource_build' };
+    'sa-graphnote': 'story_atom_graph_note_inbox', 'sa-addsource': 'story_atom_addsource_build', 'sa-enrich': 'story_atom_enrich_start' };
   for (const [skill, tool] of Object.entries(tools)) {
     assert.ok(existsSync(new URL(`${skill}/SKILL.md`, root)), `${skill}/SKILL.md`);
     assert.ok(existsSync(new URL(`${skill}/run/`, root)), `${skill}/run/`);
