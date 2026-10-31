@@ -15,6 +15,7 @@ import './graph-navigator.css';
 import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
+import { clickMark, opensPanel, type ClickMark } from './clicks';
 export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
@@ -191,7 +192,7 @@ export class GraphNavigator {
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
-    this.scriptText.clear(); this.scriptWait.clear(); this.scriptFailed.clear(); this.panelKeys.clear(); this.panelKeysNode = undefined;
+    this.scriptText.clear(); this.scriptWait.clear(); this.scriptFailed.clear(); this.panelKeys.clear(); this.panelKeysNode = undefined; this.lastClick = null;
     const saved=view?.version===1?view:undefined;
     const strings=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):[];
     const finite=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?v:fallback;
@@ -867,7 +868,7 @@ export class GraphNavigator {
       const into = drag?.node && drag.moved ? this.mergeTargetAt(drag.node, this.toWorld(ev)) : null;
       this.endMergeDrag();
       if(drag?.node&&drag.moved){this.userLayoutChange();this.reheat(0.15);}
-      if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
+      if (drag && !drag.moved) this.click(ev);
       if (drag?.node && into) this.askMerge(drag.node, into);
       drag = null;
       this.opts.onViewChange?.();
@@ -998,6 +999,16 @@ export class GraphNavigator {
       if (Math.abs(t - this.gPos) < 0.02 && Math.round(t) === this.center) { this.gRaf = 0; this.gTarget = null; return; }
       this.gRaf = requestAnimationFrame(step);
     }; this.gRaf = requestAnimationFrame(step); }
+  }
+  // A single click selects, as always; a double-click on a node pulls out the side panel for it, keeping the node the first click
+  // selected (clicks.ts).
+  private lastClick: ClickMark | null = null;
+  private click(ev: PointerEvent) {
+    const last = this.lastClick; this.lastClick = null;
+    if (opensPanel(last, ev, this.selected?.id ?? null)) { if (!this.panelOpen) this.setPanelOpen(true); return; }
+    const n = this.hit(this.toWorld(ev));
+    this.lastClick = clickMark(ev, n?.id ?? null);
+    this.select(n);
   }
   select(n: N | null) {
     if(n!==this.selected)this.clearDetailScrollRestore();

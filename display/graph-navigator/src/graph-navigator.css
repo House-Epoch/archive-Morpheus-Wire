@@ -181,3 +181,11 @@
 .mwp section[aria-label=Looks] > div:first-child::after { content: ""; flex: 1; height: 1px; background: var(--color-ink-700); }
 .mwp section[aria-label=Looks] .rounded-lg { border-radius: 10px; padding: 10px 12px; }
 .mwp section[aria-label=Looks] .pl-2.text-ink-500, .mwp section[aria-label=Looks] .font-medium > .rounded { display: none; }
+
+/* A narrow stage (Nik 2026-10-30): the open side panel lies over the graph. The graph keeps the columns it has with the panel
+   closed, so it never resizes or reflows; the rail stays beside it to close the panel. */
+.sa-graph-navigator { container-type: inline-size; }
+@container (max-width: 820px) {
+  .sa-graph-navigator[data-panel-open=true] .gn-layout { grid-template-columns: minmax(0, 1fr) 32px 0; }
+  .sa-graph-navigator[data-panel-open=true] .gn-sidebar { position: absolute; top: 0; right: 32px; bottom: 0; z-index: 20; width: min(300px, calc(100% - 80px)); box-shadow: -24px 0 48px rgb(0 0 0 / .55); }
+}

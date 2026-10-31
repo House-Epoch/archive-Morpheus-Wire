@@ -16,7 +16,7 @@
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly --declaration --noEmit false --rootDir src --outDir dist",
     "check": "tsc --noEmit",
-    "test:unit": "node --test test/looks.test.mjs test/identities.test.mjs test/panel.test.mjs"
+    "test:unit": "node --test test/looks.test.mjs test/identities.test.mjs test/panel.test.mjs test/clicks.test.mjs"
   },
   "dependencies": {
     "d3-force": "^3.0.0",
