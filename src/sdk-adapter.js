@@ -9,7 +9,7 @@ const send=(res,status,body,headers={})=>{
 };
 const bodyOf=req=>new Promise((resolve,reject)=>{
   let size=0,parts=[],failed=false;
-  req.on('data',d=>{size+=d.length;if(size>2*1024*1024){failed=true;parts=[];}else if(!failed)parts.push(d);});
+  req.on('data',d=>{size+=d.length;if(size>36*1024*1024){failed=true;parts=[];}else if(!failed)parts.push(d);});
   req.on('end',()=>{if(failed)return reject(Object.assign(Error('too_large'),{status:413}));try{resolve(JSON.parse(Buffer.concat(parts).toString('utf8')||'{}'));}catch{reject(Object.assign(Error('invalid_json'),{status:400}));}});
   req.on('error',()=>reject(Object.assign(Error('invalid_request'),{status:400})));
 });
@@ -47,7 +47,9 @@ export function createAdapter({legacy,env=process.env,fetchImpl=fetch,log=r=>con
       if(v.n>120||budgets.size>10000)return send(res,429,{error:'rate_limited'},{'retry-after':'60'});
       const m=await bodyOf(req);
       if(m?.method==='server/discover')return send(res,400,{jsonrpc:'2.0',id:m.id??null,error:{code:-32022,message:'Unsupported protocol version',data:{supported:['2025-06-18']}}});
-      const r=await fetchImpl(upstream+'/internal/sdk/mcp',{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+      const messages=Array.isArray(m)?m:[m];
+      const studioCall=messages.some(x=>x?.method==='tools/call' && (String(x.params?.name||'').startsWith('studio_') || (x.params?.name==='get_skill' && x.params?.arguments?.skill==='studio:connection-check')));
+      const r=await fetchImpl(upstream+'/internal/sdk/mcp',{method:'POST',redirect:'error',signal:AbortSignal.timeout(studioCall?120000:30000),
         headers:{'content-type':'application/json',authorization:'Bearer '+env.SERVICE_TOKEN,'x-storyatom-authorization':req.headers.authorization,'x-request-id':id},
         body:JSON.stringify(m)});
       const raw=await r.text(),data=raw?JSON.parse(raw):undefined;
