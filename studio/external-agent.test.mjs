@@ -64,6 +64,19 @@ test('external calls save Studio card receipts and source context without starti
   const r=await executeExternalTool({person,project:'project_1',ctx,name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
   assert.equal(r.external_receipt.status,'saved');assert.equal(calls,1);assert.equal(invalidated,1);assert.equal(entries[0].content,'Exact person source');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);assert.equal(entries[2].structured.card,'saved_card');
   let writes=0;
-  const lost=await executeExternalTool({person,project:'project_1',ctx:{...ctx,store:{appendChat:async()=>{if(++writes===2)throw Error('lost receipt');}}},name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
+  const lost=await executeExternalTool({person,project:'project_1',ctx:{...ctx,store:{appendChat:async()=>{writes++;throw Error('lost receipt');}}},name:'fill_fields',args:{node:'cast_1'},message:'Exact person source',runTool,formatResult});
   assert.equal(lost.ok,true);assert.equal(lost.external_receipt.status,'persistence_pending');assert.equal(lost.external_receipt.retry_operation,false);assert.equal(calls,2);
+});
+
+
+test('concurrent operations persist adjacent call/result pairs in completion order',async()=>{
+  const entries=[],release={};const person={id:'owner'};
+  const ctx={store:{appendChat:async(_u,_p,rows)=>entries.push(...rows)}};
+  const formatResult=(c,r)=>({row:{role:'tool',tool_call_id:c.id,ok:r.ok,structured:r.data}});
+  const runTool=async(_ctx,_name,args)=>{await new Promise(r=>{release[args.node]=r;});return {ok:true,data:{node:args.node}};};
+  const a=executeExternalTool({person,project:'p',ctx,name:'fill_fields',args:{node:'a'},message:'First',runTool,formatResult});
+  const b=executeExternalTool({person,project:'p',ctx,name:'fill_fields',args:{node:'b'},message:'Second',runTool,formatResult});
+  release.b();await b;release.a();await a;
+  assert.equal(entries[0].content,'Second');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);
+  assert.equal(entries[3].content,'First');assert.equal(entries[4].tool_calls[0].id,entries[5].tool_call_id);
 });
