@@ -353,13 +353,13 @@ GENERATE STORYBOARDS (paid · the person only ever sees "storyboards")
 Use when the references are done and the person wants to see the story as frames.
 
 1. PRESENT THE WIDGET
-Show the storyboard widget: how many storyboards (one per 6 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
+Show the storyboard widget: how many storyboards (one per 4 time points, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
 
 2. LET IT RUN
-On APPROVE, everything runs on its own: each storyboard's six frames are generated in one pass, cut into six, and stored on their time points. Failures raise flags.
+On APPROVE, everything runs on its own: each storyboard's four frames are generated in one pass, cut into four, and stored on their time points. Failures raise flags.
 
 3. PRESENT EACH ONE
-As each storyboard finishes, present it in its own frame review widget: six frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.
+As each storyboard finishes, present it in its own frame review widget: four frames, each with ↻ regenerate or ✎ edit, then CONFIRM DECISIONS. Edits go to FRAME EDIT CONVERSATION. All kept = storyboard approved, queued for video.
 
 Never call them director boards to the person; those are built internally.
 
@@ -399,7 +399,7 @@ GENERATE VIDEO (paid)
 Use when storyboards are approved and the person wants video.
 
 1. PRESENT THE WIDGET
-Show the video widget: how many clips (one per approved storyboard, up to 30 s each, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
+Show the video widget: how many clips (one per approved storyboard, up to 32 s each, in story order) and the projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A "yes" in chat is not approval.
 
 2. LET IT RUN
 On APPROVE, every clip runs on its own. Failures raise flags.
@@ -417,7 +417,7 @@ BUILD NOTES: CANONICAL glossary only · WRITES: none directly; MW code runs link
 
 GENERATE COMIC PAGES — same pattern as GENERATE VIDEO; the deterministic build behind it is different.
 
-1 PRESENT THE WIDGET: how many pages (one per 6 time points, story order) + projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A chat yes is not approval.
+1 PRESENT THE WIDGET: how many pages (one per 4 time points, story order) + projected credits, counted deterministically from the graph. Two buttons: NOT YET · APPROVE. A chat yes is not approval.
 
 2 LET IT RUN: on APPROVE everything runs on its own. The program builds each panel layout sheet and prompt from the graph; failures raise flags.
 
@@ -478,7 +478,7 @@ No approval form in the editor: tell the person the approximate cost, then do it
 4 Hand off to RE-EXECUTION: Morpheus regenerates the stale items in order (references → storyboards → video / comic) through the same generate skills. Failures raise flags.
 
 COST — "about X, at most Y"
-• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — six frames in one edit — never six separate edits; the difference counts toward the savings.
+• Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — four frames in one edit — never four separate edits; the difference counts toward the savings.
 • Video ESTIMATE (X, agent): before editing, sample the actual clips to find where the change really appears on screen; price only those spans.
 
 4 REVIEW
@@ -506,7 +506,7 @@ REAL VIDEO EDITING: cut to music (music videos: cut on the song's bars), reorder
 SCOPE LIMIT: Story House stitches and renders deterministically (clips in order, A1, VO, narration). No full video editing or motion graphics; the person can ask their own agent for that afterwards. Project materials can be downloaded from Morpheus Wire at any time.
 
 BUILD NOTES — NEEDS (code, red): full schema tree with downstream links for every node · STALE marking + slice trigger that cascades regeneration down (born_from only) · RE-EXECUTION job that rebuilds stale items in order · timeline tool: multi-track video + audio, FFmpeg + Whisper service · version history on every output · DOWNLOAD WIDGET (SDK). CANONICAL glossary only · WRITES: link_media (rebase=true) for slice edits; rebase_choices via REBASE FORM; never edits nodes freehand.
-EDITOR CODE OUTLINE: USER asks → SCOPE RESOLVER (walk downstream links → affected nodes + outputs) → PATH A (TIMELINE SERVICE: FFmpeg cut/crop/replace, Whisper find-by-time, cut to song bars, narration via ElevenLabs on VO · IMAGE EDIT ROUTE: frame/panel as image 1 + change, storyboards edited 6 frames per board) or PATH B (GRAPH WRITE → STALE MARKER → COST CALCULATOR: images exact, video ceiling Y = linked 5 s windows + handles, baseline = full-clip regen → AGENT SCAN: sample clips → estimate X → RE-EXECUTION JOB: refs → storyboards → video/comic → audio → BUDGET CEILING hard stop + flag) → REVIEW → VERSION HISTORY → SAVINGS BANNER → DOWNLOAD WIDGET → KEEP/REDO (REDO loops).
+EDITOR CODE OUTLINE: USER asks → SCOPE RESOLVER (walk downstream links → affected nodes + outputs) → PATH A (TIMELINE SERVICE: FFmpeg cut/crop/replace, Whisper find-by-time, cut to song bars, narration via ElevenLabs on VO · IMAGE EDIT ROUTE: frame/panel as image 1 + change, storyboards edited 4 frames per board) or PATH B (GRAPH WRITE → STALE MARKER → COST CALCULATOR: images exact, video ceiling Y = linked 8 s windows + handles, baseline = full-clip regen → AGENT SCAN: sample clips → estimate X → RE-EXECUTION JOB: refs → storyboards → video/comic → audio → BUDGET CEILING hard stop + flag) → REVIEW → VERSION HISTORY → SAVINGS BANNER → DOWNLOAD WIDGET → KEEP/REDO (REDO loops).
 
 ---
 ## MOVED TO CODE — NOT PROMPTS (deterministic, mechanical)

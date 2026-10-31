@@ -37,7 +37,7 @@ export function locationSlot(row, role) {
   return ['location_draft', 'location_final'].find(s => cur.some(l => l.slot === s && l.stale))
     ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
 }
-export const BOARD_SIZE = 6;
+export const BOARD_SIZE = 4;
 
 // THE SHEET FIELD (EJ 2026-10-26): a cast member either has its full sheet or is explicitly skipped. fields.sheet holds the media id
 // of the sheet's front piece (written here when that piece is linked) or "skip" (the person's choice, written through the form). Any
@@ -165,7 +165,7 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 6 consecutive workspace time points, split at a location change (one location per board, rule 16).
+ * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16).
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
 export function boardsOf(order, timePoints, locations) {

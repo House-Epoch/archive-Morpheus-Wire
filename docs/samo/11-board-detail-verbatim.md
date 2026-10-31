@@ -2,7 +2,7 @@
 
 ## SCHEMA TREE — every field we expect
 PROJECT
-TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (6 × 5 s)
+TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (4 × 8 s)
 CAST: id · NAME · billing_order · look · mark · APPEARANCE PROFILE (age · hair · clothing · face · condition) · identities[ ] (age · turnaround sheet · crops: front · back · icon · eyes · trio|mark · states[ ] (difference · time point IDs · image (edit of identity) · confidence))
 LOCATION: id · NAME · interior | exterior · parent → · contents[ ] (incl. sub-locations) · topdown_draft · icon = perspective · topdown (final) · states[ ] physical only (time point IDs · image (edit of topdown))
 PROP: id · NAME · look · state grid image · states[ ] (state · cell index · time point IDs) · icon = base cell
@@ -40,17 +40,17 @@ ONE grid image, one 1:1 cell per state; grid grows with state count: 2 → 2×1 
 CALL make-references (scope: all · by kind · chosen entities; after story + style confirmed) → CONFIRM STATES → DIFF THE GRAPH (needed references per entity minus what's filled: uploads, promoted Explore images) → DEPENDENCY TREE (every image branches from an IDENTITY / base; child waits for parent's passed original) → PRICE (items × route price → total + 25% ceiling, grouped so the person can cut) → [APPROVAL WIDGET] (counts · credits · ceiling; edit list · NO · YES; nothing runs before YES) → IDENTITY SHEET 16:9 → AGE = NEW IDENTITY → STATES (confirmed) → LOCATION 1 DRAFT → 2 ICON → 3 FINAL → SUB-LOC + STATES → PROP ONE STATE GRID → AUTO CHECKS (valid, ratio, not blank; fail → 1 retry → flag) → STORE (unmarked original + short CDN display copy; tags only at generation time) → DISSECT (cut at known lines into role crops) → LINK TO NODE (role + parent, pinned to time point IDs) → [PROJECT NAVIGATOR] (icons + galleries stream in live) → WALK ALL RESULTS (collect edits / retakes / new states, no rendering; one list + one total) → ONE APPROVAL (whole edit batch → back to plan).
 Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → never resubmit, needs-check · BASE CHANGED → descendants marked STALE, kept; re-queue after new approval; never split to slip under · UPLOAD / PROMOTED → enters at STORE as identity/base or state.
 
-## FRAME REVIEW WIDGET (per board, 6 frames)
+## FRAME REVIEW WIDGET (per board, 4 frames)
 1 Frames arrive one by one as WebP, stacked vertically.
 2 Tap ↻ = flag REGENERATE · tap ✎ = flag EDIT · tap again = clear · no flag = keep.
-3 Decide on all six, then CONFIRM DECISIONS (one press).
+3 Decide on all four, then CONFIRM DECISIONS (one press).
 4 Widget → MCP: writes flags to the graph immediately (flag bucket): tp.frame_flag = regenerate | edit | keep.
 5 REGENERATE fires immediately on CONFIRM (the click = approval); the flag delivers the new frame. EDIT → agent asks what to change, may explore (graph media first), then edits. All keep → board approved → queued for video.
 6 New images drop into their cells → board repopulates → widget refreshes.
 PROJECT FLAG BUCKET: one list per project. Anything deterministic lands here from OUR side (provider failed, base changed → stale, state confidence ≥ 50%) or the USER side (frame review regenerate / edit, approvals). Each flag: id · source (system | user) · kind · target node / time point · created · status. Agent clears a flag only after acting on it.
 
 ## STORYBOARD / BOARD DECISIONS
-• DETERMINISTIC BOARD FILL: 1 time point = 1 frame = 5 s; each board = up to 6 consecutive time points (workspace order) → one clip ≤ 30 s. Beat recognition DELETED.
+• DETERMINISTIC BOARD FILL: 1 time point = 1 frame = 8 s; each board = up to 4 consecutive time points (workspace order) → one clip ≤ 32 s. Beat recognition DELETED.
 • Director board is COMPOSED by the program (frames + numbers + dialogue + verbatim + tags), never generated, so text is always exact. It replaces the old top-down map and lighting panel. Location previz step, cast preset step and old map/lighting panel are SUPERSEDED.
 • Once dissected every frame is independent. Redo one frame: A EDIT (that frame as image 1 + change) or B REGENERATE (same treatment, one cell: verbatim source of that slice, 1-cell layout sheet with its graph fields, sheets cut to who/what is in that slice, 16:9). Redo whole scene: rerun the single grid generation → re-dissect → board repopulates.
 • INPUT ORDER (decided): storyboards = shot layout sheet → location sheet → cast sheet → prop sheet → style reference (only place style ref is used). Video = director board → location sheet → cast sheet → prop sheet, NO style ref.

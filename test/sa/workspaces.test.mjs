@@ -80,12 +80,14 @@ test('WORKSPACE FORM: create + change by form; code builds the id; empty optiona
   assert.ok(comic && /style_ref/.test(comic.message) && !/media_style/.test(comic.message));
 });
 
-test('boards: 6 consecutive workspace time points, split at a location change; sublocations stay on the parent board', () => {
-  const tps = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ id: tp(i), location: i <= 2 ? 'location_bar' : i <= 4 ? 'location_bar_top' : i === 5 ? null : 'location_street' }));
+test('boards: 4 consecutive workspace time points, split at a location change; sublocations stay on the parent board', () => {
+  const tps = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ id: tp(i), location: i === 1 ? 'location_bar' : i === 2 ? 'location_bar_top' : i === 3 ? null : 'location_street' }));
   const locs = [{ id: 'location_bar', fields: {} }, { id: 'location_bar_top', fields: { parent: 'location_bar' } }, { id: 'location_street', fields: {} }];
-  assert.deepEqual(boardsOf(tps.map(t => t.id), tps, locs), [[tp(1), tp(2), tp(3), tp(4), tp(5)], [tp(6), tp(7), tp(8), tp(9)]]);
+  assert.deepEqual(boardsOf(tps.map(t => t.id), tps, locs), [[tp(1), tp(2), tp(3)], [tp(4), tp(5), tp(6), tp(7)], [tp(8), tp(9)]]);
   const same = [1, 2, 3, 4, 5, 6, 7].map(i => ({ id: tp(i), location: 'location_bar' }));
-  assert.deepEqual(boardsOf(same.map(t => t.id), same, locs).map(b => b.length), [6, 1]);
+  assert.deepEqual(boardsOf(same.map(t => t.id), same, locs).map(b => b.length), [4, 3]);
+  const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ id: tp(i), location: 'location_bar' }));
+  assert.deepEqual(boardsOf(nine.map(t => t.id), nine, locs).map(b => b.length), [4, 4, 1]);
 });
 
 test('required_media is scoped to the workspace and lists only what is missing, as Morpheus route slots', async () => {
