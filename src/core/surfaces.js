@@ -104,6 +104,10 @@ export function render({ tool, result, profile, config }) {
     const body = markdown(kind, result.data);
     return {
       content: [text((DISPLAY.has(kind) ? DIRECTIVE + '\n\n' : '') + result.summary + '\n\n' + body)],
+      // The Studio (our own server, not a chat host) reads the tool's data, not the table: its editor import (list_node_media,
+      // list_media), its wave prepare (read_wave items) and its job reads take structuredContent. Without it the editor's
+      // "Import from workspace" found no clip (live 2026-10-31) and an approved wave prepared nothing (loop 8).
+      ...(profile.host === 'studio' ? { structuredContent: result.data && typeof result.data === 'object' ? result.data : {} } : {}),
       _meta: { ...(result.meta || {}), returnDisplay: body },
     };
   }

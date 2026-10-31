@@ -35,6 +35,14 @@ test('chat exposed: directive, escaped tables and returnDisplay', () => {
   assert.equal(render({ tool: { name: 'get_skill', render: 'document' }, result: { data: { path: 'a', content: 'x' }, summary: 's' }, profile: { surface: 'chat_exposed' }, config }).content[0].text.includes(DIRECTIVE), false);
 });
 
+test('chat exposed for the Studio host: the same text, plus the tool data as structuredContent (its editor and wave prepare read it)', () => {
+  const out = render({ tool, result, profile: { surface: 'chat_exposed', host: 'studio' }, config });
+  assert.ok(out.content[0].text.startsWith(DIRECTIVE));
+  assert.equal(out._meta.returnDisplay, markdown('links', data));
+  assert.deepEqual(out.structuredContent.links.map(l => l.media_id), [data.media[0].media_id]);
+  assert.equal(render({ tool, result, profile: { surface: 'chat_exposed', host: 'claude' }, config }).structuredContent, undefined, 'other chat hosts keep text only');
+});
+
 test('compact receipt with batch steps and a deep link', () => {
   const out = render({ tool: { ...tool, batch: ['link_node_media ×N'] }, result: { ...result, data: { ...data, media_id: 'media_' + 'c'.repeat(32), held: true } }, profile: { surface: 'compact_receipt' }, config });
   const receipt = JSON.parse(out.content[0].text);
