@@ -35,7 +35,7 @@ test('start returns at once, polls in the background, then invalidates the cache
   assert.deepEqual(status.enrichment.written, WRITTEN);
   assert.deepEqual(cleared, ['project_a']);
   assert.deepEqual(notices.map(n => n.outcome), ['skill-pending', 'skill-success']);
-  assert.match(notices[1].tool_result.content, /2 characters, 1 locations, 1 state, 4 action/);
+  assert.equal(notices[1].tool_result.content, 'Story enrichment finished, adding looks for 2 cast members, 1 condition state, motion for 4 scene spans and looks for 1 place; details not stated in the source are marked inferred.');
   assert.notEqual(notices[0].tool_call_id, notices[1].tool_call_id);
   assert.ok(calls.some(c => c[0] === 'story_atom_run'));
 });
@@ -90,4 +90,13 @@ test('the chat ctx binds start and status to the person', async () => {
   assert.equal((await ctx.enrichment.start('project_a')).status, 'running');
   assert.equal(ctx.enrichment.status('project_a').status, 'running');
   await finish();
+});
+
+test('the finished notice names each count in plain words (cast looks, outfits, condition states, motion, places)', async () => {
+  const written = { state: 8, action: 78, wardrobe: 21, locations: 12, characters: 23 };
+  const { ops, notices } = rig({ runs: [{ status: 'done', done: true, result: { enrichment: { written } } }] });
+  await ops.enrichment(person, 'project_b').start();
+  await tick(); await tick();
+  const done = notices.find(n => n.outcome === 'skill-success');
+  assert.equal(done.tool_result.content, 'Story enrichment finished, adding looks for 23 cast members, 21 outfits, 8 condition states, motion for 78 scene spans and looks for 12 places; details not stated in the source are marked inferred.');
 });

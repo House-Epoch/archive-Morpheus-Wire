@@ -202,7 +202,19 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
         requires_input: false, tool_result: { ok: outcome !== 'skill-failure', content: text } });
     } catch (e) { log({ kind: 'enrichment_notice_failed', project, error: String(e?.message ?? e).slice(0, 300) }); }
   };
-  const writtenText = w => Object.entries(w ?? {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing new';
+  // Plain words for what enrichment wrote: characters are cast looks, wardrobe outfits, state condition continuity, action motion.
+  const writtenText = w => {
+    const n = k => Number(w?.[k]) || 0, many = (c, one, more) => c === 1 ? one : more;
+    const parts = [
+      [n('characters'), c => `looks for ${c} ${many(c, 'cast member', 'cast members')}`],
+      [n('wardrobe'), c => `${c} ${many(c, 'outfit', 'outfits')}`],
+      [n('state'), c => `${c} condition ${many(c, 'state', 'states')}`],
+      [n('action'), c => `motion for ${c} scene ${many(c, 'span', 'spans')}`],
+      [n('locations'), c => `looks for ${c} ${many(c, 'place', 'places')}`],
+    ].filter(([c]) => c > 0).map(([c, f]) => f(c));
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
+  };
+  const finishedText = w => { const t = writtenText(w); return t ? `Story enrichment finished, adding ${t}; details not stated in the source are marked inferred.` : 'Story enrichment finished; nothing new was added.'; };
   function enrichment(person, project) {
     project = projectParam(project);
     return {
@@ -232,7 +244,7 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
           .then(out => {
             st.status = out.status; st.run = out.run; st.enrichment = out.enrichment ?? null;
             log({ kind: 'enrichment_finished', project, run: out.run, status: out.status, written: out.enrichment?.written ?? null });
-            if (out.status === 'done' && !out.already_done) tellChat(person, project, st, 'skill-success', `Story enrichment finished. Added to the story: ${writtenText(out.enrichment?.written)}. Items the source does not state are marked inferred.`);
+            if (out.status === 'done' && !out.already_done) tellChat(person, project, st, 'skill-success', finishedText(out.enrichment?.written));
             else if (out.status === 'blocked') tellChat(person, project, st, 'skill-failure', 'Story enrichment was blocked and did not finish.');
           })
           .catch(e => {
