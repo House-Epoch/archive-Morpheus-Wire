@@ -1,0 +1,233 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { callTool, TOOLS } from '../../service/sa/tools.mjs';
+import { settled } from '../../service/sa/runs.mjs';
+import { createMemoryStore } from '../../service/sa/store/memory.mjs';
+import { createUser, createProject } from '../../service/sa/projects.mjs';
+import { timePointId } from '../../service/sa/ids.mjs';
+import { windowsOf, targetsOf, tokensOf } from '../../skills/sa-enrich/run/enrich.mjs';
+import { boardInputs, graphFields, locationSlice } from '../../service/sa/media-inputs.mjs';
+
+const TPS = [
+  'Ren, a tall courier with grey eyes, runs through the rain into the Old Mill.',
+  'Ren wears a red raincoat. Water drips from her hair.',
+  'Inside the Old Mill the lamps burn amber. Ren limps; her left arm is broken.',
+  'Ren changes into a black gala dress for the evening.',
+];
+const words = n => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
+const tp = n => timePointId(n);
+
+async function build(texts = TPS) {
+  const store = createMemoryStore();
+  const user = await createUser(store, { name: 'Nik' });
+  const project = await createProject(store, { owner_id: user.id, name: 'Julie' });
+  const project_id = project.id;
+  for (const [i, text] of texts.entries()) await store.insert('sa_time_points', { project_id, id: tp(i + 1), order: i + 1, text, source_span: {} });
+  const ctx = { store, deps: {} };
+  await callTool(ctx, user.id, 'story_atom_change', { project_id, forms: {
+    characters: [{ name: 'Ren', description: 'A courier.', time_points: [tp(1), tp(2)] },
+      { name: 'Ren Child', description: 'Ren young.', time_points: [tp(4)], identity_of: 'character_ren' },
+      { name: 'Ren Alias', description: 'Ren as the courier.', time_points: [tp(3)], born_from: ['character_ren'] }],
+    locations: [{ name: 'Old Mill', description: 'A mill.', time_points: [tp(1), tp(3)] }] } });
+  await callTool(ctx, user.id, 'story_atom_change', { project_id, forms: { locations: [{ name: 'Mill Loft', description: 'Upstairs.', time_points: [tp(3)], parent: 'location_old_mill' }] } });
+  return { store, user: user.id, project_id, ctx };
+}
+
+// the fake model: one canned answer per call type prefix; every call is recorded
+function fake(answers) {
+  const calls = [];
+  const callModel = async ({ callType, prompt }) => {
+    calls.push({ callType, prompt });
+    const key = Object.keys(answers).find(k => callType.startsWith(k));
+    const a = typeof answers[key] === 'function' ? answers[key]({ callType, prompt }) : answers[key];
+    return { text: JSON.stringify(a), input: 1, output: 1 };
+  };
+  return { calls, config: { provider: 'openai', openaiKey: 'fixture-only', repairModel: 'fixture-model', repairMaxTokens: 1000, callModel } };
+}
+
+const WINDOW_ANSWER = {
+  looks: [{ target: 'character_ren', species: 'human', eyes: 'grey', age: '30', time_points: [tp(1)], provenance: 'evidence', evidence: 'a tall courier with grey eyes' }],
+  wardrobe: [{ target: 'character_ren', name: 'Red raincoat', appearance: 'red raincoat', cause: '', time_points: [tp(2)], provenance: 'evidence', evidence: 'Ren wears a red raincoat' }],
+  conditions: [],
+  places: [{ target: 'location_old_mill', lighting: 'amber', time_points: [tp(3)], provenance: 'evidence', evidence: 'the lamps burn amber' }],
+  motion: [],
+};
+const CONSOLIDATE = {
+  character_ren: {
+    fields: { species: 'human', skin: 'fair', hair_color: 'dark', eyes: 'grey', age: '30', provenance: 'evidence', evidence: 'a tall courier with grey eyes' },
+    wardrobe: [
+      { name: 'Red raincoat', appearance: 'A red raincoat.', cause: 'caught in the rain', time_points: [tp(2), tp(3)], provenance: 'evidence', evidence: 'Ren wears a red raincoat' },
+      { name: 'Black gala dress', appearance: 'A black dress.', cause: 'changes for the gala', time_points: [tp(4)], provenance: 'evidence', evidence: 'a black gala dress' }],
+    conditions: [
+      { condition: 'injury', differences: 'left arm broken', time_points: [tp(3), tp(4)], provenance: 'evidence', evidence: 'her left arm is broken' },
+      { condition: 'exhaustion', differences: 'worn out from the run', time_points: [tp(3)], provenance: 'inferred', evidence: '' }],
+    motion: [{ name: 'Ren runs to the mill', time_points: [tp(1), tp(2)], intensity: 'high', movement: 'sprints through the rain',
+      per_time_point: [{ time_point: tp(1), intensity: 'high', movement: 'sprints' }, { time_point: tp(2), intensity: 'medium', movement: 'jogs' }], provenance: 'evidence', evidence: 'runs through the rain' }],
+  },
+  location_old_mill: {
+    fields: { appearance: 'A timber mill.', architecture: 'timber frame', era: '19th century', interior_exterior: 'interior', lighting: 'amber lamplight', weather: 'rain outside',
+      scene_looks: [{ time_points: [tp(3)], lighting: 'amber lamps', weather: 'rain', look: 'warm and cramped' }], provenance: 'inferred', evidence: '' },
+    wardrobe: [], conditions: [], motion: [],
+  },
+};
+const answersFor = () => ({ enrich_window: WINDOW_ANSWER,
+  enrich_consolidate: ({ callType }) => CONSOLIDATE[callType.replace('enrich_consolidate_', '')] ?? { fields: {} } });
+const nodeOf = (graph, id) => graph.nodes.find(n => n.id === id);
+const runEnrich = async (ctx, user, project_id, args = {}) => {
+  const started = await callTool(ctx, user, 'story_atom_enrich_start', { project_id, ...args });
+  await settled(started.run);
+  return { started, run: await callTool(ctx, user, 'story_atom_run', { run: started.run }) };
+};
+
+test('windows split by tokens, in story order, at least one time point each', () => {
+  const tps = Array.from({ length: 130 }, (_, i) => ({ id: `t${i}`, text: words(25) }));
+  assert.equal(tokensOf(words(25)), 34);
+  const w = windowsOf(tps, 2000);
+  assert.deepEqual(w.map(x => x.length), [58, 58, 14]);
+  assert.deepEqual(w.flat().map(t => t.id), tps.map(t => t.id));
+  assert.equal(windowsOf(tps, 1).length, 130);
+  assert.equal(windowsOf([], 2000).length, 0);
+});
+
+test('targets are parents only: an age variant, an alias and a nested location are never targets', async () => {
+  const { ctx, user, project_id } = await build();
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  assert.ok(nodeOf(graph, 'location_mill_loft').fields.parent, 'fixture: the loft is nested');
+  assert.deepEqual(graph.parents.character_ren_alias, ['character_ren'], 'fixture: the alias is born from Ren');
+  assert.ok(nodeOf(graph, 'character_ren_child').fields.identity_of, 'fixture: the child is an age variant');
+  assert.deepEqual(targetsOf(graph).map(n => n.id).sort(), ['character_ren', 'location_old_mill']);
+});
+
+test('enrichment runs end to end: real fields, wardrobe, motion, confirmed and suggested states', async () => {
+  assert.ok(TOOLS.some(t => t.name === 'story_atom_enrich_start'));
+  const { ctx, user, project_id } = await build();
+  const { calls, config } = fake(answersFor());
+  ctx.deps.pregraphConfig = { ...config, enrichWindowTokens: 40, enrichParallel: 2 };
+  const { started, run } = await runEnrich(ctx, user, project_id);
+  assert.equal(started.status, 'running');
+  assert.equal(run.status, 'done', JSON.stringify(run.error ?? null));
+  assert.equal(run.kind, 'enrichment');
+  assert.equal(run.completion_scope, 'enrichment');
+  const e = run.result.enrichment;
+  assert.equal(e.windows, 2);
+  assert.equal(e.calls, 4, 'two windows and two parent targets');
+  assert.equal(e.counts_before.wardrobe, 0);
+  assert.equal(e.counts_after.wardrobe, 2);
+  assert.equal(e.counts_after.state, 2);
+  assert.equal(e.counts_after.action, 1);
+  assert.deepEqual(e.written, { characters: 1, locations: 1, wardrobe: 2, state: 2, action: 1 });
+  assert.equal(e.errors, undefined);
+  assert.equal(calls.filter(c => c.callType.startsWith('enrich_window')).length, 2);
+  assert.ok(calls.every(c => !c.callType.includes('alias') && !c.callType.includes('loft') && !c.callType.includes('child')));
+
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  const ren = nodeOf(graph, 'character_ren');
+  assert.equal(ren.fields.eyes, 'grey');
+  assert.equal(ren.fields.species, 'human');
+  assert.equal(ren.fields.provenance, 'evidence');
+  assert.equal(ren.fields.evidence, 'a tall courier with grey eyes');
+  assert.ok(!/provenance|eyes|species/.test(ren.fields.notes ?? ''), 'provenance and looks are real fields, not notes lines');
+
+  const coat = nodeOf(graph, 'wardrobe_red_raincoat');
+  assert.deepEqual(coat.fields.worn_by, ['character_ren']);
+  assert.deepEqual(graph.parents.wardrobe_red_raincoat, ['character_ren']);
+  assert.equal(coat.fields.cause, 'caught in the rain');
+  assert.equal(coat.fields.provenance, 'evidence');
+  assert.deepEqual(coat.time_points, [tp(2), tp(3)]);
+  assert.equal(nodeOf(graph, 'wardrobe_black_gala_dress').fields.cause, 'changes for the gala');
+  assert.ok(!/cause|provenance/.test(coat.fields.notes ?? ''));
+
+  const states = graph.nodes.filter(n => n.kind === 'state');
+  const injury = states.find(s => s.fields.condition === 'injury'), tired = states.find(s => s.fields.condition === 'exhaustion');
+  assert.equal(injury.fields.of_node, 'character_ren');
+  assert.equal(injury.fields.confirmed, true);
+  assert.equal(injury.fields.provenance, 'evidence');
+  assert.equal(tired.fields.confirmed, undefined, 'an inferred state stays suggested');
+  assert.equal(tired.fields.provenance, 'inferred');
+  assert.ok(!/provenance|condition/.test(injury.fields.notes ?? ''));
+
+  const mill = nodeOf(graph, 'location_old_mill');
+  assert.equal(mill.fields.architecture, 'timber frame');
+  assert.equal(mill.fields.lighting, 'amber lamplight');
+  assert.equal(mill.fields.provenance, 'inferred');
+  assert.deepEqual(mill.fields.scene_looks, CONSOLIDATE.location_old_mill.fields.scene_looks);
+  assert.ok(!/scene_looks|architecture/.test(mill.fields.notes ?? ''));
+
+  const action = graph.nodes.find(n => n.kind === 'action' && n.fields.intensity === 'high');
+  assert.deepEqual(graph.parents[action.id], ['character_ren']);
+  assert.equal(action.fields.movement, 'sprints through the rain');
+  assert.deepEqual(action.fields.per_time_point, CONSOLIDATE.character_ren.motion[0].per_time_point);
+  assert.equal(nodeOf(graph, 'location_mill_loft').fields.provenance, undefined, 'a nested place is untouched');
+});
+
+test('start is idempotent while running; done until force; force re-runs without duplicating nodes', async () => {
+  const { ctx, user, project_id } = await build();
+  ctx.deps.pregraphConfig = fake(answersFor()).config;
+  const a = await callTool(ctx, user, 'story_atom_enrich_start', { project_id });
+  const b = await callTool(ctx, user, 'story_atom_enrich_start', { project_id });
+  assert.equal(a.status, 'running');
+  assert.equal(b.status, 'already_running');
+  assert.equal(b.run, a.run);
+  await settled(a.run);
+  const c = await callTool(ctx, user, 'story_atom_enrich_start', { project_id });
+  assert.deepEqual([c.status, c.run], ['done', a.run]);
+  const d = await callTool(ctx, user, 'story_atom_enrich_start', { project_id, force: true });
+  assert.equal(d.status, 'running');
+  assert.notEqual(d.run, a.run);
+  await settled(d.run);
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  assert.equal(graph.nodes.filter(n => n.kind === 'wardrobe').length, 2);
+  assert.equal(graph.nodes.filter(n => n.kind === 'state').length, 2);
+  assert.equal(graph.nodes.filter(n => n.kind === 'action').length, 1);
+});
+
+test('enrichment does not hold the loop: story_atom_next is not blocked by a running enrichment', async () => {
+  const { ctx, user, project_id } = await build();
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const { config } = fake(answersFor());
+  ctx.deps.pregraphConfig = { ...config, callModel: async a => { await gate; return config.callModel(a); } };
+  const started = await callTool(ctx, user, 'story_atom_enrich_start', { project_id });
+  const next = await callTool(ctx, user, 'story_atom_next', { project_id });
+  assert.notEqual(next.status, 'running');
+  release();
+  await settled(started.run);
+});
+
+test('a failed model call is reported in the run result, not hidden', async () => {
+  const { ctx, user, project_id } = await build();
+  ctx.deps.pregraphConfig = fake({ enrich_window: WINDOW_ANSWER, enrich_consolidate: () => { throw new Error('boom'); } }).config;
+  const { run } = await runEnrich(ctx, user, project_id);
+  assert.equal(run.status, 'done');
+  assert.equal(run.result.enrichment.errors[0].stage, 'consolidate');
+  assert.equal(run.result.enrichment.written.wardrobe, 0);
+});
+
+test('media inputs expose motion, place looks and character look fields', async () => {
+  const { ctx, user, store, project_id } = await build();
+  ctx.deps.pregraphConfig = fake(answersFor()).config;
+  await runEnrich(ctx, user, project_id);
+
+  const who = (await graphFields(store, { project_id, node: 'character_ren' })).identity;
+  assert.equal(who.eyes, 'grey');
+  assert.equal(who.species, 'human');
+  assert.equal(who.hair_color, 'dark');
+  assert.equal(who.skin, 'fair');
+  assert.match(who.motion, /sprints through the rain/);
+
+  const loc = await locationSlice(store, project_id, 'location_old_mill');
+  for (const re of [/timber frame/, /19th century/, /rain outside/, /warm and cramped/]) assert.ok(loc.contents.some(t => re.test(t)), String(re));
+  assert.equal(loc.lighting, 'amber lamplight');
+  assert.equal(loc.slice.scene_looks[0].look, 'warm and cramped');
+
+  // the director board: motion on the cast member and the place looks inside the board
+  for (const [i, id] of [1, 2, 3, 4].entries()) await store.update('sa_time_points', { project_id, id: tp(id) }, { location: 'location_old_mill', cast: ['character_ren'], props: [] });
+  await store.insert('sa_workspaces', { project_id, id: 'workspace_main', name: 'Main', output: 'film', time_points: [1, 2, 3, 4].map(tp), media: {} });
+  const board = await boardInputs(store, { project_id, workspace_id: 'workspace_main', time_point: tp(1) });
+  const ren = board.cast.find(c => c.node === 'character_ren');
+  assert.equal(ren.motion.length, 1);
+  assert.equal(ren.motion[0].intensity, 'high');
+  assert.deepEqual(ren.motion[0].per_time_point.map(p => p.time_point), [tp(1), tp(2)]);
+  assert.equal(board.location.lighting, 'amber lamplight');
+  assert.equal(board.location.scene_looks[0].look, 'warm and cramped');
+});
