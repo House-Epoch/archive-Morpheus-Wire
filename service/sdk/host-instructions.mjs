@@ -10,7 +10,8 @@ const bindings = {
   graph_note: ['story_atom_graph_note_write', 'story_atom_graph_note_inbox'],
   graph_find: ['story_atom_find'], graph_node: ['story_atom_node'], graph_window: ['story_atom_window'],
   graph_flags: ['story_atom_flags'], workspace: ['story_atom_workspace'],
-  read_skill: ['get_skill', 'morpheus_get_skill'], skill_load: ['get_studio_skill'],
+  read_skill: ['get_skill', 'morpheus_get_skill'], skill_load: ['get_studio_skill'], skill: ['get_studio_skill'],
+  media: ['morpheus_list_media', 'morpheus_link_node_media'],
   add_source: ['story_atom_addsource_build'],
   media_link: ['morpheus_link_node_media'], wave: ['morpheus_request_wave_approval', 'morpheus_read_wave'],
   assembly: ['morpheus_start_assembly', 'morpheus_read_assembly'],
@@ -54,8 +55,14 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
     const { state, receipt } = await document(), doc = state.document;
     const available = [...new Set(tools.filter(visible).map(tool => tool.name))].sort();
     const names = new Set(available);
-    const map = Object.fromEntries(Object.entries(bindings).map(([name, targets]) => [name,
-      { status: targets.every(target => names.has(target)) ? 'available' : 'not_fully_exposed', tools: targets.filter(target => names.has(target)) }]));
+    const studioNames = (doc?.tools || []).map(tool => tool.function?.name || tool.name).filter(name => typeof name === 'string');
+    const map = Object.fromEntries([...new Set([...studioNames, ...Object.keys(bindings)])].map(name => {
+      const targets = bindings[name];
+      if (!targets) return [name, { status: 'not_exposed', tools: [] }];
+      const supplied = targets.filter(target => names.has(target));
+      return [name, { status: targets.length === supplied.length ? (['skill', 'media'].includes(name) ? 'partial' : 'available') : 'not_fully_exposed', tools: supplied,
+        ...(name === 'skill' ? { limitation: 'Load steps only; Studio skill execution is not exposed.' } : name === 'media' ? { limitation: 'List/link only; Studio picture approval and exploration are separate capabilities.' } : {}) }];
+    }));
     const media = Object.fromEntries(available.filter(name => name.startsWith('morpheus_')).map(name => [name.slice(9), name]));
     const frameLimit = tools.find(tool => tool.name === 'story_atom_frame_review')?.inputSchema?.properties?.time_points?.maxItems;
     const adaptation = [
