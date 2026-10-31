@@ -4,6 +4,7 @@ import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, assertRouteReady, clipSeconds, routeOf, SECONDS_PER_TIME_POINT, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
+import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
 import { linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
@@ -102,10 +103,16 @@ async function stateImages(kind, state, slotsOf, base) {
   if (kind === 'location') return pick({ topdown: cur.find(l => l.slot === 'location_state' || l.role === 'state')?.media_id, icon: base.icon });
   return pick({ cell: cur.find(l => l.slot === 'prop_grid_cell')?.media_id ?? slot('prop_base') });
 }
-async function statesOf(kind, entity, slotsOf, base) {
+// A state with no picture of its own and no twin with one (reuseFor source null) has no look to draw yet: it is left out, so the
+// entity is drawn from its identity at that time point and the state is named in omitted (a state picture is made by its own
+// references route, which may not be ready: cast_state is in ROUTES_NOT_READY by default). Before this a pinned state with no
+// picture resolved to empty images and refused the board as references_missing (live 2026-10-31, The Lighthouse Key board 1).
+async function statesOf(kind, entity, slotsOf, base, omitted = []) {
   const out = [];
   for (const s of entity.states ?? []) out.push({ node: s.node, time_points: s.time_points ?? [], differences: s.differences ?? null, images: await stateImages(kind, s, slotsOf, base) });
-  return out;
+  const served = reuseFor(out);
+  for (const [i, st] of out.entries()) if (served[i].source === null) omitted.push({ node: st.node, kind: 'state' });
+  return out.filter((_, i) => served[i].source !== null);
 }
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
@@ -119,7 +126,7 @@ export async function storyboardPlan(bi, slotsOf) {
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
     const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
-    const states = await statesOf('cast', c, slotsOf);
+    const states = await statesOf('cast', c, slotsOf, undefined, omitted);
     cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
     const sheetId = slot('cast_turnaround') || (typeof c.sheet === 'string' && c.sheet !== 'skip' ? c.sheet : undefined);
     sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) });
@@ -139,7 +146,7 @@ export async function storyboardPlan(bi, slotsOf) {
     // A place without its top-down and eye-level pictures never holds the board: it goes in without its sheet, named in omitted.
     if (!base.topdown || !base.icon) omitted.push({ node: bi.location.node, kind: 'location' });
     else {
-      const states = await statesOf('location', bi.location, slotsOf, base);
+      const states = await statesOf('location', bi.location, slotsOf, base, omitted);
       location = { node: bi.location.node, name: bi.location.name, ...base, sublocations: subs, ...(states.length ? { states } : {}) };
     }
   }
@@ -147,7 +154,7 @@ export async function storyboardPlan(bi, slotsOf) {
   for (const pr of bi.props ?? []) {
     const { links, slot } = await slotsOf(pr.node);
     const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
-    const states = await statesOf('prop', pr, slotsOf);
+    const states = await statesOf('prop', pr, slotsOf, undefined, omitted);
     if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
     else omitted.push({ node: pr.node, kind: 'prop' });
   }
@@ -195,7 +202,7 @@ async function prepareStoryboardItem(ctx, p, request) {
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
   if (!omitted.length || !r?.data) return r;
   const count = kind => omitted.filter(o => o.kind === kind).length;
-  const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)'].filter(Boolean).join(', ');
+  const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)', count('state') && count('state') + ' state(s)'].filter(Boolean).join(', ');
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 

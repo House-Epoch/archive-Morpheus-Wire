@@ -70,6 +70,23 @@ test('states at time T: each entity carries its confirmed states with their time
   assert.deepEqual(compose.props[0].states[0].images, { cell: m('1') });
 });
 
+test('a state with no picture (and no twin with one) is left out and named: the person is drawn from the identity, the board is not refused', async () => {
+  const withStates = { ...bi, cast: [{ ...bi.cast[0], states: [
+    { node: 'state_ada_soaked', time_points: ['time_point_0001'], differences: 'Soaked' },
+    { node: 'state_ada_wet', time_points: ['time_point_0002'], differences: 'Soaked' },
+    { node: 'state_ada_tired', time_points: ['time_point_0002'], differences: 'Tired' }] }] };
+  const none = await storyboardPlan(withStates, slotsOf);
+  assert.equal(none.compose.cast[0].states, undefined, 'no state has a picture: the identity crops stand');
+  assert.deepEqual(none.omitted.filter(o => o.kind === 'state').map(o => o.node), ['state_ada_soaked', 'state_ada_wet', 'state_ada_tired']);
+  const { composeBoardSheets } = await import('../src/core/compose/service.js');
+  await assert.rejects(composeBoardSheets({}, { project_id: 'project_x', node: 'time_point_0001', time_points: none.compose.time_points,
+    cast: [{ ...none.compose.cast[0], images: {} }] }), /references_missing/, 'a person with no front at all is still refused');
+  const twin = slotsWith({ state_ada_wet: [{ slot: 'cast_state_front', role: 'state', media_id: m('e') }] });
+  const some = await storyboardPlan(withStates, twin);
+  assert.deepEqual(some.compose.cast[0].states.map(s => s.node), ['state_ada_soaked', 'state_ada_wet'], 'a twin with a picture keeps the pair (reuse)');
+  assert.deepEqual(some.omitted.filter(o => o.kind === 'state').map(o => o.node), ['state_ada_tired']);
+});
+
 test('props and sub-locations with no picture are named as omitted, never dropped silently', async () => {
   const { compose, omitted } = await storyboardPlan({ ...bi, props: [...bi.props, { node: 'prop_bare', name: 'bare', connections: 1 }],
     location: { ...bi.location, sublocations: [...bi.location.sublocations, { node: 'location_cellar', connections: 1 }] } }, slotsOf);
