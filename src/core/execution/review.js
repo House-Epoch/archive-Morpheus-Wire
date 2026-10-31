@@ -138,8 +138,10 @@ export async function submitReview(ctx, { project_id, wave_id, decisions }) {
     // A frame redo runs on frame_regenerate, which is not ready yet (routes.js): refused plainly, nothing is recorded.
     const notReady = rejected.find(r => notReadyOf(ctx).has(r.redo.route));
     if (notReady) throw routeNotReady(notReady.redo.route);
-    const items = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
-    if (items.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => items[i] === null).map(r => r.item) });
+    const priced = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
+    if (priced.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => priced[i] === null).map(r => r.item) });
+    // A job retried in the same wave (one cancelled, one ingested) is two rows of ONE item: redone once (a wave's item keys are unique).
+    const items = [...new Map(priced.map(i => [i.key, i])).values()];
     const wave_kind = redoWaveOf(items.map(i => i.route));
     if (wave_kind === 'references') await assertStyleConfirmed(ctx, project_id, wave.workspace_id);
     const sorted = [...decisions].sort(byItem);

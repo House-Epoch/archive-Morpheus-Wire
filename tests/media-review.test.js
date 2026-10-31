@@ -160,6 +160,15 @@ test('the rejected rows become ONE redo wave, each item priced from the route ta
   assert.equal(r.rejected, 1);
 });
 
+test('a job retried in the same wave (cancelled, then ingested) is redone once: the redo wave holds each item key once', async () => {
+  const cancelled = { ...CAST_JOB, job_id: 'job_cast_cancelled', state: 'cancelled', outputs: [] };
+  const { ctx, calls, wave_id } = fakeCtx({ items: [CAST], jobs: [cancelled, CAST_JOB] });
+  const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast_cancelled', decision: 'redo' }, { item: 'job_cast', decision: 'redo' }] });
+  const request = calls.find(c => c.action === 'request').p;
+  assert.deepEqual(request.items.map(i => i.key), [CAST.key], 'one item, not two of the same key');
+  assert.equal(r.rejected, 2);
+});
+
 test('a rejected frame is redone alone in a storyboard redo; a mix of waves is one rebuild; the board needs approval again', async () => {
   const { ctx, calls, boards, wave_id } = fakeCtx({ items: ITEMS, jobs: ALL });
   const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [
