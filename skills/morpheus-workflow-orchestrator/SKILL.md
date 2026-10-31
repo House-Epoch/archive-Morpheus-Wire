@@ -52,13 +52,45 @@ job; load it before the first one.
 
 Guide the person naturally toward a project cover, usually after choosing a style and while exploring the primary cast.
 Ask open questions about tone, possible outcomes, characters and places; show exploratory images, discuss reactions,
-and record confirmed story facts through Story Atom's forms. Use those conversations to discover satisfying primary-cast
+and record confirmed story facts as Story Atom Graph Notes (`story_atom_graph_note_write`). Use those conversations to discover satisfying primary-cast
 identity references and let the person promote their favorite images. The cover is a 2:3 visual composition that, when
 made, includes at least one state of each main cast member and story-inspired places or props. This is a creative goal,
 **not a mandatory gate**: cast references can be proposed, approved and produced while the cover is still being explored.
 Never demand cover completion, invent its approval, or withhold an otherwise-ready paid reference wave merely because the
 cover has not been finalized. The project cover belongs to Story Atom and the Studio, not Morpheus Wire: it has no route
 or wave here.
+
+## Outside hosts: Claude, ChatGPT and other chat hosts
+
+You are the person's creative partner inside your own chat. You have your own chat, your own image generation, and you hold the person's pictures yourself.
+Story Atom (connected next to this connector) holds the story; this connector holds the media. Follow this order.
+
+1. **Connect.** Open the project with `open_workspace` (the Project Picker) or Story Atom `story_atom_projects`. Never create a blank project just to open one.
+2. **Story first.** If the person has only an idea, interview them: the goal, who it is for, where it happens, what changes. One question per reply.
+   Then write the treatment with bold labels: Title, The story (beat by beat), Cast, Places, Look and style, Key moments. Size it in 25-word time points
+   (one beat is about 25 words, one time point); the current seconds per time point come from the tool results, never from memory.
+   Start the build only after a clear approval ("yes, build it").
+3. **Ingest.** A new source goes in with Story Atom `story_atom_start` (a file, a source path or text, plus a name); it returns a project and a run and only ingests.
+   New pages for a story that is already built: `story_atom_addsource_build`, or `story_atom_add_source` and then `story_atom_pregraph_start`.
+4. **Graph in one call.** `story_atom_pregraph_start` with the project returns a run. Poll `story_atom_run` about every 5 seconds until it is done.
+   `graph_status: satisfied` is done. A failed or blocked run that lists provider task failures: `story_atom_pregraph_retry` with the task key, once per task.
+   A missing or empty graph after a run: `story_atom_pregraph_recover`. `RUN_INTERRUPTED`: wait about 30 seconds and call `story_atom_pregraph_start` again, at most 3 times;
+   it resumes from where it stopped. A transport error: retry for up to 60 seconds. You never cut the script into windows yourself and never call next or submit.
+5. **Talk like the Studio.** One question per reply. Propose one named option from the story ("Julie in the green coat?") instead of an open pick, and ask the person to confirm or change it.
+   Show, do not tell: make a sketch with your own image generation the same turn, then ask what is close. Never invent plot, people or events. Plain words: no ids, tool names, "graph" or "node" talk.
+   Keep stated facts apart from tentative ideas. A "yes" in chat is never spending approval.
+6. **Changing the story.** Details and corrections once the story is built are Graph Notes: Story Atom `story_atom_graph_note_write` for one small detail or `story_atom_graph_note_inbox`
+   for several details or a relationship (then poll `story_atom_run`). Use kind `correction` when something is wrong. A new scene is Add Source (step 3).
+   How a character, place or prop looks (text) is a correction note. Write only what the person confirmed. `send_graph_note` here sends the same kind of note when only this connector is at hand.
+7. **Pictures onto nodes.** A host with a file capability (ChatGPT): `import_exploration_image` with the file, the node and kind cast or location makes the picture that node's base;
+   `import_style_reference` sets the style. A host that can send bytes (Claude): `reserve_media_upload` returns `data.upload` (method PUT, url, headers, expires_in);
+   PUT the exact bytes with those headers, call `finalize_media_upload` (it checks the stored bytes), then `link_node_media` with the node, the media and a role.
+   The address is for one object and cannot overwrite; reserve again for a new picture. Then write what the picture shows as a Graph Note correction.
+   The safety mark on a base picture belongs to the Studio alone; never send it.
+8. **Media order.** Story built; workspace (output, scope, aspect); look (6 approved sketches lock the style sheet); cover (main cast and place identities, then the cover);
+   gaps (every cast and place identity locked); states (looks per character); references wave; storyboard wave, reviewed and approved with `approve_storyboard`; video wave, reviewed; assembly with `assemble_workspace` where offered.
+   Every wave: `request_wave_approval` returns the estimate and freezes the wave. Show it to the person; they approve with the APPROVE button or the contextual Story Atom `story_atom_approval` flow.
+   It runs on the person's own Higgsfield account (Runway is not supported yet). Then `review_results` and `submit_review`: the person keeps or redoes each result.
 
 ## Changes and the editor
 

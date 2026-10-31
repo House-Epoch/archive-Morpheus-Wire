@@ -19,9 +19,10 @@ export const graphNoteInput = z.object({
 
 export const graphNoteTools = [{
   name: 'send_graph_note', title: 'Send a graph note to Story Atom', bucket: 'media_drive', scope: ['projects:write'], render: 'receipt', mutation: true,
-  description: 'Hand a note learned during media work to Story Atom\'s graph-note skill (sa-graphnote). path "direct" writes a small, simple note now; ' +
-    'path "inbox" queues a moderate, larger or complex one for Postman (poll the returned run with Story Atom\'s story_atom_run). You choose the path. ' +
-    'note: { text (the person\'s words, unchanged), kind note|correction, about?: node ids, time_points?, hint_level? 1-6 }. Morpheus Wire does not write the graph itself.',
+  description: 'Hand a note learned during media work to the Story Atom graph-note skill (sa-graphnote), the same note as story_atom_graph_note_write (direct) and story_atom_graph_note_inbox (inbox). ' +
+    'path "direct" writes a small, simple note now; path "inbox" queues a moderate, larger or complex one for Postman (poll the returned run with story_atom_run). You choose the path. ' +
+    'note: { text (the words the person used, unchanged), kind note|correction (correction when something already in the story is wrong), about?: node ids, time_points?, hint_level? 1-6 }. ' +
+    'Write only what the person confirmed. Morpheus Wire does not write the graph itself.',
   input: graphNoteInput,
   run: async (ctx, p) => {
     const origin = { surface: 'morpheus_media', ...(p.agent ? { agent: p.agent } : {}), ...(p.request_id ? { request_id: p.request_id } : {}) };

@@ -29,7 +29,7 @@ const LEVEL_FILES = levels.map(l => ({ path: l.path, text_sha256: l.text_sha256,
 const doctrineFiles = () => [...LEVEL_FILES, ...reference.files.filter(f => isDoctrine(f.path))];
 
 const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only. The story graph, workspaces and flags live in Story Atom; ' +
-  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage. Historical widget-only wave approval instructions are superseded by explicit contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; never invent consent or treat ambiguous yes as approval.';
+  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage. Historical widget-only wave approval instructions are superseded by explicit contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; never invent consent or treat ambiguous yes as approval. Outside hosts (Claude, ChatGPT) follow the external-host flow in get_agent_policy: Story Atom graph via story_atom_pregraph_start and story_atom_run, Graph Notes for corrections, pictures to nodes by import_exploration_image or reserve_media_upload, finalize_media_upload and link_node_media.';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export function workflowContract(config = {}) {

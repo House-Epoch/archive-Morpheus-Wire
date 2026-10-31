@@ -86,13 +86,16 @@ test('prepare writes nested prompts and holds video to 480p unless the person as
 
 // Names that read like a tool call in a skill must be a Morpheus tool or a named provider tool.
 const PROVIDER_TOOLS = new Set(['generate_image', 'generate_video', 'generate_audio', 'media_import_url', 'list_voices']);
+// Story Atom's own tools, named in the outside-host flow (the Studio's chat skills teach the same flow); they live in the Story Atom connector.
+const STORY_ATOM_TOOLS = ['open_workspace', 'story_atom_projects', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'story_atom_pregraph_retry', 'story_atom_pregraph_recover',
+  'story_atom_addsource_build', 'story_atom_add_source', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'story_atom_approval'];
 const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|collect|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate|estimate|request|raise|frame|rebase)_[a-z0-9_]+$/;
 const ROUTE_OR_FIELD = new Set([...Object.keys(ROUTES), 'frame_flag', 'rebase_choices', 'raise_flag']);
 test('every tool a skill names exists, and no skill names a deleted graph, vault, document or agent tool', () => {
   const tools = new Set(TOOLS.map(t => t.name));
   for (const s of SKILLS) {
     const named = [...s.text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]).filter(n => TOOL_LIKE.test(n) && !Object.keys(ROUTES).includes(n) && !/_(credits|id|key|version|field|hash)$/.test(n));
-    for (const n of named) assert.ok(tools.has(n) || PROVIDER_TOOLS.has(n), s.name + ' names `' + n + '`, which is not a tool');
+    for (const n of named) assert.ok(tools.has(n) || PROVIDER_TOOLS.has(n) || STORY_ATOM_TOOLS.includes(n), s.name + ' names `' + n + '`, which is not a tool');
     assert.ok(!/`(graph_node|save_graph|run_graph_batch|read_graph|query_graph|get_chr_window_graph|get_time_window|get_story_node|write_story_node|update_story_node|vault_[a-z_]+|list_documents|read_document|write_document|start_agent_task|plan_board)`/.test(s.text), s.name + ' names a deleted tool');
   }
   for (const n of ROUTE_OR_FIELD) assert.ok(tools.has(n) || ROUTES[n], n);
@@ -141,12 +144,26 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
   const tools = new Set(TOOLS.map(t => t.name));
-  const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
+  const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status', 'correction', ...STORY_ATOM_TOOLS]);
   for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
   for (const t of ['request_wave_approval', 'read_wave', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);
-  assert.ok(!/open_workspace|graph_node|save_graph|vault_|morpheus_story_atom|write_story_node|create_project|verify_workspace|six-level|complete_level/.test(text));
+  assert.ok(!/graph_node|save_graph|vault_|morpheus_story_atom|write_story_node|create_project|verify_workspace|six-level|complete_level/.test(text));
   assert.match(text, /Story Atom\*\* owns users, projects, the graph/);
   assert.match(text, /never "director board"/);
   for (const f of ['../AGENTS.md', '../README.md']) assert.ok(!/reference[-_ ]plates?/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f);
+});
+
+// DESIGN (connector, 2026-10-31): outside hosts are taught the Studio's flow. Graph is one pregraph call; corrections are Graph Notes; no windowing.
+test('the outside-host flow is taught in the policy and the orchestrator skill, with no retired wording', () => {
+  const policy = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  const skill = skillByName('morpheus_workflow_orchestrator').text;
+  for (const [name, text] of [['AGENTS.md', policy], ['orchestrator skill', skill]]) {
+    for (const needle of ['open_workspace', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'story_atom_pregraph_retry', 'story_atom_pregraph_recover', 'RUN_INTERRUPTED',
+      'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'reserve_media_upload', 'finalize_media_upload', 'import_exploration_image', 'request_wave_approval', '25-word time points'])
+      assert.ok(text.includes(needle), name + ' misses ' + needle);
+    assert.ok(!/Story Atom's forms/.test(text), name + ' still says forms');
+    assert.ok(!/story_atom_next|story_atom_submit/.test(text), name + ' teaches the retired window flow');
+    assert.ok(!/5 ?s(econds)?.{0,20}time point/i.test(text.replace(/about every 5 seconds/g, '')), name + ' hard-codes the seconds per time point');
+  }
 });

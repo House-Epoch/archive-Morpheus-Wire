@@ -182,3 +182,22 @@ test('OpenAI domain verification serves the configured token as plain text, 404 
     } finally { await s.close(); }
   }
 });
+
+test('instructions teach the outside-host flow to Claude and ChatGPT, not to the Studio or one-call hosts; the contract and policy carry it too', async () => {
+  const s = await stack();
+  try {
+    const init = async (name, client) => (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } }, { client })).body.result.instructions;
+    for (const [name, client] of [['claude', 'claude'], ['openai-mcp', 'chatgpt']]) {
+      const text = await init(name, client);
+      for (const needle of ['story_atom_pregraph_start', 'story_atom_run', 'story_atom_graph_note_write', 'reserve_media_upload', 'request_wave_approval', '25-word time points'])
+        assert.ok(text.includes(needle), client + ' misses ' + needle);
+      assert.doesNotMatch(text, /story_atom_next|story_atom_submit/);
+    }
+    assert.doesNotMatch(await init('morpheuswire-studio', 'studio'), /Outside hosts/);
+    assert.doesNotMatch(await init('grok-client', 'grok'), /Outside hosts/);
+    const { workflowContract } = await import('../src/core/tools/doctrine.js');
+    assert.match(workflowContract().transport_note, /story_atom_pregraph_start/);
+    const policy = await s.call('get_agent_policy', { length: 20000 }, { client: 'claude' });
+    assert.match(policy.content[0].text, /Outside hosts: Claude, ChatGPT/);
+  } finally { await s.close(); }
+});
