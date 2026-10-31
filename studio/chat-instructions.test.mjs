@@ -18,6 +18,7 @@ test('authenticated export serves the full actual prompts and registered skills;
   const headers = { Authorization: 'Bearer ' + 'x'.repeat(32) };
   const doc = await (await fetch(origin, { headers })).json();
   assert.equal(doc.prompts.conversation, SYSTEM(null, ['story-atom']));
+  assert.doesNotMatch(doc.prompts.conversation, /six frames/);
   assert.equal(doc.prompts.opening, OPEN_SYSTEM);
   assert.equal(doc.prompts.final_reply, FINAL_REPLY);
   assert.equal(doc.version, PROMPT_VERSION);
@@ -30,3 +31,4 @@ test('authenticated export serves the full actual prompts and registered skills;
   assert.equal((await fetch(origin + '/skills/not-registered', { headers })).status, 404);
   assert.deepEqual(loaded, ['review-storyboard']);
 });
+
