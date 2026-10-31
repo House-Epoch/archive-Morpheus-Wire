@@ -1,5 +1,6 @@
 // External agents run Studio operations, never Studio's conversation model.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {openHostFile,spoolDelivery} from './external-files.mjs';
 
 export const EXTERNAL_PERSON = Symbol('studio.external.person');
 export const EXTERNAL_BEARER = Symbol('studio.external.bearer');
@@ -8,15 +9,17 @@ export async function executeExternalTool({person,project,ctx,name,args,message,
   if (message!==undefined && (typeof message!=='string' || message.length>200000)) throw bad(400,'invalid_message');
   const call={id:'external_'+id(),name,args:JSON.stringify(args)},at=new Date().toISOString();
   const log=entries=>ctx.store.appendChat(person.id,project,entries);
-  if(project)await log([
+  if(project && typeof ctx.store?.appendChat!=='function')throw bad(503,'receipt_store_unavailable');
+  const before=[
     ...(message ? [{role:'user',content:message,external:true,at}] : []),
     {id:call.id,role:'assistant',content:'External agent operation.',external:true,tool_calls:[{id:call.id,type:'function',function:{name,arguments:call.args}}],at},
-  ]);
+  ];
   let result;
   try { result=await runTool({...ctx,message,onLateToolResult:undefined},name,args); }
-  catch(error) { if(project)await log([formatResult(call,{ok:false,data:{error:'studio_tool_failed'}}).row]).catch(()=>{});throw error; }
+  catch(error) { if(project)await log([...before,formatResult(call,{ok:false,data:{error:'studio_tool_failed'}}).row]).catch(()=>{});throw error; }
   let saved=!project;
-  if(project){try{await log([formatResult(call,result).row]);saved=true;}catch{/* Never turn a lost receipt into an automatic repeat of the operation. */}}
+  // One append keeps call/result pairs adjacent even when other hosts execute concurrently.
+  if(project){try{await log([...before,formatResult(call,result).row]);saved=true;}catch{/* Never replay an operation merely to recover its receipt. */}}
   if(result?.ok){try{await ctx.invalidateStoryCache?.();}catch{/* cache invalidation is advisory */}}
   return {...result,external_receipt:{call_id:call.id,project_id:project,status:project?(saved?'saved':'persistence_pending'):'not_project_scoped',retry_operation:false}};
 }
@@ -70,7 +73,7 @@ export function resolveOperation(catalog, input) {
   let url = op.path;
   for (const name of op.path_parameters) {
     const value = params[name];
-    if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,240}$/.test(value) || ['.','..'].includes(value)) throw bad(400,'invalid_path_parameter');
+    if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(value) || value.length>(name==='token'?4096:240) || ['.','..'].includes(value)) throw bad(400,'invalid_path_parameter');
     url = url.replace(':'+name,encodeURIComponent(value));
   }
   const qs = new URLSearchParams();
@@ -80,10 +83,12 @@ export function resolveOperation(catalog, input) {
   }
   if (qs.size) url += '?' + qs.toString();
   if (input.body !== undefined && !object(input.body)) throw bad(400,'invalid_body');
-  if (input.content_base64 !== undefined && (typeof input.content_base64 !== 'string' || input.content_base64.length > 35000000 || op.path !== '/studio-api/attachments')) throw bad(400,'invalid_upload');
-  if (input.content_base64 !== undefined && input.body !== undefined) throw bad(400,'invalid_body');
-  if (op.read_only && (input.body !== undefined || input.content_base64 !== undefined)) throw bad(400,'read_body_not_allowed');
-  return { ...op, url, body:input.body, content_base64:input.content_base64, content_type:input.content_type };
+  if (input.content_base64 !== undefined && (typeof input.content_base64 !== 'string' || input.content_base64.length > 35000000 || !(op.path === '/studio-api/attachments' || op.path === '/studio-api/editor/:project/media/upload'))) throw bad(400,'invalid_upload');
+  if(input.file!==undefined && (!object(input.file)||typeof input.file.download_url!=='string'||typeof input.file.file_id!=='string'||!(op.path==='/studio-api/attachments'||op.path==='/studio-api/editor/:project/media/upload')))throw bad(400,'invalid_host_file');
+  if([input.content_base64,input.body,input.file].filter(x=>x!==undefined).length>1)throw bad(400,'invalid_body');
+  if(input.file_name!==undefined&&(typeof input.file_name!=='string'||input.file_name.length>512||/[\r\n]/.test(input.file_name)))throw bad(400,'invalid_file_name');
+  if (op.read_only && (input.body !== undefined || input.content_base64 !== undefined || input.file !== undefined)) throw bad(400,'read_body_not_allowed');
+  return { ...op, url, body:input.body, content_base64:input.content_base64, content_type:input.content_type,file:input.file,file_name:input.file_name };
 }
 
 /** No caller-supplied identity: both the bearer and its OAuth connection must be verified by the owning services. */
@@ -104,8 +109,8 @@ export function createExternalIdentity({ profileFor, connectionFor, userFor, aud
 }
 
 export function mountExternalAgent(app, { json, serviceToken, verifyPerson, modelTools, executeTool, publicOrigin, loopbackOrigin, sourceCommit, fetchImpl = fetch, now = Date.now }) {
-  const pending = new Map(), capabilities = new Map(), deliveries = new Map();
-  const expire = map => { for (const [key,v] of map) if (v.until <= now()) map.delete(key); };
+  const pending = new Map(), capabilities = new Map(), deliveries = new Map();let deliveryBytes=0;
+  const expire = map => { for (const [key,v] of map) if (v.until <= now()){map.delete(key);v.release?.();} };
   const boundedSet = (map,key,value) => { expire(map); if (map.size >= 500) throw bad(503,'external_capacity'); map.set(key,value); };
   const route = fn => async (req,res,next) => { try { await fn(req,res,next); } catch(e) { if (!res.headersSent) res.status(e.status || 502).json({error:e.status ? e.message : 'studio_operation_failed',...(e.data?{details:e.data}:{})}); else res.end(); } };
   const identity = async req => {
@@ -115,7 +120,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
   const getCatalog = () => ({contract:'studio.external-agent/v1',source_commit:sourceCommit,tools:modelTools(),api_operations:apiCatalog(app),
     instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Load registered skills before use. API path parameters, query and JSON body follow the same Studio API contract; validation and ownership remain in its handlers. For approve/resume/build/sample requests, present the saved canonical review, wait for the person, then confirm the frozen presentation with their exact response. Interpret the actual contextual response semantically in the host agent. Never classify approval by matching words; ambiguous or unrelated replies do not authorize. A blanket task request is not paid approval. Saved waves use the canonical story_atom_approval present/confirm/status flow instead of Studio wave preview ticket renewal. Never claim a completed workflow from discovery alone.',
     handoffs:[{capability:'provider_credentials',url:publicOrigin+'/studio',reason:'Account credentials stay in the signed-in provider connection UI.'},{capability:'host_chat',reason:'The external host supplies its own chat agent.'}],
-    delivery:'Binary results return an unguessable, five-minute HTTPS delivery URL; project media also uses the existing get_media_delivery tools.'});
+    delivery:'Binary results stream to private temporary files and return unguessable five-minute HTTPS links (2 GiB service-wide concurrent delivery quota). Signed editor links remain canonical. Host file objects support Studio attachments up to 25 MiB and editor media up to 300 MiB; provider credentials are never forwarded to download hosts. Project media also uses existing get_media_delivery tools.'});
 
   app.get(PREFIX+'/catalog',route(async(req,res) => { if(!serviceAuthorized(req,serviceToken)) throw bad(403,'external_service_required'); res.json(getCatalog()); }));
   // Before the normal body parsers: rewrite once, then the original auth/body/validation/ownership handlers run.
@@ -139,27 +144,33 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     next();
   }));
   const request = async (person,op,confirmation) => {
+    const upload=op.file?await openHostFile(op.file,{maxBytes:(op.path==='/studio-api/attachments'?25:300)*1024*1024}):null;
+    const raw=upload?.body??(op.content_base64!==undefined?Buffer.from(op.content_base64,'base64'):null);
     const r = await fetchImpl(loopbackOrigin+PREFIX+'/api/'+op.url.slice('/studio-api/'.length), {
       method:op.method,redirect:'error',signal:AbortSignal.timeout(120000),
       headers:{authorization:'Bearer '+person[EXTERNAL_BEARER],'x-studio-service-authorization':'Bearer '+serviceToken,
         ...(confirmation?{'x-studio-confirmation':confirmation}:{}),
-        'content-type':op.content_base64!==undefined ? String(op.content_type || 'application/octet-stream') : 'application/json'},
-      ...(op.content_base64!==undefined?{body:Buffer.from(op.content_base64,'base64')}:op.body!==undefined?{body:JSON.stringify(op.body)}:{}) });
+        'content-type':raw ? String(op.content_type || upload?.mime_type || 'application/octet-stream') : 'application/json',
+        ...(op.file_name?{'x-file-name':op.file_name}:{})},
+      ...(raw?{body:raw,...(upload?{duplex:'half'}:{})}:op.body!==undefined?{body:JSON.stringify(op.body)}:{}) });
     const mime = (r.headers.get('content-type') || '').split(';')[0];
     if (mime === 'application/json') {
       const data = await r.json();
       if (!r.ok) throw Object.assign(bad(r.status,'studio_api_error'),{data});
-      return data;
+      const links=value=>typeof value==='string'&&value.startsWith('/studio-api/editor/file/')?publicOrigin+value:Array.isArray(value)?value.map(links):object(value)?Object.fromEntries(Object.entries(value).map(([key,v])=>[key,links(v)])):value;
+      return links(data);
     }
     if (!r.ok) throw bad(r.status,'studio_api_error');
     if (mime === 'text/event-stream') throw bad(400,'use_status_polling');
-    const chunks = []; let size = 0;
-    for await (const chunk of r.body) { size += chunk.length; if(size>100*1024*1024) throw bad(413,'delivery_too_large'); chunks.push(chunk); }
     expire(deliveries);
-    if ([...deliveries.values()].reduce((n,v)=>n+v.bytes.length,0)+size>200*1024*1024) throw bad(503,'delivery_capacity');
-    const ticket = id(), until = now()+300000;
-    boundedSet(deliveries,ticket,{bytes:Buffer.concat(chunks),mime,until});
-    return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,mime_type:mime,bytes:size,expires_at:new Date(until).toISOString()};
+    let charged=0,disk;
+    try{disk=await spoolDelivery(r,{charge:n=>{if(deliveryBytes+n>2*1024*1024*1024)throw bad(503,'delivery_capacity');deliveryBytes+=n;charged+=n;}});}
+    catch(e){deliveryBytes-=charged;throw e;}
+    const ticket=id(),until=now()+300000;let released=false;
+    const release=()=>{if(released)return;released=true;deliveryBytes-=disk.bytes;void disk.cleanup().catch(()=>{});};
+    try{boundedSet(deliveries,ticket,{file:disk.file,mime,until,release});}catch(e){release();throw e;}
+    const timer=setTimeout(()=>{deliveries.delete(ticket);release();},300000);timer.unref?.();
+    return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,mime_type:mime,bytes:disk.bytes,expires_at:new Date(until).toISOString()};
   };
   // Canonical review is read from the same saved object, never supplied by the model.
   const review = async(person,op) => {
@@ -221,7 +232,8 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
   app.get(PREFIX+'/delivery/:ticket',route(async(req,res) => {
     expire(deliveries);const item=deliveries.get(req.params.ticket);
     if(!item) throw bad(404,'delivery_expired');
-    res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}).send(item.bytes);
+    res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'});
+    await new Promise((resolve,reject)=>res.sendFile(item.file,{dotfiles:'allow'},e=>e?reject(e):resolve()));
   }));
-  return {catalog:getCatalog};
+  return {catalog:getCatalog,close:()=>{for(const v of deliveries.values())v.release?.();deliveries.clear();}};
 }
