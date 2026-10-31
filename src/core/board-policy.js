@@ -13,6 +13,8 @@ export const BOARD_KINDS = Object.freeze(new Set([
 ]));
 export const BOARD_ROLE = 'board';
 export const BOARD_SLOT = 'director_board';
+// Grounding media slots (location: grounding_top_down|left|right, time point: grounding_frame, board node: grounding_media) are the one board link a caller may make.
+export const GROUNDING_SLOT = /^grounding_[a-z_]{1,40}$/;
 
 // A stored media item is internal when it is flagged internal or is one of the working kinds above.
 export const isInternalMedia = media => media?.metadata?.internal === true || BOARD_KINDS.has(media?.metadata?.kind);

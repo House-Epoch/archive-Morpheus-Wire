@@ -18,6 +18,7 @@ const castImages = z.object({ front: mediaId.optional(), back: mediaId.optional(
 // A time point's graph details as read from Story Atom (TIME POINT form): entity ids, plus its verbatim source (`source`) for the cell guide.
 const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional(), time_of_day: z.string().max(60).optional(),
   source: z.string().max(4000).optional(),
+  grounding_media: mediaId.optional().describe('Optional grounding picture for the cell of this time point of the layout sheet (image 1): drawn inside the cell under its text. Grounding media, e.g. from SpatialLang, if applicable.'),
   cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();
 const boardText = z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
   dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict();

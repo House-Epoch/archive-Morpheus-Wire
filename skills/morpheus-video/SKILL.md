@@ -19,8 +19,8 @@ comic pages instead (`morpheus_output_routing`).
 - Seedance 2.5 `omni_reference`, 480p, standard bitrate, native audio on, at most 30 seconds. Higher resolution or bitrate
   only when the person asks, with `allow_above_480p: true`.
 - Inputs, six slots, in this order: 1 the director board (code-composed, 5040×2160) → 2 the location sheet → 3 the cast sheet
-  → 4 the prop sheet → 5 the style reference sheet → 6 the driving video (reserved: read from the board node's `driving_video`
-  link, SpatialLang supplies it later; omitted cleanly when absent, role `video_references`). The song slice
+  → 4 the prop sheet → 5 the style reference sheet → 6 the grounding video (optional: read from the board node's `grounding_media`
+  link. Grounding media, e.g. from SpatialLang, if applicable; omitted cleanly when absent, role `video_references`). The song slice
   (`audio_references`) follows the six slots when the workspace has a song.
 - The prompt (04 media wiring): `GENRE: [genre] — [description]. One continuous shot sequence following the director
   board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–30 s: [T4]`, the time points' source text verbatim. No media style
@@ -32,7 +32,7 @@ comic pages instead (`morpheus_output_routing`).
    seconds (3 credits a second at 480p) plus its one possible dialogue extension. Show it. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each clip with `prepare_provider_job`: `route: "clip"`, the `wave_id` and
    `item_key`, the inputs in slot order (the board node's current `director_board` link from `list_node_media`, then the
-   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board, then the style reference sheet and the driving video when present), the prompt, and:
+   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board, then the style reference sheet and the grounding video when present), the prompt, and:
    - `association`: `role: "clip"`, `targets` = every time point of the board with its `time_point` (snap-back: the clip
      links to its original time points), `workspace_id`;
    - `dialogue`: each time point's dialogue lines, in clip order;

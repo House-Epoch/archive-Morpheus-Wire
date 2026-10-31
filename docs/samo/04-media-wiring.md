@@ -40,7 +40,7 @@ Prompt = source only: `[STYLE LINE] Four film frames, one per cell of image 1, i
 4 frames 1088×612 (2×2, read 1 → 2 then 3 → 4) at x 656/1800, y 56/1108; 420 px text band (dialogue + verbatim + time point). Sidebar x 3544→5023: cast area 1479×1274 + location top-down 1419×798. Cast tiers: 1 = OPTION 2 layout (A B C across, D eyes full width, E profiles full width) · 2 = two stacked sheets 1132×637 · 3–5 = column cards · 6 = 2×3 sheets 738×415 · 7–9 = front+back 234×416 · 10–18 = front only. Billing order left→right, top→bottom. User sees only the 4 frames as WebP.
 
 ## Video prompt
-`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–30 s: [T4]` — no media style, dialogue rides inside the source. Inputs (6 slots): director board → location sheet → cast sheet → prop sheet → style reference sheet → driving video (reserved; omitted when absent).
+`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–30 s: [T4]` — no media style, dialogue rides inside the source. Inputs (6 slots): director board → location sheet → cast sheet → prop sheet → style reference sheet → grounding video (optional; omitted when absent).
 
 ## Comic page
 `GENRE … MEDIA STYLE … Make a comic book page with panels, one per cell of image 1, in reading order. Use comic jargon: onomatopoeia, speech bubbles and captions, text EXACTLY as written in the source. 1 [T1] … 6 [T6]` Inputs: panel layout sheet · cast · location · prop · style ref. Fewer panels OK. Not dissected.

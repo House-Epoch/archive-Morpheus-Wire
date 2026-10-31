@@ -13,6 +13,7 @@ import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
+import { GROUNDING_SENTENCE, assertGroundingFits, boardTimePointsOf, groundingMedia, linkGrounding } from '../execution/grounding.js';
 
 const project = { project_id: projectId };
 const job = { ...project, job_id: jobId };
@@ -24,7 +25,7 @@ const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // names the node it is linked under (node); it is sent as its name-tagged copy, stamped when the job is dispatched.
 // step names an input of a preset route (location_final: perspective = image 1, draft = image 2; location_icon: draft;
 // cast_turnaround: style = image 2 (the STYLE REFERENCE, required), photo = image 3 (the person's own photo, optional)).
-const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, node: nodeId.optional(), step: z.enum(['draft', 'perspective', 'style', 'base', 'photo', 'exploration']).optional() }).strict();
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, node: nodeId.optional(), step: z.enum(['draft', 'perspective', 'style', 'base', 'photo', 'exploration', 'grounding']).optional() }).strict();
 // The graph fields a preset route builds its prompt from (the caller gives fields, never the prompt). Unset STYLE LINE and
 // CONTENTS are read from Story Atom. A cast uses appearance, age, wardrobe and mark; a prop uses look.
 const graphFields = z.object({ name: z.string().trim().min(1).max(100).optional(), look: z.string().max(2000).optional(), mark: z.string().max(200).optional(),
@@ -64,6 +65,9 @@ export async function prepareWaveItem(ctx, p) {
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
+  assertGroundingFits(request.route, p.grounding_media);
+  if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
   if (request.route === 'clip') return prepareClipItem(ctx, p, request);
   if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
@@ -147,13 +151,15 @@ export async function storyboardPlan(bi, slotsOf) {
     if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
     else omitted.push({ node: pr.node, kind: 'prop' });
   }
-  const time_points = bi.time_points.map(t => {
+  const time_points = [];
+  for (const t of bi.time_points) {
+    const grounding = (await slotsOf(t.time_point)).slot('grounding_frame');
     const cleanSource = t.source ? subtractDialogue(t.source, t.dialogue) : '';
     const cleanAction = t.action ? (subtractDialogue(t.action, t.dialogue) || t.action) : '';
-    return { time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
+    time_points.push({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
       ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(cleanSource ? { source: cleanSource } : {}), ...(t.dialogue?.length ? { dialogue: t.dialogue } : {}),
-      cast: t.cast ?? [], props: t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}) };
-  });
+      cast: t.cast ?? [], props: t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}), ...(grounding ? { grounding_media: grounding } : {}) });
+  }
   const compose = {
     node: bi.node,
     layout: 'shots',
@@ -175,6 +181,7 @@ async function prepareStoryboardItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
+  await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
   const { compose, dissect, omitted } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
   if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
     const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
@@ -196,16 +203,16 @@ async function prepareStoryboardItem(ctx, p, request) {
 export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
 
 // The ordered inputs of a clip (Nik 2026-10-31, six slots): 1 director board, 2 location sheet, 3 cast sheet, 4 prop sheet, 5 style reference
-// sheet, 6 driving video (reserved: SpatialLang supplies it later; omitted cleanly when absent). Missing slots are skipped, never padded.
+// sheet, 6 grounding video (optional, node slot grounding_media; omitted cleanly when absent). Missing slots are skipped, never padded.
 // orderedInputs carry the labels (the prompt's [ImageN] / [Video1] header); inputs are the provider's { media_id, role } list.
-export function clipInputOrder({ dirBoard, sheets = {}, bi = {}, styleRef = null, styleNode = null, driving = null }) {
+export function clipInputOrder({ dirBoard, sheets = {}, bi = {}, styleRef = null, styleNode = null, grounding = null }) {
   const orderedInputs = [
     ...(dirBoard ? [{ media_id: dirBoard, role: 'image_references', label: 'Director Board' }] : []),
     ...(sheets.location ? [{ media_id: sheets.location, role: 'image_references', label: `Location Reference Sheet (${bi.location?.name ?? 'location'})` }] : []),
     ...(sheets.cast ? [{ media_id: sheets.cast, role: 'image_references', label: `Cast Reference Sheet (${(bi.cast ?? []).map(c => c.name).join(', ')})` }] : []),
     ...(sheets.prop ? [{ media_id: sheets.prop, role: 'image_references', label: `Prop Reference Sheet (${(bi.props ?? []).map(pr => pr.name).join(', ')})` }] : []),
     ...(styleRef ? [{ media_id: styleRef, role: 'image_references', ...(styleNode ? { node: styleNode } : {}), label: 'Style Reference Sheet' }] : []),
-    ...(driving ? [{ media_id: driving, role: 'video_references', label: 'Driving Video' }] : []),
+    ...(grounding ? [{ media_id: grounding, role: 'video_references', label: 'Grounding Video' }] : []),
   ];
   const inputs = orderedInputs.map(({ media_id, role, node }) => ({ media_id, role, ...(node ? { node } : {}) }));
   return { orderedInputs, inputs };
@@ -215,6 +222,7 @@ async function prepareClipItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
+  await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'clip', node: bi.node, grounding: p.grounding_media });
   const { compose } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   const { slot } = await currentSlots(ctx, p.project_id, bi.node, request.workspace_id);
@@ -229,11 +237,11 @@ async function prepareClipItem(ctx, p, request) {
     styleRef = gf?.style_ref ?? null;
     styleNode = gf?.media_style ?? 'media_style';
   }
-  const { orderedInputs, inputs } = clipInputOrder({ dirBoard, sheets: sheets.sheets, bi, styleRef, styleNode, driving: slot('driving_video') });
-  const images = orderedInputs.filter(i => i.role === 'image_references'), driving = orderedInputs.some(i => i.role === 'video_references');
+  const { orderedInputs, inputs } = clipInputOrder({ dirBoard, sheets: sheets.sheets, bi, styleRef, styleNode, grounding: slot('grounding_media') });
+  const images = orderedInputs.filter(i => i.role === 'image_references'), hasGrounding = orderedInputs.some(i => i.role === 'video_references');
   const seconds = clipSeconds(bi.time_points?.length);
   // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
-  // five images and the driving video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
+  // five images and the grounding video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
   let song = null;
   const a1 = (await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: request.workspace_id }).catch(() => null))?.a1;
   const window = a1?.media_id && typeof ctx.runFfmpeg === 'function' ? audioWindow({ offset: bi.workspace_offset, seconds, song_seconds: a1.duration_sec ?? null }) : null;
@@ -247,7 +255,7 @@ async function prepareClipItem(ctx, p, request) {
     }
   }
   const refHeader = [...images.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
-    ...(driving ? ['[Video1] is the Driving Video.'] : []),
+    ...(hasGrounding ? ['[Video1] is the Grounding Video.'] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   const beats = (bi.time_points ?? []).map((tp, idx) => {
     const [t0, t1] = beatWindow(idx, seconds);
@@ -377,21 +385,31 @@ export const executionTools = [
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media; a tag-role input (reference, icon, state, sheet, style_ref) must name its node, and the name-tagged copy is what is sent. ' +
       'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
       'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
-      '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). Does not submit paid work.',
+      '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). ' +
+      'grounding_media (optional) links grounding pictures or a video to the node first (location_draft: top_down, left, right; storyboard: cells; clip: video), then the route reads them; keys that do not fit the route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
     input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider, tool: z.string().min(1).max(128),
       prompt: z.string().min(1).max(32000).optional(), graph: graphFields.optional(), node: nodeId.optional(), parent_node: nodeId.optional(), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
       arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
-      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
+      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(), grounding_media: groundingMedia,
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'),
     // A route not ready yet is refused at this door, after the storyboard gate (prepareProviderJob checks the gate first too).
-    run: async (ctx, p) => { refuseSafetyMark(ctx, p.association?.association_meta); await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route); return prepareProviderJob(ctx, p); } },
+    run: async (ctx, p) => {
+      refuseSafetyMark(ctx, p.association?.association_meta);
+      const { grounding_media: grounding, ...job } = p;
+      assertGroundingFits(p.route, grounding);
+      await assertStoryboardApproved(ctx, p); assertRouteReady(ctx, p.route);
+      const boardTimePoints = grounding?.cells ? await boardTimePointsOf(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, dissect: p.dissect }) : [];
+      await linkGrounding(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, route: p.route, node: p.node, grounding, boardTimePoints });
+      return prepareProviderJob(ctx, job);
+    } },
   { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
     description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +
-      'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. Does not submit paid work.',
-    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: provider.default('higgsfield'), idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
+      'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. ' +
+      'grounding_media (optional) links grounding pictures or a video to the item\'s node first (location_draft: top_down, left, right; storyboard: cells; clip: video); keys that do not fit the item\'s route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
+    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: provider.default('higgsfield'), grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. response_received does not mean media is ready.',
     input: z.object(job).strict(), run: readProviderJob },

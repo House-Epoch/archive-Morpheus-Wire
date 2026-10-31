@@ -90,7 +90,7 @@ export const ROUTES = Object.freeze({
   frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
-  // video_role: the reserved driving-video slot (slot 6 of the clip inputs; SpatialLang supplies it later, Nik 2026-10-31).
+  // video_role: the optional grounding-video slot (slot 6 of the clip inputs; node slot grounding_media, Nik 2026-10-31).
   clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,

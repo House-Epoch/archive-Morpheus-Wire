@@ -3,7 +3,8 @@ import { linkMedia } from '../execution/links.js';
 import { styleImportTool } from '../execution/host-style-import.js';
 import { explorationImportTool, refuseSafetyMark } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
-import { boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
+import { GROUNDING_SENTENCE } from '../execution/grounding.js';
+import { GROUNDING_SLOT, boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
@@ -146,9 +147,10 @@ export const mediaTools = [
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
       'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
-      'The link is handed to Story Atom, or held until it is reachable.',
+      'The link is handed to Story Atom, or held until it is reachable. ' +
+      'Grounding media (role board, the only board links accepted here): a location takes slots grounding_top_down, grounding_left, grounding_right; a storyboard time point node takes grounding_frame; a clip takes grounding_media on the board node. ' + GROUNDING_SENTENCE,
     run: async (ctx, p) => {
-      if (p.role === 'board') throw boardInternal();
+      if (p.role === 'board' && !GROUNDING_SLOT.test(p.slot ?? '')) throw boardInternal();
       refuseSafetyMark(ctx, p.association_meta, ...(p.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, [p.media_id]);
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key });
@@ -183,7 +185,7 @@ export const mediaTools = [
     batch: ['link_node_media ×N'],
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
-      if (p.links.some(l => l.role === 'board')) throw boardInternal();
+      if (p.links.some(l => l.role === 'board' && !GROUNDING_SLOT.test(l.slot ?? ''))) throw boardInternal();
       for (const l of p.links) refuseSafetyMark(ctx, l.association_meta, ...(l.targets || []).map(t => t.association_meta));
       await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];

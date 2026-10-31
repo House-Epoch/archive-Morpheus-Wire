@@ -65,7 +65,7 @@ export function presetPrompt(route, f) {
     case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
-    case 'location_draft': return locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true });
+    case 'location_draft': return locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 });
     case 'location_icon': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
     // A sub-location's own step 2: the same perspective sentence, its input the parent's step 1 draft (no top-down of its own).
     case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
@@ -80,7 +80,7 @@ export function presetPrompt(route, f) {
 
 // Preset inputs in the order their prompt names them. location_final: image 1 = step 2 (perspective), image 2 = step 1
 // (draft), never changed. location_icon: its one input is the step 1 draft. location_draft: none, or the picked exploration picture
-// as image 1. cast_turnaround: image 2 = the STYLE REFERENCE
+// as image 1, then up to three grounding images. cast_turnaround: image 2 = the STYLE REFERENCE
 // (required), image 3 = the person's own photo (optional); image 1, the template, is added by the service. Other routes
 // take their inputs as given.
 export function orderPresetInputs(route, inputs) {
@@ -89,10 +89,11 @@ export function orderPresetInputs(route, inputs) {
     if (style.length !== 1 || photo.length > 1 || inputs.length !== style.length + photo.length) throw coded('cast_turnaround_inputs', { expected: ['style', 'photo?'] });
     return [...style, ...photo];
   }
-  // location_draft: no input (text only) or the one picked exploration picture, as image 1.
+  // location_draft: no input (text only), or the one picked exploration picture (image 1) and then up to three grounding images.
   if (route === 'location_draft') {
-    if (inputs.length > 1 || inputs.some(i => i.step !== 'exploration')) throw coded('location_draft_inputs', { expected: ['exploration?'] });
-    return inputs;
+    const exploration = inputs.filter(i => i.step === 'exploration'), grounding = inputs.filter(i => i.step === 'grounding');
+    if (exploration.length > 1 || grounding.length > 3 || inputs.length !== exploration.length + grounding.length) throw coded('location_draft_inputs', { expected: ['exploration?', 'grounding{0,3}'] });
+    return [...exploration, ...grounding];
   }
   const expected = PRESET_STEPS[route];
   if (!expected) {
