@@ -16,12 +16,12 @@ const localTools = [
 export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=fetch,now=Date.now}) {
   let base=null;
   try { const u=new URL(instructionsUrl); if(u.protocol==='https:' || (u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))) base=new URL('/studio-api/external/',u); } catch {}
-  let cache=null;
+  let cache=null,failedUntil=0,inflight=null;
   const configured=!!base && typeof serviceToken==='string' && serviceToken.length>=32;
   const headers=token => ({'x-studio-service-authorization':'Bearer '+serviceToken,...(token?{authorization:'Bearer '+token}:{}),'content-type':'application/json'});
   const send = async(path,body,token) => {
     if(!configured)throw fail('STUDIO_NOT_CONFIGURED');
-    let r;try { r=await fetchImpl(new URL(path,base),{method:body===undefined?'GET':'POST',headers:headers(token),redirect:'error',signal:AbortSignal.timeout(125000),...(body===undefined?{}:{body:JSON.stringify(body)})}); } catch {throw fail('STUDIO_UNAVAILABLE');}
+    let r;try { r=await fetchImpl(new URL(path,base),{method:body===undefined?'GET':'POST',headers:headers(token),redirect:'error',signal:AbortSignal.timeout(path==='catalog'?5000:125000),...(body===undefined?{}:{body:JSON.stringify(body)})}); } catch {throw fail('STUDIO_UNAVAILABLE');}
     const value=await r.json().catch(()=>null);
     if(!r.ok) { const code=typeof value?.error==='string'?value.error.toUpperCase():'STUDIO_OPERATION_FAILED';throw fail(/^[A-Z][A-Z0-9_]{0,100}$/.test(code)?code:'STUDIO_OPERATION_FAILED'); }
     if(!value || typeof value!=='object')throw fail('INVALID_STUDIO_RESPONSE');
@@ -29,6 +29,12 @@ export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=f
   };
   const catalog = async() => {
     if(cache && cache.until>now()) return cache.value;
+    if(failedUntil>now())throw fail('STUDIO_UNAVAILABLE');
+    if(inflight)return inflight;
+    inflight=refresh();
+    try{return await inflight;}catch(e){failedUntil=now()+15000;throw e;}finally{inflight=null;}
+  };
+  const refresh=async()=>{
     const value=await send('catalog');
     if(value.contract!=='studio.external-agent/v1'||!Array.isArray(value.tools)||value.tools.length>100||!Array.isArray(value.api_operations)||value.api_operations.length>400)throw fail('INVALID_STUDIO_CATALOG');
     const tools=value.tools.map(t=>t.function??t);
