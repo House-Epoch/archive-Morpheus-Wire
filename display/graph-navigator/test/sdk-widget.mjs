@@ -137,17 +137,28 @@ try{
  await page.waitForFunction(before=>window.savedState?.navigator_view?.span!==before, spanBeforeResize);
  assert.notEqual(await page.evaluate(()=>window.savedState.navigator_view.span),spanBeforeResize,'the horizontal time window still resizes while collapsed');
 
- // At a 360px viewport the open panel yields space to a usable canvas and never overlays either graph control.
- await sidebarToggle.click();await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='true');
+ // At a 360px viewport the open panel lies over the graph (Nik 2026-10-30): the graph and the timeline keep the width they have
+ // with the panel closed, so nothing resizes or reflows, and the panel toggle stays visible and clickable beside the panel.
  await page.setViewportSize({width:360,height:640});
- await page.waitForFunction(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return r('[data-sidebar]').width<=156&&r('[data-stage]').width>=120&&r('[data-bar]').width>=120;});
- const narrow=await page.evaluate(()=>{
-  const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return{left:r.left,right:r.right,width:r.width};};
-  const r=document.querySelector('[data-panel-toggle]').parentElement.getBoundingClientRect();
-  return {stage:box('[data-stage]'),rail:{left:r.left,right:r.right},sidebar:box('[data-sidebar]'),bar:box('[data-bar]')};
+ await page.waitForFunction(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return r('[data-stage]').width>=120&&r('[data-bar]').width>=120;});
+ const narrowBoxes=()=>page.evaluate(()=>{
+  const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};};
+  const toggle=document.querySelector('[data-panel-toggle]'),t=toggle.getBoundingClientRect();
+  const onTop=document.elementFromPoint(t.left+t.width/2,t.top+t.height/2);
+  return {stage:box('[data-stage]'),bar:box('[data-bar]'),sidebar:box('[data-sidebar]'),
+   toggle:{width:t.width,height:t.height,inViewport:t.left>=0&&t.right<=innerWidth&&t.top>=0&&t.bottom<=innerHeight,onTop:!!onTop&&toggle.contains(onTop)}};
  });
- assert.ok(narrow.stage.width>=120&&narrow.bar.width>=120,'narrow graph and timeline keep at least 120px');
- assert.ok(narrow.sidebar.width<=156&&narrow.stage.right<=narrow.rail.left+1&&narrow.rail.right<=narrow.sidebar.left+1,'responsive sidebar stays in its own column');
+ const closedNarrow=await narrowBoxes();
+ await sidebarToggle.click();await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='true');
+ await page.waitForFunction(()=>document.querySelector('[data-sidebar]').getBoundingClientRect().width>0);
+ await page.waitForTimeout(300);   // past the layout transition, so a resize would have shown
+ const narrow=await narrowBoxes();
+ assert.ok(closedNarrow.stage.width>=120&&closedNarrow.bar.width>=120,'narrow graph and timeline keep at least 120px');
+ assert.equal(narrow.stage.width,closedNarrow.stage.width,'opening the panel never resizes the graph');
+ assert.equal(narrow.bar.width,closedNarrow.bar.width,'opening the panel never resizes the timeline');
+ assert.equal(narrow.stage.left,closedNarrow.stage.left,'the graph stays where it is');
+ assert.ok(narrow.sidebar.width>0&&narrow.sidebar.left<narrow.stage.right-1&&narrow.sidebar.right>narrow.stage.left+1&&narrow.sidebar.top<narrow.stage.bottom,'the open panel lies over the graph');
+ assert.ok(narrow.toggle.width>0&&narrow.toggle.height>0&&narrow.toggle.inViewport&&narrow.toggle.onTop,'the panel toggle stays visible and clickable');
  await page.evaluate(()=>{window.openai.toolResponseMetadata={graph:window.sidebarGraph};window.dispatchEvent(new Event('openai:set_globals'));});
  await page.waitForTimeout(150);
  assert.equal(await sidebarToggle.getAttribute('aria-expanded'),'true','resize and graph refresh preserve the user’s open state');
@@ -197,9 +208,11 @@ try{
  await live.close();
 
  // A real packaged widget stays at time point 7 while unchanged snapshots, host
- // metadata, and incremental additions arrive. All fixtures stay in the runner.
+ // metadata, and incremental additions arrive. All fixtures stay in the runner. Time point 7 carries a dialogue script, so its
+ // details panel is long enough to scroll (the panel shows its 30 characters as a short run of pills).
  streamedGraph={project:{id:'project_stream',name:'Stable live view'},
-  timepoints:Array.from({length:16},(_,i)=>({id:'time_point_'+String(i+1).padStart(4,'0'),index:i,label:'Point '+(i+1),...(i===6?{thumbnail_url:origin+'/image.svg'}:{})})),
+  timepoints:Array.from({length:16},(_,i)=>({id:'time_point_'+String(i+1).padStart(4,'0'),index:i,label:'Point '+(i+1),...(i===6?{thumbnail_url:origin+'/image.svg',
+   props:{dialogue:Array.from({length:12},(_,k)=>'Line '+(k+1)+' at point seven, long enough to wrap across the script block.')}}:{})})),
   nodes:Array.from({length:30},(_,i)=>({id:'actor_'+i,type:'L4.CAST',label:'Actor '+String(i).padStart(2,'0')})),
   edges:Array.from({length:30},(_,i)=>({source:'actor_'+i,target:'time_point_0007',kind:'time_point'}))};
  streamRevision='stable-one';
@@ -280,7 +293,8 @@ try{
  const arrival={id:'arrival_live',type:'L4.CAST',label:'Arriving live character'},arrivalEdge={source:arrival.id,target:'time_point_0007',kind:'time_point'};
  streamedGraph.nodes.push(arrival);streamedGraph.edges.push(arrivalEdge);streamRevision='stable-three';
  for(const res of streamClients)streamEvent(res,'patch',{base:'stable-two',revision:streamRevision,project:streamedGraph.project,nodes:{upsert:[arrival],remove:[]},timepoints:{upsert:[streamedGraph.timepoints[6],streamedGraph.timepoints.at(-1)],remove:[]},edges:{upsert:[arrivalEdge],remove:[]}});
- await stable.waitForFunction(()=>document.querySelector('[data-detail]')?.textContent.includes('Arriving live character'));
+ // The details list the first 12 characters as pills; the arrival is counted into "Show all 31".
+ await stable.waitForFunction(()=>document.querySelector('[data-detail] [data-mwp-act="toggle"][data-key="lk:Character"]')?.textContent==='Show all 31');
  for(let i=0;i<3;i++)for(const res of streamClients)streamEvent(res,'snapshot',{revision:streamRevision,graph:streamedGraph});
  await stable.waitForTimeout(180);
  await waitForSavedDetailScroll(stable,detailOffset,'live');
@@ -308,7 +322,11 @@ try{
  const pendingDetail=await remounted.locator('[data-detail]').evaluate(el=>({available:el.scrollHeight-el.clientHeight,actual:el.scrollTop,saved:window.savedState?.navigator_view.detailScroll,previewComplete:el.querySelector('img[data-preview]')?.complete}));
  releaseRemountPreview();
  console.log('DETAIL_SCROLL_FIXTURE '+JSON.stringify({scrolledDetail,pendingDetail}));
- assert.ok(pendingDetail.available<detailOffset,'restoration exercises a saved offset beyond the pre-image scroll range');
+ // The details panel holds its picture's space (a fixed 4:3 frame) before the picture loads, so the saved offset is in range at
+ // once and is restored without a jump.
+ assert.ok(pendingDetail.previewComplete===false,'the picture is still loading');
+ assert.ok(pendingDetail.available>=detailOffset,'the saved offset is in range before the picture loads');
+ assert.equal(pendingDetail.actual,detailOffset,'the saved offset is restored at once');
  assert.equal(pendingDetail.saved,detailOffset,'temporary DOM clamping never overwrites the saved scroll intention');
  await waitForSavedDetailScroll(remounted,detailOffset,'remount');
  const restoredView=await remounted.evaluate(()=>window.savedState.navigator_view);
@@ -328,7 +346,7 @@ try{
  assert.equal(await remounted.evaluate(()=>window.savedState.navigator_view.detailScroll),detailOffset);
  assert.ok(await remounted.locator('[data-detail]').evaluate(el=>el.scrollHeight>el.clientHeight),'pending preview still allows a real user scroll');
  await remounted.locator('[data-detail]').hover({position:{x:20,y:200}});
- await remounted.mouse.wheel(0,-200);
+ await remounted.mouse.wheel(0,-(detailOffset+200));
  await remounted.waitForFunction(()=>document.querySelector('[data-detail]').scrollTop===0&&window.savedState?.navigator_view.detailScroll===0);
  releaseRemountPreview();
  await waitForSavedDetailScroll(remounted,0,'user-scroll');
