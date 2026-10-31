@@ -4,6 +4,7 @@ import { mediaId, timePoint } from '../ids.js';
 import { BOARD_CELLS } from './routes.js';
 import { linkMedia } from './links.js';
 import { coded } from './waves.js';
+import { boardInternal, isInternalMedia } from '../board-policy.js';
 
 // Grounding media (optional): pictures or a video that pin a place, a frame or a clip to a real layout. Stored as node media links with the
 // internal role board (hidden from the person, never name-tagged) in new slots, then read by the normal path of each route:
@@ -36,6 +37,8 @@ export function assertGroundingFits(route, g) {
 }
 
 async function link(ctx, project_id, workspace_id, node, slot, media_id) {
+  // The internal board and its working sheets are never a person's grounding (the same refusal as link_node_media).
+  if (isInternalMedia(await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id }))) throw boardInternal();
   let key = `grounding-${slot}-${node}-${media_id}`;
   if (key.length > 100) key = 'grounding-' + createHash('sha256').update(key).digest('hex').slice(0, 40);
   await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot, workspace_id: workspace_id ?? null }, { idempotency_key: key });

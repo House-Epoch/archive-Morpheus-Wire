@@ -194,3 +194,11 @@ test('prepare_wave_item takes grounding_media with known keys only', () => {
   assert.equal(prepareWave.input.safeParse({ ...base, grounding_media: { left: media('1') } }).success, true);
   assert.equal(prepareWave.input.safeParse({ ...base, grounding_media: { bogus: media('1') } }).success, false);
 });
+
+test('an internal working file (director board, sheets) is never accepted as grounding media', async () => {
+  const h = harness();
+  const base = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'media_capability' ? { status: 'ready', media_id: p.media_id, metadata: { kind: 'morpheus.director_board/v1', internal: true } } : base(owner, action, p));
+  await assert.rejects(prepareJob.run(h.ctx, prepareJob.input.parse(job({ grounding_media: { top_down: TOP } }))), /board_internal/);
+  assert.equal(h.linked.length, 0);
+});

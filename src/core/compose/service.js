@@ -12,6 +12,7 @@ import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
 import { GUIDES } from './guides.js';
 import { BOARD_CELLS } from '../execution/routes.js';
+import { boardInternal, isInternalMedia } from '../board-policy.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -106,7 +107,10 @@ export async function composeBoardSheets(ctx, p) {
 
   // Grounding frames (optional): a time point's grounding_media is loaded clean (untagged) and drawn into its cell of the layout sheet.
   const frames = [];
-  for (const tp of tps) frames.push(tp.grounding_media ? await bytesOf(ctx, p.project_id, tp.grounding_media, { tagged: false }) : null);
+  for (const tp of tps) {
+    if (tp.grounding_media && isInternalMedia(await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: tp.grounding_media }))) throw boardInternal();
+    frames.push(tp.grounding_media ? await bytesOf(ctx, p.project_id, tp.grounding_media, { tagged: false }) : null);
+  }
   const layout = await LAYOUTS[p.layout || 'shots'](cells, frames.some(Boolean) ? frames : null);
   const details = { workspace_id: p.workspace_id, node: p.node, time_points: tps.map(t => t.time_point) };
   const sheets = { layout: await storeDerived(ctx, p.project_id, { bytes: layout.bytes, filename: (p.layout || 'shots') + '_layout_sheet.png', kind: 'morpheus.layout_sheet/v1', internal: true, details }) };
