@@ -177,9 +177,9 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
       manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
       estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },
-  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to six time points and their decisions. With decisions it only RECORDS them; a regenerate is approved only by the person pressing it in the widget.',
-    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 6 },
-      decisions: { type: 'array', maxItems: 6, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
+  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to four time points and their decisions. With decisions it only RECORDS them; a regenerate is approved only by the person pressing it in the widget.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 4 },
+      decisions: { type: 'array', maxItems: 4, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
   // PERSON-ONLY widget action (shared press contract): hidden from the model (MCP Apps visibility app, ChatGPT private),
   // callable by the widget only, and it needs the widget ticket the model never sees.
   { name: 'story_atom_press', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },

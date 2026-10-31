@@ -686,7 +686,7 @@ try{
   const p=await browser.newPage({viewport:{width:1000,height:700}});p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(({mode,origin})=>{
    window.frameMode=mode;window.framePresses=[];window.frameReads=0;window.followups=[];window.frameHeights=[];
-   const frames=Array.from({length:6},(_,i)=>({time_point:'time_point_'+String(i+1).padStart(4,'0'),media_id:'media_clean_'+i,caption:'Scene '+(i+1),ready:mode!=='missing'||i!==5,url:mode==='failed'&&i===5?origin+'/broken':origin+'/image.svg',decision:'keep'}));
+   const frames=Array.from({length:4},(_,i)=>({time_point:'time_point_'+String(i+1).padStart(4,'0'),media_id:'media_clean_'+i,caption:'Scene '+(i+1),ready:mode!=='missing'||i!==3,url:mode==='failed'&&i===3?origin+'/broken':origin+'/image.svg',decision:'keep'}));
    window.frameView={project_id:'project_frames',workspace_id:'workspace_boards',project_name:'Harbour Lantern',workspace_name:'Director boards',review_id:'a'.repeat(32),frames,snapshot_matches:mode!=='stale',all_ready:mode!=='missing',submission_state:'not_submitted',decisions:[],ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()};
    const out=()=>({structuredContent:{widget:'frame_review'},_meta:{'story_atom/frame_review':structuredClone(window.frameView),'story_atom/press_ticket':'private-frame-ticket'}});
    window.frameMeta=out()._meta;
@@ -713,10 +713,10 @@ try{
   return p;
  };
  const chooseFrames=async p=>{
-  for(let i=0;i<6;i++)await p.locator('#frame-list article').nth(i).locator('input[value="'+(i===1?'regenerate':i===2?'edit':'keep')+'"]').check();
+  for(let i=0;i<4;i++)await p.locator('#frame-list article').nth(i).locator('input[value="'+(i===1?'regenerate':i===2?'edit':'keep')+'"]').check();
  };
  const frames=await framePage();
- assert.equal(await frames.locator('#frame-list img').count(),6);
+ assert.equal(await frames.locator('#frame-list img').count(),4);
  assert.equal(await frames.locator('#frame-list input:checked').count(),0,'historical Keep is never preselected');
  assert.equal(await frames.locator('#frame-confirm').isDisabled(),true);
  assert.equal(await frames.evaluate(()=>window.framePresses.length),0);
@@ -737,7 +737,7 @@ try{
  await frames.waitForFunction(()=>document.getElementById('frame-status').textContent.startsWith('Your decisions are confirmed'));
  assert.equal(await frames.evaluate(()=>window.framePresses.length),1);
  const framePress=await frames.evaluate(()=>window.framePresses[0]);
- assert.equal(framePress.ticket,'private-frame-ticket');assert.equal(framePress.payload.decisions.length,6);
+ assert.equal(framePress.ticket,'private-frame-ticket');assert.equal(framePress.payload.decisions.length,4);
  assert.deepEqual(Object.keys(framePress.payload.decisions[0]).sort(),['time_point','value']);
  assert.equal(framePress.payload.decisions[1].value,'regenerate');
  assert.equal(await frames.evaluate(()=>window.followups.length),0,'decision confirmation never auto-resumes or dispatches');

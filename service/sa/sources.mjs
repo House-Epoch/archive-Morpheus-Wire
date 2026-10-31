@@ -1,6 +1,6 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
-// 25-word time points (rule 17: 25 words = 1 time point = 5 s), numbered after any existing ones.
+// 25-word time points (rule 17: 25 words = 1 time point = 8 s), numbered after any existing ones.
 import { createHash } from 'node:crypto';
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
 import { sourceId, timePointId, isTimePoint } from './ids.mjs';

@@ -76,7 +76,7 @@ async function refreshStatus(){
   catch(error){if(active===a){if(error instanceof Error&&error.message==='PRESS_NOT_FROM_WIDGET')a.view.ticket_expires_at=new Date(0).toISOString();paint(a,expired(a)?'This review has expired. Refresh preview to review the current frames.':'The saved review could not be read. Refresh status before continuing.');}}
   finally{a.busy=false;if(active===a)controls(a);}
 }
-function valid(view:View){return view&&typeof view.project_id==='string'&&typeof view.workspace_id==='string'&&/^[a-f0-9]{32}$/.test(view.review_id)&&Array.isArray(view.frames)&&view.frames.length>0&&view.frames.length<=6&&new Set(view.frames.map(f=>f.time_point)).size===view.frames.length;}
+function valid(view:View){return view&&typeof view.project_id==='string'&&typeof view.workspace_id==='string'&&/^[a-f0-9]{32}$/.test(view.review_id)&&Array.isArray(view.frames)&&view.frames.length>0&&view.frames.length<=4&&new Set(view.frames.map(f=>f.time_point)).size===view.frames.length;}
 export function hydrateFrameReview(value:unknown):boolean{
   const meta=metadata(value),view=meta?.['story_atom/frame_review'] as View|undefined,ticket=meta?.['story_atom/press_ticket'];
   if(!view||!valid(view)||typeof ticket!=='string')return false;

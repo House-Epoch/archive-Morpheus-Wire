@@ -5,8 +5,8 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 - **project**: container; one core, many workspaces.
 - **core**: graph + all references + all media; the only place truth lives.
 - **workspace**: ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale.
-- **time point** (`chr_NNNN`): one moment = one frame = 5 s. Roots of the DAG.
-- **board**: 6 consecutive time points. User says "storyboard"; code says `director-boards`.
+- **time point** (`chr_NNNN`): one moment = one frame = 8 s. Roots of the DAG.
+- **board**: 4 consecutive time points. User says "storyboard"; code says `director-boards`.
 - **identity**: base look of a cast member; age variant = new identity.
 - **state**: differences only, pinned to time point IDs.
 - **cast · location · sublocation · prop · wardrobe · faction**: entity kinds; field `appearance` (never `details`).

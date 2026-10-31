@@ -31,7 +31,7 @@ function approvalOf(a) {
 }
 
 function decisionsOf(ws, decisions) {
-  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 6) fail('INVALID_FRAME_DECISIONS', ['1 to 6 decisions, one per frame']);
+  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 4) fail('INVALID_FRAME_DECISIONS', ['1 to 4 decisions, one per frame']);
   if(new Set(decisions.map(d=>d?.time_point)).size!==decisions.length)fail('DUPLICATE_TIME_POINT');
   return decisions.map(d => {
     if (!d || !isTimePoint(d.time_point) || !FRAME_VALUES.includes(d.value) || (d.job_id !== undefined && !JOB_RE.test(String(d.job_id)))) fail('INVALID_FRAME_DECISIONS', ['each decision: {time_point, value: regenerate|edit|keep, job_id?}']);

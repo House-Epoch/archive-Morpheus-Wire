@@ -2,7 +2,7 @@
 
 ## SCHEMA TREE — every field we expect
 PROJECT
-TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (6 × 5 s)
+TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (4 × 8 s)
 CAST: id · NAME · billing_order · look · mark · APPEARANCE PROFILE (age · hair · clothing · face · condition) · identities[ ] (age · turnaround sheet · crops: front · back · icon · eyes · trio|mark · states[ ] (difference · time point IDs · image (edit of identity) · confidence))
 LOCATION: id · NAME · interior | exterior · parent → · contents[ ] (incl. sub-locations) · topdown_draft · icon = perspective · topdown (final) · states[ ] physical only (time point IDs · image (edit of topdown))
 PROP: id · NAME · look · state grid image · states[ ] (state · cell index · time point IDs) · icon = base cell
@@ -50,7 +50,7 @@ Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → n
 PROJECT FLAG BUCKET: one list per project. Anything deterministic lands here from OUR side (provider failed, base changed → stale, state confidence ≥ 50%) or the USER side (frame review regenerate / edit, approvals). Each flag: id · source (system | user) · kind · target node / time point · created · status. Agent clears a flag only after acting on it.
 
 ## STORYBOARD / BOARD DECISIONS
-• DETERMINISTIC BOARD FILL: 1 time point = 1 frame = 5 s; each board = up to 6 consecutive time points (workspace order) → one clip ≤ 30 s. Beat recognition DELETED.
+• DETERMINISTIC BOARD FILL: 1 time point = 1 frame = 8 s; each board = up to 4 consecutive time points (workspace order) → one clip ≤ 32 s. Beat recognition DELETED.
 • Director board is COMPOSED by the program (frames + numbers + dialogue + verbatim + tags), never generated, so text is always exact. It replaces the old top-down map and lighting panel. Location previz step, cast preset step and old map/lighting panel are SUPERSEDED.
 • Once dissected every frame is independent. Redo one frame: A EDIT (that frame as image 1 + change) or B REGENERATE (same treatment, one cell: verbatim source of that slice, 1-cell layout sheet with its graph fields, sheets cut to who/what is in that slice, 16:9). Redo whole scene: rerun the single grid generation → re-dissect → board repopulates.
 • INPUT ORDER (decided): storyboards = shot layout sheet → location sheet → cast sheet → prop sheet → style reference (only place style ref is used). Video = director board → location sheet → cast sheet → prop sheet, NO style ref.
