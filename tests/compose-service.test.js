@@ -88,7 +88,7 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop]);
   assert.ok(parsed.inputs.every(input => input.role === 'image_references'));
   assert.equal(prepare.input.safeParse({ ...request, inputs: r.generation_inputs }).success, false, 'legacy bare ids are not provider input objects');
-  assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'the style reference sheet (slot 5) and the driving video (slot 6) are added by prepareClipItem');
+  assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'the style reference sheet (slot 5) and the grounding video (slot 6) are added by prepareClipItem');
   assert.deepEqual(await dims(await bytes(r.sheets.layout)), [2016, 1134]);
   for (const k of ['location', 'cast', 'prop']) assert.deepEqual(await dims(await bytes(r.sheets[k])), [2048, 1152]);
   // Julie is resolved to her wet state (time_point_0001); the absent cast member is not on the sheet.

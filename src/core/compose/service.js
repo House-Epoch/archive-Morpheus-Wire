@@ -74,7 +74,7 @@ async function loadImages(ctx, project_id, images, node) {
 // The inputs of one storyboard (or one regenerated frame, or one comic page), built from the graph details the caller
 // read from Story Atom: the layout sheet, and the location, cast and prop sheets holding ONLY what appears in these time
 // points, each entity resolved to its state at the time point (04 Time point resolve). Input orders (OPEN PLANNING GAPS 4):
-// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref → driving video (reserved slot 6; execution.js prepareClipItem).
+// storyboard = layout → location → cast → prop → style ref; video = director board → location → cast → prop → style ref → grounding video (optional slot 6; execution.js prepareClipItem).
 // THE GRAPH IS THE SOURCE: every entity is resolved here from its graph images at its time points, and the whole board is
 // refused (references_missing) before anything is stored when one of them lacks the reference images its sheet needs.
 export async function composeBoardSheets(ctx, p) {
@@ -104,7 +104,10 @@ export async function composeBoardSheets(ctx, p) {
   ].filter(g => g.missing.length);
   if (gaps.length) throw Object.assign(fail('references_missing'), { details: { entities: gaps } });
 
-  const layout = await LAYOUTS[p.layout || 'shots'](cells);
+  // Grounding frames (optional): a time point's grounding_media is loaded clean (untagged) and drawn into its cell of the layout sheet.
+  const frames = [];
+  for (const tp of tps) frames.push(tp.grounding_media ? await bytesOf(ctx, p.project_id, tp.grounding_media, { tagged: false }) : null);
+  const layout = await LAYOUTS[p.layout || 'shots'](cells, frames.some(Boolean) ? frames : null);
   const details = { workspace_id: p.workspace_id, node: p.node, time_points: tps.map(t => t.time_point) };
   const sheets = { layout: await storeDerived(ctx, p.project_id, { bytes: layout.bytes, filename: (p.layout || 'shots') + '_layout_sheet.png', kind: 'morpheus.layout_sheet/v1', internal: true, details }) };
   const cut = {};
@@ -137,7 +140,7 @@ export async function composeBoardSheets(ctx, p) {
   const styleNode = p.media_style ?? (styleRef ? 'media_style' : null);
   const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
     location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_ref: styleRef, style_line: p.style_line });
-  // The video's inputs after the director board keep their own order: location → cast → prop; prepareClipItem adds the style reference sheet (5) and the driving video (6).
+  // The video's inputs after the director board keep their own order: location → cast → prop; prepareClipItem adds the style reference sheet (5) and the grounding video (6).
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
@@ -150,7 +153,8 @@ export async function composeBoardSheets(ctx, p) {
       ...(styleRef && media_id === styleRef && styleNode ? { node: styleNode } : {}),
     })),
     video_inputs_after_board: order,
-    layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow })),
+    layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow,
+      ...(tps[c.index]?.grounding_media ? { grounding_media: tps[c.index].grounding_media } : {}) })),
   };
 }
 

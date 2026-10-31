@@ -136,8 +136,8 @@ async function slotLink(ctx, project_id, node, slot) {
 // cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
 // image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
 // exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
-const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration'], ...PRESET_STEPS });
-const OPTIONAL_STEPS = new Set(['photo', 'exploration']);
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS });
+const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding']);
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
 const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
@@ -179,6 +179,22 @@ async function explorationPicture(ctx, p) {
     && (!l.workspace_id || !p.workspace_id || here(l)))
     .sort((a, b) => Number(here(b)) - Number(here(a)));
   return picked[0]?.media_id ?? null;
+}
+
+// Grounding media (optional, a location's step 1): the current, not stale links of the node's grounding slots, top-down then left then
+// right. Role board (internal, untagged); they go to the provider as plain image references with no node. This workspace's link first.
+export const GROUNDING_LOCATION_SLOTS = Object.freeze(['grounding_top_down', 'grounding_left', 'grounding_right']);
+async function groundingPictures(ctx, p) {
+  if (!p.node) return [];
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+  const out = [];
+  for (const slot of GROUNDING_LOCATION_SLOTS) {
+    const pick = links.filter(l => l.slot === slot && !l.is_stale && (!l.workspace_id || !p.workspace_id || here(l)))
+      .sort((a, b) => Number(here(b)) - Number(here(a)))[0];
+    if (pick) out.push({ role: 'image_references', media_id: pick.media_id, step: 'grounding' });
+  }
+  return out;
 }
 
 // One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
@@ -253,6 +269,7 @@ async function requestedInputs(ctx, p, answer) {
   const filled = [...given], waiting = [];
   for (const step of steps) {
     if (given.some(i => i.step === step)) continue;
+    if (step === 'grounding') { filled.push(...await groundingPictures(ctx, p)); continue; }
     const found = await chainedImage(ctx, p, step, answer);
     if (found.skip && OPTIONAL_STEPS.has(step)) continue;
     if (found.waiting) waiting.push(found.waiting); else filled.push(found.image);
@@ -297,7 +314,8 @@ export async function prepareProviderJob(ctx, p) {
     readInputs = chosen;
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
-    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration });
+    const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
+    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, ...(grounding ? { grounding } : {}) });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);

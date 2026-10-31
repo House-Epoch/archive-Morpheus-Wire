@@ -20,11 +20,13 @@ const tags = list => (list || []).map(clean).filter(Boolean).join(', ');
 export const TOP_DOWN_ENV_PREFIX = 'Full-environment top-down orthographic map grounded in its continuous surrounding world and parent exterior — never an isolated floating room or cutout in empty space.';
 export const TOP_DOWN_SURROUND_APPENDIX = 'Include all details of the entire environment inside and outside the perimeter so the location sits naturally within its surrounding area and parent environment, never floating in the middle of nowhere. Neutral overcast light, no shadows, no people, no labels.';
 
-export function locationDraftPrompt({ style_line, name, contents = [], parent_contents = [], exploration = false }) {
+export function locationDraftPrompt({ style_line, name, contents = [], parent_contents = [], exploration = false, grounding = 0 }) {
+  const first = exploration ? 2 : 1, last = first + grounding - 1;
   const c = tags(contents);
   const p = tags(parent_contents);
   return join(style_line,
     exploration && 'Use image 1, the place the person chose, as the visual reference: preserve its recognisable layout and style, and redraw it as this top-down view.',
+    grounding > 0 && `${grounding === 1 ? `Image ${first} is a grounding render` : `Images ${first}–${last} are grounding renders`} of this place${grounding === 3 ? ' (top-down, then left and right perspective views)' : ''}: match their layout, structure and proportions exactly; take no colour, style or lighting from them.`,
     TOP_DOWN_ENV_PREFIX,
     `Dollhouse cutaway seen from exactly 90 degrees above: ${clean(name)}, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin.`,
     c && `Contents: ${c}.`,
