@@ -19,11 +19,14 @@ const KEY = 'sk-test-secret-key';
 const REQ = '123e4567-e89b-12d3-a456-426614174000';
 
 const prompts = n => Array.from({ length: n }, (_, i) => ({ label: 'Option ' + (i + 1), prompt: 'warm film look ' + (i + 1) }));
+// Exploration runs on Replicate (Nik 2026-10-31): a finished prediction and its output picture.
+const EXPLORE_PNG = await (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#123' } }).png().toBuffer();
 function explorer() {
   const calls = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url) === 'https://replicate.delivery/x/out.png') return { ok: true, status: 200, arrayBuffer: async () => EXPLORE_PNG };
     calls.push(JSON.parse(init.body));
-    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: PNG.toString('base64') }], usage: { output_tokens: 1000 } }) };
+    return { ok: true, status: 201, json: async () => ({ id: 'predabcdefgh12', status: 'succeeded', output: 'https://replicate.delivery/x/out.png' }) };
   };
   return { calls, fetchImpl };
 }
@@ -65,13 +68,13 @@ test('explore: bytes round-trip, owner-only read, and the daily cap counts today
   const rest = createFakeRest();
   const store = createSupabaseExploreStore({ rest });
   const { calls, fetchImpl } = explorer();
-  const out = await makeExploreImages({ person: 'u1', project: 'p1', prompts: prompts(2), key: KEY, fetchImpl, store });
+  const out = await makeExploreImages({ person: 'u1', project: 'p1', prompts: prompts(2), replicateToken: KEY, fetchImpl, store });
   assert.equal(out.length, 2);
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].quality, 'low');
+  assert.equal(calls[0].input.width, 992, 'Z-Image Turbo, no input image');
   assert.equal(rest.tables.studio_explore_usage.length, 2);
   const file = await exploreFile({ person: 'u1', id: out[0].id, store });
-  assert.deepEqual(file.bytes, PNG); assert.equal(file.contentType, 'image/png');
+  assert.equal(Buffer.from(file.bytes).subarray(1, 4).toString('latin1'), 'PNG'); assert.equal(file.contentType, 'image/png');
   assert.equal(await exploreFile({ person: 'intruder', id: out[0].id, store }), null);
   assert.equal(await exploreFile({ person: 'u1', id: '../../x', store }), null);
   // Yesterday's usage does not count; today's does.
@@ -83,11 +86,11 @@ test('explore: bytes round-trip, owner-only read, and the daily cap counts today
 test('explore: no daily cap on the Supabase backend either (Nik 2026-10-25); every image is still recorded', async () => {
   const store = createSupabaseExploreStore({ rest: createFakeRest() });
   const { fetchImpl } = explorer();
-  for (let i = 0; i < 7; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, store });
-  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, store });
+  for (let i = 0; i < 7; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), replicateToken: KEY, fetchImpl, store });
+  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), replicateToken: KEY, fetchImpl, store });
   assert.equal(more.length, 1);
   assert.equal(await store.usedToday('heavy'), 29);
-  const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, store })));
+  const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), replicateToken: KEY, fetchImpl, store })));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 7);
 });
 

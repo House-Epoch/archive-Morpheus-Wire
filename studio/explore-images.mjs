@@ -1,10 +1,14 @@
-// Film look exploration images (OpenAI gpt-image-2, low quality, and Replicate prunaai/p-image for first-base exploration). Concept sketches for the chat only.
-//   makeExploreImages({ person, project, prompts, key, replicateToken, fetchImpl, dir, store }) -> [{ id, url, prompt, label }]
+// Film look exploration images, all on Replicate (Nik 2026-10-31): a sketch with no input image is Z-Image Turbo (prunaai/z-image-turbo);
+// any sketch with an input image (an edit or a reference) is Nano Banana 2.1 (google/nano-banana-2.1) at 1K with Google web search and
+// Google image search grounding on. No GPT Image 2 and no P-Image. Concept sketches for the chat only.
+//   makeExploreImages({ person, project, prompts, replicateToken, fetchImpl, dir, store }) -> [{ id, url, prompt, label }]
 //   exploreFilePath({ person, id, dir }) -> absolute path | null (the owner's files only, file backend)
 //   exploreFile({ person, id, store }) -> { path, contentType } | { bytes, contentType } | null (any backend)
 //   createFileExploreStore(dir) -> { usedToday, save, read }; the Supabase store is in db/money.mjs
 // Never uploaded to Morpheus Wire, never linked, never a reference or job input. File storage is <repo>/.data/explore/<owner>/.
-// Errors carry .code: explore_unavailable | explore_failed (no daily cap; more than six prompts keeps the first six). The key never appears in logs or errors.
+// Errors carry .code: explore_unavailable (no REPLICATE_API_TOKEN) | explore_failed (no daily cap; more than six prompts keeps the first six).
+// The token never appears in logs or errors. Each picture's cost row is Replicate's published per-image price for what was asked
+// (checked 2026-10-31 on the model pages): Z-Image Turbo $0.0025 up to 0.5 MP, $0.005 up to 1 MP; Nano Banana 2.1 1K $0.0336.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -12,15 +16,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { imageGate } from './image-gate.mjs';
 
-const MODEL = 'gpt-image-2';
-const ENDPOINT = 'https://api.openai.com/v1/images/generations';
+export const Z_IMAGE = 'prunaai/z-image-turbo';
+export const NANO_BANANA = 'google/nano-banana-2.1';
+const predictionsOf = model => 'https://api.replicate.com/v1/models/' + model + '/predictions';
 // No word that names a drawing medium ("sketch" made gpt-image-2 draw grey pencil): the medium comes from the prompt's chosen look.
 const PREFIX = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
 // Six: the style trial fills the six cells of the style reference sheet; other cards hold up to four.
 const MAX_PER_CALL = 6;
 // Images made at once. Provider submissions are never retried automatically.
 const EXPLORE_PARALLEL = 3;
-const USD_PER_OUTPUT_TOKEN = 30 / 1e6;
 const ID = /^ex_[0-9a-f]{12}$/;
 const DEFAULT_DIR = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '.data', 'explore');
 
@@ -68,12 +72,16 @@ export function createFileExploreStore(dir = DEFAULT_DIR) {
   };
 }
 
-// The sizes the image model makes: square, portrait (a cover, 2:3) and landscape (3:2).
+// The shapes a card asks for: square, portrait (a cover, 2:3), landscape (3:2), and 9:16 / 16:9.
 export const EXPLORE_SIZES = ['1024x1024', '1024x1536', '1536x1024', '1:1', '9:16', '16:9'];
+// Z-Image takes a pixel size: each shape at most 1 MP (multiples of 16), the $0.005 price step.
+const Z_SIZES = { '1024x1024': [992, 992], '1:1': [992, 992], '1024x1536': [800, 1200], '1536x1024': [1200, 800], '9:16': [752, 1328], '16:9': [1328, 752] };
+// Nano Banana 2.1 takes a ratio.
+const NANO_RATIOS = { '1024x1024': '1:1', '1:1': '1:1', '1024x1536': '2:3', '1536x1024': '3:2', '9:16': '9:16', '16:9': '16:9' };
+const usdZ = ([w, h]) => (w * h <= 500000 ? 0.0025 : w * h <= 1000000 ? 0.005 : 0.01);
+const USD_NANO_1K = 0.0336;
 // With reference pictures (EJ: every sketch after the look takes the style reference sheet, and the subject's own picture, as input)
-// the edit endpoint is used: the pictures go in as images, the prompt says what to make from them. Low quality, as for every sketch.
-const EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
-const REPLICATE_ENDPOINT = 'https://api.replicate.com/v1/models/prunaai/p-image/predictions';
+// the pictures go in as image_input; the prompt says what to make from them.
 // Reference pictures go in at most 1024 px on the long side (loop 7: a 1920 px sheet and a full portrait made three sketches take over
 // 30 s, past the turn); a picture that cannot be read is sent as it is.
 const REF_MAX_PX = 1024;
@@ -85,89 +93,62 @@ async function shrink(r) {
   } catch { return { ...r, ext: 'png' }; }
 }
 
-async function generateWithReplicate(token, fetchImpl, prompt, aspectRatio = '1:1') {
-  const res = await fetchImpl(REPLICATE_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      Authorization: 'Token ' + token,
-      'Content-Type': 'application/json',
-      Prefer: 'wait=60',
-    },
-    body: JSON.stringify({
-      input: {
-        prompt,
-        aspect_ratio: aspectRatio,
-      },
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.text().catch(() => '');
-    throw explore('explore_failed', `Replicate failed (${res.status}): ${err}`);
-  }
-  let body = await res.json();
-  let attempts = 0;
-  while ((body?.status === 'starting' || body?.status === 'processing') && body?.urls?.get && attempts < 15) {
-    attempts++;
+// One Replicate prediction, waited for (Prefer: wait=60, then polled at its own read URL), and its picture as PNG.
+// One submission per picture: a failed prediction is never resubmitted.
+async function predict(token, fetchImpl, model, input) {
+  let res;
+  try {
+    res = await fetchImpl(predictionsOf(model), { method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Prefer: 'wait=60' }, body: JSON.stringify({ input }) });
+  } catch { throw explore('explore_failed', 'The image could not be made.'); }
+  if (!res.ok) throw Object.assign(explore('explore_failed', 'The image could not be made.'), { status: res.status });
+  let body = await res.json().catch(() => null);
+  for (let attempts = 0; (body?.status === 'starting' || body?.status === 'processing') && body?.urls?.get && attempts < 40; attempts++) {
     await new Promise(r => setTimeout(r, 1500));
-    const pollRes = await fetchImpl(body.urls.get, {
-      headers: { Authorization: 'Token ' + token },
-    });
-    if (pollRes.ok) body = await pollRes.json();
+    const poll = await fetchImpl(body.urls.get, { headers: { Authorization: 'Bearer ' + token } }).catch(() => null);
+    if (poll?.ok) body = await poll.json().catch(() => body);
   }
   const output = Array.isArray(body?.output) ? body.output[0] : body?.output;
-  if (!output || typeof output !== 'string') {
-    throw explore('explore_failed', 'Replicate did not return an output URL');
+  if (body?.status !== 'succeeded' || typeof output !== 'string' || !output.startsWith('https://')) {
+    throw Object.assign(explore('explore_failed', 'The image could not be made.'), { prediction: body?.id ?? null, status: body?.status ?? null });
   }
-  const imgRes = await fetchImpl(output);
-  const imgBytes = Buffer.from(await imgRes.arrayBuffer());
+  const img = await fetchImpl(output);
+  if (!img.ok) throw explore('explore_failed', 'The image could not be made.');
   const { default: sharp } = await import('sharp');
-  const png = await sharp(imgBytes).png().toBuffer();
-  return { png, outputTokens: 0, usd: 0.001 };
+  return { png: await sharp(Buffer.from(await img.arrayBuffer())).png().toBuffer(), prediction: body.id ?? null, metrics: body.metrics ?? null };
 }
 
-async function generate(key, fetchImpl, prompt, size = '1024x1024', references = [], options = {}) {
-  let res;
-  const sized = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
-  const replicateToken = options.replicateToken ?? null;
-  if ((!references.length || options.firstBase) && replicateToken) {
-    const ratio = (sized === '1024x1536' || sized === '9:16') ? '9:16' : ((sized === '1536x1024' || sized === '16:9') ? '16:9' : '1:1');
-    return await generateWithReplicate(replicateToken, fetchImpl, prompt, ratio);
+// No input image: Z-Image Turbo. Any input image: Nano Banana 2.1 at 1K, both search groundings on (Nik 2026-10-31).
+async function generate(token, fetchImpl, prompt, size = '1024x1024', references = []) {
+  const shape = EXPLORE_SIZES.includes(size) ? size : '1024x1024';
+  let model, input, usd;
+  if (references.length) {
+    const small = await Promise.all(references.map(shrink));
+    model = NANO_BANANA;
+    usd = USD_NANO_1K;
+    input = { prompt, image_input: small.map(r => 'data:' + (r.type || 'image/png') + ';base64,' + Buffer.from(r.bytes).toString('base64')),
+      aspect_ratio: NANO_RATIOS[shape], resolution: '1K', google_search: true, image_search: true, output_format: 'png' };
+  } else {
+    const [width, height] = Z_SIZES[shape];
+    model = Z_IMAGE;
+    usd = usdZ([width, height]);
+    input = { prompt, width, height, output_format: 'png' };
   }
-  const stdSize = sized.includes('x') ? sized : (sized === '9:16' ? '1024x1536' : (sized === '16:9' ? '1536x1024' : '1024x1024'));
-  try {
-    if (references.length) {
-      const form = new FormData();
-      form.append('model', MODEL);
-      form.append('prompt', prompt);
-      form.append('quality', 'low');
-      form.append('size', stdSize);
-      form.append('n', '1');
-      const small = await Promise.all(references.map(shrink));
-      small.forEach((r, i) => form.append('image[]', new Blob([r.bytes], { type: r.type || 'image/png' }), `reference-${i + 1}.${r.ext}`));
-      res = await fetchImpl(EDIT_ENDPOINT, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form });
-    } else {
-      res = await fetchImpl(ENDPOINT, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: MODEL, prompt, quality: 'low', size: stdSize, n: 1 }),
-      });
-    }
-  } catch { throw explore('explore_failed', 'The image could not be made.'); }
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw Object.assign(explore('explore_failed', 'The image could not be made.'), { status: res.status, reason: body?.error?.code ?? null });
-  const b64 = body?.data?.[0]?.b64_json;
-  if (typeof b64 !== 'string' || !b64) throw explore('explore_failed', 'The image could not be made.');
-  return { png: Buffer.from(b64, 'base64'), outputTokens: Number.isFinite(body?.usage?.output_tokens) ? body.usage.output_tokens : null };
+  // The request's settings in the log, never the prompt text, the pictures or the token.
+  const { prompt: _text, image_input, ...shown } = input;
+  console.log(JSON.stringify({ event: 'explore_replicate_submit', model, input: { ...shown, prompt_chars: prompt.length, ...(image_input ? { image_input: image_input.length } : {}) } }));
+  const made = await predict(token, fetchImpl, model, input);
+  console.log(JSON.stringify({ event: 'explore_replicate_done', model, prediction: made.prediction, usd, metrics: made.metrics }));
+  return { png: made.png, outputTokens: null, usd, model, prediction: made.prediction };
 }
 
 /**
  * Makes up to six concept images for one person and one project. Saves each PNG under the owner's folder,
  * logs one cost row per image, and returns the records the chat card needs (URL, label, prompt).
  */
-export async function makeExploreImages({ person, project, prompts: asked, key, replicateToken, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
+export async function makeExploreImages({ person, project, prompts: asked, replicateToken, fetchImpl = fetch, dir = DEFAULT_DIR, store = createFileExploreStore(dir) }) {
   if (!Array.isArray(asked) || asked.length < 1) throw explore('explore_failed', 'No options were given.');
-  const repToken = replicateToken ?? (fetchImpl === fetch && !process.env.TEST_OPENAI_ONLY ? process.env.REPLICATE_API_TOKEN : null);
-  if (!key && !repToken) throw explore('explore_unavailable', 'Image examples are not available right now.');
+  if (!replicateToken) throw explore('explore_unavailable', 'Image examples are not available right now.');
   // No daily cap (Nik 2026-10-25: exploration sketches are never restricted; they are the cheap low-quality images). One card holds up to six.
   const prompts = asked.slice(0, MAX_PER_CALL);
   const hash = String(person);
@@ -178,14 +159,12 @@ export async function makeExploreImages({ person, project, prompts: asked, key, 
     const slots = Array.from({ length: Math.min(EXPLORE_PARALLEL, prompts.length) }, (_, i) => i);
     const results = new Array(prompts.length);
     let next = slots.length;
-    const one = async ({ label, prompt, subject, iteration_of, size, references, first_base }) => {
+    const one = async ({ label, prompt, subject, iteration_of, size, references }) => {
       const full = PREFIX + String(prompt);
       const refs = Array.isArray(references) ? references.filter(r => r?.bytes?.length).slice(0, 4) : [];
-      const genOpts = { replicateToken: repToken, firstBase: Boolean(first_base) };
-      const made = await imageGate.run(() => generate(key, fetchImpl, full, size, refs, genOpts));   // 6 at once, 10 s apart
-      const { png, outputTokens } = made;
+      const made = await imageGate.run(() => generate(replicateToken, fetchImpl, full, size, refs));   // 6 at once, 10 s apart
+      const { png, outputTokens, usd } = made;
       const id = 'ex_' + randomBytes(6).toString('hex');
-      const usd = made.usd ?? (outputTokens === null ? null : outputTokens * USD_PER_OUTPUT_TOKEN);
       await store.save({ person, project, id, label, prompt: full, png, outputTokens, usd });
       return {
         id,

@@ -4,73 +4,99 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { buildContextualExplorePrompts, makeExploreImages, exploreFilePath } from './explore-images.mjs';
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
-const KEY = 'sk-test-secret-key';
+const KEY = 'r8_test_secret_token';
+const PNG = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 40, b: 80 } } }).png().toBuffer();
+const Z = 'https://api.replicate.com/v1/models/prunaai/z-image-turbo/predictions';
+const NANO = 'https://api.replicate.com/v1/models/google/nano-banana-2.1/predictions';
+const OUT = 'https://replicate.delivery/xezq/out.png';
 
-function fakeFetch({ fail = false, tokens = 1000 } = {}) {
+// A mocked Replicate: a prediction that has finished when it is created (Prefer: wait), and its output picture. Nothing else answers.
+function fakeFetch({ fail = false, status = 'succeeded' } = {}) {
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init, body: JSON.parse(init.body) });
-    if (fail) return { ok: false, status: 500, json: async () => ({}) };
-    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: PNG.toString('base64') }], usage: { output_tokens: tokens } }) };
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u === OUT) return { ok: true, status: 200, arrayBuffer: async () => PNG };
+    calls.push({ url: u, init, body: init.body ? JSON.parse(init.body) : null });
+    if (u !== Z && u !== NANO) throw new Error('unexpected network call ' + u);
+    if (fail) return { ok: false, status: 503, json: async () => ({}) };
+    return { ok: true, status: 201, json: async () => ({ id: 'pred' + calls.length + 'abcdefgh', status, output: status === 'succeeded' ? OUT : null, metrics: { predict_time: 1.2 } }) };
   };
   return { calls, fetchImpl };
 }
 
 const prompts = n => Array.from({ length: n }, (_, i) => ({ label: 'Option ' + (i + 1), prompt: 'warm film look ' + (i + 1) }));
 const tempDir = () => mkdtemp(path.join(tmpdir(), 'explore-'));
+const PREFIX = 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): ';
 
-test('ok path: calls gpt-image-2 low 1024, writes the PNGs and returns urls', async () => {
+test('no input image (Nik 2026-10-31): Z-Image Turbo on Replicate at most 1 MP, writes the PNGs and returns urls', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
-  const out = await makeExploreImages({ person: 'user-1', project: 'p1', prompts: prompts(2), key: KEY, fetchImpl, dir });
+  const out = await makeExploreImages({ person: 'user-1', project: 'p1', prompts: prompts(2), replicateToken: KEY, fetchImpl, dir });
   assert.equal(out.length, 2);
   for (const [i, img] of out.entries()) {
     assert.match(img.id, /^ex_[0-9a-f]{12}$/);
     assert.equal(img.url, '/studio-api/explore/' + img.id);
     assert.equal(img.label, 'Option ' + (i + 1));
-    assert.equal(img.prompt, 'Visual frame from the story, faithful to the target medium (live action, animation, 3D/Unreal render, or stylistic art): warm film look ' + (i + 1));
+    assert.equal(img.prompt, PREFIX + 'warm film look ' + (i + 1));
   }
   assert.equal(calls.length, 2);
   for (const c of calls) {
-    assert.equal(c.url, 'https://api.openai.com/v1/images/generations');
-    assert.deepEqual({ model: c.body.model, quality: c.body.quality, size: c.body.size, n: c.body.n }, { model: 'gpt-image-2', quality: 'low', size: '1024x1024', n: 1 });
+    assert.equal(c.url, Z);
+    assert.deepEqual({ ...c.body.input, prompt: undefined }, { prompt: undefined, width: 992, height: 992, output_format: 'png' });
     assert.equal(c.init.headers.Authorization, 'Bearer ' + KEY);
+    assert.equal(c.init.headers.Prefer, 'wait=60');
   }
   const folders = (await readdir(dir, { withFileTypes: true })).filter(d => d.isDirectory());
   assert.equal(folders.length, 1);
   const files = await readdir(path.join(dir, folders[0].name));
   assert.equal(files.filter(f => f.endsWith('.png')).length, 2);
-  assert.deepEqual(await readFile(path.join(dir, folders[0].name, out[0].id + '.png')), PNG);
+  assert.equal((await readFile(path.join(dir, folders[0].name, out[0].id + '.png'))).subarray(1, 4).toString('latin1'), 'PNG');
 });
 
-test('cost rows: one JSON line per image with output_tokens and usd, no key', async () => {
+test('with an input image (Nik 2026-10-31): Nano Banana 2.1 at 1K on Replicate, Google web and image search on, the pictures as image_input', async () => {
   const dir = await tempDir();
-  const { fetchImpl } = fakeFetch({ tokens: 2000 });
-  const out = await makeExploreImages({ person: 'user-2', project: 'p9', prompts: prompts(1), key: KEY, fetchImpl, dir });
+  const { calls, fetchImpl } = fakeFetch();
+  // first_base no longer picks the model: an input image does.
+  const out = await makeExploreImages({ person: 'u1', project: 'p', replicateToken: KEY, fetchImpl, dir,
+    prompts: [{ label: 'Portrait', prompt: 'hero close-up', size: '9:16', first_base: true, references: [{ bytes: PNG, type: 'image/png' }, { bytes: PNG, type: 'image/png' }] }] });
+  assert.equal(out.length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, NANO);
+  const { prompt, image_input, ...rest } = calls[0].body.input;
+  assert.equal(prompt, PREFIX + 'hero close-up');
+  assert.deepEqual(rest, { aspect_ratio: '9:16', resolution: '1K', google_search: true, image_search: true, output_format: 'png' });
+  assert.equal(image_input.length, 2);
+  for (const uri of image_input) assert.match(uri, /^data:image\/(jpeg|png);base64,/);
+});
+
+test('cost rows: one JSON line per image with Replicate\'s per-image price, no token', async () => {
+  const dir = await tempDir();
+  const { fetchImpl } = fakeFetch();
+  const out = await makeExploreImages({ person: 'user-2', project: 'p9', prompts: [...prompts(1), { label: 'Edit', prompt: 'x', references: [{ bytes: PNG, type: 'image/png' }] }], replicateToken: KEY, fetchImpl, dir });
   const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].id, out[0].id);
-  assert.equal(rows[0].project, 'p9');
-  assert.equal(rows[0].output_tokens, 2000);
-  assert.ok(Math.abs(rows[0].usd - 0.06) < 1e-12);
+  assert.equal(rows.length, 2);
+  const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  assert.deepEqual([byId[out[0].id].usd, byId[out[0].id].output_tokens, byId[out[0].id].project], [0.005, null, 'p9'], 'Z-Image up to 1 MP');
+  assert.equal(byId[out[1].id].usd, 0.0336, 'Nano Banana 2.1 1K');
   assert.match(rows[0].person_hash, /^[0-9a-f]{16}$/);
   assert.ok(!JSON.stringify(rows).includes(KEY));
 });
 
-test('no key -> explore_unavailable, no network call', async () => {
+test('no Replicate token -> explore_unavailable, no network call (OpenAI is no longer an exploration route)', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
-  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(1), key: '', fetchImpl, dir }), { code: 'explore_unavailable' });
+  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(1), replicateToken: '', fetchImpl, dir }), { code: 'explore_unavailable' });
+  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(1), key: 'sk-openai', fetchImpl, dir }), { code: 'explore_unavailable' });
   assert.equal(calls.length, 0);
 });
 
 test('7 prompts -> the first six are made (a card holds six, the style reference sheet)', async () => {
   const dir = await tempDir();
   const { calls, fetchImpl } = fakeFetch();
-  const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(7), key: KEY, fetchImpl, dir });
+  const made = await makeExploreImages({ person: 'u', project: 'p', prompts: prompts(7), replicateToken: KEY, fetchImpl, dir });
   assert.equal(made.length, 6);
   assert.equal(calls.length, 6);
 });
@@ -78,32 +104,36 @@ test('7 prompts -> the first six are made (a card holds six, the style reference
 test('no daily cap (Nik 2026-10-25): 40 images in one day for one person are all made', async () => {
   const dir = await tempDir();
   const { fetchImpl } = fakeFetch();
-  for (let i = 0; i < 10; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, dir });
-  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir });
+  for (let i = 0; i < 10; i++) await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(4), replicateToken: KEY, fetchImpl, dir });
+  const more = await makeExploreImages({ person: 'heavy', project: 'p', prompts: prompts(1), replicateToken: KEY, fetchImpl, dir });
   assert.equal(more.length, 1);
 });
 
 test('calls in flight together all land', async () => {
   const dir = await tempDir();
   const { fetchImpl } = fakeFetch();
-  const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), key: KEY, fetchImpl, dir })));
+  const results = await Promise.allSettled(Array.from({ length: 7 }, () => makeExploreImages({ person: 'racer', project: 'p', prompts: prompts(4), replicateToken: KEY, fetchImpl, dir })));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 7);
 });
 
-test('upstream failure -> explore_failed without the key in the message', async () => {
+test('upstream failure -> explore_failed without the token in the message, never resubmitted', async () => {
   const dir = await tempDir();
-  const { fetchImpl } = fakeFetch({ fail: true });
-  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir }), err => {
+  const { calls, fetchImpl } = fakeFetch({ fail: true });
+  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: [{ label: 'Base', prompt: 'one base', first_base: true }], replicateToken: KEY, fetchImpl, dir }), err => {
     assert.equal(err.code, 'explore_failed');
     assert.ok(!String(err.message).includes(KEY));
     return true;
   });
+  assert.equal(calls.length, 1, 'one submission, no other provider');
+  const failed = fakeFetch({ status: 'failed' });
+  await assert.rejects(makeExploreImages({ person: 'u', project: 'p', prompts: prompts(1), replicateToken: KEY, fetchImpl: failed.fetchImpl, dir }), { code: 'explore_failed' });
+  assert.equal(failed.calls.length, 1);
 });
 
 test('exploreFilePath returns the owner file, refuses another person and traversal', async () => {
   const dir = await tempDir();
   const { fetchImpl } = fakeFetch();
-  const [img] = await makeExploreImages({ person: 'owner', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir });
+  const [img] = await makeExploreImages({ person: 'owner', project: 'p', prompts: prompts(1), replicateToken: KEY, fetchImpl, dir });
   const file = exploreFilePath({ person: 'owner', id: img.id, dir });
   assert.ok(file && path.isAbsolute(file) && file.endsWith(img.id + '.png'));
   assert.equal(exploreFilePath({ person: 'intruder', id: img.id, dir }), null);
@@ -169,7 +199,7 @@ test('exploreFilePath resolves from FILE_DIR/explore when DEFAULT_DIR does not y
   const fileDir = await tempDir();
   const exploreDir = path.join(fileDir, 'explore');
   const { fetchImpl } = fakeFetch();
-  const [img] = await makeExploreImages({ person: 'nik-owner', project: 'p', prompts: prompts(1), key: KEY, fetchImpl, dir: exploreDir });
+  const [img] = await makeExploreImages({ person: 'nik-owner', project: 'p', prompts: prompts(1), replicateToken: KEY, fetchImpl, dir: exploreDir });
   const prev = process.env.FILE_DIR;
   process.env.FILE_DIR = fileDir;
   try {
@@ -183,82 +213,22 @@ test('exploreFilePath resolves from FILE_DIR/explore when DEFAULT_DIR does not y
 });
 
 test('explore: each prompt submits once and successful sibling images are kept', async () => {
-  const { makeExploreImages } = await import('./explore-images.mjs');
-  const { mkdtemp } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const path = await import('node:path');
-  const dir = await mkdtemp(path.join(tmpdir(), 'explore-'));
-  const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+  const dir = await tempDir();
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    const prompt = JSON.parse(init.body).prompt;
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url) === OUT) return { ok: true, status: 200, arrayBuffer: async () => PNG };
+    const prompt = JSON.parse(init.body).input.prompt;
     calls.push(prompt);
-    if (/failed/.test(prompt)) return { ok: false, status: 500, json: async () => ({ error: { code: 'server_error' } }) };
-    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: png }], usage: { output_tokens: 10 } }) };
+    if (/failed/.test(prompt)) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, status: 201, json: async () => ({ id: 'predabcdefgh12', status: 'succeeded', output: OUT }) };
   };
-  const out = await makeExploreImages({ person: 'u1', project: 'p', key: 'k', fetchImpl, dir, prompts: [
+  const out = await makeExploreImages({ person: 'u1', project: 'p', replicateToken: KEY, fetchImpl, dir, prompts: [
     { label: 'A', prompt: 'failed scene' }, { label: 'B', prompt: 'plain scene' },
   ] });
   assert.deepEqual(out.map(o => o.label), ['B']);
   assert.equal(calls.length, 2);
   assert.equal(calls.filter(prompt => /failed/.test(prompt)).length, 1);
   assert.equal(calls.filter(prompt => /plain/.test(prompt)).length, 1);
-});
-
-test('explore: a failed first-base Replicate submission does not fall back to another provider submission', async () => {
-  const dir = await tempDir();
-  const seen = [];
-  const fetchImpl = async url => {
-    seen.push(String(url));
-    return { ok: false, status: 503, text: async () => 'unavailable', json: async () => ({}) };
-  };
-  await assert.rejects(makeExploreImages({ person: 'u1', project: 'p', key: KEY, replicateToken: 'replicate-test', fetchImpl, dir,
-    prompts: [{ label: 'Base', prompt: 'one base', first_base: true }] }), { code: 'explore_failed' });
-  assert.equal(seen.length, 1);
-  assert.ok(seen[0].includes('replicate.com/v1/models/prunaai/p-image/predictions'));
-});
-
-test('explore: first-base generation uses Replicate prunaai/p-image when replicateToken is provided, and edits use OpenAI gpt-image-2', async () => {
-  const dir = await tempDir();
-  const sharp = (await import('sharp')).default;
-  const realPng = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 40, b: 80 } } }).png().toBuffer();
-  const seen = [];
-  const fetchImpl = async (url, init) => {
-    seen.push({ url, init });
-    if (String(url).includes('replicate.com/v1/models/prunaai/p-image/predictions')) {
-      return { ok: true, status: 201, json: async () => ({ status: 'succeeded', output: ['https://replicate.delivery/p-image-out.png'] }) };
-    }
-    if (String(url).includes('replicate.delivery/p-image-out.png')) {
-      return { ok: true, status: 200, arrayBuffer: async () => realPng };
-    }
-    return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: realPng.toString('base64') }], usage: { output_tokens: 100 } }) };
-  };
-  const firstOut = await makeExploreImages({
-    person: 'u1',
-    project: 'p',
-    key: KEY,
-    replicateToken: 'r8_test_token',
-    fetchImpl,
-    dir,
-    prompts: [{ label: 'Full figure', prompt: 'hero standing', size: '9:16', first_base: true, references: [{ bytes: realPng, type: 'image/png' }] }],
-  });
-  assert.equal(firstOut.length, 1);
-  assert.ok(seen.some(s => String(s.url).includes('prunaai/p-image')), 'first-base uses prunaai/p-image');
-  const repCall = seen.find(s => String(s.url).includes('prunaai/p-image'));
-  assert.equal(JSON.parse(repCall.init.body).input.aspect_ratio, '9:16');
-
-  seen.length = 0;
-  const editOut = await makeExploreImages({
-    person: 'u1',
-    project: 'p',
-    key: KEY,
-    replicateToken: 'r8_test_token',
-    fetchImpl,
-    dir,
-    prompts: [{ label: 'Portrait', prompt: 'hero close-up', size: '1:1', first_base: false, references: [{ bytes: realPng, type: 'image/png' }] }],
-  });
-  assert.equal(editOut.length, 1);
-  assert.ok(seen.some(s => String(s.url).includes('/v1/images/edits')), 'established subject reference uses OpenAI edits');
 });
 
 test('keepExploreImage: a picture made elsewhere (a Higgsfield cast edit) is kept as this person\'s exploration image, as PNG', async () => {
