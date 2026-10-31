@@ -30,7 +30,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
   const storyInternal = (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, '');
   const serviceToken = env.SERVICE_TOKEN || '';
   const resources = new Set([
-    [env.MORPHEUS_CLOUD_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
+    [env.MORPHEUS_CLOUD_ORIGIN, env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
     env.STORY_ATOM_ORIGIN ? [env.STORY_ATOM_ORIGIN.replace(/\/+$/, '') + '/mcp'] : [],
   ].flat());
   const internalReady = Boolean(storyInternal && serviceToken);
