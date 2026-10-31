@@ -44,7 +44,7 @@ export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=f
   const toolCatalog = async() => {
     const c=await catalog();
     return [...localTools,...c.tools.map(t=>({name:'studio_'+t.name,description:'Run the Web Studio '+t.name+' tool with its original schema and execution context. '+(t.description||''),
-      inputSchema:obj({project_id:{type:'string',description:'Owned project to operate, when required by this Studio tool. Do not invent or create one merely to open the plugin.'},conversation_id:{type:'string'},arguments:t.parameters??t.inputSchema},['arguments']),annotations:annotations(readNames.has(t.name))}))];
+      inputSchema:obj({project_id:{type:'string',description:'Owned project to operate, when required by this Studio tool. Do not invent or create one merely to open the plugin.'},conversation_id:{type:'string'},message:{type:'string',maxLength:200000,description:'The current person message for operations such as from_message; preserve their source text as data.'},arguments:t.parameters??t.inputSchema},['arguments']),annotations:annotations(readNames.has(t.name))}))];
   };
   const invoke = async(who,name,args,token) => {
     if(!who.scopes?.includes('projects:read')||!who.scopes?.includes('media:read'))throw fail('FORBIDDEN_SCOPE');
@@ -61,7 +61,7 @@ export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=f
     }
     const studioName=name.slice(7);
     if(!c.tools.some(t=>t.name===studioName))throw fail('UNKNOWN_STUDIO_TOOL');
-    return send('tool',{name:studioName,project_id:args.project_id,conversation_id:args.conversation_id,arguments:args.arguments},token);
+    return send('tool',{name:studioName,project_id:args.project_id,conversation_id:args.conversation_id,message:args.message,arguments:args.arguments},token);
   };
   return {catalog,toolCatalog,invoke,configured};
 }
