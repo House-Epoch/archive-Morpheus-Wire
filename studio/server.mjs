@@ -23,6 +23,8 @@ import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { statusOf } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
+import { shouldAutostartEnrichment } from './skills/graph-enrichment/index.mjs';
+import { castLine, placeLine } from './story-look.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
@@ -467,6 +469,25 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
   }
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
+/**
+ * Starts graph enrichment once the build is done (Story Atom's own tool does the work; studio/skills/graph-enrichment). Fire and
+ * forget: it never throws into the build path or the chat, and a failure is logged. Unlike Graph Note it also runs on the cloud
+ * build (state.remote). The per-project gate in skill-ops makes a repeated call return the live run.
+ */
+function autostartEnrichment(person, state) {
+  try {
+    if (!shouldAutostartEnrichment({ status: state.status, env })) return;
+    skillOps.enrichment(person, state.project).start().catch(e => logLine({ kind: 'enrichment_autostart_failed', project: state.project, status: e?.status, error: safeText(e?.message) }));
+  } catch (e) {
+    logLine({ kind: 'enrichment_autostart_failed', project: state?.project, status: e?.status, error: safeText(e?.message) });
+  }
+}
+/** A background step's chat notice (the late-tool-result path): the person's first conversation gets one notice turn. */
+function noticeChat(person, project, result) {
+  conversations.resolve(person, project, undefined)
+    .then(conversation => runtimeFor(person, project, conversation).lateToolNotices.enqueue(person, project, result))
+    .catch(e => logLine({ kind: 'enrichment_notice_failed', project, error: safeText(e?.message) }));
+}
 function launchPregraph(person, state) {
   Object.assign(state, startedFields()); delete state.launch;
   persistRun(state);
@@ -506,6 +527,7 @@ function launchPregraph(person, state) {
       if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
+      autostartEnrichment(person, state);
     })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
@@ -572,7 +594,7 @@ async function completedGraph(client, project) {
   return savedGraph(readback) && (next.done === true || next.graph_done === true) ? readback : null;
 }
 
-async function finishGraphRecovery(state, readback) {
+async function finishGraphRecovery(person, state, readback) {
   state.status = 'done';
   state.finished = new Date().toISOString();
   state.recovery_status = 'done';
@@ -580,6 +602,7 @@ async function finishGraphRecovery(state, readback) {
     graph_readback: readback, recovery: { status: 'recovered', run_id: state.recovery_run_id } };
   recordEvent(state, { type: 'mvg' });
   await persistRun(state);
+  autostartEnrichment(person, state);
 }
 
 async function failGraphRecovery(state, status, reason) {
@@ -598,7 +621,7 @@ async function pollGraphRecovery(person, state) {
   if (!current.done && current.status !== 'failed') return;
   if (current.status === 'done' && current.graph_status === 'satisfied') {
     const readback = await completedGraph(client, state.project);
-    if (readback) return finishGraphRecovery(state, readback);
+    if (readback) return finishGraphRecovery(person, state, readback);
   }
   await failGraphRecovery(state, current.graph_status ?? 'recovery_failed', current.error ?? 'saved graph readback was not confirmed');
 }
@@ -610,7 +633,7 @@ async function startGraphRecovery(person, state) {
   const readback = (await client.call('story_atom_graph_readback', { project_id: state.project }))?.structuredContent ?? {};
   if (savedGraph(readback)) {
     const verified = await completedGraph(client, state.project);
-    if (verified) return finishGraphRecovery(state, verified);
+    if (verified) return finishGraphRecovery(person, state, verified);
   }
   if (readback.status !== 'empty') throw fail(409, 'graph_recovery_readback_unavailable');
   const source = await store.getSource(person.id, state.project);
@@ -620,7 +643,7 @@ async function startGraphRecovery(person, state) {
     project_id: state.project, source_run_id: state.id, source_text: source.text,
     ...(typeof source.name === 'string' && source.name ? { source_name: source.name } : {}),
   }))?.structuredContent ?? {};
-  if (started.recovered === true && savedGraph(started.graph_readback)) return finishGraphRecovery(state, started.graph_readback);
+  if (started.recovered === true && savedGraph(started.graph_readback)) return finishGraphRecovery(person, state, started.graph_readback);
   if (typeof started.run !== 'string') throw fail(409, 'graph_recovery_not_available');
   state.recovery_run_id = started.run;
   state.recovery_status = 'running';
@@ -646,9 +669,11 @@ async function pregraphView(person, id) {
       state.status = 'done';
       recordEvent(state, { type: 'mvg' });
       persistRun(state);
+      autostartEnrichment(person, state);
     }
   }
-  return runView(state);
+  const enrichment = skillOps.enrichmentSnapshot(person, state.project);
+  return enrichment ? { ...runView(state), enrichment } : runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -755,7 +780,8 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config: CONFIG, db: studioDb,
+  notify: noticeChat, invalidateStoryCache, log: logLine });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -930,14 +956,8 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
 
   const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
   const worldSummary = extractStoryWorldSummary({ text: sourceText, locations, styleLine });
-  const charSummary = characters.slice(0, 8).map(c => {
-    const desc = [c.description, c.fields?.appearance, c.fields?.wardrobe].filter(Boolean).join(', ');
-    return desc ? `${c.name} (${desc.slice(0, 100)})` : c.name;
-  }).join('; ');
-  const locSummary = locations.slice(0, 6).map(l => {
-    const desc = [l.description, l.fields?.lighting].filter(Boolean).join(', ');
-    return desc ? `${l.name} (${desc.slice(0, 80)})` : l.name;
-  }).join('; ');
+  const charSummary = characters.slice(0, 8).map(castLine).join('; ');
+  const locSummary = locations.slice(0, 6).map(placeLine).join('; ');
   const excerpt = sourceText ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 550) : '';
 
   const noteLines = [];
@@ -1628,6 +1648,18 @@ app.post('/studio-api/cards/approve', route(async (req, res) => {
     logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
     throw error;
   }
+}));
+// Graph enrichment (studio/skills/graph-enrichment): the build starts it by itself; this reruns it (force) or reads where it is.
+app.post('/studio-api/enrich', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  res.status(202).json(await skillOps.enrichment(person, project).start({ force: body.force === true }));
+}));
+app.get('/studio-api/enrich', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  res.json(skillOps.enrichment(person, project).status());
 }));
 // "Generate the rest" (studio/fill-rest.mjs): first picture cards for every parent cast member and place still missing one, then
 // the references wave's approval card. It runs in the background (every remaining picture outlasts a request); one run per person and

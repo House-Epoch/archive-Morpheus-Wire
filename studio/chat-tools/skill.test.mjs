@@ -40,10 +40,10 @@ test('the skill tool is in the model tools: closed schema, description under 260
   assert.equal(TOOLS[0].name, 'skill');
 });
 
-test('the skill names are the thirteen contract names in phase order, then the two reviews of a finished wave', () => {
+test('the skill names are the thirteen contract names in phase order, then the two reviews of a finished wave, then graph-enrichment', () => {
   assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
     'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
-    'review-references', 'review-storyboard']);
+    'review-references', 'review-storyboard', 'graph-enrichment']);
 });
 
 test('load review-references / review-storyboard on the real folder: their steps, with keep or redo and the person\'s own Approve', async () => {

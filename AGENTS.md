@@ -25,7 +25,7 @@ anything else here. Full text: business-vault `Projects/MorpheusWire/Rule-Clear-
 ## Which tools it calls
 | Service | Setting | Called for |
 |---|---|---|
-| Story Atom MCP | `STORY_ATOM_ORIGIN` | projects, sources, the graph (`story_atom_find`, `_node`, `_window`, `_flags`, `_change`), workspaces, states, the build (`story_atom_pregraph_start`, `story_atom_run`, from House-Epoch/story-atom#43), its guide (`story_atom_skill`) |
+| Story Atom MCP | `STORY_ATOM_ORIGIN` | projects, sources, the graph (`story_atom_find`, `_node`, `_window`, `_flags`, `_change`), workspaces, states, the build (`story_atom_pregraph_start`, `story_atom_run`, from House-Epoch/story-atom#43), graph enrichment (`story_atom_enrich_start`, followed with `story_atom_run`), its guide (`story_atom_skill`) |
 | Story Atom SDK | `STORY_ATOM_SDK_ORIGIN` | the Graph Navigator's live data (`open_workspace`) and the inline ChatGPT / Claude app |
 | Morpheus Wire media MCP | `MORPHEUS_CLOUD_ORIGIN` | media lists and links, waves (`request_wave_approval`, `read_wave`), review (`review_results`, `submit_review`), its guides (`get_skill`, `get_agent_policy`) |
 | OpenAI | `OPENAI_API_KEY` | the chat model and the exploration sketches (gpt-image-2, quality low) |
