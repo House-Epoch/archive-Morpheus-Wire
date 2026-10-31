@@ -257,11 +257,11 @@ test('file store: attachMedia writes the link to disk and getAttachment returns 
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('audio note (D-20261028-022): length, 5-second beats, lyrics and transcript reach the model, with the ask for what the track is for', async () => {
+test('audio note (D-20261028-022): length, 8-second beats, lyrics and transcript reach the model, with the ask for what the track is for', async () => {
   const { turnContent } = await import('./attachments.mjs');
   const f = { id: 'att_0000000000000009', name: 'song.mp3', type: 'audio/mpeg', size: 4000, kind: 'audio', bytes: Buffer.alloc(4000), vision_summary: 'Transcript: under neon rain we run' };
-  const out = await turnContent('Make a video for this', [f], { inspect: () => ({ duration_s: 62.4, beats: 13, lyrics: 'under neon rain' }) });
-  assert.match(out, /Length 62\.4 s = 13 beats of 5 s/);
+  const out = await turnContent('Make a video for this', [f], { inspect: () => ({ duration_s: 62.4, beats: 8, lyrics: 'under neon rain' }) });
+  assert.match(out, /Length 62\.4 s = 8 beats of 8 s/);
   assert.match(out, /Embedded lyrics: under neon rain/);
   assert.match(out, /Transcript: under neon rain we run/);
   assert.match(out, /music video soundtrack, narration or voiceover, or a reference/);
@@ -277,12 +277,12 @@ test('transcribeAudio posts the file to the Whisper endpoint and returns its tex
   assert.equal(await transcribeAudio({ key: 'k', bytes: Buffer.alloc(10), fetchImpl: async () => ({ ok: false }) }), '');
 });
 
-test('alignLyricsToBeats & audioNote: maps LRC timestamps and Whisper transcripts into 5s per-beat slices', async () => {
+test('alignLyricsToBeats & audioNote: maps LRC timestamps and Whisper transcripts into 8s per-beat slices', async () => {
   const { alignLyricsToBeats, audioNote } = await import('./attachments.mjs');
-  const lrc = '[00:01.00] Neon rain on the glass\n[00:06.50] Footsteps in the alley';
+  const lrc = '[00:01.00] Neon rain on the glass\n[00:10.50] Footsteps in the alley';
   const alignedLrc = alignLyricsToBeats(lrc, 2);
-  assert.match(alignedLrc, /Beat 1 \(0-5s\): "Neon rain on the glass"/);
-  assert.match(alignedLrc, /Beat 2 \(5-10s\): "Footsteps in the alley"/);
+  assert.match(alignedLrc, /Beat 1 \(0-8s\): "Neon rain on the glass"/);
+  assert.match(alignedLrc, /Beat 2 \(8-16s\): "Footsteps in the alley"/);
 
   const note = audioNote({
     id: 'att_song1',
@@ -290,9 +290,9 @@ test('alignLyricsToBeats & audioNote: maps LRC timestamps and Whisper transcript
     size: 40960,
     duration_sec: 10,
     estimated_beats: 2,
-    vision_summary: 'Transcript: First five seconds of vocals here and then the second five seconds of chorus',
+    vision_summary: 'Transcript: First eight seconds of vocals here and then the second eight seconds of chorus',
   });
-  assert.match(note, /Per-beat 5s lyric alignment:/);
-  assert.match(note, /Beat 1 \(0-5s\):/);
-  assert.match(note, /Beat 2 \(5-10s\):/);
+  assert.match(note, /Per-beat 8s lyric alignment:/);
+  assert.match(note, /Beat 1 \(0-8s\):/);
+  assert.match(note, /Beat 2 \(8-16s\):/);
 });

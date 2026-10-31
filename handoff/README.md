@@ -16,7 +16,7 @@ Morpheus Wire Studio (the "Cloud Studio") turns a story (script, treatment, song
 
 The Studio talks to Story Atom and Morpheus Wire in the cloud over OAuth. Locally you run only the Studio API and the Studio page; the cloud services are the live ones.
 
-Time math used everywhere: **1 time point = one 25-token window of the story = 5 seconds**. A 60-second trailer = 12 time points; a 2:30 song = 30 time points.
+Time math used everywhere: **1 time point = one 25-token window of the story = 8 seconds**. A 60-second trailer = 8 time points; a 2:30 song = 19 time points.
 
 ## 2. What we are working on now
 

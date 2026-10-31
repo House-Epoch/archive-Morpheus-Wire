@@ -595,7 +595,7 @@ const CATALOG = [
   ['generate-location-references', 'place pictures.'],
   ['generate-prop-references', 'prop pictures.'],
   ['make-references', 'all pictures in one pass, once look is set.'],
-  ['build-storyboard', 'six frames, then review-storyboard with the person.'],
+  ['build-storyboard', 'four frames, then review-storyboard with the person.'],
 ];
 
 /**
