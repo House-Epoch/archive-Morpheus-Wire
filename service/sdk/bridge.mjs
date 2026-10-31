@@ -71,6 +71,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       studioState={status:'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
     }catch{/* Original graph/media calls stay available if Studio is down. */}
     const policy=await hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media,...studio]});
+    // Native media discovery is authoritative even when the optional Studio instruction source is not configured.
+    policy.media_tool_name_map=Object.fromEntries(media.filter(t=>t.name.startsWith('morpheus_')).map(t=>[t.name.slice(9),t.name]));
+    policy.text=policy.text.replace(/^Native media name map:.*$/m,'Native media name map: '+JSON.stringify(policy.media_tool_name_map));
     if(studio.length){
       const names=new Set(studio.map(t=>t.name));
       for(const name of Object.keys(policy.studio_tool_map)) if(names.has('studio_'+name))policy.studio_tool_map[name]={status:'available',tools:['studio_'+name],authority:'same_studio_handler'};
