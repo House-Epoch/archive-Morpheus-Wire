@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { TOOLS, HOST_HIDDEN, hostTools, hostRefuses } from '../../service/sa/tools.mjs';
 import { createSdkBridge } from '../../service/sdk/bridge.mjs';
@@ -94,4 +95,19 @@ test('SDK bridge: next/submit are not listed and invoke refuses them with WINDOW
     assert.equal(r.structuredContent.code, 'WINDOW_FLOW_RETIRED');
     assert.match(r.structuredContent.message, /story_atom_pregraph_start/);
   }
+});
+
+test('host-facing docs teach the one-call graph build and never tell a host to call next/submit', () => {
+  const read = rel => readFileSync(new URL('../../' + rel, import.meta.url), 'utf8');
+  for (const rel of ['skill/SKILL.md', 'AGENTS.md', 'skill/ADD-SOURCE.md', 'chatgpt-plugin/skills/story-atom-media-workflow/SKILL.md', 'README.package.md']) {
+    const text = read(rel);
+    assert.match(text, /story_atom_pregraph_start/, rel);
+    // next/submit may be named only to forbid them (or, in the README, to say they are not listed)
+    const lines = text.split(/\r?\n/);
+    lines.forEach((l, i) => { if (/story_atom_(next|submit)/.test(l)) assert.match((lines[i - 1] ?? '') + ' ' + l, /never|not listed/i, rel + ': ' + l.slice(0, 80)); });
+  }
+  const skill = read('skill/SKILL.md');
+  for (const needle of ['story_atom_pregraph_retry', 'story_atom_pregraph_recover', 'RUN_INTERRUPTED', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'reserve_media_upload', 'finalize_media_upload', 'link_node_media', 'import_exploration_image', 'request_wave_approval', 'Runway is not supported yet', '25-word time points'])
+    assert.ok(skill.includes(needle), needle);
+  assert.doesNotMatch(skill, /\b5 s(ec)?\b.*time point|time point.*= 5/i, 'no hard-coded seconds per time point');
 });
