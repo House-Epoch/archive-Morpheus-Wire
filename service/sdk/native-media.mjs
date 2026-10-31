@@ -17,6 +17,7 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "get_media_delivery",
   "link_node_media",
   "import_style_reference",
+  "import_exploration_image",
   "import_audio",
   "get_workspace_audio",
   "set_master_audio",
@@ -32,7 +33,6 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "cancel_provider_job",
   "recover_provider_job",
   "get_execution_updates",
-  "estimate_wave",
   "request_wave_approval",
   "read_wave",
   "plan_boards",
@@ -42,13 +42,18 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "generate_style_reference",
   "generate_all",
   "review_results",
-  "submit_review"
+  "submit_review",
+  "approve_storyboard",
+  "compose_style_sheet",
+  "explore_image"
 ]);
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
   generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
   generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
   prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
+  explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it; the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
+  approve_storyboard:' Records the approval of one storyboard board once every frame of it is kept in review; spends nothing, and the clip of that board can then start.',
   review_results:' Lists generated pictures and results for per-item review.',
   submit_review:' Per-item decision on a reference image or result: keep (approve) or redo, with a note giving the reason. Text only; one decision per item.',
 });

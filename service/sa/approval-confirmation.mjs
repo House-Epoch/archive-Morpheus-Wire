@@ -100,7 +100,7 @@ async function directApproval(ctx,user,a,w){
   }
   const ok=approved(binding,result);
   return {...view(result),outcome:ok?'approved':'not_approved',
-    instructions:ok?'Approved the exact frozen wave. This approves only this wave; it submits no provider work. Continue with the next step of the flow.'
+    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (the result may name an item it refused). Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
 export async function conversationApproval(ctx,user,a){

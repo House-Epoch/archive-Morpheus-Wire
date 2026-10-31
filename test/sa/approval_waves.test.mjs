@@ -101,3 +101,27 @@ test('host instructions: skill and media read available once the tools are bound
  for(const k of ['skill','media','approval']){assert.equal(r.studio_tool_map[k].status,'available',k);assert.equal(r.studio_tool_map[k].limitation,undefined);}
  for(const re of [/story_atom_enrich_start/,/morpheus_generate_style_reference/,/style_ref/,/delegated_in_chat:true/,/morpheus_generate_all/,/Seedance/,/No provider argument is needed/])assert.match(r.text,re);
 });
+test('connector parity: review, storyboard approval, exploration and style-sheet tools pass the bridge catalog and reach Morpheus unchanged; estimate_wave is gone',async()=>{
+ const store=createMemoryStore(),u=await createUser(store,{name:'Owner'});
+ const p=await createProject(store,{owner_id:u.id,name:'P'}),calls=[];
+ const names=['review_results','submit_review','approve_storyboard','explore_image','compose_style_sheet','import_exploration_image'];
+ const d=n=>({name:n,description:'Native '+n,inputSchema:{type:'object',properties:{project_id:{type:'string'}}},annotations:{readOnlyHint:false},securitySchemes:[{type:'oauth2',scopes}]});
+ const bridge=createNativeMediaBridge({store,env:{MW_INTERNAL_URL:'http://mw.internal',SERVICE_TOKEN:'test_service_token_0123456789'},fetchImpl:async(_u,init)=>{
+  const b=JSON.parse(init.body);calls.push(b);
+  if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[...names.map(d),d('estimate_wave')]});
+  return Response.json({data:{ok:true},summary:'done'});
+ }});
+ const who={user_id:u.id,scopes},tools=await bridge.catalog(who);
+ assert.deepEqual(tools.map(t=>t.name).sort(),names.map(n=>'morpheus_'+n).sort(),'every one is served; the retired estimate_wave is not');
+ assert.ok(!NATIVE_MEDIA_NAMES.includes('estimate_wave'));
+ await assert.rejects(bridge.invoke(who,'morpheus_estimate_wave',{project_id:p.id}),/RETIRED_OR_UNKNOWN_TOOL/);
+ assert.match(tools.find(t=>t.name==='morpheus_explore_image').description,/no host upload/);
+ for(const n of names){
+  const args={project_id:p.id,marker:n};
+  await bridge.invoke(who,'morpheus_'+n,args);
+  const sent=calls.at(-1);assert.equal(sent.name,n);assert.deepEqual(sent.arguments,args);
+ }
+ const host=await createHostInstructions().compose({tools:[{name:'get_studio_skill'},{name:'story_atom_approval'},...names.map(n=>({name:'morpheus_'+n}))]});
+ for(const re of [/morpheus_explore_image/,/morpheus_import_exploration_image/,/morpheus_compose_style_sheet/,/morpheus_approve_storyboard/,/morpheus_review_results/])assert.match(host.text,re);
+ assert.doesNotMatch(host.text,/estimate_wave/);
+});
