@@ -69,6 +69,7 @@ export function loadConfig(env, service) {
     issuer,
     resource: issuer + '/mcp',
     homepage,
+    authorizationIssuer: env.OAUTH_ISSUER ? origin(env.OAUTH_ISSUER) : homepage,
     browserOrigins,
     peers,
     extraRedirects: jsonList(env.OAUTH_REDIRECT_URIS_JSON, 'redirect allowlist').map(x => callback(x, { loopback: true })),
