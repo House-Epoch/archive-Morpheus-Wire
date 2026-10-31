@@ -122,7 +122,7 @@ const HUMAN = {
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
   APPROVAL_REQUIRED: d => (d?.reason || 'This single job waits for its APPROVE widget; contextual chat/voice confirmation is available for properly frozen saved waves through Story Atom story_atom_approval') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
-  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs person approval by button or contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval first.',
+  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs approval first: the person (button or contextual chat/voice confirmation through Story Atom story_atom_approval), or the agent calling approve itself if the person delegated it in chat.',
   WAVE_ITEM_UNKNOWN: d => (d?.item_key || 'This item') + ' is not part of wave ' + (d?.wave_id || '') + '.',
   WAVE_ITEM_MISMATCH: d => (d?.item_key || 'This item') + ' was approved for ' + (d?.models || []).filter(Boolean).join(' or ') + ' on route ' + (d?.route || '') + '; the job asked for ' + (d?.job_model || 'another model') + '.',
   WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new APPROVE.',

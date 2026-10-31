@@ -12,8 +12,10 @@ stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **Nothing paid without canonical person approval.** A saved wave supports the APPROVE button or explicit contextual
-   chat/voice confirmation through Story Atom story_atom_approval. Single-job and prepared-frame widget gates remain.
+1. **Nothing paid without the person's approval.** The person approves by default (APPROVE button, or present then confirm
+   with their words through Story Atom story_atom_approval). If the person told you in chat you may approve on their
+   behalf, call action approve yourself; every approval returns the price and items, and the person can withdraw this
+   any time in chat. Single-job and prepared-frame widget gates remain.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
 2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
    There is no budget ceiling and no credit tracking.
@@ -120,7 +122,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
    has no route for come back in `unrouted`; report them.
 2. **Show it.** Tell the person in a few lines: how many items of each kind and the amount in credits. Once jobs run,
    each job's `provider_reported_amount` is what the provider itself reported spending; show that, never your own sum.
-3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
+3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. If the person told you in chat you may approve for them, call story_atom_approval action approve yourself; it returns the price and items. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at
@@ -205,4 +207,4 @@ what the person must do next (press APPROVE, connect a provider, wait for the re
 
 ## Saved-wave approval options
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

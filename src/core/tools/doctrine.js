@@ -41,7 +41,7 @@ export function workflowContract(config = {}) {
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [
       'Truth lives only in the Story Atom core; Morpheus Wire keeps media, links and jobs keyed to Story Atom ids.',
-      'Nothing paid runs without canonical person approval: APPROVE button or contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval. The canonical route-table estimate is required.',
+      'Nothing paid runs without person approval: APPROVE button, contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval, or the agent calling approve itself when the person delegated it in chat (every approval returns the price and items; the person can withdraw this any time). The canonical route-table estimate is required.',
       'The newest request for an output wins; older results stay in version history, never deleted.',
       'Every failure raises a flag in the Story Atom flag bucket.',
       'The tagged copy of an image feeds generation; the clean copy is what the person sees and downloads.',
