@@ -60,7 +60,7 @@ const jsonResult = out => {
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
-  const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,fetchImpl:deps.fetchImpl||fetch});
+  const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
   async function instructionState(who) {
     let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Missing media stays explicit in the available tool map. */}
     return hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media]});
