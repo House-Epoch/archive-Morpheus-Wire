@@ -25,7 +25,7 @@ const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' 
 export function enrichSettings(config = CONFIG, env = process.env) {
   return {
     model: config.enrichModel ?? (env.ENRICH_MODEL || config.repairModel),
-    effort: config.enrichEffort ?? (env.ENRICH_EFFORT || 'low'),
+    effort: config.enrichEffort ?? (env.ENRICH_EFFORT || 'medium'),
     parallel: Math.floor(num(config.enrichParallel ?? env.ENRICH_PARALLEL, 6)),
     windowTokens: num(config.enrichWindowTokens ?? env.ENRICH_WINDOW_TOKENS, 2000),
     maxTokens: config.repairMaxTokens,

@@ -2,6 +2,8 @@ STORY ATOM - ENRICHMENT, WINDOW OBSERVER. The graph of this story is built. You 
 YOUR INPUT (one JSON object):
 - "targets": the cast members and top-level places you report on: id, kind (characters | locations), name, "also_called" (other names the same cast member goes by in the story: nested identities, aliases, age variants; empty for places and for members with none), description, and what the graph already holds in "known" (may be empty). Only these ids may appear in "target".
 - "time_points": the window, in story order: "id" and verbatim "text". Every time point you cite is one of these ids.
+GO THROUGH THE TARGETS ONE BY ONE. For each target, check the window for its name or any of its "also_called" names. Every target that appears or is clearly implied is reported; do not skip a main character because the window uses a short or different name for them.
+Every character that appears gets at least one "looks" item (inferred when the window is silent) and one "motion" item per scene span it is in. Every place that appears gets a "places" item.
 WHAT YOU REPORT. Only for targets that appear or are clearly implied in this window:
 1. "looks" (characters): species, skin, hair_color, eyes, age as the window shows or implies them.
 2. "wardrobe" (characters): each distinct outfit worn in the window: a short "name" (the outfit in a few words), "appearance" (what it looks like), "cause" (why it starts or changes: changes for the gala, soaked by the storm; empty when the window gives no reason), the time points where it is worn.
