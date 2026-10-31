@@ -69,19 +69,16 @@ test('one cast fills OPTION 2 exactly: A B C across, D eyes full width, E profil
   for (const p of layout) assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= BOARD.cast.w && p.y + p.height <= BOARD.cast.h, p.piece);
 });
 
-test('2 to 6 cast are full sheets in a 2 × 3 grid of 738 × 415', () => {
-  const sheets = n => castSidebarLayout(n);
-  for (let n = 2; n <= 6; n++) {
-    const layout = sheets(n);
-    assert.equal(layout.length, n);
-    assert.ok(layout.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'n=' + n);
+test('2 cast are stacked full sheets, 3 to 5 are column cards, 6 are a 2 × 3 grid of 738 × 415', () => {
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.x, p.y, p.width, p.height]), [['sheet', 173, 0, 1132, 637], ['sheet', 173, 637, 1132, 637]]);
+  for (const [n, W] of [[3, 491], [4, 367], [5, 293]]) {
+    const layout = castSidebarLayout(n);
+    assert.equal(layout.length, 7 * n);
+    assert.ok(layout.filter(p => p.piece === 'icon').every(p => p.width === W && p.height === W), 'n=' + n);
   }
-  // Cells fill left → right, top → bottom; six cast fill the whole 2 × 3 grid.
-  const six = sheets(6);
+  const six = castSidebarLayout(6);
+  assert.ok(six.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415));
   assert.deepEqual(six.map(p => [p.x, p.y]), [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]]);
-  assert.deepEqual(sheets(2).map(p => [p.x, p.y]), [[0, 11], [741, 11]]);
-  // The old stacked and column layouts are gone.
-  assert.ok(!sheets(3).some(p => p.piece !== 'sheet'));
 });
 
 test('7 to 9 cast show front and back at 234 × 416; 10 to 18 cast show front only', () => {

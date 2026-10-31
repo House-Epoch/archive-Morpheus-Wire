@@ -5,7 +5,7 @@ import { fitText, TEXT_FLOOR } from '../src/core/compose/text.js';
 import { cellParagraphs, layoutCells, panelLayoutSheet, shotLayoutSheet, singleCellSheet, SHOT_LAYOUT } from '../src/core/compose/layout-sheet.js';
 import { TURNAROUND, STORYBOARD, dissectPropGrid, dissectStoryboard, dissectTurnaround, frameBox, propGridShape } from '../src/core/compose/dissect.js';
 import { CAST_CAP, castItems, castSheet, differenceKey, locationItems, locationSheet, priorityPack, propItems, propSheet, resolveAt, reuseFor } from '../src/core/compose/reference-sheets.js';
-import { BOARD, bandParagraphs, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
+import { BOARD, bandParagraphs, bandRect, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
 
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
 const size = async b => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
@@ -203,27 +203,39 @@ test('director board sidebar tiers: exact pixel spec, inside the 1479×1274 cast
   const overlap = parts => parts.some((a, i) => parts.some((b, j) => j > i && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
   const one = castSidebarLayout(1);
   assert.deepEqual(one.map(p => [p.piece, p.width, p.height]), [['front', 391, 696], ['back', 391, 696], ['icon', 695, 695], ['eyes', 1479, 386], ['strip_1', 490, 190], ['strip_2', 490, 190], ['strip_3', 490, 190]]);
-  // 2–6 cast: full sheets in a 2 × 3 grid of 738 × 415, filled left → right, top → bottom.
-  const GRID = [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]];
-  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.width, p.height]), [['sheet', 738, 415], ['sheet', 738, 415]]);
-  for (const n of [2, 3, 4, 5, 6]) {
-    const parts = castSidebarLayout(n);
-    assert.equal(new Set(parts.map(p => p.cast)).size, n);
-    assert.ok(parts.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'tier ' + n);
-    assert.deepEqual(parts.map(p => [p.x, p.y]), GRID.slice(0, n), 'grid tier ' + n);
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.x, p.y, p.width, p.height]), [['sheet', 173, 0, 1132, 637], ['sheet', 173, 637, 1132, 637]]);
+  for (const [n, W] of [[3, 491], [4, 367], [5, 293]]) {
+    const parts = castSidebarLayout(n), fw = Math.floor((W - 3) / 2);
+    assert.equal(parts.length, 7 * n); assert.equal(new Set(parts.map(p => p.cast)).size, n);
+    const card = parts.filter(p => p.cast === 0), by = Object.fromEntries(card.map(p => [p.piece, p]));
+    assert.deepEqual([by.front.width, by.front.height, by.back.width], [fw, Math.round(fw * 16 / 9), fw]);
+    assert.deepEqual([by.icon.width, by.icon.height, by.eyes.width, by.eyes.height], [W, W, W, Math.round(W * 386 / 1479)]);
+    const sw = Math.floor((W - 6) / 3);
+    assert.deepEqual([by.strip_1.width, by.strip_1.height, by.strip_3.width], [sw, Math.round(sw * 0.75), sw]);
+    assert.equal(new Set(parts.map(p => p.y)).size, new Set(card.map(p => p.y)).size, 'same y for all columns');
+    assert.ok(inArea(parts), 'card fits ' + n);
+    assert.ok(parts.filter(p => p.piece === 'icon').every((p, i) => p.x === parts.find(q => q.piece === 'icon').x + i * (W + 3)), '3 px column gaps');
   }
+  const GRID = [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]];
+  const six = castSidebarLayout(6);
+  assert.ok(six.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415));
+  assert.deepEqual(six.map(p => [p.x, p.y]), GRID);
   const nine = castSidebarLayout(9);
   assert.equal(nine.length, 18); assert.ok(nine.every(p => p.width === 234 && p.height === 416));
   assert.deepEqual(nine.slice(0, 2).map(p => [p.cast, p.piece]), [[0, 'front'], [0, 'back']]);
   assert.equal(nine[1].x - nine[0].x, 237, '3 px gaps');
   assert.deepEqual(castSidebarLayout(12).map(p => p.piece), Array(12).fill('front'));
   assert.equal(castSidebarLayout(25).length, 18);
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 18]) { const p = castSidebarLayout(n); assert.ok(inArea(p), 'tier ' + n); assert.ok(!overlap(p), 'overlap tier ' + n); }
+  assert.equal(castSidebarLayout(19).length, 18);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 18, 19]) { const p = castSidebarLayout(n); assert.ok(inArea(p), 'tier ' + n); assert.ok(!overlap(p), 'overlap tier ' + n); }
   // Frames and bands, and the sidebar, on the 5040×2160 canvas.
-  assert.deepEqual([0, 1, 2, 3].map(i => [frameRect(i).x, frameRect(i).y]), [[656, 56], [1800, 56], [656, 1108], [1800, 1108]]);
-  assert.deepEqual(frameRect(3), { x: 1800, y: 1108, width: 1088, height: 612 });
-  assert.ok(frameRect(3).y + 612 + BOARD.band <= 2160);
-  assert.ok(frameRect(1).x + 1088 < BOARD.sidebar.x);
+  assert.deepEqual([0, 1, 2, 3].map(i => [frameRect(i).x, frameRect(i).y]), [[188, 32], [1788, 32], [188, 1096], [1788, 1096]]);
+  assert.deepEqual(frameRect(3), { x: 1788, y: 1096, width: 1568, height: 882 });
+  assert.deepEqual(bandRect(3), { x: 1788, y: 1978, width: 1568, height: 150 });
+  assert.equal(32 + 882 + 150 + 32, 1096); assert.equal(bandRect(3).y + bandRect(3).height, 2128, '32 px bottom margin');
+  assert.equal(2160 - 2128, 32); assert.equal(188, (3544 - (2 * 1568 + 32)) / 2); assert.equal(1788 - (188 + 1568), 32);
+  assert.ok(frameRect(1).x + 1568 < BOARD.sidebar.x);
+  assert.equal(BOARD.band_text_max, 28);
   assert.equal(BOARD.sidebar.x + BOARD.sidebar.w, 5023);
   assert.ok(BOARD.location.y + BOARD.location.h <= 2160 && BOARD.cast.y + BOARD.cast.h < BOARD.location.y);
   assert.deepEqual(bandParagraphs(TP(1)), ['Julie slides the locket across the counter.', 'JULIE: "Keep it."', 'VERBATIM SOURCE TEXT 1']);
@@ -233,7 +245,7 @@ test('director board composed at 5040×2160: frames in place, cast sidebar, loca
   const frames = await Promise.all([1, 2, 3, 4].map(async n => ({ ...TP(n), image: await solid(1008, 567, { r: 20 * n, g: 0, b: 90 }) })));
   const julie = { node: 'character_julie', images: { front: await solid(648, 1152, '#0f0'), back: await solid(648, 1152, '#0a0'), icon: await solid(752, 752, '#00f'), eyes: await solid(752, 197, '#ff0'), strip: await solid(752, 197, '#0ff') } };
   const board = await composeDirectorBoard({ frames, cast: [julie], location: await solid(2048, 1152, '#f0f') });
-  assert.deepEqual(await size(board.bytes), [5040, 2160]);
+  assert.deepEqual(await size(board.bytes), [5040, 2160]); assert.equal(board.frames, 4);
   for (const i of [0, 3]) { const r = frameRect(i); assert.deepEqual(await pixel(board.bytes, r.x + 600, r.y + 300), [20 * (i + 1), 0, 90]); }
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 100, BOARD.cast.y + 300), [0, 255, 0], 'A front');
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
